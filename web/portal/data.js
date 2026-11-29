@@ -1,5 +1,5 @@
-/* Mock Udyam portal: field definitions, states, NIC divisions, demo data, shared state.
-   Accepted messages: fill, action (generate_otp | validate_pan), reset.
+/* Practice Udyam portal: field definitions, states, demo data, shared state.
+   Accepted messages: fill, action (generate_otp | validate_pan | add_plant), reset.
    Nothing in a message can submit the form. */
 "use strict";
 
@@ -10,14 +10,15 @@ const FIELD = {
   pan: { id: "f-pan", kind: "pan" },
   pan_name: { id: "f-pan_name", kind: "text" },
   pan_dob: { id: "f-pan_dob", kind: "text" },
-  itr_filed: { id: "f-itr_filed", kind: "select" },
+  itr_filed: { id: "f-itr_filed", kind: "radio" },
+  gstin: { id: "f-gstin", kind: "radio" },
   investment: { id: "f-investment", kind: "money" },
   turnover: { id: "f-turnover", kind: "money" },
   mobile: { id: "f-mobile", kind: "text" },
   email: { id: "f-email", kind: "text" },
-  social_category: { id: "f-social_category", kind: "select" },
-  gender: { id: "f-gender", kind: "select" },
-  divyang: { id: "f-divyang", kind: "select" },
+  social_category: { id: "f-social_category", kind: "radio" },
+  gender: { id: "f-gender", kind: "radio" },
+  divyang: { id: "f-divyang", kind: "radio" },
   business_name: { id: "f-business_name", kind: "text" },
   address_flat: { id: "f-address_flat", kind: "text" },
   address_premises: { id: "f-address_premises", kind: "text", opt: true },
@@ -27,14 +28,14 @@ const FIELD = {
   address_city: { id: "f-address_city", kind: "text" },
   pin: { id: "f-pin", kind: "text" },
   state: { id: "f-state", kind: "select" },
-  district: { id: "f-district", kind: "text" },
+  district: { id: "f-district", kind: "select" },
   incorporation_date: { id: "f-incorporation_date", kind: "text" },
   start_date: { id: "f-start_date", kind: "text" },
   bank_name: { id: "f-bank_name", kind: "text" },
   ifsc: { id: "f-ifsc", kind: "upper" },
   bank_account: { id: "f-bank_account", kind: "bank" },
-  activity: { id: "f-activity", kind: "select" },
-  nic_code: { id: "f-nic_code", kind: "text" },
+  activity: { id: "f-activity", kind: "radio" },
+  nic_code: { id: "f-nic_code", kind: "nic" },
   workers_male: { id: "f-workers_male", kind: "text" },
   workers_female: { id: "f-workers_female", kind: "text" },
   workers_other: { id: "f-workers_other", kind: "text", opt: true }
@@ -79,29 +80,6 @@ const STATES = [
   ["West Bengal", "WB", "19"]
 ];
 
-const NIC_DIVISIONS = {
-  "10": "10 - Manufacture of food products",
-  "13": "13 - Manufacture of textiles",
-  "14": "14 - Manufacture of wearing apparel",
-  "15": "15 - Manufacture of leather and related products",
-  "16": "16 - Manufacture of wood and products of wood",
-  "18": "18 - Printing and reproduction of recorded media",
-  "22": "22 - Manufacture of rubber and plastics products",
-  "25": "25 - Manufacture of fabricated metal products",
-  "31": "31 - Manufacture of furniture",
-  "33": "33 - Repair and installation of machinery and equipment",
-  "45": "45 - Wholesale and retail trade of motor vehicles",
-  "46": "46 - Wholesale trade",
-  "47": "47 - Retail trade",
-  "49": "49 - Land transport",
-  "55": "55 - Accommodation",
-  "56": "56 - Food and beverage service activities",
-  "62": "62 - Computer programming and consultancy",
-  "74": "74 - Other professional, scientific and technical activities",
-  "85": "85 - Education",
-  "95": "95 - Repair of computers and personal and household goods",
-  "96": "96 - Other personal service activities"
-};
 
 const DEMO = [
   ["aadhaar", "234567890124"],
@@ -111,6 +89,7 @@ const DEMO = [
   ["pan_name", "SUNITA DEVI"],
   ["pan_dob", "12/08/1986"],
   ["itr_filed", "No"],
+  ["gstin", "No"],
   ["investment", "50000"],
   ["turnover", "300000"],
   ["business_name", "Sunita Catering"],
@@ -138,6 +117,7 @@ const DEMO = [
 ];
 
 let epoch = 0;
+let stage = 0; // 0: only Aadhaar shows, 1: PAN too, 2: the whole form (as on the real site)
 let otpVerified = false;
 let panVerified = false;
 let finalOtpSent = false;
@@ -146,7 +126,6 @@ let validating = false;
 let validatingPan = false;
 let submitting = false;
 let certIssued = false;
-let lastActivityRaw = "";
 let running = false;
 const queue = [];
 

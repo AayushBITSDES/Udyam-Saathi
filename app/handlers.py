@@ -22,6 +22,7 @@ PAN_FAILURES = {
     "pan_format": "The PAN format is invalid.",
     "dob_format": "The date of birth format is invalid.",
     "no_consent": "The owner needs to give PAN consent on the portal.",
+    "no_otp": "The Aadhaar OTP is not verified yet. The owner types it on the portal first.",
     "other": "Validation failed.",
 }
 

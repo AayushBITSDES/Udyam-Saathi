@@ -81,7 +81,7 @@
     onFrameLoad();
   }
 
-  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "other"];
+  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp", "other"];
   // The certificate and next-steps cards show once per session, until the portal is reset.
   let certShown = false;
 

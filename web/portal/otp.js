@@ -43,12 +43,12 @@ async function generateOtp(demoFill) {
   const err = $("aadhaar-error");
   if (aadhaarDigits().length !== 12) {
     err.hidden = false;
-    err.textContent = "Enter a 12-digit Aadhaar number. / 12 अंकों का आधार दर्ज करें।";
+    err.textContent = "Please enter a valid 12 digit Aadhaar Number.";
     return;
   }
   if (!$("consent").checked) {
     err.hidden = false;
-    err.textContent = "Tick Aadhaar consent to continue. / आगे बढ़ने के लिए सहमति दें।";
+    err.textContent = "Please tick the Aadhaar consent to continue.";
     return;
   }
   err.hidden = true;
@@ -80,7 +80,7 @@ async function validateOtp() {
   const val = $("otp").value.trim();
   if (val !== "123456") {
     err.hidden = false;
-    err.textContent = "Incorrect OTP / गलत OTP";
+    err.textContent = "Invalid OTP. Please enter the correct OTP.";
     return;
   }
   err.hidden = true;
@@ -92,12 +92,12 @@ async function validateOtp() {
   otpVerified = true;
   $("sec-aadhaar").classList.add("verified");
   $("aadhaar-ok").hidden = false;
+  $("otp-box").hidden = true;
   enableAadhaar(false);
-  $("locknote").hidden = true;
-  setLocked(false);
+  showStage(Math.max(stage, 1));
   updateSubmit();
-  markSteps();
   post({ type: "otp_verified" });
+  $("sec-pan").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
 }
 
 function isValidPan(raw) {
@@ -117,6 +117,7 @@ function isValidDateDMY(raw) {
 }
 
 function panValidationError() {
+  if (!otpVerified) return { ui: "Please verify Aadhaar with the OTP first.", code: "no_otp" };
   const missing = [];
   if (!isFilled("organisation_type")) missing.push("Type of Organisation");
   if (!isFilled("pan")) missing.push("PAN");
@@ -124,25 +125,25 @@ function panValidationError() {
   if (!isFilled("pan_dob")) missing.push("DOB/DOI as per PAN");
   if (missing.length) {
     return {
-      ui: "Fill " + missing.join(", ") + " before PAN validation. / पैन सत्यापन से पहले सभी आवश्यक पैन विवरण भरें।",
+      ui: "Please fill " + missing.join(", ") + ".",
       code: "missing_fields"
     };
   }
   if (!isValidPan($("f-pan").dataset.raw || "")) {
     return {
-      ui: "Enter a valid 10-character PAN (ABCDE1234F). / सही 10-अक्षर का पैन दर्ज करें (ABCDE1234F)।",
+      ui: "Please enter a valid PAN Number.",
       code: "pan_format"
     };
   }
   if (!isValidDateDMY($("f-pan_dob").dataset.raw || "")) {
     return {
-      ui: "Enter a valid DOB/DOI in DD/MM/YYYY format. / सही जन्म या निगमन तिथि (DD/MM/YYYY) दर्ज करें।",
+      ui: "Please enter DOB/DOI as per PAN in DD/MM/YYYY format.",
       code: "dob_format"
     };
   }
   if (!$("pan-consent").checked) {
     return {
-      ui: "Tick PAN consent to continue. / आगे बढ़ने के लिए पैन सहमति दें।",
+      ui: "Please tick the PAN consent to continue.",
       code: "no_consent"
     };
   }
@@ -181,12 +182,14 @@ async function validatePan(fromAction) {
   panVerified = true;
   $("sec-pan").classList.add("verified");
   $("pan-ok").hidden = false;
-  $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+  lockPan(true);
+  showStage(2);
   updateSubmit();
-  markSteps();
   post({ type: "pan_validated", ok: true });
+  $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
 }
 
+// Only after the owner pressed Submit and OK on both confirms (trusted clicks, see confirm.js).
 async function openFinalOtp() {
   if (!readyToSubmit()) return;
   const token = epoch;
@@ -207,7 +210,7 @@ async function submitFinalOtp() {
   const val = $("final-otp").value.trim();
   if (val !== "123456") {
     err.hidden = false;
-    err.textContent = "Incorrect OTP / गलत OTP";
+    err.textContent = "Invalid OTP. Please enter the correct OTP.";
     return;
   }
   err.hidden = true;

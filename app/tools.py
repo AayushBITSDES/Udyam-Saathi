@@ -42,7 +42,9 @@ STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
 # Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
-NO_CARD = frozenset({"itr_filed", "divyang", "gender", "social_category"})
+# What the portal copies into the first plant/unit when the owner says the work happens at the office.
+PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
+NO_CARD = frozenset({"itr_filed", "gstin", "divyang", "gender", "social_category"})
 
 TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
@@ -57,8 +59,9 @@ TOOLS = [
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
-    function("portal_action", "Run a portal action (generate_otp, validate_pan, or switch tabs). The owner enters the OTP.",
-             action={**STRING, "enum": ["generate_otp", "validate_pan", "show_portal", "show_chat"]}),
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant, or switch tabs). "
+             "The owner enters the OTP. add_plant adds the official address as the first plant/unit, on screen.",
+             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant", "show_portal", "show_chat"]}),
     function("ask_input", "Show a box or tap options under your reply for the owner to answer with. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
              "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
@@ -241,6 +244,12 @@ class ToolRunner:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
             await self.send(event)
             return "PAN validation requested on the portal. Wait for the portal's confirmation event before announcing success."
+        if action == "add_plant":
+            missing = [name for name in PLANT_NEEDS if name not in self.session.filled]
+            if missing:
+                raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
+            await self.send(event)
+            return "The official address was added as the first plant/unit on the portal."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")
             await self.send({"type": "show_tab", "tab": tab})
@@ -254,7 +263,7 @@ async def pin_lookup(locality: str, city: str, district: str, state: str) -> str
 
 SECTIONS = {
     "business": ("business_name", "organisation_type", "activity", "nic_code", "incorporation_date", "start_date",
-                 "itr_filed"),
+                 "itr_filed", "gstin"),
     "address": ("address_flat", "address_premises", "address_village", "address_block", "address_road",
                 "address_city", "district", "state", "pin"),
     "money": ("investment", "turnover", *WORKERS, "bank_name", "ifsc", "bank_account"),

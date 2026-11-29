@@ -85,7 +85,7 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
     assert {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"} in events
     assert [e for e in events if e["type"] == "portal_action"] == [
-        {"type": "portal_action", "action": action, "demo": True} for action in ("generate_otp", "validate_pan")
+        {"type": "portal_action", "action": action, "demo": True} for action in ("generate_otp", "validate_pan", "add_plant")
     ]
 
 

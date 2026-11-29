@@ -4,7 +4,7 @@ This spec is the contract that every builder works to. Keep it short, and change
 
 ## What it is
 
-Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
+Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **practice** Udyam portal (a copy of the real form's layout, clearly marked as practice). The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
 
 Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 - `docker compose up` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
@@ -13,7 +13,7 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 ## Hard rules (code enforces these, nothing more)
 
 1. **Secure entry keeps private values out of model requests.** The owner enters Aadhaar, PAN and bank account in the secure box and enters OTPs directly in the portal. The model receives placeholders such as `[AADHAAR ✓]` for secure-box values. `session.mask_vault()` masks known vault values in text sent to the model. Typed chat and speech transcripts otherwise reach the model as entered or transcribed, and the browser warns the owner against typing IDs or OTPs in chat. The server masks ID-shaped values from photos and withholds ambiguous OCR addresses.
-2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and a server-side fingerprint of the values shown. A `readback_yes` tap confirms the active card if its id and draft fingerprint match. A typed or spoken `plain_yes` also requires the active card to be the server's last message and the same card the browser had rendered when the owner replied. A correction, other chat reply, or changed draft cancels the card while drafts stay pending. An intervening error makes a free-form yes ineligible, but the active card can still be tapped. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation. The owner's own answer in a checked input box or a tap on an option (`input_value`) is their confirmation: it is saved as confirmed and filled at once. Yes/no and short choices (`itr_filed`, `divyang`, `gender`, `social_category`) are hard to mishear, so `save_field` saves them as confirmed and fills them with no card.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and a server-side fingerprint of the values shown. A `readback_yes` tap confirms the active card if its id and draft fingerprint match. A typed or spoken `plain_yes` also requires the active card to be the server's last message and the same card the browser had rendered when the owner replied. A correction, other chat reply, or changed draft cancels the card while drafts stay pending. An intervening error makes a free-form yes ineligible, but the active card can still be tapped. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation. The owner's own answer in a checked input box or a tap on an option (`input_value`) is their confirmation: it is saved as confirmed and filled at once. Yes/no and short choices (`itr_filed`, `gstin`, `divyang`, `gender`, `social_category`) are hard to mishear, so `save_field` saves them as confirmed and fills them with no card.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
 4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 
@@ -53,8 +53,10 @@ web/
                                            chat-bubbles, documents, portal-bridge, ai-view, input-sheet and
                                            choices (each its own <script>); strings in i18n-north.js,
                                            i18n-south.js and i18n-inputs.js
-  portal/index.html  portal.css            mock Udyam portal, loaded in an iframe; scripts data.js,
-                                           fields.js, fill.js, otp.js, demo.js
+  portal/index.html  portal.css            practice Udyam portal, loaded in an iframe; markup in
+                                           index.html, form-details.js, form-other.js; logic in data.js,
+                                           fields.js, derived.js, places.js, nic.js, plant.js, fill.js,
+                                           otp.js, confirm.js, cert.js, demo.js
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
@@ -92,14 +94,15 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`. The
 | 2 PAN | pan | 4.1 PAN | **vault** |
 | 2 PAN | pan_name | 4.1.1 Name of PAN Holder | text |
 | 2 PAN | pan_dob | 4.1.2 DOB or DOI as per PAN | date DD/MM/YYYY |
-| 2 PAN | itr_filed | 4.2 Filed ITR for previous year? | choice: Yes, No |
+| 2 PAN | itr_filed | 4.2 Have you filed the ITR for Previous Year(PY) (2024-25) | choice (radios): Yes, No |
+| 2 PAN | gstin | 4.3 Do you have GSTIN ? | choice (radios): Yes, No, Exempted |
 | 2 PAN | investment | 5(A) Written down value of plant & machinery (₹) | int |
 | 2 PAN | turnover | 6(A) Total turnover (₹) | int |
 | 3 Basic | mobile | 9. Mobile Number | text (10 digits) |
 | 3 Basic | email | 10. Email | text (email) |
-| 3 Basic | social_category | 11. Social Category | choice: General, SC, ST, OBC |
-| 3 Basic | gender | 12. Gender | choice: Male, Female, Others |
-| 3 Basic | divyang | 13. Specially Abled (Divyang) | choice: Yes, No |
+| 3 Basic | social_category | 11. Social Category | choice (radios): General, SC, ST, OBC |
+| 3 Basic | gender | 12. Gender | choice (radios): Male, Female, Others |
+| 3 Basic | divyang | 13. Specially Abled(DIVYANG) | choice (radios): Yes, No |
 | 3 Basic | business_name | 8. Name of Enterprise | text |
 | 4 Address | address_flat | 14. Flat/Door/Block No. | text |
 | 4 Address | address_premises | 14. Name of Premises/Building | text, opt |
@@ -109,21 +112,27 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`. The
 | 4 Address | address_city | 14. City | text |
 | 4 Address | pin | 14. Pin | text (6 digits) |
 | 4 Address | state | 14. State | choice (state list in tools.py) |
-| 4 Address | district | 14. District | text |
+| 4 Address | district | 14. District | text (a dropdown of the state's districts from the PIN data; another spelling is added as its own option) |
 | 6 Other | incorporation_date | 17a. Date of Incorporation/Registration | date DD/MM/YYYY |
 | 6 Other | start_date | 17. Date of commencement | date DD/MM/YYYY |
 | 6 Other | bank_name | 18. Bank Name | text |
 | 6 Other | ifsc | 18. IFS Code | text (ABCD0XXXXXX) |
 | 6 Other | bank_account | 18. Bank Account Number | **vault** |
-| 6 Other | activity | 19. Major Activity of Unit | choice: Manufacturing, Services (trading counts as Services) |
-| 6 Other | nic_code | 20. NIC 5-digit code + description | text (from find_nic) |
+| 6 Other | activity | 19. Major Activity of Unit | choice (radios): Manufacturing, Services (trading counts as Services) |
+| 6 Other | nic_code | 20. NIC code (the first activity added) | text (from find_nic); the portal types the code into Search NIC Code, picks the 2/4/5-digit dropdowns and presses Add Activity |
 | 6 Other | workers_male | 21. Persons employed: Male | int |
 | 6 Other | workers_female | 21. Persons employed: Female | int |
 | 6 Other | workers_other | 21. Persons employed: Others | int, opt (0 if empty) |
 
-Portal-only (no field id, never filled by the assistant; the owner can change them on the portal): 4.1 PAN consent (ticks itself once PAN is in, like the Aadhaar consent), 5(B) pollution-control exclusion = 0 and 5 Net investment = A − B, 6(B) export turnover = 0 and 6 Net turnover = A − B, 7. Name as per PAN (copied from pan_name), 14. District Industries Centre (= "DIC <district>"), 15. Plant/Unit (unit name = business_name, address = the official address), 16. Previous EM-II/UAM = N/A, 17b. Business commenced = Yes once start_date is set, 20. NIC 2/4/5-digit selects derived from nic_code and the Manufacturing/Services/Trading radio from activity, 21. Total = sum, 22–27. Interested in GeM / TReDS / NCS / NSIC B2B / Skill India = No.
+**Layout and flow.** One white card with two-column rows and small dark buttons, labels and placeholders as on the sample, English only. A red ribbon on every screen says "PRACTICE FORM · Not the government website · Nothing is sent or saved"; there is no logo or government header. The page shows only Aadhaar Verification until the OTP is verified, then PAN Verification, then the rest once PAN is validated (as the real site does). Values filled into a step that is not shown yet are kept and appear when it opens. After validation the PAN inputs lock; a new PAN value unlocks them and needs `validate_pan` again.
 
-The owner ticks two boxes before Submit: the child-labour declaration and the final declaration. **Submit & Get Final OTP** opens a final OTP box (mock OTP `123456`, sends `otp_sent` again so the code stays hidden); after the owner enters it and presses **Final Submit**, the portal shows the sample certificate and sends `submitted`.
+**Lists.** `GET /api/portal/data` returns `{"districts": {state: [district]}, "nic": {"divisions", "classes", "codes"}}` from the bundled PIN data and NIC-2008 (`app/data/nic/nic2008_heads.tsv` holds the 2- and 4-digit titles; `scripts/build_nic_heads.py` rebuilds it). Excluded NIC codes are left out. The portal loads it once; if it fails, filled values still show as their own options.
+
+Portal-only (no field id, never filled by the assistant; the owner can change them on the portal): 4.1 PAN consent (ticks itself once a valid PAN is in), 5(B) exclusion (empty counts as 0) and Net investment = A − B, 6(B) export turnover = 0 (read-only, as on the real form) and Net turnover = A − B, 7. Name as per PAN (copied from pan_name), 14. District Industries Centre (one option, "DIC <DISTRICT>", picked when the district is set), 16. Previous EM-II/UAM = N/A, 17b. Business commenced = Yes, 20. more activities (search, Manufacturing/Services/Trading radios, dropdowns, Add Activity, Delete), 21. Total = sum, 22–27. NSIC B2B = Yes and GeM, TReDS, NCS, Skill India unanswered (all optional).
+
+**15. Plant/Unit** is required before Submit and is never copied silently. `portal_action` `add_plant` types the business name into Plant/Unit Name, presses Add Unit, chooses it, types the official address into the plant rows, picks state and district and presses Add Plant, all on screen. The owner can add or delete units themselves.
+
+**Defaults as on the real form:** the Aadhaar consent, the child-labour declaration and the final declaration come ticked. Under Submit the portal lists what is still missing. **Submit & Get Final OTP** asks "Are you sure that you have entered correct data?…" and a second confirm; only the owner's own (trusted) clicks on OK continue. Then a final OTP box opens (practice OTP `123456`, sends `otp_sent` again so the code stays hidden); after the owner enters it and presses **Final Submit**, the portal shows the sample certificate (marked SAMPLE: URN, enterprise, organisation type, major activity, social category, gender, divyang, dates, official address, mobile, email, DIC, MSME-DFO, date of registration, enterprise type by year, units and NIC codes) and sends `submitted`.
 
 OTP is not a field. The owner types both OTPs straight into the portal (the mock OTP is `123456`).
 
@@ -132,13 +141,13 @@ OTP is not a field. The owner types both OTPs straight into the portal (the mock
 | tool | args | effect |
 |---|---|---|
 | `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
-| `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused. `itr_filed`, `divyang`, `gender`, `social_category` are stored as confirmed and filled (no card) |
+| `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused. `itr_filed`, `gstin`, `divyang`, `gender`, `social_category` are stored as confirmed and filled (no card) |
 | `read_back` | names[] | sends ONE "Please check" / "कृपया जाँचें" card for the pending fields with a Correct button and server-side fingerprint, titled by its sections (owner, business, address, money). Refused in the same turn as `ask_input` |
 | `ask_input` | name: mobile\|email\|pin\|ifsc\|a choice field, prompt, options[] | after the reply, sends `input_box`: a checked box, IFSC as photo or typed, or tap options (options [] = all of the field's choices; PIN options are `find_pin` labels). Refuses options outside the field's choices, any secure value, and a second widget in the turn |
 | `find_pin` | locality, city, district, state | top 3 PINs from data/pincodes.json.gz as "421103 · Shahad (Kalyan, Thane, Maharashtra)" |
 | `confirm_fields` | names[] | verifies that the fields from the read-back card have been confirmed; refuses any field still pending |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
-| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks them plus PAN consent and sends `pan_validated` |
+| `portal_action` | action: generate_otp\|validate_pan\|add_plant\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks the Aadhaar OTP, them and PAN consent and sends `pan_validated`. `add_plant` needs business_name, address_flat, address_village, address_city, pin, state and district on the portal |
 | `find_nic` | query | top 5 matches from data/nic.json |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
@@ -194,18 +203,18 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
 - `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
 - `{"type":"portal_fill","name":str,"value":str}`
-- `{"type":"portal_action","action":"generate_otp"|"validate_pan","demo"?:true}`. `demo` is present during the scripted demo.
+- `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
-- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"|"validate_pan","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP.
-- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
+- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"|"validate_pan"|"add_plant","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP.
+- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"no_otp"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
 
 The parent forwards the event types to the server as `portal_event`, with the result fields for `pan_validated`. The certificate fields stay in the browser and feed the chat's certificate and next-steps cards.
 
 ## Demo mode
 
-The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering). The demo uses fake IDs and the mock OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit.
+The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering), GSTIN No (a tap), and her official address added as Unit 1 with `add_plant`. The demo uses fake IDs and the practice OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit, OK twice and the final OTP.

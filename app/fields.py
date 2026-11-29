@@ -14,11 +14,13 @@ ORGANISATIONS = (
 )
 ACTIVITIES = ("Manufacturing", "Services")
 YES_NO = ("Yes", "No")
+GSTIN = ("Yes", "No", "Exempted")
 SOCIAL_CATEGORIES = ("General", "SC", "ST", "OBC")
 GENDERS = ("Male", "Female", "Others")
 CHOICES = {
     "organisation_type": ORGANISATIONS,
     "itr_filed": YES_NO,
+    "gstin": GSTIN,
     "social_category": SOCIAL_CATEGORIES,
     "gender": GENDERS,
     "divyang": YES_NO,

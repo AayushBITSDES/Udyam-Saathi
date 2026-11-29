@@ -29,6 +29,7 @@
         { id: "pan_name", label: "PAN name" },
         { id: "pan_dob", label: "PAN DOB" },
         { id: "itr_filed", label: "ITR filed" },
+        { id: "gstin", label: "GSTIN" },
         { id: "investment", label: "Investment (₹)" },
         { id: "turnover", label: "Turnover (₹)" }
       ]
