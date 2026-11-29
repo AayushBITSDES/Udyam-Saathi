@@ -17,7 +17,8 @@ Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are type
 ## What it does
 
 - **Opens in 10 languages:** English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Talk on a phone-sized screen with the mic or the keyboard. The scripted Demo is in Hindi.
-- **Follows how you talk.** Pick English and speak Hinglish, and the replies come back in Hinglish in a Hinglish voice. Ask "Hindi mein bolo" or "English please" and it switches and stays switched. Replies show as text at once and the voice follows.
+- **Follows how you talk.** Pick English and speak Hinglish, and the replies come back in Hinglish in a Hinglish voice. Ask "Hindi mein bolo" or "English please" and it switches and stays switched.
+- **Talks back as it thinks.** Replies stream word by word and the voice starts after the first sentence. Tap the mic or type while it's talking and it stops at once.
 - **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
 - **Confirms with one card, one tap.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
 - **Fills a mock Udyam portal while the owner watches.** Only confirmed values appear in the form.
@@ -94,7 +95,7 @@ The portal is an iframe in the same page, so the owner sees fields appear as the
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
-  handlers.py    one client message → one turn; documents.py OCR notes; speech_out.py text then audio
+  handlers.py    one client message → one turn; documents.py OCR notes; stream.py streamed text and audio
   language.py    follows the owner's language; voices.py picks the Sarvam voice
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
   fields.py      field definitions, choices, and format validators

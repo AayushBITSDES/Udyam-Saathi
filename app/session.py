@@ -80,6 +80,8 @@ class Session:
     lang_lock: str | None = None
     lang_style: str = "native"
     stt_language: str = ""
+    # The reply being streamed or spoken now, so a new owner message can cut it off.
+    reply: object | None = field(default=None, repr=False)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -108,6 +110,34 @@ class Session:
             for start, end in reversed(spans):
                 text = text[:start] + hidden(kind) + text[end:]
         return text
+
+    def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
+        spans = []
+        for kind, value in self.vault.items():
+            for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()):
+                spans.append((start, end, kind))
+        kept, last_end = [], -1
+        for start, end, kind in sorted(spans):
+            if start >= last_end:
+                kept.append((start, end, kind))
+                last_end = end
+        return kept
+
+    def mask_prefix(self, text: str, hold: int | None = None) -> str:
+        """Masked text that is safe to show now. With secure values stored, the last `hold` characters
+        wait (a value may still be arriving), and the cut never falls inside a value."""
+        spans = self.vault_spans(text) if self.vault else []
+        end = len(text) if hold is None or not self.vault else max(0, len(text) - hold)
+        for start, stop, _ in spans:
+            if start < end < stop:
+                end = start
+        out, pos = [], 0
+        for start, stop, kind in spans:
+            if stop <= end:
+                out.extend([text[pos:start], hidden(kind)])
+                pos = stop
+        out.append(text[pos:end])
+        return "".join(out)
 
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())

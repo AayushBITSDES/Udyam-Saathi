@@ -9,7 +9,7 @@ from .readback import cancel_card, confirm_card
 from .redact import LABELS
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import Send, Session, assistant_event
-from .speech_out import ReplyVoice
+from .stream import Voice
 
 PORTAL_EVENTS = {
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
@@ -162,14 +162,14 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         else:
             raise BadMessage("Unrecognized message type.")
 
-        voice = ReplyVoice(send, sarvam, speak=agent.client is not None)
+        voice = Voice(send, session, sarvam, live=agent.client is not None)
         reply, lang = await agent.turn(
             session, send, text, owner_text=owner_text, language_code=language_code,
-            card_id=message.get("card") if owner_text else None, emit_reply=voice.text,
+            card_id=message.get("card") if owner_text else None, voice=voice,
         )
-        if not voice.sent:
-            await voice.text(reply, lang)
+        if not voice.used:
+            await voice.say(reply, lang)
             session.note_sent("assistant")
-        await voice.audio()
+        await voice.drain()
     finally:
         await send({"type": "thinking", "on": False})

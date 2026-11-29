@@ -24,6 +24,8 @@
     const row = document.createElement("div");
     row.className = "msg-row assistant";
     row.udyamAudio = audioB64 || null;
+    row.udyamChunks = [];
+    row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
     const bubble = document.createElement("div");
@@ -42,7 +44,7 @@
     replayBtn.setAttribute("aria-label", U.i18n.t("listenAgain", lang));
     replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
     replayBtn.addEventListener("click", () => {
-      window.Udyam.speech.playNow(text, lang, row.udyamAudio);
+      replay(row, lang);
     });
 
     const time = document.createElement("span");
@@ -54,16 +56,57 @@
     bubble.appendChild(body);
     bubble.appendChild(meta);
     row.appendChild(bubble);
+    row.udyamBody = body;
     el.transcript.appendChild(row);
+    scrollTranscript();
+    return row;
+  }
+
+  let replays = 0;
+  function replay(row, lang) {
+    const speech = window.Udyam.speech;
+    if (row.udyamChunks.length && U.audioQueue.supported()) {
+      speech.stop();
+      replays += 1;
+      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(`replay-${replays}`, seq, b64));
+      return;
+    }
+    speech.playNow(row.udyamText, lang, row.udyamAudio);
+  }
+
+  function rowFor(replyId) {
+    if (!replyId) return null;
+    return Array.from(el.transcript.querySelectorAll(".msg-row.assistant"))
+      .find((node) => node.dataset.replyId === replyId) || null;
+  }
+
+  // A streamed reply: the bubble opens empty and grows with each assistant_delta.
+  function startStream(replyId, lang) {
+    const row = rowFor(replyId) || appendAssistantBubble("", lang, null, replyId);
+    row.classList.add("is-streaming");
+    return row;
+  }
+
+  function appendDelta(replyId, text) {
+    const row = rowFor(replyId) || startStream(replyId, U.state.lang);
+    row.udyamText += text;
+    row.udyamBody.textContent = row.udyamText;
     scrollTranscript();
   }
 
-  // Audio that arrived after its text: the replay button uses it from now on.
-  function setBubbleAudio(replyId, audioB64) {
-    if (!replyId || !audioB64) return;
-    const row = Array.from(el.transcript.querySelectorAll(".msg-row.assistant"))
-      .find((node) => node.dataset.replyId === replyId);
-    if (row) row.udyamAudio = audioB64;
+  // The final text replaces what streamed (they match unless a secure value was masked late).
+  function finishStream(replyId, text) {
+    const row = rowFor(replyId);
+    if (!row) return false;
+    row.udyamText = text;
+    row.udyamBody.textContent = text;
+    row.classList.remove("is-streaming");
+    return true;
+  }
+
+  function addBubbleAudio(replyId, b64) {
+    const row = rowFor(replyId);
+    if (row && b64) row.udyamChunks.push(b64);
   }
 
   function appendReadback(lang, items) {
@@ -200,6 +243,8 @@
     if (!text) return;
     const id = U.ws.nextId();
     const cardId = card === undefined ? U.readback.activeId() : card;
+    window.Udyam.speech.stop();  // The owner is talking: the reply stops at once.
+    U.audioQueue.unlock();
     if (!U.ws.send({ type: "user_text", text, id, card: cardId })) return;
     window.Udyam.chat.placeholder(id);
   }
@@ -213,7 +258,10 @@
 
   U.messages = {
     appendAssistantBubble,
-    setBubbleAudio,
+    startStream,
+    appendDelta,
+    finishStream,
+    addBubbleAudio,
     appendReadback,
     showSubmitted,
     appendSystemNote,

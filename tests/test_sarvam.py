@@ -27,11 +27,11 @@ def test_speech_and_ocr_responses_are_parsed():
             case "/speech-to-text":
                 assert b"saaras:v4" in request.content and b"codemix" in request.content
                 return httpx.Response(200, json={"transcript": "haan", "language_code": "hi-IN"})
-            case "/text-to-speech":
+            case "/text-to-speech/stream":
                 payload = json.loads(request.content)
                 assert len(payload["text"]) == 1500
                 assert payload["language_code"] == "hi-IN" and payload["output_audio_codec"] == "mp3"
-                return httpx.Response(200, json={"audios": [base64.b64encode(part).decode() for part in (b"a", b"b")]})
+                return httpx.Response(200, content=b"ab")
             case "/doc-ai/v1/job/parse":
                 assert b"image/png" in request.content
                 return httpx.Response(200, json={"job_id": "mock"})
