@@ -119,8 +119,10 @@ GLUE = re.compile(rf"{NUMBER_GAPS}|[/.\-_:,]")
 
 
 def glued_before(text: str, start: int) -> bool:
-    """True if a digit sits before start with only separators between (scans at most 16 characters)."""
-    for i in range(start - 1, max(-1, start - 17), -1):
+    """True if a digit sits before start with only separators between.
+
+    Uncapped but linear overall: each separator run is walked only by the date right after it."""
+    for i in range(start - 1, -1, -1):
         if text[i].isdecimal():
             return True
         if not GLUE.fullmatch(text[i]):
