@@ -25,14 +25,23 @@ class Session:
     vault: dict[str, str] = field(default_factory=dict, repr=False)
     lang: str = "hi"
     awaiting_otp: bool = False
+    otp_verified: bool = False
+    # Secure values read from a photo stay pending until the owner checks the masked value and says yes.
+    vault_pending: set[str] = field(default_factory=set)
+    # Fields the assistant read back in its last reply; only these can be confirmed by the next yes.
+    read_back: dict[str, Fact] = field(default_factory=dict)
     demo: bool = False
     demo_ready: bool = False
 
-    def store_vault(self, kind: str, value: str) -> dict:
+    def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
         self.vault[kind] = value
+        if confirmed:
+            self.vault_pending.discard(kind)
+        else:
+            self.vault_pending.add(kind)
         return {
-            "type": "field", "name": kind, "status": "confirmed",
+            "type": "field", "name": kind, "status": "confirmed" if confirmed else "pending",
             "display": f"XXXX XXXX {value[-4:]}",
         }
 
@@ -42,9 +51,17 @@ class Session:
             text = re.sub(pattern, lambda _: hidden(kind), text, flags=re.I)
         return text
 
+    @property
+    def otp_expected(self) -> bool:
+        # The owner can start OTP from the portal itself, so expect it once Aadhaar is in and until verified.
+        return not self.otp_verified and (self.awaiting_otp or "aadhaar" in self.vault)
+
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())
-        vault = ", ".join(f"[{LABELS[kind]} ✓]" for kind in VAULT_KINDS if kind in self.vault)
+        vault = ", ".join(
+            f"[{LABELS[kind]} ✓{' from photo, pending' if kind in self.vault_pending else ''}]"
+            for kind in VAULT_KINDS if kind in self.vault
+        )
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
             f"Secure fields entered: {vault or 'none'}.\n"

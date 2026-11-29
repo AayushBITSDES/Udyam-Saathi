@@ -23,7 +23,16 @@ AMOUNTS = ("investment", "turnover")
 COUNTS = (*WORKERS, *AMOUNTS)
 # Adapted from Bizki's skills/formats.py. These checks preserve the owner's string.
 PHONE = re.compile(r"\+?[0-9 -]+")
-AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?")
+AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
+# Must match the mock portal's state dropdown (web/portal/portal.js STATES).
+STATES = (
+    "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
+    "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana",
+    "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep",
+    "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry",
+    "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
+    "West Bengal",
+)
 PIN = re.compile(r"[1-9][0-9]{5}")
 TEXT_FIELDS = ("name", "mobile", "business_name", "address", "district", "state", "pin",
                "start_date", "nic_code", "ifsc")
@@ -51,7 +60,10 @@ TOOLS = [
              "Use digits for counts and rupee amounts, and a code from find_nic for nic_code.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
-    function("confirm_fields", "Confirm pending fields only once the owner agrees with your read-back.",
+    function("read_back", "Mark the pending fields you are reading back in this reply. Only these can be "
+             "confirmed after the owner's next yes. For a secure value from a photo, ask the owner to check "
+             "the masked value on their screen.", names=NAMES),
+    function("confirm_fields", "Confirm the fields you read back in your last reply, once the owner says yes.",
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
@@ -77,7 +89,12 @@ def clean_field(name: str, value: str) -> str:
     if name in WORKERS and not (value.isascii() and value.isdigit()):
         raise Refused("Use a whole number, like 0 or 3.")
     if name in AMOUNTS and not AMOUNT.fullmatch(value):
-        raise Refused("Use an amount in digits, like 50000 or 50,000.")
+        raise Refused("Use whole rupees in digits, like 50000 or 50,000.")
+    if name == "state":
+        match = next((state for state in STATES if state.casefold() == value.casefold()), None)
+        if match is None:
+            raise Refused("Use the state's English name, like Maharashtra.")
+        value = match
     if name == "start_date":
         try:
             if not re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", value):
@@ -117,7 +134,7 @@ class ToolRunner:
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
-            "ask_secure": self.ask_secure, "save_field": self.save_field,
+            "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
             "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
         }
@@ -150,15 +167,44 @@ class ToolRunner:
         await self.send(field_event(name, fact))
         return f"{name} is pending. Read it back and wait for the owner to confirm."
 
+    async def read_back(self, names: list[str]) -> str:
+        values = []
+        for name in check_names(names):
+            if name in VAULT_KINDS:
+                if name not in self.session.vault_pending:
+                    raise Refused(f"{name} has no secure value waiting for a check.")
+                self.session.read_back[name] = Fact("", "pending")
+                values.append(f"{name}: [masked, shown on the owner's screen]")
+                continue
+            fact = self.session.facts.get(name)
+            if fact is None or fact.status != "pending":
+                raise Refused(f"{name} has no pending value.")
+            self.session.read_back[name] = fact
+            values.append(f"{name}: {fact.value}")
+        return "Read these back and ask for a yes: " + "; ".join(values)
+
     async def confirm_fields(self, names: list[str]) -> str:
         names = check_names(names)
         for name in names:
+            if name in VAULT_KINDS:
+                if name in self.session.vault_pending and name not in self.confirmable:
+                    raise Refused(f"Call read_back for {name} and wait for the owner's yes first.")
+                if name not in self.session.vault:
+                    raise Refused(f"{name} has no secure value.")
+                continue
             fact = self.session.facts.get(name)
             if fact is None:
                 raise Refused(f"{name} has no pending regular value.")
             if fact.status == "pending" and self.confirmable.get(name) is not fact:
-                raise Refused(f"Read back {name} and wait for the owner's reply first.")
+                raise Refused(f"Call read_back for {name}, read it back and wait for the owner's yes first.")
         for name in names:
+            if name in VAULT_KINDS:
+                if name in self.session.vault_pending:
+                    self.session.vault_pending.discard(name)
+                    value = self.session.vault[name]
+                    await self.send({"type": "field", "name": name, "status": "confirmed",
+                                     "display": f"XXXX XXXX {value[-4:]}"})
+                continue
             fact = self.session.facts[name]
             if fact.status == "pending":
                 fact = Fact(fact.value, "confirmed")
@@ -172,6 +218,8 @@ class ToolRunner:
             if name in VAULT_KINDS:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
+                if name in self.session.vault_pending:
+                    raise Refused(f"{name} came from a photo. Call read_back and get the owner's yes first.")
                 values[name] = self.session.vault[name]
             else:
                 fact = self.session.facts.get(name)

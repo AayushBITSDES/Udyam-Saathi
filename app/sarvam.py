@@ -6,6 +6,7 @@ import gzip
 import json
 import os
 import re
+import unicodedata
 from io import BytesIO
 from urllib.parse import quote
 from zipfile import BadZipFile, ZipFile
@@ -168,7 +169,8 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
     elif kind == "pan" and (match := PAN_NUMBER.search(text)):
         fields["pan"] = match[0].upper()
     elif kind == "passbook":
-        if match := BANK_NUMBER.search(fields.pop("bank_account", "")):
+        account = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in fields.pop("bank_account", ""))
+        if match := BANK_NUMBER.search(account):
             fields["bank_account"] = re.sub(r"[^0-9]", "", match[0])
         if match := IFSC_CODE.search(text):
             fields["ifsc"] = match[0].upper()

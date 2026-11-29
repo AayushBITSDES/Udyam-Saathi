@@ -107,8 +107,10 @@ def test_fill_is_atomic_and_requires_a_readback_and_yes():
     responses = FakeResponses(
         SimpleNamespace(output=[function_call("save_field", name="name", value="Sunita Devi")], output_text=""),
         SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["name"])], output_text=""),
         SimpleNamespace(output=[], output_text="Is Sunita Devi right?"),
         SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["name"])], output_text=""),
         SimpleNamespace(output=[], output_text="Please check the name again."),
         SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""),
         SimpleNamespace(output=[function_call("fill_portal", names=["name"])], output_text=""),
@@ -141,7 +143,7 @@ def test_fill_is_atomic_and_requires_a_readback_and_yes():
 
 def test_tool_list_and_actions_leave_submit_and_otp_to_owner():
     assert {tool["name"] for tool in TOOLS} == {
-        "ask_secure", "save_field", "confirm_fields", "fill_portal", "portal_action", "find_nic", "classify"
+        "ask_secure", "save_field", "read_back", "confirm_fields", "fill_portal", "portal_action", "find_nic", "classify"
     }
     assert "otp" not in FIELDS
     actions = next(tool for tool in TOOLS if tool["name"] == "portal_action")
@@ -237,8 +239,10 @@ def test_sarvam_speech_and_digitise_zip():
         session = Session()
         note = await document_note(session, send, "passbook", fields)
         assert "90000000000" not in note
-        assert "Sunita Devi" in note and "DEMO0000042" in note and "[BANK ACCOUNT ✓]" in note
-        assert events == [{"type": "field", "name": "bank_account", "status": "confirmed", "display": "XXXX XXXX 0000"}]
+        assert "Sunita Devi" in note and "DEMO0000042" in note and "[BANK ACCOUNT ✓" in note
+        assert events == [{"type": "field", "name": "bank_account", "status": "pending", "display": "XXXX XXXX 0000"}]
+        runner = ToolRunner(session, send, {})
+        assert (await runner.run("fill_portal", {"names": ["bank_account"]})).startswith("refused:")
 
     asyncio.run(run())
     assert paths[-3:] == ["/doc-ai/v1/job/parse", "/doc-ai/v1/job/mock/status", "/doc-ai/v1/job/mock/results"]
@@ -315,3 +319,114 @@ def test_redact_joins_long_space_gaps():
 def test_redact_joins_spaced_punctuation(text):
     masked, found = redact(text)
     assert found & {"bank_account", "vid"} and not any(ch.isdigit() for ch in masked)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["account nine eight seven six five four three two one zero", "khata nau aath saat chhe paanch char teen do ek",
+     "खाता नौ आठ सात छह पांच चार तीन दो एक"],
+)
+def test_redact_hides_spoken_digits(text):
+    assert "bank_account" in redact(text)[1]
+
+
+def test_redact_hides_spoken_otp_and_keeps_large_amounts():
+    assert "otp" in redact("otp is four eight two nine one three")[1]
+    assert redact("turnover 10,00,00,000") == ("turnover 10,00,00,000", set())
+
+
+def run_turns(replies, setup, *texts):
+    responses = FakeResponses(*replies)
+    agent = Agent(SimpleNamespace(responses=responses))
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    async def go():
+        await setup(session, send)
+        for text in texts:
+            await agent.turn(session, send, text, owner_text=True)
+
+    asyncio.run(go())
+    return session, events
+
+
+def test_unrelated_yes_does_not_confirm_a_value_that_was_not_read_back():
+    replies = [
+        SimpleNamespace(output=[function_call("save_field", name="business_name", value="Sunita Tiffin")],
+                        output_text=""),
+        SimpleNamespace(output=[], output_text="Do you work alone?"),
+        SimpleNamespace(output=[function_call("confirm_fields", names=["business_name"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Noted."),
+    ]
+
+    async def setup(session, send):
+        pass
+
+    session, events = run_turns(replies, setup, "Sunita Tiffin", "Yes, I work alone.")
+    assert session.facts["business_name"].status == "pending"
+
+
+@pytest.mark.parametrize("yes", ["हाँजी", "haanji", "That's correct", "Yes, no changes"])
+def test_common_yeses_confirm_after_read_back(yes):
+    replies = [
+        SimpleNamespace(output=[function_call("save_field", name="name", value="Sunita Devi")], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["name"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Is Sunita Devi right?"),
+        SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Done."),
+    ]
+
+    async def setup(session, send):
+        pass
+
+    session, _ = run_turns(replies, setup, "Sunita Devi", yes)
+    assert session.facts["name"].status == "confirmed"
+
+
+def test_yes_with_a_correction_does_not_confirm():
+    replies = [
+        SimpleNamespace(output=[function_call("save_field", name="address", value="12 MG Road")], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["address"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Is 12 MG Road right?"),
+        SimpleNamespace(output=[function_call("confirm_fields", names=["address"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Tell me the new one."),
+    ]
+
+    async def setup(session, send):
+        pass
+
+    session, _ = run_turns(replies, setup, "12 MG Road", "Yes, the address is different")
+    assert session.facts["address"].status == "pending"
+
+
+def test_photo_secret_needs_read_back_and_yes_before_fill():
+    replies = [
+        SimpleNamespace(output=[function_call("read_back", names=["pan"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Please check the PAN on your screen. Is it right?"),
+        SimpleNamespace(output=[function_call("confirm_fields", names=["pan"]),
+                                function_call("fill_portal", names=["pan"])], output_text=""),
+        SimpleNamespace(output=[], output_text="Filled."),
+    ]
+
+    async def setup(session, send):
+        session.store_vault("pan", "ABCDP1234F", confirmed=False)
+        session.history.append({"role": "assistant", "content": "Photo read."})
+
+    session, events = run_turns(replies, setup, "ok show me", "haan sahi hai")
+    assert "pan" not in session.vault_pending
+    assert {"type": "portal_fill", "name": "pan", "value": "ABCDP1234F"} in events
+
+
+def test_state_must_match_portal_list():
+    async def go():
+        async def send(event):
+            pass
+        runner = ToolRunner(Session(), send, {})
+        assert (await runner.run("save_field", {"name": "state", "value": "महाराष्ट्र"})).startswith("refused:")
+        assert (await runner.run("save_field", {"name": "investment", "value": "50,000.75"})).startswith("refused:")
+        assert not (await runner.run("save_field", {"name": "state", "value": "maharashtra"})).startswith("refused:")
+        return runner.session.facts["state"].value
+
+    assert asyncio.run(go()) == "Maharashtra"

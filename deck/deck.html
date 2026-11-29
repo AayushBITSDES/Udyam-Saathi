@@ -804,7 +804,7 @@
         <div class="step-card highlight">
           <div class="step-num">Step 5</div>
           <div class="step-title">Owner enters OTP &amp; Submits</div>
-          <div class="step-desc">The owner personally types the OTP and taps <strong>Submit</strong>. The assistant never submits, and nothing is stored.</div>
+          <div class="step-desc">The owner personally types the OTP and taps <strong>Submit</strong>. The assistant never submits, and the app stores nothing.</div>
         </div>
       </div>
 
@@ -852,7 +852,7 @@
 
         <div class="card-saffron">
           <span class="tag saffron">Rule 3 · Owner Control &amp; Zero Storage</span>
-          <h3 style="margin-top: 12px;">Only the owner presses Submit — nothing is stored</h3>
+          <h3 style="margin-top: 12px;">Only the owner presses Submit — the app stores nothing</h3>
           <ul class="clean" style="margin-top: 8px;">
             <li><strong>No submit tool exists</strong> in the backend. The owner types the OTP and clicks Submit themselves.</li>
             <li><strong>Zero database:</strong> everything lives in memory per WebSocket session and disappears on reset/close.</li>
@@ -967,7 +967,7 @@
           <h3>2. FastAPI Backend (<code>/ws</code>)</h3>
           <div class="arch-item"><strong><code>redact.py</code>:</strong> Masks Aadhaar/PAN/bank numbers in every user transcript before AI sees it.</div>
           <div class="arch-item"><strong><code>session.py</code> (In-Memory):</strong> Holds <code>history</code>, <code>facts</code> (pending vs. confirmed), and <code>vault</code> (no DB).</div>
-          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
+          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
           <div class="arch-item"><strong><code>demo.py</code>:</strong> Scripted Hindi run emitting identical WS events with zero keys.</div>
         </div>
 

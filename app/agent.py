@@ -17,13 +17,21 @@ DEFAULT_MODEL = "gpt-6.2-sol"
 
 # The model decides what the owner agreed to. Require an affirmative reply to the previous turn.
 AFFIRMATIVE = re.compile(
-    r"^(?:yes|yeah|yep|correct|right|confirmed|ok(?:ay)?|sure|"
+    r"^(?:(?:that|it|this)(?:'s|’s| is) |all |absolutely |of course )?"
+    r"(?:yes|yeah|yep|correct|right|confirmed|ok(?:ay)?|sure|fine|good|absolutely|of course|"
     r"haan|han|ha|ji|jee|sahi|theek|thik|bilkul|accha|acha|achha|done|perfect|go ahead|aage|"
-    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|ओके|अच्छा|आगे)(?=$|[\s,.!?।])",
+    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|ओके|अच्छा|आगे)(?:\s*(?:ji|jee|जी))?(?=$|[\s,.!?।])",
+    re.I,
+)
+# Phrases that contain a "no" but mean "nothing to change".
+NO_CHANGE = re.compile(
+    r"no (?:changes?|problem|issues?|corrections?)|nothing to change|"
+    r"koi (?:badlav|badlaav|galti|dikkat) nahi[n]?|कोई (?:बदलाव|गलती|दिक्कत) नहीं",
     re.I,
 )
 CORRECTION = re.compile(
-    r"(?<!\w)(?:no|wrong|incorrect|but|nahin?|galat|lekin|नहीं|नही|गलत|लेकिन|परंतु)(?!\w)",
+    r"(?<!\w)(?:no|not|wrong|incorrect|but|different|change|actually|wait|instead|"
+    r"nahin?|galat|lekin|alag|badal\w*|ruko|नहीं|नही|गलत|लेकिन|परंतु|अलग|बदल\w*|रुको)(?!\w)",
     re.I,
 )
 NO_KEY = {
@@ -71,15 +79,19 @@ class Agent:
     ) -> tuple[str, str]:
         if owner_text:
             session.lang = detect_lang(text, language_code)
-        safe_text, _ = redact(session.mask_vault(text), otp_expected=session.awaiting_otp and owner_text)
+        safe_text, _ = redact(session.mask_vault(text), otp_expected=session.otp_expected and owner_text)
         if owner_text:
             await send({"type": "transcript", "text": safe_text})
         if self.client is None:
             return NO_KEY[session.lang], session.lang
 
-        # A pending value must predate the owner's response to be eligible for confirmation.
-        owner_agreed = owner_text and AFFIRMATIVE.match(safe_text.strip()) and not CORRECTION.search(safe_text)
-        confirmable = dict(session.facts) if owner_agreed and session.history else {}
+        # Only the exact values read back in the previous reply can be confirmed by this yes.
+        owner_agreed = (
+            owner_text and AFFIRMATIVE.match(safe_text.strip())
+            and not CORRECTION.search(NO_CHANGE.sub(" ", safe_text))
+        )
+        confirmable = dict(session.read_back) if owner_agreed and session.history else {}
+        session.read_back = {}
         runner = ToolRunner(session, send, confirmable)
         state = session.turn_state()
         user = {"role": "user", "content": safe_text}

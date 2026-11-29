@@ -10,7 +10,7 @@ Udyam Saathi is a mobile-first web app that helps a first-time business owner pr
 - **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover — and reads it back before using it.
 - **Fills a mock Udyam portal while the owner watches.** Only values the owner has confirmed appear in the form.
 - **Handles ID details safely.** Aadhaar, PAN and bank account go into a per-session vault via a secure box or a document photo; the model only ever sees placeholders like `[AADHAAR ✓]`.
-- **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations.
+- **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
 
 ## Run it in one command
 
@@ -51,7 +51,7 @@ Four hard rules. These are not promises in a policy — code enforces them:
 1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into a session vault. Every word the owner says — typed or spoken — passes through redaction before the model sees it. The model only gets placeholders such as `[AADHAAR ✓]`.
 2. **Only confirmed values reach the portal.** A value is stored as *pending* first. It becomes *confirmed* only after the owner hears a read-back and says yes. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
-4. **Nothing is stored.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading.
+4. **Nothing is stored by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
 
 **"What the AI sees" toggle:** open it in the chat to see exactly what the model received on the last turn. Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
 
@@ -66,7 +66,7 @@ Four hard rules. These are not promises in a policy — code enforces them:
      ↕
   FastAPI agent loop (app/agent.py)
      ├──► OpenAI Responses API + tools
-     │     ask_secure · save_field · confirm_fields · fill_portal
+     │     ask_secure · save_field · read_back · confirm_fields · fill_portal
      │     portal_action · find_nic · classify
      └──► SarvamClient: STT (voice→text) · TTS (text→Hindi audio) · OCR (photo→fields)
      ↕

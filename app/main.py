@@ -149,6 +149,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 raise BadMessage("Unrecognized portal event.")
             if portal_event == "otp_verified":
                 session.awaiting_otp = False
+                session.otp_verified = True
             text = PORTAL_EVENTS[portal_event]
         else:
             raise BadMessage("Unrecognized message type.")
@@ -171,12 +172,15 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
     note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
     if value := fields.pop(vault_kind, None):
         try:
-            field = session.store_vault(vault_kind, value)
+            field = session.store_vault(vault_kind, value, confirmed=False)
         except ValueError:
             field = None
         if field:
             await send(field)
-            note.append(f"[{LABELS[vault_kind]} ✓]")
+            note.append(f"[{LABELS[vault_kind]} ✓ read from photo. The owner sees it masked on screen; "
+                        "call read_back for it and ask them to check it before confirming.]")
+    if vault_kind not in session.vault:
+        note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
     for name in ("name", "dob", "address", "ifsc"):
         if value := fields.get(name):
             note.append(f"{name}: {value}")
