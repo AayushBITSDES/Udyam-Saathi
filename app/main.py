@@ -16,7 +16,7 @@ from .agent import Agent, model_name
 from .demo import run_demo
 from .readback import cancel_card, confirm_card
 from .redact import LABELS
-from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
+from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang, shield_ids
 from .session import Send, Session, assistant_event
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -25,10 +25,8 @@ CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
 }
 PORTAL_EVENTS = {
-    "otp_sent": None,  # The owner pressed Generate/Resend OTP in the portal: no turn.
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
     "pan_validated": None,  # Formatted below from ok + optional reason.
-    "submitted": "[The owner pressed Submit on the mock portal.]",
 }
 DOC_VAULT_KIND = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
 
@@ -148,11 +146,16 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             raise BadMessage("Reset to replay Demo mode.")
         await run_demo(session, send)
         return
+    if event == "portal_event":
+        if message.get("event") == "otp_sent":
+            return
+        if message.get("event") == "submitted":
+            # The iframe sends the certificate details directly to the chat page.
+            await cancel_card(session, send)
+            return
     if session.demo:
         if event == "readback_yes":
             await confirm_card(session, send, card_id=required_text(message, "card"), fill=True)
-        elif event == "portal_event" and message.get("event") == "submitted" and session.demo_ready:
-            await send(assistant_event("डेमो पूरा हुआ। आपने पोर्टल पर फ़ॉर्म जमा कर दिया।", "hi"))
         elif event == "user_text":
             text = required_text(message, "text")
             await send({"type": "transcript", "text": text})
@@ -194,6 +197,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             fields = await sarvam.ocr(image, mime, kind)
             del image
             text = await document_note(session, send, kind, fields)
+            del fields
         elif event == "readback_yes":
             card_id = required_text(message, "card")
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True)
@@ -204,8 +208,6 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:
                 raise BadMessage("Unrecognized portal event.")
-            if portal_event == "otp_sent":
-                return
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
             else:
@@ -233,27 +235,42 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
 async def document_note(session: Session, send: Send, kind: str, fields: dict) -> str:
     vault_kind = DOC_VAULT_KIND[kind]
     note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
-    field = None
     await cancel_card(session, send)
-    if value := fields.pop(vault_kind, None):
+
+    details = {}
+    candidates: dict[str, set[str]] = {"aadhaar": set(), "pan": set()}
+    bank_accounts = (session.vault.get("bank_account"), fields.get("bank_account"))
+    for name in ("name", "dob", "address", "ifsc"):
+        if value := fields.get(name):
+            masked, found = shield_ids(value)
+            details[name] = session.mask_vault(masked)
+            for id_kind, secret in found:
+                if id_kind in candidates and secret not in bank_accounts:
+                    candidates[id_kind].add(secret)
+
+    pending = {vault_kind: fields.get(vault_kind)}
+    for id_kind, values in candidates.items():
+        if len(values) == 1 and not pending.get(id_kind) and (id_kind == vault_kind or id_kind not in session.vault):
+            pending[id_kind] = next(iter(values))
+
+    for id_kind, value in pending.items():
+        if not value:
+            continue
         try:
-            field = session.store_vault(vault_kind, value, confirmed=False)
+            field = session.store_vault(id_kind, value, confirmed=False)
         except ValueError:
-            field = None
-        if field:
-            await send(field)
-            note.append(f"[{LABELS[vault_kind]} ✓ read from photo. The owner sees it masked on screen; "
-                        "call read_back for it and ask them to check it before confirming.]")
-    if field is None:
+            pending[id_kind] = None
+            continue
+        await send(field)
+        note.append(f"[{LABELS[id_kind]} ✓ read from photo. The owner sees it masked on screen; "
+                    "call read_back for it and ask them to check it before confirming.]")
+
+    if not pending[vault_kind]:
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
             session.vault_pending.discard(vault_kind)
             session.vault.pop(vault_kind, None)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
-    for name in ("name", "dob", "address", "ifsc"):
-        if value := fields.get(name):
-            note.append(f"{name}: {session.mask_vault(value)}")
-    if len(note) == 1:
-        raise BadMessage("No details were found. Try a clearer photo or use the secure box.")
+    note.extend(f"{name}: {session.mask_vault(value)}" for name, value in details.items())
     return "\n".join(note)
 
 
@@ -301,13 +318,19 @@ async def run_messages(
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
     await socket.accept()
-    send = socket.send_json
+    session = Session()
+
+    async def send(event: dict) -> None:
+        if event["type"] == "error":
+            session.note_sent("error")
+        await socket.send_json(event)
+
     await send({"type": "hello", "config": config()})
 
     def worker():
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
         return queue, asyncio.create_task(
-            run_messages(queue, Session(), send, socket.app.state.assistant, socket.app.state.sarvam)
+            run_messages(queue, session, send, socket.app.state.assistant, socket.app.state.sarvam)
         )
 
     queue, task = worker()
@@ -326,6 +349,7 @@ async def ws(socket: WebSocket):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+                session = Session()
                 queue, task = worker()
             else:
                 try:

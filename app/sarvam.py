@@ -13,8 +13,6 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from .redact import PAN
-
 BASE = "https://api.sarvam.ai"
 SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
@@ -50,7 +48,9 @@ def sarvam_lang(lang: str | None) -> str:
 def sarvam_speaker(lang: str | None) -> str:
     """Return a valid bulbul:v3 speaker name for the language."""
     return SARVAM_SPEAKERS[normalize_lang(lang)]
-# Verhoeff tables for extracting an Aadhaar number from OCR text into the vault.
+
+
+# Verhoeff tables for recognising Aadhaar and VID in OCR text.
 _D = (
     (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
     (2, 3, 4, 0, 1, 7, 8, 9, 5, 6), (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
@@ -64,35 +64,82 @@ _P = (
     (9, 4, 5, 3, 1, 2, 6, 8, 7, 0), (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
     (2, 7, 9, 3, 8, 0, 6, 4, 1, 5), (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
 )
-_ID_RUN = re.compile(
-    r"\d++(?:(?:(?:[^\w\n]|_){1,3}"
+_ID_RUN = re.compile(r"\d++(?:[\s\-‐‑‒–—]++\d++)*")
+_MARKDOWN_ID_RUN = re.compile(
+    r"\d++(?:(?:(?:[^\S\r\n]|[-‐‑‒–—])++|(?:[^\w\n]|_){1,3}"
     r"|(?:[^\w\n]|_)*+\n(?:[^\w\n]|_)*+"
     r"|(?:[^\w\r\n]|_)*+\r(?:[^\w\r\n]|_)*+)\d++)*"
 )
 _DIGIT_GROUP = re.compile(r"\d+")
 
 
-def _is_aadhaar(digits: str) -> bool:
-    if len(digits) != 12 or not digits.isascii() or not digits.isdecimal() or digits[0] in "01":
-        return False
+def _verhoeff(digits: str) -> bool:
     checksum = 0
     for i, digit in enumerate(reversed(digits)):
         checksum = _D[checksum][_P[i % 8][int(digit)]]
     return checksum == 0
 
 
-def _aadhaar_matches(text: str):
-    for run in _ID_RUN.finditer(text):
+_ID_LABEL = {
+    "aadhaar": "[AADHAAR ✓ from photo]",
+    "vid": "[VID ✓ from photo]",
+    "pan": "[PAN ✓ from photo]",
+}
+
+
+PAN_NUMBER = re.compile(r"(?ai:(?<![A-Z0-9])([A-Z]{5}))[ -]*(\d{4})[ -]*(?ai:([A-Z])(?![A-Z0-9]))")
+
+
+def _pan_value(match: re.Match[str]) -> str:
+    letters, digits, suffix = match.groups()
+    number = "".join(str(unicodedata.decimal(char)) for char in digits)
+    return letters.upper() + number + suffix.upper()
+
+
+def _numeric_photo_ids(text: str, pattern: re.Pattern[str] = _ID_RUN):
+    for run in pattern.finditer(text):
         groups = list(_DIGIT_GROUP.finditer(text, run.start(), run.end()))
-        for first in range(len(groups)):
+        normalized = ["".join(str(unicodedata.decimal(char)) for char in group[0]) for group in groups]
+        matches = []
+        for first, start in enumerate(groups):
             digits = ""
-            for index in range(first, len(groups)):
-                group = groups[index]
-                digits += "".join(str(unicodedata.decimal(c)) for c in group[0] if c.isdecimal())
-                if len(digits) >= 12:
-                    if _is_aadhaar(digits) and text[groups[first].start():group.end()].count("\n") <= 1:
-                        yield groups[first].start(), group.end(), digits
+            for group, part in zip(groups[first:first + 16], normalized[first:first + 16]):
+                digits += part
+                length = len(digits)
+                if length in (12, 16) and _verhoeff(digits) and text.count("\n", start.start(), group.end()) <= 1:
+                    matches.append((start.start(), group.end(), "vid" if length == 16 else "aadhaar", digits))
+                if length >= 16:
                     break
+
+        # A valid VID may contain a valid 12-digit prefix or suffix. Keep the whole VID.
+        covered_until = 0
+        vids = iter(hit for hit in matches if hit[2] == "vid")
+        vid = next(vids, None)
+        for hit in matches:
+            start, end, kind, _ = hit
+            while vid is not None and vid[1] <= start:
+                vid = next(vids, None)
+            if start < covered_until or (kind == "aadhaar" and vid is not None and vid[0] < end):
+                continue
+            yield hit
+            covered_until = end
+
+
+def shield_ids(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Replace Aadhaar, VID and PAN in a value extracted from a photo."""
+    found = []
+
+    def replace_pan(match: re.Match[str]) -> str:
+        found.append(("pan", _pan_value(match)))
+        return _ID_LABEL["pan"]
+
+    text = PAN_NUMBER.sub(replace_pan, text)
+    for start, end, kind, value in reversed(list(_numeric_photo_ids(text))):
+        text = text[:start] + _ID_LABEL[kind] + text[end:]
+        found.append((kind, value))
+    return text, found
+
+
 AUDIO_FILES = {
     "audio/webm": "audio.webm", "audio/ogg": "audio.ogg", "audio/mp4": "audio.m4a",
     "audio/mpeg": "audio.mp3", "audio/wav": "audio.wav", "audio/x-wav": "audio.wav",
@@ -102,7 +149,6 @@ AUDIO_FILES = {
 IMAGE_FILES = {"image/jpeg": "page.jpg", "image/png": "page.png", "image/jpg": "page.jpg"}
 DOCUMENT_KINDS = ("aadhaar", "pan", "passbook")
 MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
-PAN_NUMBER = re.compile(rf"(?ai:{PAN})")
 BANK_NUMBER = re.compile(r"(?<![0-9])[0-9](?:[ -]*[0-9]){8,17}(?![ -]*[0-9])")
 IFSC_CODE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I | re.ASCII)
 LABELS = {
@@ -246,12 +292,11 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
             fields[field] = value.strip()
 
     if kind == "aadhaar":
-        if match := next(_aadhaar_matches(text), None):
-            fields["aadhaar"] = match[2]
-    elif kind == "pan" and (match := PAN_NUMBER.search(
-        "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
-    )):
-        fields["pan"] = match[0].upper()
+        ids = _numeric_photo_ids(text, _MARKDOWN_ID_RUN)
+        if aadhaar := next((value for _, _, kind, value in ids if kind == "aadhaar"), None):
+            fields["aadhaar"] = aadhaar
+    elif kind == "pan" and (match := PAN_NUMBER.search(text)):
+        fields["pan"] = _pan_value(match)
     elif kind == "passbook":
         account = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in fields.pop("bank_account", ""))
         if match := BANK_NUMBER.search(account):
