@@ -43,6 +43,8 @@ def test_review_leaks_are_masked(text, otp_expected, secret):
         ("teen lakh", False),
         ("2 male 3 female", True),
         ("shop number 12, Kalyan 421301", False),
+        ("15 March 2024 se shuru kiya.", False),
+        ("Since April 2023 a small shop", False),
     ],
 )
 def test_ordinary_answers_stay_visible(text, otp_expected):
