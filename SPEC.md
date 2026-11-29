@@ -1,0 +1,136 @@
+# Udyam Saathi: build spec (hackathon v1)
+
+This spec is the contract that every builder works to. Keep it short, and change it only on the lead's say-so.
+
+## What it is
+
+Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. Nothing is stored. Registration is free.
+
+Hackathon rules (Scaler × Wispr "India Runs on Voice"):
+- `docker compose up` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
+- Any feature that needs a key shows a friendly "key not set" message. **Demo mode** works with no keys at all.
+
+## Hard rules (code enforces these, nothing more)
+
+1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into `session.vault`. The model only sees placeholders such as `[AADHAAR ✓]`. All user text (typed or transcribed) passes through `redact()` before the model sees it.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `confirm_fields` marks values *confirmed* after the owner says yes to a read-back. `fill_portal` refuses anything that is still pending.
+3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
+4. **Nothing is stored.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR.
+
+Everything else (wording, question order, language, when to read back) is the model's call, guided by `app/prompts/system.md` and `app/skills/udyam.md`.
+
+Never use the words "agent" or "on your behalf" in user-facing copy. The app helps prepare *their* application.
+
+## Layout
+
+```
+docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
+app/
+  main.py        FastAPI: serves web/, GET /api/config, WS /ws
+  agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
+  tools.py       tool schemas + implementations (operate on Session)
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
+  redact.py      redact(text) -> (masked_text, found_kinds)
+  sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
+  demo.py        scripted Hindi run that emits the same WS events, no keys needed
+  prompts/system.md
+  skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
+  data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
+web/
+  index.html  app.js  styles.css           chat UI (single page)
+  portal/index.html  portal.js  portal.css   mock Udyam portal, loaded in an iframe
+tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
+deck/            pitch deck source + Udyam-Saathi-deck.pdf
+```
+
+## Env (`.env.example`, every variable optional)
+
+```
+OPENAI_API_KEY=        # brain; without it: "AI key not set" + Demo mode only
+OPENAI_MODEL=gpt-6.2-sol
+OPENAI_REASONING=low
+SARVAM_API_KEY=        # speech-to-text, text-to-speech, document OCR; without it the browser speech API is used and the photo button says "key not set"
+SARVAM_STT_MODEL=saaras:v3
+SARVAM_TTS_MODEL=bulbul:v3
+PORT=3000
+```
+
+`GET /api/config` returns `{"llm": bool, "sarvam": bool, "model": str}`.
+
+## Fields
+
+These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`.
+
+| id | label | kind |
+|---|---|---|
+| aadhaar | Aadhaar number | **vault** |
+| name | Name as per Aadhaar | text |
+| mobile | Mobile number | text |
+| organisation_type | Type of organisation | choice: Proprietary, Partnership, HUF, LLP, Private Limited, Public Limited, Cooperative, Self Help Group, Society, Trust, Others |
+| pan | PAN | **vault** |
+| business_name | Name of enterprise | text |
+| address | Office address (house, street, village/town) | text |
+| district | District | text |
+| state | State | text |
+| pin | PIN code | text (6 digits) |
+| start_date | Date of commencement | date DD/MM/YYYY |
+| activity | Major activity | choice: Manufacturing, Services, Trading |
+| nic_code | NIC code + description | text (from find_nic) |
+| workers_male | Employees (male) | int |
+| workers_female | Employees (female) | int |
+| investment | Investment in plant & machinery (₹) | int |
+| turnover | Turnover last year (₹) | int |
+| bank_account | Bank account number | **vault** |
+| ifsc | IFSC | text (ABCD0XXXXXX) |
+
+OTP is not a field. The owner types it straight into the portal's OTP box (the mock OTP is `123456`).
+
+## Model tools (`tools.py`)
+
+| tool | args | effect |
+|---|---|---|
+| `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
+| `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused |
+| `confirm_fields` | names[] | pending → confirmed (call only after the owner says yes to a read-back) |
+| `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
+| `portal_action` | action: generate_otp\|show_portal\|show_chat | sends `portal_action` / `show_tab` |
+| `find_nic` | query | top 5 matches from data/nic.json |
+| `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
+
+Tool errors come back as text (`"refused: ..."`) so the model can recover. The turn loop runs until the model answers with text (a safety cap of 12 tool rounds).
+
+## WebSocket `/ws` (JSON messages)
+
+**Client → server**
+- `{"type":"user_text","text":str}`
+- `{"type":"audio","b64":str,"mime":str}` → server runs STT → redacts → echoes `transcript` → runs the turn
+- `{"type":"secure_value","kind":str,"value":str}` → vault. The model is told `[Owner typed AADHAAR in the secure box ✓]` and a turn runs.
+- `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. ID numbers go to the vault; name, DOB, address and IFSC go to the model as text to read back.
+- `{"type":"portal_event","event":"otp_verified|submitted"}` → the model is told, and a turn runs
+- `{"type":"set_lang","lang":"hi|en"}`
+- `{"type":"demo"}` → start the scripted demo
+- `{"type":"reset"}` → wipe the session
+
+**Server → client**
+- `{"type":"hello","config":{...}}`
+- `{"type":"assistant","text":str,"lang":"hi|en","audio_b64":str|null}`: the browser plays the mp3 if present, otherwise uses `speechSynthesis`
+- `{"type":"transcript","text":str}`: the owner's words after redaction (shown as their bubble)
+- `{"type":"ai_view","text":str}`: exactly what the model saw this turn (for the "What the AI sees" toggle)
+- `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
+- `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
+- `{"type":"portal_fill","name":str,"value":str}`
+- `{"type":"portal_action","action":"generate_otp"}`
+- `{"type":"show_tab","tab":"chat|portal"}`
+- `{"type":"thinking","on":bool}`
+- `{"type":"error","message":str}`
+
+## Chat page ↔ portal iframe (`postMessage`, same origin)
+
+- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"}`, `{"type":"reset"}`
+- portal → parent: `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
+
+The parent forwards these to the server as `portal_event`.
+
+## Demo mode
+
+The demo plays a scripted Hindi tiffin-service run through the same events: owner bubbles, assistant bubbles, field ticks, secure box filled with fake masked values, the portal filling, the OTP typed `123456`, then a pause for the viewer to tap Submit. It needs no keys, and speaks through `speechSynthesis`. Test identity: Sunita Devi, home tiffin service, Kalyan, Maharashtra 421301, Proprietary, Services, NIC 56210 (event catering / outdoor food), 2 female workers, investment ₹50,000, turnover ₹3,00,000. All IDs are fake.
