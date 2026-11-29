@@ -24,6 +24,7 @@ CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "portal_event", "set_lang", "demo", "reset",
 }
 PORTAL_EVENTS = {
+    "otp_sent": None,  # The owner pressed Generate/Resend OTP in the portal: only update state, no reply.
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
     "submitted": "[The owner pressed Submit on the mock portal.]",
 }
@@ -152,6 +153,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:
                 raise BadMessage("Unrecognized portal event.")
+            if portal_event == "otp_sent":
+                session.awaiting_otp, session.otp_verified = True, False
+                return
             if portal_event == "otp_verified":
                 session.awaiting_otp = False
                 session.otp_verified = True

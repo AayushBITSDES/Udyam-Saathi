@@ -50,3 +50,16 @@ def test_failed_replacement_photo_drops_the_old_pending_secret():
 
     note, session = asyncio.run(go())
     assert "No PAN found" in note and "pan" not in session.vault
+
+
+def test_portal_otp_sent_marks_otp_due_without_a_turn():
+    from app.main import handle
+
+    async def go():
+        session, events = Session(otp_verified=True), []
+        await handle(session, lambda e: collect(events, e), Agent(None), None,
+                     {"type": "portal_event", "event": "otp_sent"})
+        return session, events
+
+    session, events = asyncio.run(go())
+    assert session.otp_expected and not any(e["type"] == "assistant" for e in events)

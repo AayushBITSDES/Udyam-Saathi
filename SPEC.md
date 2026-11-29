@@ -107,7 +107,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"audio","b64":str,"mime":str}` → server runs STT → redacts → echoes `transcript` → runs the turn
 - `{"type":"secure_value","kind":str,"value":str}` → vault. The model is told `[Owner typed AADHAAR in the secure box ✓]` and a turn runs.
 - `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. ID numbers go to the vault; name, DOB, address and IFSC go to the model as text to read back.
-- `{"type":"portal_event","event":"otp_verified|submitted"}` → the model is told, and a turn runs
+- `{"type":"portal_event","event":"otp_sent|otp_verified|submitted"}` → `otp_sent` only marks an OTP as due (no turn); for the others the model is told, and a turn runs
 - `{"type":"set_lang","lang":"hi|en"}`
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
@@ -128,7 +128,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
 - parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"}`, `{"type":"reset"}`
-- portal → parent: `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
+- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
 
 The parent forwards these to the server as `portal_event`.
 
