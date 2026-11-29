@@ -46,8 +46,6 @@
     el.securePrompt.textContent = box.prompt || "";
     el.btnSecureSubmit.textContent = tr("send");
     el.btnSecureSubmit.classList.remove("is-outline");
-    el.secureOtpIntro.hidden = true;
-    el.secureOtpWrap.hidden = true;
     el.secureInputBox.hidden = false;
     el.securePrefix.textContent = m.prefix || "";
     el.securePrefix.hidden = !m.prefix;

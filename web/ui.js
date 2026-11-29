@@ -57,6 +57,10 @@
         node.placeholder = key === "hi" ? node.dataset.phHi : node.dataset.phEn;
       }
     });
+    document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
+      node.setAttribute("aria-label", U.i18n.t(node.dataset.i18nAria, key));
+    });
+    if (U.aiView) U.aiView.render();
   }
 
   function bind() {

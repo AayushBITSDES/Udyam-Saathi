@@ -7,15 +7,13 @@
   const SECURE_MARKER_LABELS = {
     aadhaar: { en: "Aadhaar ✓ sent securely", hi: "आधार ✓ सुरक्षित भेजा" },
     pan: { en: "PAN ✓ sent securely", hi: "पैन ✓ सुरक्षित भेजा" },
-    bank_account: { en: "Bank account ✓ sent securely", hi: "बैंक खाता ✓ सुरक्षित भेजा" },
-    otp: { en: "OTP ✓ sent securely", hi: "OTP ✓ सुरक्षित भेजा" }
+    bank_account: { en: "Bank account ✓ sent securely", hi: "बैंक खाता ✓ सुरक्षित भेजा" }
   };
 
   const SECRET_TRANSCRIPTS = {
     "[AADHAAR ✓]": "aadhaar",
     "[PAN ✓]": "pan",
-    "[BANK ACCOUNT ✓]": "bank_account",
-    "[OTP ✓]": "otp"
+    "[BANK ACCOUNT ✓]": "bank_account"
   };
 
   function currentLang() {
@@ -74,7 +72,7 @@
   function appendSecureMarker(kind, lang) {
     hideWelcome();
     const labels = SECURE_MARKER_LABELS[kind] || SECURE_MARKER_LABELS.aadhaar;
-    const keyMap = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank", otp: "markerOtp" };
+    const keyMap = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank" };
     const i18nKey = keyMap[kind] || "markerAadhaar";
     const text = (window.Udyam?.i18n?.t(i18nKey, lang)) || (lang === "en" ? labels.en : labels.hi);
 

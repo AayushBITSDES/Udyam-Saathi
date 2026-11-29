@@ -78,6 +78,10 @@
   }
 
   async function startRecording() {
+    if (state.demo) {  // The demo is a script: say so rather than record and drop it.
+      U.showToast(U.i18n.t("micDemo", state.lang));
+      return;
+    }
     interruptReply();
     const tok = newRecording();
     current = tok;
@@ -149,7 +153,10 @@
       tok.chunks = [];
       if (!chunks.length) return;
       const blob = new Blob(chunks, { type: actualMime });
-      if (blob.size < 256) return;
+      if (blob.size < 256) {  // A tap, not speech: tell the owner instead of dropping it silently.
+        U.showToast(U.i18n.t("micShort", state.lang));
+        return;
+      }
       try {
         const b64 = await U.blobToBase64(blob);
         if (tok.epoch !== captureEpoch) return;
