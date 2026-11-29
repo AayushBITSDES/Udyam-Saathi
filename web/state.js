@@ -22,16 +22,6 @@
     recStartAt: 0,
     recTimerId: null,
     recCapTimerId: null,
-    mediaRecorder: null,
-    mediaStream: null,
-    audioChunks: [],
-    audioCtx: null,
-    silenceRafId: null,
-    speechRec: null,
-    speechFinalText: "",
-    speechInterimText: "",
-    speechSent: false,
-    recCard: undefined,
     toastTimerId: null
   };
 
