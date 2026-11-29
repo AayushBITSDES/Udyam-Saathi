@@ -100,9 +100,13 @@ _ADDRESS_CONTEXT = re.compile(
     rf"\b(?:house|flat|plot|door|unit|road|street|lane|sector|colony|nagar|village|{_STATE_NAMES})\b", re.I,
 )
 _HOUSE_LABEL = re.compile(r"\b(?:house|flat|plot|door|unit)(?:\s+(?:no\.?|number))?[\s:#=.-]*$", re.I)
+_OTP_CONTEXT = re.compile(
+    r"\b(?:o[-.\s]*t[-.\s]*p|one[\s-]*time|passcode|password|verification[\s-]+code)\b|ओटीपी|पासवर्ड|कोड",
+    re.I,
+)
 _PRIVATE_NUMBER_LABEL = re.compile(
-    r"\b(?:o[-.\s]*t[-.\s]*p|one[\s-]*time|passcode|verification|security|atm|"
-    r"pass(?:word)?|account|a\s*/\s*c|aadhaar|vid|pan|ref(?:erence)?|mobile|phone|token|code)\b|ओटीपी", re.I,
+    r"\b(?:verification|security|atm|pass|account|a\s*/\s*c|aadhaar|vid|pan|"
+    r"ref(?:erence)?|mobile|phone|token|code)\b", re.I,
 )
 
 
@@ -155,7 +159,7 @@ def _address_pin(text: str) -> tuple[int, int] | None:
     prefix = text[:last.start()]
     label = _PIN_LABEL.search(prefix)
     context = prefix[:label.start()] if label else prefix
-    # An OCR line can mix address text with a labelled OTP or account reference.
+    # An OCR line can mix address text with a labelled private number.
     context = context.replace(_ID_LABEL["pan"], "").rstrip(" \t\r\n,;:=-.")
     preceding_words = re.split(r"[\d,;\n]", context)[-1]
     if _PRIVATE_NUMBER_LABEL.search(preceding_words):
@@ -167,8 +171,9 @@ def _address_pin(text: str) -> tuple[int, int] | None:
 
 
 def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
-    """Mask IDs and withhold addresses whose remaining numbers are ambiguous."""
+    """Mask IDs and withhold addresses with OTP context or ambiguous numbers."""
     found = []
+    has_otp_context = bool(_OTP_CONTEXT.search(text))
 
     def replace_pan(match: re.Match[str]) -> str:
         found.append(("pan", _pan_value(match)))
@@ -202,7 +207,7 @@ def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
         return " ".join(_ID_LABEL[kind] for kind, _ in ids)
 
     masked = _ID_RUN.sub(replace_number, text)
-    if not kept_pin and (masked_short_number or pin_span is not None):
+    if has_otp_context or (not kept_pin and (masked_short_number or pin_span is not None)):
         return None, found
     return masked, found
 

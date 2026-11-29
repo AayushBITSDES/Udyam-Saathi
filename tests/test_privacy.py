@@ -170,7 +170,7 @@ def test_pan_glued_to_address_text_stays_out_of_model_requests(ws_client, embedd
 
 @pytest.mark.parametrize("address", [
     "House No. 1234, Station Road, Kalyan, Maharashtra 421301",
-    "House No. 1234, OTP 654321, 98765 beside Station Road, Kalyan, Maharashtra 421301",
+    "House No. 1234, Ref 98765 beside Station Road, Kalyan, Maharashtra 421301",
 ])
 def test_ocr_address_keeps_house_and_postal_pin_but_masks_other_numbers(ws_client, address):
     fields = extract_fields(f"Address: {address}", "aadhaar")
@@ -180,12 +180,21 @@ def test_ocr_address_keeps_house_and_postal_pin_but_masks_other_numbers(ws_clien
         send_turn(socket, "document", kind="aadhaar", b64=PHOTO, mime="image/png")
     note = responses.calls[0]["input"][-1]["content"]
     assert "House No. 1234" in note and "Maharashtra 421301" in note
-    assert "654321" not in note and "98765" not in note
+    assert "98765" not in note
 
 
 @pytest.mark.parametrize("address", [
     "Station Road, Kalyan, OTP 654321",
     "Station Road, Kalyan, O-T-P, 654321",
+    "Station Road, Kalyan, OTP valid for 5 minutes, 482913",
+    "House No. 1234, OTP 654321, 98765 beside Station Road, Kalyan, Maharashtra 421301",
+    "Station Road, one time, 654321",
+    "Station Road, passcode, 654321",
+    "Station Road, password pending",
+    "Station Road, verification code, 654321",
+    "Station Road, ओटीपी, 654321",
+    "Station Road, पासवर्ड, 654321",
+    "Station Road, कोड, 654321",
     "Station Road, PIN 421301; verification code 654321",
     "Station Road, ATM PIN 654321",
     "Station Road, Kalyan, House No. 654321",
@@ -199,7 +208,8 @@ def test_ambiguous_ocr_address_is_withheld_from_model(ws_client, address):
         send_turn(socket, "document", kind="aadhaar", b64=PHOTO, mime="image/png")
     note = responses.calls[0]["input"][-1]["content"]
     assert "[address from photo withheld — ask the owner]" in note
-    assert "654321" not in note and "421301" not in note and "Station Road" not in note
+    assert "address:" not in note
+    assert all(value not in note for value in ("654321", "482913", "421301", "Station Road"))
 
 
 @pytest.mark.parametrize(("code", "expected"), [
