@@ -66,18 +66,29 @@ function showCertificate() {
     const el = $(id);
     return (el.dataset.raw || el.value || "").trim();
   };
-  $("cert-urn").textContent = urn;
-  $("cert-enterprise").textContent = shown("f-business_name");
-  $("cert-owner").textContent = shown("f-name");
-  $("cert-org").textContent = $("f-organisation_type").value;
-  $("cert-etype").textContent = $("etype-value").textContent;
-  $("cert-activity").textContent = $("f-activity").value;
-  $("cert-nic").textContent = shown("f-nic_code");
-  $("cert-date").textContent = todayDMY();
+  const cert = {
+    type: "submitted",
+    urn: urn,
+    enterprise: shown("f-business_name"),
+    owner: shown("f-name"),
+    org: $("f-organisation_type").value,
+    etype: $("etype-value").textContent,
+    activity: $("f-activity").value,
+    nic: shown("f-nic_code"),
+    date: todayDMY()
+  };
+  $("cert-urn").textContent = cert.urn;
+  $("cert-enterprise").textContent = cert.enterprise;
+  $("cert-owner").textContent = cert.owner;
+  $("cert-org").textContent = cert.org;
+  $("cert-etype").textContent = cert.etype;
+  $("cert-activity").textContent = cert.activity;
+  $("cert-nic").textContent = cert.nic;
+  $("cert-date").textContent = cert.date;
   drawQr(urn);
   $("form-body").hidden = true;
   $("certificate").hidden = false;
-  post({ type: "submitted", urn: urn });
+  post(cert);
   $("certificate").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
 }
 

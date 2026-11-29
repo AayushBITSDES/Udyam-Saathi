@@ -105,6 +105,8 @@
         reason: typeof data.reason === "string" ? data.reason : ""
       });
     } else if (data.type === "submitted") {
+      U.messages.showSubmitted(data);
+      switchTab("chat");
       U.ws.send({ type: "portal_event", event: "submitted" });
     }
   }

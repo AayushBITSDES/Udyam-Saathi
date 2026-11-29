@@ -42,6 +42,7 @@
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
     }
     U.ui.applyLang(normalized);
+    if (U.progress) U.progress.updateProgressSummary();
     if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
     }

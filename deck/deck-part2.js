@@ -58,9 +58,9 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
         <div class="arch-box mid">
           <h3>2. FastAPI Backend (<code>/ws</code>)</h3>
-          <div class="arch-item"><strong><code>redact.py</code>:</strong> Masks Aadhaar/PAN/bank numbers in every user transcript before AI sees it.</div>
+          <div class="arch-item"><strong><code>redact.py</code>:</strong> Holds back vault values (IDs read from photos) from any text sent to the AI.</div>
           <div class="arch-item"><strong><code>session.py</code> (In-Memory):</strong> Holds <code>history</code>, <code>facts</code> (pending vs. confirmed), and <code>vault</code> (no DB).</div>
-          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
+          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (121 activities), <code>classify</code>, <code>portal_action</code>.</div>
           <div class="arch-item"><strong><code>demo.py</code>:</strong> Scripted Hindi run emitting identical WS events with zero keys.</div>
         </div>
 
@@ -219,7 +219,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="grid-3" style="margin-top: 6px;">
           <div>
             <p class="lead"><strong>1. WhatsApp voice-note channel</strong></p>
-            <p class="small-note">Same FastAPI backend, redaction, and vault rules — meeting owners in the app already on their phone.</p>
+            <p class="small-note">Same FastAPI backend, secure-box, and vault rules — meeting owners in the app already on their phone.</p>
           </div>
           <div>
             <p class="lead"><strong>2. Voice in all 10 languages</strong></p>

@@ -261,11 +261,11 @@
     <div class="slide-body">
       <div class="grid-3">
         <div class="card-green">
-          <span class="tag green">Rule 1 · Vault + Redaction</span>
+          <span class="tag green">Rule 1 · Secure Box + Vault</span>
           <h3 style="margin-top: 12px;">The AI never sees Aadhaar, PAN, bank account, or OTP</h3>
           <ul class="clean" style="margin-top: 8px;">
-            <li>Sensitive IDs are typed in the owner’s <strong>secure box</strong> or extracted via OCR into <code>session.vault</code>.</li>
-            <li>Every spoken or typed message passes through <code>redact()</code> before hitting the LLM.</li>
+            <li>Aadhaar, PAN, bank account and OTP are typed in the owner’s <strong>secure box</strong> (OTP: straight into the portal) and never reach the AI.</li>
+            <li>ID-shaped values read from document photos go into <code>session.vault</code> and are held back from the AI. Ordinary chat text goes to the AI unchanged for that turn.</li>
             <li>The model only sees tokens like <code>[AADHAAR ✓]</code>. Owners can verify this live via the <strong>“What the AI sees”</strong> toggle.</li>
           </ul>
         </div>
@@ -292,7 +292,7 @@
       </div>
 
       <div class="banner-navy">
-        <strong>Verified by automated tests:</strong> Unit tests enforce <code>redact()</code>, verify <code>session.vault</code> values never appear in model inputs, confirm <code>fill_portal</code> rejects pending fields, and assert no submit tool exists.
+        <strong>Verified by automated tests:</strong> Unit tests verify <code>session.vault</code> values never appear in model inputs, confirm <code>fill_portal</code> rejects pending fields, and assert no submit tool exists.
       </div>
     </div>
 
