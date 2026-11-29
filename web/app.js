@@ -6,7 +6,8 @@
   const state = U.state;
   const el = U.el;
 
-  function handleReset() {
+  // Drops everything the browser holds for the old server session. Used by New conversation and by reconnect.
+  function clearSessionState() {
     window.Udyam.speech.stop();
     U.recorder.cancelRecording();
     el.textInput.value = "";
@@ -16,39 +17,46 @@
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    state.demo = false;
     state.awaitingDemoOtp = false;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
+    el.portalBadge.hidden = true;
+    U.portal.resetPortal();
+  }
 
-    // Clear chat messages except welcome card
+  // Empties the chat (all but the welcome card) and the "What the AI sees" panel.
+  function clearTranscript() {
     Array.from(el.transcript.children).forEach((child) => {
-      if (child !== el.welcomeCard) {
-        child.remove();
-      }
+      if (child !== el.welcomeCard) child.remove();
     });
     el.welcomeCard.hidden = false;
-    el.aiViewText.textContent = "No message sent to the AI yet. Aadhaar, PAN, and bank account numbers are always redacted before the AI sees anything.";
-    el.portalBadge.hidden = true;
+    U.aiView.reset();
+  }
+
+  U.session = { clearSessionState, clearTranscript };
+
+  function handleReset() {
+    clearSessionState();
+    clearTranscript();
     el.llmBanner.hidden = state.config.llm;
 
-    U.portal.postToPortal({ type: "reset" });
     U.ws.send({ type: "reset" });
     U.portal.switchTab("chat");
   }
 
   function bindEvents() {
     el.btnLang.addEventListener("click", () => {
-      U.config.setLang(state.lang === "hi" ? "en" : "hi", true);
+      U.picker.open(state.lang);
     });
+
+    if (el.btnUploadDoc) {
+      el.btnUploadDoc.addEventListener("click", U.docs.handleCameraClick);
+    }
 
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      if (U.ws.send({ type: "demo" })) {
-        state.demo = true;
-        el.llmBanner.hidden = true;
-      }
+      if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
     });
 
     el.btnReset.addEventListener("click", handleReset);
@@ -77,7 +85,6 @@
       }
     });
 
-    el.btnCamera.addEventListener("click", U.docs.handleCameraClick);
     el.fileCamera.addEventListener("change", U.docs.handleFileSelected);
 
     el.btnDocCancel.addEventListener("click", U.docs.closeDocSheet);
@@ -113,7 +120,7 @@
   function init() {
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    U.ui.applyLang(state.lang);
+    U.picker.init();
     bindEvents();
     U.config.fetchConfig();
     U.ws.connectWebSocket();

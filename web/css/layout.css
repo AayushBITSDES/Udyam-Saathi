@@ -1,10 +1,11 @@
-/* Stage: on a phone the app is the screen; on a wide screen a phone frame sits beside the portal window. */
+/* Stage: phone full-screen at mobile widths; 402px column beside portal on wide screens. */
 .stage {
   height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 32px;
+  gap: 28px;
+  background: var(--surface);
 }
 
 .phone {
@@ -18,103 +19,87 @@
 }
 
 .phone-status, .phone-home { display: none; }
-
 .pane { min-height: 0; }
 
-.pane-chat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-muted);
-}
-
-/* Header */
+/* Header: 120px tall, #F9F9F9, 4px #EAEAEA bottom rule. */
 .app-header {
-  height: 64px;
+  height: 120px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px 0 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border-soft);
-  box-shadow: var(--shadow);
+  padding: 64px 32px 12px 28px;
+  background: var(--header-bg);
+  border-bottom: 4px solid var(--header-border);
   position: relative;
   z-index: 10;
 }
 
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-
-.brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--primary);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
+.brand-logo { display: block; width: 40px; height: 40px; flex-shrink: 0; }
 
 .brand h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
   color: var(--text);
   white-space: nowrap;
 }
 
-.conn-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
-.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
-.conn-open .conn-dot { background: #22c55e; }
-.conn-open #conn-label { display: none; }
-.conn-closed .conn-dot { background: var(--red); }
-.conn-closed { color: var(--red); }
+/* Connection badge only shows when disconnected so healthy UI stays clean. */
+.conn-badge { display: none; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--red); }
+.conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+.conn-closed { display: inline-flex; }
 
-.header-actions { display: flex; align-items: center; gap: 4px; }
+.header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+/* Hide menu & portal pill on the language picker screen. */
+.phone[data-screen="picker"] .header-actions { display: none; }
+.phone[data-screen="picker"] .pane-chat { display: none; }
+.phone[data-screen="chat"] .pane-picker { display: none; }
 
 .portal-pill {
   position: relative;
-  height: 36px;
-  padding: 0 14px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--primary-line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--primary-soft);
   color: var(--primary);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
 }
 
 .portal-badge {
   position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 10px;
-  height: 10px;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: var(--red);
-  border: 2px solid var(--surface);
+  border: 2px solid var(--header-bg);
 }
 
-.llm-banner {
-  margin: 12px 16px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--amber-line);
-  border-radius: 12px;
-  background: var(--amber-bg);
-  color: var(--amber);
-  font-size: 14px;
+.pane-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  position: relative;
 }
 
-/* Side menu (slides in from the right, inside the phone) */
+/* Side menu */
 .menu-backdrop {
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
   animation: fade 0.2s ease;
 }
 
@@ -122,64 +107,77 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: 80%;
+  width: 82%;
+  max-width: 330px;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  box-shadow: -20px 0 50px rgba(0, 0, 0, 0.25);
-  animation: slide-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.22);
+  animation: slide-in 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 .menu-head {
+  height: 88px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 8px 12px 24px;
-  background: var(--surface-muted);
-  border-bottom: 1px solid var(--border-soft);
+  padding: 24px 20px 12px 24px;
+  background: var(--header-bg);
+  border-bottom: 4px solid var(--header-border);
 }
 
-.menu-title { font-weight: 700; color: var(--text); }
-.menu-items { flex: 1; padding: 16px 8px; overflow-y: auto; }
+.menu-title { font-size: 20px; font-weight: 700; color: var(--text); }
+.menu-items { flex: 1; padding: 14px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 
 .menu-item {
   width: 100%;
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
+  gap: 14px;
+  padding: 10px 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-2);
+  color: var(--charcoal);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
+  transition: background 0.15s, color 0.15s;
 }
 
 .menu-icon {
-  width: 48px;
-  height: 48px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border-soft);
-  border-radius: 50%;
-  background: var(--surface-muted);
-  color: var(--text-muted);
+  border: 1px solid var(--primary-line);
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .menu-item:hover { background: var(--primary-soft); color: var(--primary); }
-.menu-item:hover .menu-icon { background: #fff; color: var(--primary); }
-.lang-alt { color: var(--text-faint); }
-.menu-foot { margin: 0; padding: 16px; border-top: 1px solid var(--border-soft); text-align: center; font-size: 12px; color: var(--text-faint); }
+.menu-item:hover .menu-icon { background: var(--surface); border-color: var(--primary); }
+.lang-alt { color: var(--charcoal-60); font-weight: 500; }
+
+.menu-foot {
+  margin: 0;
+  padding: 16px;
+  border-top: 1px solid var(--header-border);
+  text-align: center;
+  font-size: 12px;
+  color: var(--charcoal-60);
+}
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide-in { from { transform: translateX(100%); } }
 
-/* Portal window. On a phone it covers the screen when its tab is active. */
+/* Portal window */
 .pane-portal {
   position: fixed;
   inset: 0;
@@ -198,8 +196,8 @@
   align-items: center;
   gap: 12px;
   padding: 0 12px;
-  background: var(--surface-muted);
-  border-bottom: 1px solid var(--border);
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--header-border);
 }
 
 .back-btn {
@@ -209,7 +207,7 @@
   height: 36px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--primary);
   color: #fff;
   font-size: 14px;
@@ -229,52 +227,35 @@
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--grey);
   border-radius: 999px;
   background: var(--surface);
-  color: var(--text-muted);
+  color: var(--charcoal-80);
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
 }
 
 .browser-url em { font-style: normal; color: var(--red); font-weight: 600; }
-
 #portal-frame { flex: 1; width: 100%; border: 0; background: #fff; }
-
 .pane-portal.highlight-pulse { box-shadow: 0 0 0 3px var(--primary-line), 0 25px 50px -12px rgba(15, 23, 42, 0.25); }
 
-/* Wide screens: phone frame + portal side by side. */
+/* Wide screens: 402px phone column + portal side by side. */
 @media (min-width: 1080px) {
-  .stage { padding: 24px; }
+  .stage {
+    padding: 20px 24px;
+    background: var(--bg);
+  }
 
   .phone {
-    height: min(850px, calc(100dvh - 48px));
-    width: auto;
-    aspect-ratio: 400 / 850;
+    width: 402px;
+    max-width: 402px;
+    height: min(874px, calc(100dvh - 40px));
     flex-shrink: 0;
-    border: 8px solid var(--frame);
-    border-radius: 40px;
-    box-shadow: 0 0 0 4px rgba(226, 232, 240, 0.5), 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+    border: 1px solid var(--grey);
+    border-radius: 28px;
+    box-shadow: 0 20px 45px -12px rgba(15, 23, 42, 0.18);
   }
-
-  .phone-status {
-    height: 32px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 24px;
-    background: #0f172a;
-    color: #fff;
-    font-size: 12px;
-    font-weight: 600;
-    position: relative;
-  }
-
-  .phone-notch { position: absolute; top: 9px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #000; }
-  .phone-icons { display: flex; align-items: center; gap: 6px; opacity: 0.9; }
-  .phone-home { display: block; position: absolute; bottom: 8px; left: 50%; width: 128px; height: 4px; margin-left: -64px; border-radius: 999px; background: #cbd5e1; z-index: 50; }
 
   .portal-pill, .back-btn { display: none; }
 
@@ -284,12 +265,13 @@
     z-index: auto;
     display: flex;
     flex: 1;
+    min-width: 0;
     max-width: 920px;
-    height: min(850px, calc(100dvh - 48px));
-    border: 1px solid var(--border);
+    height: min(874px, calc(100dvh - 40px));
+    border: 1px solid var(--grey);
     border-radius: 16px;
     overflow: hidden;
-    box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.18);
+    box-shadow: 0 20px 45px -12px rgba(15, 23, 42, 0.14);
     transition: box-shadow 0.4s;
   }
 
