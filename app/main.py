@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
@@ -16,6 +17,7 @@ from .demo import run_demo
 from .documents import document_note
 from .handlers import BadMessage, handle, message_id, with_message_id
 from .live import Listener, live_enabled
+from .portal_data import portal_data
 from .sarvam import SarvamClient, SarvamError
 from .session import Send, Session
 
@@ -71,6 +73,12 @@ def config() -> dict:
         "llm": bool(key("OPENAI_API_KEY")), "sarvam": sarvam, "live": sarvam and live_enabled(),
         "model": model_name(),
     }
+
+
+@app.get("/api/portal/data")
+def portal_lists() -> JSONResponse:
+    """Districts per state and NIC titles for the practice portal's dropdowns (public reference data)."""
+    return JSONResponse(portal_data(), headers={"Cache-Control": "public, max-age=3600"})
 
 
 async def run_messages(

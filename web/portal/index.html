@@ -3,452 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Udyam Registration (Mock)</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230c3c7c'/%3E%3C/svg%3E">
+<title>Udyam Registration practice form</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23243b6b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="portal.css">
+<link rel="stylesheet" href="portal-parts.css">
 </head>
 <body>
-<header class="hdr">
-  <p class="ministry">Ministry of Micro, Small &amp; Medium Enterprises<br>सूक्ष्म, लघु और मध्यम उद्यम मंत्रालय</p>
-  <h1>Udyam Registration (Mock)</h1>
+<!-- A practice copy of the Udyam form's layout and wording, with no government branding on purpose. -->
+<div class="top">
+  <div class="ribbon" role="note">PRACTICE FORM · Not the government website · Nothing is sent or saved</div>
+  <div id="postback" class="postback" hidden>Please wait…</div>
+</div>
+<header class="banner">
+  <h1>Udyam Registration</h1>
+  <p>Practice form by Udyam Saathi. The real one is free at udyamregistration.gov.in.</p>
 </header>
-<div class="tricolor" aria-hidden="true"><span></span><span></span><span></span></div>
-<div class="ribbon">MOCK PORTAL — for demo only, not the government website</div>
-<div id="postback" class="postback" hidden>Please wait… / कृपया प्रतीक्षा करें</div>
 
-<div class="wrap">
-<div id="form-body">
-  <ol class="steps" id="steps">
-    <li class="on">1. Aadhaar</li>
-    <li>2. PAN</li>
-    <li>3. Basic</li>
-    <li>4. Address</li>
-    <li>5. Plant</li>
-    <li>6. Other</li>
-  </ol>
-
+<main class="wrap">
+<div id="form-body" class="card">
   <form id="aspnetForm" action="#" method="post" autocomplete="off" novalidate>
     <input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="">
     <input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="">
-    <input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="mock">
+    <input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="practice">
 
-    <section class="section" id="sec-aadhaar">
-      <h2>1. Aadhaar Verification / आधार सत्यापन</h2>
-      <div class="body">
-        <div class="grid2">
+    <section class="step" id="sec-aadhaar">
+      <h2 class="step-title">Aadhaar Verification</h2>
+      <div class="aadhaar-box">
+        <div class="aadhaar-fields">
           <div class="row" id="row-aadhaar">
-            <label class="l" for="f-aadhaar">1. Aadhaar Number / आधार संख्या <span class="req">*</span><span class="tick" data-tick="aadhaar">✓</span></label>
-            <input id="f-aadhaar" name="ctl00$ContentPlaceHolder1$txtadharno" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Your Aadhaar No / 12 digits">
+            <label class="l" for="f-aadhaar">1. Aadhaar Number<span class="tick" data-tick="aadhaar">✓</span></label>
+            <input id="f-aadhaar" name="ctl00$ContentPlaceHolder1$txtadharno" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Your Aadhaar No">
           </div>
           <div class="row" id="row-name">
-            <label class="l" for="f-name">2. Name of Entrepreneur (as per Aadhaar) / उद्यमी का नाम <span class="req">*</span><span class="tick" data-tick="name">✓</span></label>
-            <input id="f-name" name="ctl00$ContentPlaceHolder1$txtOwnerName" type="text" autocomplete="off" spellcheck="false" placeholder="Name as per Aadhaar">
+            <label class="l" for="f-name">2. Name of Entrepreneur<span class="tick" data-tick="name">✓</span></label>
+            <input id="f-name" name="ctl00$ContentPlaceHolder1$txtownername" type="text" autocomplete="off" spellcheck="false" placeholder="Name as per Aadhaar">
           </div>
         </div>
-        <label class="chk">
-          <input type="checkbox" id="consent" name="ctl00$ContentPlaceHolder1$chkDecarationAadhaar">
-          <span>I, the holder of the above Aadhaar, hereby give my consent to Ministry of MSME, Government of India, for using my Aadhaar number as allotted by UIDAI for Udyam Registration. / मैं उद्यम पंजीकरण के लिए आधार संख्या के उपयोग की सहमति देता/देती हूँ।<span class="tick" data-tick="consent">✓</span></span>
-        </label>
-        <p class="err" id="aadhaar-error" hidden></p>
-        <p class="ok" id="aadhaar-ok" hidden>Aadhaar verified / आधार सत्यापित ✓</p>
-        <button type="button" class="btn" id="btn-generate-otp">Validate &amp; Generate OTP<small>सत्यापित करें और OTP बनाएं</small></button>
-        <div id="otp-box" class="otp-panel" hidden>
-          <p class="note">OTP sent to mobile linked with Aadhaar (mock OTP: 123456)<br>आधार से जुड़े मोबाइल पर OTP भेजा गया</p>
-          <label class="l" for="otp">Enter OTP / OTP दर्ज करें</label>
-          <input id="otp" name="ctl00$ContentPlaceHolder1$txtOtp" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false">
-          <p class="err" id="otp-error" hidden></p>
-          <button type="button" class="btn" id="btn-validate-otp">Validate / सत्यापित करें</button>
-        </div>
+        <ul class="info">
+          <li>Aadhaar number shall be required for Udyam Registration.</li>
+          <li>The Aadhaar number shall be of the proprietor in the case of a proprietorship firm, of the managing partner in the case of a partnership firm and of a karta in the case of a Hindu Undivided Family (HUF).</li>
+          <li>In case of a Company or a Limited Liability Partnership or a Cooperative Society or a Society or a Trust, the organisation or its authorised signatory shall provide its GSTIN (As per applicablity of CGST Act 2017 and as notified by the ministry of MSME vide S.O. 1055(E) dated 05th March 2021) and PAN along with its Aadhaar number.</li>
+        </ul>
+      </div>
+      <label class="chk">
+        <input type="checkbox" id="consent" name="ctl00$ContentPlaceHolder1$chkDecarationA" checked>
+        <span>I, the holder of the above Aadhaar, hereby give my consent to Ministry of MSME, Government of India, for using my Aadhaar number as alloted by UIDAI for Udyam Registration. Ministry of MSME, Government of India, have informed me that my aadhaar data will not be stored/shared.</span>
+      </label>
+      <p class="err" id="aadhaar-error" hidden></p>
+      <p class="ok" id="aadhaar-ok" hidden>Your Aadhaar has been successfully verified. You can continue Udyam Registration process.</p>
+      <div class="center"><button type="button" class="btn" id="btn-generate-otp">Validate &amp; Generate OTP</button></div>
+      <div id="otp-box" class="otp-panel" hidden>
+        <label class="l" for="otp">Enter One Time Password (OTP) Code</label>
+        <input id="otp" name="ctl00$ContentPlaceHolder1$txtOtp1" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false" placeholder="OTP code">
+        <p class="note">OTP sent to the mobile linked with Aadhaar. Practice OTP: 123456</p>
+        <p class="err" id="otp-error" hidden></p>
+        <button type="button" class="btn" id="btn-validate-otp">Validate</button>
       </div>
     </section>
 
-    <p class="locknote" id="locknote">Locked until Aadhaar is verified. / आधार सत्यापन तक बंद।</p>
-
-    <section class="section lockable" id="sec-pan">
-      <h2>2. PAN Verification / पैन सत्यापन</h2>
-      <div class="body">
-        <div class="grid2">
-          <div class="row" id="row-organisation_type">
-            <label class="l" for="f-organisation_type">3. Type of Organisation / संगठन का प्रकार <span class="req">*</span><span class="tick" data-tick="organisation_type">✓</span></label>
-            <select id="f-organisation_type" name="ctl00$ContentPlaceHolder1$ddlOrganisationType" disabled>
-              <option value="">Select / चुनें</option>
-              <option>Proprietary</option>
-              <option>Hindu Undivided Family</option>
-              <option>Partnership</option>
-              <option>Co-Operative</option>
-              <option>Private Limited Company</option>
-              <option>Public Limited Company</option>
-              <option>Self Help Group</option>
-              <option>Limited Liability Partnership</option>
-              <option>Society</option>
-              <option>Trust</option>
-              <option>Others</option>
-            </select>
-          </div>
-          <div class="row" id="row-pan">
-            <label class="l" for="f-pan">4.1 PAN / पैन <span class="req">*</span><span class="tick" data-tick="pan">✓</span></label>
-            <input id="f-pan" name="ctl00$ContentPlaceHolder1$txtPan" type="text" autocomplete="off" spellcheck="false" placeholder="ENTER PAN NUMBER" disabled>
-          </div>
-          <div class="row" id="row-pan_name">
-            <label class="l" for="f-pan_name">4.1.1 Name of PAN Holder / पैन धारक का नाम <span class="req">*</span><span class="tick" data-tick="pan_name">✓</span></label>
-            <input id="f-pan_name" name="ctl00$ContentPlaceHolder1$txtPanName" type="text" autocomplete="off" spellcheck="false" placeholder="Name as per PAN" disabled>
-          </div>
-          <div class="row" id="row-pan_dob">
-            <label class="l" for="f-pan_dob">4.1.2 DOB or DOI as per PAN / पैन के अनुसार जन्म या निगमन तिथि <span class="req">*</span><span class="tick" data-tick="pan_dob">✓</span></label>
-            <input id="f-pan_dob" name="ctl00$ContentPlaceHolder1$txtPanDob" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="DD/MM/YYYY" disabled>
-          </div>
-        </div>
-        <label class="chk">
-          <input type="checkbox" id="pan-consent" name="ctl00$ContentPlaceHolder1$chkDecarationPan" disabled>
-          <span>I, the holder of the above PAN, hereby give my consent to Ministry of MSME, Government of India, for using my data from Income Tax / GST returns for MSME classification. / मैं एमएसएमई वर्गीकरण के लिए पैन डेटा के उपयोग की सहमति देता/देती हूँ।<span class="tick" data-tick="pan-consent">✓</span></span>
-        </label>
-        <p class="err" id="pan-error" hidden></p>
-        <p class="ok" id="pan-ok" hidden>PAN verified ✓ / पैन सत्यापित ✓</p>
-        <button type="button" class="btn" id="btn-validate-pan" disabled>PAN Validate<small>पैन सत्यापित करें</small></button>
-
-        <div class="row" id="row-itr_filed">
-          <label class="l" for="f-itr_filed">4.2 Have you filed the ITR for Previous Year? / क्या पिछले वर्ष का आयकर रिटर्न (ITR) दाखिल किया है? <span class="req">*</span><span class="tick" data-tick="itr_filed">✓</span></label>
-          <select id="f-itr_filed" name="ctl00$ContentPlaceHolder1$ddlItr" disabled>
-            <option value="">Select / चुनें</option>
-            <option>Yes</option>
-            <option>No</option>
+    <section class="step" id="sec-pan" hidden>
+      <h2 class="step-title">PAN Verification</h2>
+      <div class="grid2">
+        <div class="row" id="row-organisation_type">
+          <label class="l" for="f-organisation_type">3. Type of Organisation<span class="tick" data-tick="organisation_type">✓</span></label>
+          <select id="f-organisation_type" name="ctl00$ContentPlaceHolder1$ddlTypeofOrg">
+            <option value="">Type of Organisation / संगठन के प्रकार</option>
+            <option>Proprietary</option>
+            <option>Hindu Undivided Family</option>
+            <option>Partnership</option>
+            <option>Co-Operative</option>
+            <option>Private Limited Company</option>
+            <option>Public Limited Company</option>
+            <option>Self Help Group</option>
+            <option>Limited Liability Partnership</option>
+            <option>Society</option>
+            <option>Trust</option>
+            <option>Others</option>
           </select>
         </div>
+        <div class="row" id="row-pan">
+          <label class="l" for="f-pan">4.1 PAN<span class="tick" data-tick="pan">✓</span></label>
+          <input id="f-pan" name="ctl00$ContentPlaceHolder1$txtPan" type="text" autocomplete="off" spellcheck="false" placeholder="ENTER PAN NUMBER">
+        </div>
+        <div class="row" id="row-pan_name">
+          <label class="l" for="f-pan_name">4.1.1 Name of PAN Holder<span class="tick" data-tick="pan_name">✓</span></label>
+          <input id="f-pan_name" name="ctl00$ContentPlaceHolder1$txtPanName" type="text" autocomplete="off" spellcheck="false" placeholder="Name as per PAN">
+        </div>
+        <div class="row" id="row-pan_dob">
+          <label class="l" for="f-pan_dob">4.1.2 DOB or DOI (Date of Incorporation) as per PAN<span class="tick" data-tick="pan_dob">✓</span></label>
+          <input id="f-pan_dob" name="ctl00$ContentPlaceHolder1$txtdob" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="DD/MM/YYYY">
+        </div>
+      </div>
+      <label class="chk">
+        <input type="checkbox" id="pan-consent" name="ctl00$ContentPlaceHolder1$chkDecarationP">
+        <span>I, the holder of the above PAN, hereby give my consent to Ministry of MSME, Government of India, for using my data/ information available in the Income Tax Returns filed by me, and also the same available in the GST Returns and also from other Government organizations, for MSME classification and other official purposes, in pursuance of the MSMED Act, 2006.<span class="tick" data-tick="pan-consent">✓</span></span>
+      </label>
+      <p class="err" id="pan-error" hidden></p>
+      <p class="ok" id="pan-ok" hidden>Your PAN has been successfully verified.</p>
+      <div class="center"><button type="button" class="btn" id="btn-validate-pan">PAN Validate</button></div>
+    </section>
 
-        <h3 class="sub-h">5. Investment in Plant and Machinery OR Equipment (₹) / संयंत्र एवं मशीनरी में निवेश (₹)</h3>
+    <div id="sec-rest" hidden>
+      <section class="step" id="sec-money">
+        <div class="row" id="row-itr_filed">
+          <span class="l">4.2 Have you filed the ITR for Previous Year(PY) (2024-25)<br>ITR ?<span class="tick" data-tick="itr_filed">✓</span></span>
+          <div class="radios" id="f-itr_filed" role="radiogroup" aria-label="ITR filed">
+            <label><input type="radio" name="itr_filed" value="Yes"> Yes</label>
+            <label><input type="radio" name="itr_filed" value="No"> No</label>
+          </div>
+        </div>
+        <div class="row" id="row-gstin">
+          <span class="l">4.3 Do you have GSTIN ?<span class="tick" data-tick="gstin">✓</span></span>
+          <div class="radios" id="f-gstin" role="radiogroup" aria-label="GSTIN">
+            <label><input type="radio" name="gstin" value="Yes"> Yes</label>
+            <label><input type="radio" name="gstin" value="No"> No</label>
+            <label><input type="radio" name="gstin" value="Exempted"> Exempted</label>
+          </div>
+        </div>
+
+        <h3 class="sub-h">5. Investment in Plant and Machinery OR Equipment (in Rs.) <span class="ref">Ref. OM dated 06/08/2020</span></h3>
         <div class="grid3">
           <div class="row" id="row-investment">
-            <label class="l" for="f-investment">5(A) Written Down Value (WDV) (₹) <span class="req">*</span><span class="tick" data-tick="investment">✓</span></label>
-            <input id="f-investment" name="ctl00$ContentPlaceHolder1$txtInvestment" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Example: 50000" disabled>
+            <label class="l" for="f-investment">Written Down Value (WDV) as on 31st March of the Previous Year 2024-25 (A)<span class="tick" data-tick="investment">✓</span></label>
+            <input id="f-investment" name="ctl00$ContentPlaceHolder1$txtDepValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Example:- 200000.00">
           </div>
           <div class="row">
-            <label class="l" for="p-inv-exclusion">5(B) Exclusion: Pollution/R&amp;D/Safety (₹)</label>
-            <input id="p-inv-exclusion" type="text" inputmode="numeric" value="0" autocomplete="off" disabled>
+            <label class="l" for="p-inv-exclusion">Exclusion of cost of Pollution Control, Research &amp; Development and Industrial Safety Devices during 2024-25 <small class="green">(To be filled in on self-declaration basis)</small> (B)</label>
+            <input id="p-inv-exclusion" name="ctl00$ContentPlaceHolder1$txtExclusionCost" type="text" inputmode="decimal" autocomplete="off" placeholder="Example:- 200000.00">
           </div>
           <div class="row">
-            <label class="l" for="p-net-investment">5 Net Investment [(A)-(B)] (₹)</label>
-            <input id="p-net-investment" type="text" readonly data-readonly="1" placeholder="Auto-calculated" disabled>
+            <label class="l" for="p-net-investment">Net Investment in Plant and Machinery OR Equipment [(A)-(B)]</label>
+            <input id="p-net-investment" type="text" readonly tabindex="-1" placeholder="Example:- 200000.00">
           </div>
         </div>
 
-        <h3 class="sub-h">6. Turnover (₹) / कुल कारोबार (₹)</h3>
+        <h3 class="sub-h">6. Turnover (in Rs.) <span class="ref block">Ref. OM dated 06/08/2020</span></h3>
         <div class="grid3">
           <div class="row" id="row-turnover">
-            <label class="l" for="f-turnover">6(A) Total Turnover (₹) <span class="req">*</span><span class="tick" data-tick="turnover">✓</span></label>
-            <input id="f-turnover" name="ctl00$ContentPlaceHolder1$txtTurnover" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Example: 300000" disabled>
+            <label class="l" for="f-turnover">Total Turnover (A) during 2024-25<span class="tick" data-tick="turnover">✓</span></label>
+            <input id="f-turnover" name="ctl00$ContentPlaceHolder1$txtTotalTurnoverA" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Example:- 200000.00">
           </div>
           <div class="row">
-            <label class="l" for="p-export-turnover">6(B) Export Turnover (₹)</label>
-            <input id="p-export-turnover" type="text" inputmode="numeric" value="0" autocomplete="off" disabled>
+            <label class="l" for="p-export-turnover">Export Turnover (B) during 2024-25</label>
+            <input id="p-export-turnover" type="text" readonly tabindex="-1" value="0">
           </div>
           <div class="row">
-            <label class="l" for="p-net-turnover">6 Net Turnover [(A)-(B)] (₹)</label>
-            <input id="p-net-turnover" type="text" readonly data-readonly="1" placeholder="Auto-calculated" disabled>
+            <label class="l" for="p-net-turnover">Net Turnover [(A)-(B)]</label>
+            <input id="p-net-turnover" type="text" readonly tabindex="-1" placeholder="Example:- 200000.00">
           </div>
         </div>
-        <p class="etype" id="enterprise-type">Enterprise type / उद्यम का प्रकार: <strong id="etype-value">—</strong></p>
-        <p class="hint">Micro up to ₹2.5 crore investment and ₹10 crore turnover. Small ₹25 crore / ₹100 crore. Medium ₹125 crore / ₹500 crore. The limit that is crossed decides.</p>
-      </div>
-    </section>
-
-    <section class="section lockable" id="sec-basic">
-      <h2>3. Basic Details / मूल विवरण</h2>
-      <div class="body">
-        <div class="grid2">
-          <div class="row">
-            <label class="l" for="p-name-as-pan">7. Name of Entrepreneur as per PAN / पैन के अनुसार उद्यमी का नाम</label>
-            <input id="p-name-as-pan" type="text" readonly data-readonly="1" placeholder="Auto-filled from 4.1.1" disabled>
-          </div>
-          <div class="row" id="row-business_name">
-            <label class="l" for="f-business_name">8. Name of Enterprise / उद्यम का नाम <span class="req">*</span><span class="tick" data-tick="business_name">✓</span></label>
-            <input id="f-business_name" name="ctl00$ContentPlaceHolder1$txtEnterpriseName" type="text" autocomplete="off" spellcheck="false" placeholder="Name of Enterprise" disabled>
-          </div>
-          <div class="row" id="row-mobile">
-            <label class="l" for="f-mobile">9. Mobile Number +91- / मोबाइल नंबर <span class="req">*</span><span class="tick" data-tick="mobile">✓</span></label>
-            <input id="f-mobile" name="ctl00$ContentPlaceHolder1$txtMobile" type="text" inputmode="numeric" maxlength="10" autocomplete="off" spellcheck="false" placeholder="10-digit mobile" disabled>
-          </div>
-          <div class="row" id="row-email">
-            <label class="l" for="f-email">10. Email / ईमेल <span class="req">*</span><span class="tick" data-tick="email">✓</span></label>
-            <input id="f-email" name="ctl00$ContentPlaceHolder1$txtEmail" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder="name@example.com" disabled>
-          </div>
-          <div class="row" id="row-social_category">
-            <label class="l" for="f-social_category">11. Social Category / सामाजिक श्रेणी <span class="req">*</span><span class="tick" data-tick="social_category">✓</span></label>
-            <select id="f-social_category" name="ctl00$ContentPlaceHolder1$ddlSocialCategory" disabled>
-              <option value="">Select / चुनें</option>
-              <option>General</option>
-              <option>SC</option>
-              <option>ST</option>
-              <option>OBC</option>
-            </select>
-          </div>
-          <div class="row" id="row-gender">
-            <label class="l" for="f-gender">12. Gender / लिंग <span class="req">*</span><span class="tick" data-tick="gender">✓</span></label>
-            <select id="f-gender" name="ctl00$ContentPlaceHolder1$ddlGender" disabled>
-              <option value="">Select / चुनें</option>
-              <option>Male</option>
-              <option>Female</option>
-              <option>Others</option>
-            </select>
-          </div>
-        </div>
-        <div class="row" id="row-divyang">
-          <label class="l" for="f-divyang">13. Specially Abled (Divyang) / दिव्यांग <span class="req">*</span><span class="tick" data-tick="divyang">✓</span></label>
-          <select id="f-divyang" name="ctl00$ContentPlaceHolder1$ddlDivyang" disabled>
-            <option value="">Select / चुनें</option>
-            <option>Yes</option>
-            <option>No</option>
-          </select>
-        </div>
-      </div>
-    </section>
-
-    <section class="section lockable" id="sec-address">
-      <h2>4. 14. Official Address of Enterprise / उद्यम का आधिकारिक पता</h2>
-      <div class="body">
-        <div class="grid3">
-          <div class="row" id="row-address_flat">
-            <label class="l" for="f-address_flat">Flat/Door/Block No. / फ्लैट/द्वार/ब्लॉक सं. <span class="req">*</span><span class="tick" data-tick="address_flat">✓</span></label>
-            <input id="f-address_flat" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-address_premises">
-            <label class="l" for="f-address_premises">Name of Premises/Building / परिसर का नाम <span class="opt-tag">(Optional)</span><span class="tick" data-tick="address_premises">✓</span></label>
-            <input id="f-address_premises" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-address_village">
-            <label class="l" for="f-address_village">Village/Town / ग्राम/नगर <span class="req">*</span><span class="tick" data-tick="address_village">✓</span></label>
-            <input id="f-address_village" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-address_block">
-            <label class="l" for="f-address_block">Block / ब्लॉक <span class="opt-tag">(Optional)</span><span class="tick" data-tick="address_block">✓</span></label>
-            <input id="f-address_block" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-address_road">
-            <label class="l" for="f-address_road">Road/Street/Lane / सड़क/गली <span class="opt-tag">(Optional)</span><span class="tick" data-tick="address_road">✓</span></label>
-            <input id="f-address_road" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-address_city">
-            <label class="l" for="f-address_city">City / शहर <span class="req">*</span><span class="tick" data-tick="address_city">✓</span></label>
-            <input id="f-address_city" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-pin">
-            <label class="l" for="f-pin">Pin / पिन कोड <span class="req">*</span><span class="tick" data-tick="pin">✓</span></label>
-            <input id="f-pin" name="ctl00$ContentPlaceHolder1$txtPin" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row" id="row-state">
-            <label class="l" for="f-state">State / राज्य <span class="req">*</span><span class="tick" data-tick="state">✓</span></label>
-            <select id="f-state" name="ctl00$ContentPlaceHolder1$ddlState" disabled>
-              <option value="">Select / चुनें</option>
-            </select>
-          </div>
-          <div class="row" id="row-district">
-            <label class="l" for="f-district">District / जिला <span class="req">*</span><span class="tick" data-tick="district">✓</span></label>
-            <input id="f-district" name="ctl00$ContentPlaceHolder1$txtDistrict" type="text" autocomplete="off" spellcheck="false" disabled>
-          </div>
-        </div>
-        <div class="row">
-          <label class="l" for="p-dic">District Industries Centre (DIC) / जिला उद्योग केंद्र</label>
-          <input id="p-dic" type="text" readonly data-readonly="1" placeholder="DIC (auto from District)" disabled>
-        </div>
-      </div>
-    </section>
-
-    <section class="section lockable" id="sec-plant">
-      <h2>5. 15. Location of Plant(s)/Unit(s) and details / संयंत्र / इकाई का स्थान और विवरण</h2>
-      <div class="body">
-        <p class="hint">Defaults from Enterprise Name and Official Address above; you can edit any line if the unit is at a different address.</p>
-        <div class="row">
-          <label class="l" for="p-plant-name">Plant/Unit Name / संयंत्र / इकाई का नाम</label>
-          <input id="p-plant-name" type="text" autocomplete="off" disabled>
-        </div>
-        <div class="grid3">
-          <div class="row"><label class="l" for="p-plant-flat">Flat/Door/Block No.</label><input id="p-plant-flat" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-premises">Name of Premises/Building</label><input id="p-plant-premises" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-village">Village/Town</label><input id="p-plant-village" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-block">Block</label><input id="p-plant-block" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-road">Road/Street/Lane</label><input id="p-plant-road" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-city">City</label><input id="p-plant-city" type="text" disabled></div>
-          <div class="row"><label class="l" for="p-plant-pin">Pin</label><input id="p-plant-pin" type="text" maxlength="6" disabled></div>
-          <div class="row">
-            <label class="l" for="p-plant-state">State</label>
-            <select id="p-plant-state" disabled><option value="">Select / चुनें</option></select>
-          </div>
-          <div class="row"><label class="l" for="p-plant-district">District</label><input id="p-plant-district" type="text" disabled></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section lockable" id="sec-other">
-      <h2>6. Other Details / अन्य विवरण</h2>
-      <div class="body">
-        <div class="row">
-          <span class="l">16. Previous EM-II/UAM Registration Number, If Any / पूर्व EM-II/UAM पंजीकरण संख्या</span>
-          <div class="radios">
-            <label><input type="radio" name="p_prev_reg" value="N/A" checked disabled> N/A</label>
-            <label><input type="radio" name="p_prev_reg" value="EM-II" disabled> EM-II</label>
-            <label><input type="radio" name="p_prev_reg" value="Previous UAM" disabled> Previous UAM</label>
-          </div>
-        </div>
-
-        <h3 class="sub-h">17. Status of Enterprise / उद्यम की स्थिति</h3>
-        <div class="grid3">
-          <div class="row" id="row-incorporation_date">
-            <label class="l" for="f-incorporation_date">17a. Date of Incorporation/Registration / निगमन तिथि <span class="req">*</span><span class="tick" data-tick="incorporation_date">✓</span></label>
-            <input id="f-incorporation_date" type="text" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off" spellcheck="false" disabled>
-          </div>
-          <div class="row">
-            <span class="l">17b. Whether production/business commenced / व्यवसाय प्रारंभ?</span>
-            <div class="radios">
-              <label><input type="radio" name="p_commenced" value="Yes" disabled> Yes</label>
-              <label><input type="radio" name="p_commenced" value="No" disabled> No</label>
-            </div>
-          </div>
-          <div class="row" id="row-start_date">
-            <label class="l" for="f-start_date">17. Date of commencement / व्यवसाय प्रारम्भ की तिथि <span class="req">*</span><span class="tick" data-tick="start_date">✓</span></label>
-            <input id="f-start_date" name="ctl00$ContentPlaceHolder1$txtStartDate" type="text" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off" spellcheck="false" disabled>
-          </div>
-        </div>
-
-        <h3 class="sub-h">18. Bank Details / बैंक विवरण</h3>
-        <div class="grid3">
-          <div class="row" id="row-bank_name">
-            <label class="l" for="f-bank_name">Bank Name / बैंक का नाम <span class="req">*</span><span class="tick" data-tick="bank_name">✓</span></label>
-            <input id="f-bank_name" type="text" autocomplete="off" spellcheck="false" placeholder="ENTER BANK NAME" disabled>
-          </div>
-          <div class="row" id="row-ifsc">
-            <label class="l" for="f-ifsc">IFS Code / आईएफएससी कोड <span class="req">*</span><span class="tick" data-tick="ifsc">✓</span></label>
-            <input id="f-ifsc" name="ctl00$ContentPlaceHolder1$txtIFSC" type="text" maxlength="11" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD0XXXXXX" disabled>
-          </div>
-          <div class="row" id="row-bank_account">
-            <label class="l" for="f-bank_account">Bank Account Number / बैंक खाता संख्या <span class="req">*</span><span class="tick" data-tick="bank_account">✓</span></label>
-            <input id="f-bank_account" name="ctl00$ContentPlaceHolder1$txtAccount" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" disabled>
-          </div>
-        </div>
-
-        <div class="row" id="row-activity">
-          <label class="l" for="f-activity">19. Major Activity of Unit / इकाई की प्रमुख गतिविधि <span class="req">*</span><span class="tick" data-tick="activity">✓</span></label>
-          <select id="f-activity" name="ctl00$ContentPlaceHolder1$ddlActivity" disabled>
-            <option value="">Select / चुनें</option>
-            <option>Manufacturing</option>
-            <option>Services</option>
-          </select>
-        </div>
-
-        <h3 class="sub-h">20. National Industrial Classification (NIC) Code for Activities / एनआईसी कोड</h3>
-        <div class="row" id="row-nic_code">
-          <label class="l" for="f-nic_code">NIC 5-digit code + description / 5-अंकीय एनआईसी कोड और विवरण <span class="req">*</span><span class="tick" data-tick="nic_code">✓</span></label>
-          <input id="f-nic_code" name="ctl00$ContentPlaceHolder1$txtNic" type="text" autocomplete="off" spellcheck="false" placeholder="56210 Event catering" disabled>
-        </div>
-        <div class="radios">
-          <label><input type="radio" name="p_nic_activity" value="Manufacturing" disabled> Manufacturing</label>
-          <label><input type="radio" name="p_nic_activity" value="Services" disabled> Services</label>
-          <label><input type="radio" name="p_nic_activity" value="Trading" disabled> Trading</label>
-        </div>
-        <div class="grid3">
-          <div class="row">
-            <label class="l" for="p-nic-2">NIC 2 Digit Code</label>
-            <select id="p-nic-2" class="ro" data-readonly="1" disabled><option value="">Choose 2 Digit NIC Code</option></select>
-          </div>
-          <div class="row">
-            <label class="l" for="p-nic-4">NIC 4 Digit Code</label>
-            <select id="p-nic-4" class="ro" data-readonly="1" disabled><option value="">Choose 4 Digit NIC Code</option></select>
-          </div>
-          <div class="row">
-            <label class="l" for="p-nic-5">NIC 5 Digit Code</label>
-            <select id="p-nic-5" class="ro" data-readonly="1" disabled><option value="">Choose 5 Digit NIC Code</option></select>
-          </div>
-        </div>
-
-        <h3 class="sub-h">21. Number of persons employed / कार्यरत व्यक्तियों की संख्या</h3>
-        <div class="grid3">
-          <div class="row" id="row-workers_male">
-            <label class="l" for="f-workers_male">Male / पुरुष <span class="req">*</span><span class="tick" data-tick="workers_male">✓</span></label>
-            <input id="f-workers_male" name="ctl00$ContentPlaceHolder1$txtMale" type="text" inputmode="numeric" autocomplete="off" disabled>
-          </div>
-          <div class="row" id="row-workers_female">
-            <label class="l" for="f-workers_female">Female / महिला <span class="req">*</span><span class="tick" data-tick="workers_female">✓</span></label>
-            <input id="f-workers_female" name="ctl00$ContentPlaceHolder1$txtFemale" type="text" inputmode="numeric" autocomplete="off" disabled>
-          </div>
-          <div class="row" id="row-workers_other">
-            <label class="l" for="f-workers_other">Others / अन्य <span class="opt-tag">(Optional)</span><span class="tick" data-tick="workers_other">✓</span></label>
-            <input id="f-workers_other" type="text" inputmode="numeric" autocomplete="off" placeholder="0" disabled>
-          </div>
-        </div>
-        <p class="total">Total / कुल: <strong id="workers-total">—</strong></p>
-
-        <label class="chk">
-          <input type="checkbox" id="decl-child" disabled>
-          <span>I hereby declare that I am fully aware of the provisions of Child &amp; Adolescent Labour (Prohibition and Regulation) Act, 1986 and no child is employed in my enterprise. / मैं घोषणा करता/करती हूँ कि मेरे उद्यम में कोई बाल श्रमिक कार्यरत नहीं है।</span>
-        </label>
-
-        <div class="survey">
-          <div class="survey-item">
-            <span class="survey-q">22. Interested in Government e-Market (GeM) Portal?</span>
-            <div class="radios"><label><input type="radio" name="p_gem" value="Yes" disabled> Yes</label><label><input type="radio" name="p_gem" value="No" checked disabled> No</label></div>
-          </div>
-          <div class="survey-item">
-            <span class="survey-q">23. Interested in TReDS Portals?</span>
-            <div class="radios"><label><input type="radio" name="p_treds" value="Yes" disabled> Yes</label><label><input type="radio" name="p_treds" value="No" checked disabled> No</label></div>
-          </div>
-          <div class="survey-item">
-            <span class="survey-q">24. Interested in National Career Service (NCS) Portal?</span>
-            <div class="radios"><label><input type="radio" name="p_ncs" value="Yes" disabled> Yes</label><label><input type="radio" name="p_ncs" value="No" checked disabled> No</label></div>
-          </div>
-          <div class="survey-item">
-            <span class="survey-q">25. Interested in NSIC B2B Portal?</span>
-            <div class="radios"><label><input type="radio" name="p_nsic" value="Yes" disabled> Yes</label><label><input type="radio" name="p_nsic" value="No" checked disabled> No</label></div>
-          </div>
-          <div class="survey-item">
-            <span class="survey-q">27. Interested in Skill India Digital Portal?</span>
-            <div class="radios"><label><input type="radio" name="p_skill" value="Yes" disabled> Yes</label><label><input type="radio" name="p_skill" value="No" checked disabled> No</label></div>
-          </div>
-        </div>
-
-        <h3 class="decl-h">Declaration / घोषणा</h3>
-        <label class="chk">
-          <input type="checkbox" id="decl" disabled>
-          <span>I hereby declare that information given above are true to the best of my knowledge. For any information, that may be required to be verified, proof/evidence shall be produced immediately before the concerned authority. / मैं घोषणा करता/करती हूँ कि ऊपर दी गई जानकारी मेरी जानकारी के अनुसार सत्य है।</span>
-        </label>
-        <button type="button" class="btn btn-final" id="btn-submit" disabled>Submit &amp; Get Final OTP<small>जमा करें और अंतिम OTP प्राप्त करें</small></button>
-        <div id="final-otp-box" class="otp-panel" hidden>
-          <p class="note">Final OTP sent to your registered mobile (mock OTP: 123456)<br>पंजीकृत मोबाइल पर अंतिम OTP भेजा गया</p>
-          <label class="l" for="final-otp">Enter Final OTP / अंतिम OTP दर्ज करें</label>
-          <input id="final-otp" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false">
-          <p class="err" id="final-otp-error" hidden></p>
-          <button type="button" class="btn btn-final" id="btn-final-submit">Final Submit<small>अंतिम जमा करें</small></button>
-        </div>
-      </div>
-    </section>
+      </section>
+      <div id="more"></div>
+    </div>
   </form>
 </div>
-
-<section id="certificate" hidden>
-  <div class="cert">
-    <p class="sample">SAMPLE — NOT A REAL CERTIFICATE</p>
-    <p class="cert-kicker">Ministry of MSME / सूक्ष्म, लघु और मध्यम उद्यम मंत्रालय</p>
-    <h2>Udyam Registration Certificate<br><span>उद्यम पंजीकरण प्रमाण पत्र</span></h2>
-    <p class="urn" id="cert-urn"></p>
-    <dl>
-      <dt>Name of enterprise / उद्यम का नाम</dt><dd id="cert-enterprise"></dd>
-      <dt>Owner name / स्वामी का नाम</dt><dd id="cert-owner"></dd>
-      <dt>Type of organisation / संगठन का प्रकार</dt><dd id="cert-org"></dd>
-      <dt>Enterprise type / उद्यम का प्रकार</dt><dd id="cert-etype"></dd>
-      <dt>Major activity / प्रमुख गतिविधि</dt><dd id="cert-activity"></dd>
-      <dt>NIC code / एनआईसी कोड</dt><dd id="cert-nic"></dd>
-      <dt>Date / तिथि</dt><dd id="cert-date"></dd>
-    </dl>
-    <div class="qr" id="cert-qr" aria-hidden="true"></div>
-    <p class="hint qr-cap">QR placeholder. This sample is not issued by the Government of India.</p>
-  </div>
-</section>
-
-<p class="foot">Mock form for a demo. Nothing is saved. This is not the Government of India website.</p>
-</div>
+<div id="cert-slot"></div>
+<p class="foot">Practice form for learning. Nothing is sent or saved. Register for free only at udyamregistration.gov.in.</p>
+</main>
+<script src="form-details.js"></script>
+<script src="form-other.js"></script>
 <script src="data.js"></script>
 <script src="fields.js"></script>
 <script src="derived.js"></script>
+<script src="places.js"></script>
+<script src="nic.js"></script>
+<script src="plant.js"></script>
 <script src="fill.js"></script>
 <script src="otp.js"></script>
+<script src="confirm.js"></script>
 <script src="cert.js"></script>
 <script src="demo.js"></script>
 </body>
-</html>

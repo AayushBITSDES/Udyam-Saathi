@@ -102,6 +102,7 @@ async def run_demo(
     await runner.portal_action("validate_pan")
 
     await tap("itr_filed", "पिछले साल ITR भरा था?", "No")
+    await tap("gstin", "GST नंबर है?", "No")
     await say("मशीनों की मौजूदा क़ीमत और पिछले साल की कुल सेल?")
     await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
     await check_step(
@@ -126,7 +127,7 @@ async def run_demo(
     await say("काम का पूरा पता और पिन कोड बताइए।")
     await owner("12, स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, 421301।")
     await check_step(
-        "12 स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, पिन 421301। सही है?",
+        "12 स्टेशन रोड, कल्याण, ठाणे, पिन 421301। सही है?",
         "जी।",
         address_flat="12",
         address_road="Station Road",
@@ -136,6 +137,8 @@ async def run_demo(
         state="Maharashtra",
         district="Thane",
     )
+    # She cooks at this address (said at the start), so it is also the first unit, typed in on screen.
+    await runner.portal_action("add_plant")
 
     await say("काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")
     await owner("15 मार्च 2024।")
@@ -169,10 +172,10 @@ async def run_demo(
         workers_male="0", workers_female="2", workers_other="0",
     )
 
-    await say("सुनीता कैटरिंग, कल्याण, दो महिला कर्मचारी, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
+    await say("सुनीता कैटरिंग, कल्याण, दो महिलाएँ, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
     await owner("हाँ, सब सही है।")
     session.demo_ready = True
     await say(
-        "फ़ॉर्म तैयार है। पोर्टल जांचिए, दोनों बॉक्स टिक कर Submit दबाइए और पोर्टल का ओटीपी खुद डालिए।"
+        "फ़ॉर्म तैयार है। पोर्टल जांचिए, Submit दबाकर दोनों बार OK कीजिए और ओटीपी खुद डालिए।"
     )
     await runner.portal_action("show_portal")

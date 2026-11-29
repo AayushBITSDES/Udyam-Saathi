@@ -23,7 +23,7 @@ Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are type
 - **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
 - **Answers with a tap, not typing.** Gender, yes/no and category come up as buttons under the question; longer lists open a picker. The mobile number goes in a +91 box that only takes a real 10-digit number, and there are boxes for PIN and email. Don't know your PIN? Say your area and city and pick from the matches (India Post data); the PIN fills the state and district too. For the bank, send a passbook photo or type the IFSC, and the bank name fills itself. A tap or a checked box is your confirmation, so no extra card.
 - **Confirms with one card per section.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
-- **Fills a mock Udyam portal while the owner watches.** Only confirmed values appear in the form.
+- **Fills a practice Udyam portal while the owner watches.** It copies the real form's layout and wording (radios, the Aadhaar → PAN → rest reveal, District/DIC and NIC dropdowns, Add Unit / Add Plant, the two "Are you sure" confirms) and is clearly marked as practice, with no government branding. Only confirmed values appear in the form.
 - **Handles ID details safely.** Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser. The model only ever sees placeholders like `[AADHAAR ✓]`.
 - **Saves nothing.** Everything lives in memory for the session (only your language choice stays in this browser); no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
 
@@ -64,7 +64,7 @@ Either key can be added on its own. With neither, nothing breaks: the app says w
 Four hard rules. These are not promises in a policy — code enforces them:
 
 1. **Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.** Aadhaar, PAN and bank account go into a session vault via the secure box. In the live flow both OTPs are typed straight into the portal; in the scripted Demo the first OTP is entered automatically. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Everything else you type or say in chat, and what you put in the mobile, PIN, email and IFSC boxes or tap as an answer, goes to the AI, and the AI sees earlier chat as history. Those boxes say so; a stored secure number typed into one is refused. In hands-free mode the microphone streams to Sarvam for transcription while it is on; it stops while the secure box is open (the server also drops any audio then) and while the portal is in front.
-2. **Only confirmed values reach the portal.** Your own tap on an answer button, or a value you submit in a checked box, is your confirmation. Yes/no answers and short choices (ITR, divyang, gender, category) are confirmed as you say them. Any other spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
+2. **Only confirmed values reach the portal.** Your own tap on an answer button, or a value you submit in a checked box, is your confirmation. Yes/no answers and short choices (ITR, GSTIN, divyang, gender, category) are confirmed as you say them. Any other spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
 4. **Nothing is saved by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
 
@@ -117,7 +117,7 @@ app/
   data/banks.json   IFSC bank codes to bank names, from razorpay/ifsc (MIT)
 web/
   index.html  app.js  styles.css           chat UI (single page)
-  portal/index.html  portal.css  *.js       mock Udyam portal, loaded in an iframe
+  portal/index.html  portal.css  *.js       practice Udyam portal, loaded in an iframe (lists from /api/portal/data)
 tests/           pytest: vault never in model input, card read-back confirm, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
@@ -148,12 +148,12 @@ The tests cover vault masking, the vault never entering model input, atomic read
 - **Not affiliated with the Ministry of MSME.** Udyam is a government scheme; this is an independent hackathon prototype. All identities and ID numbers shown are fake.
 - Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon.
 
-### Mock limits
+### Practice-portal limits
 
-- **District is free text:** the real portal uses cascading District and DIC dropdowns.
-- **One plant/unit:** the mock mirrors one plant/unit from the official address (no Add Unit / Add Plant).
-- **Single NIC activity:** one 5-digit NIC activity is selected (no multi-activity search or add-row).
-- **Final OTP screen is modelled:** the official sample form ends at the first Submit; the mock models the final OTP verification step before showing the sample certificate.
+- **DIC is one option per district** ("DIC THANE"); the real list can hold more than one centre.
+- **The assistant fills one NIC activity and one unit.** The owner can add more on the portal (Add Activity, Add Unit / Add Plant).
+- **No GSTIN number box** and no EM-II/UAM number box: those choices are radios only here.
+- **Final OTP screen is modelled:** the official sample form ends at the first Submit; the practice form models the final OTP step before showing the sample certificate.
 
 ## License
 

@@ -15,48 +15,21 @@ function initStates() {
   populateStateSelect($("p-plant-state"));
 }
 
-function setLocked(locked) {
-  document.querySelectorAll(".lockable").forEach(function (sec) {
-    sec.classList.toggle("locked", locked);
-    sec.querySelectorAll("input, select, textarea, button").forEach(function (el) {
-      if (!locked && el.dataset.readonly === "1") return;
-      el.disabled = locked;
-    });
-  });
+// The real site shows Aadhaar first, PAN once the OTP is verified, and the rest once PAN is verified.
+function showStage(n) {
+  stage = n;
+  $("sec-pan").hidden = n < 1;
+  $("sec-rest").hidden = n < 2;
+}
+
+const PAN_INPUTS = ["f-organisation_type", "f-pan", "f-pan_name", "f-pan_dob", "pan-consent", "btn-validate-pan"];
+
+function lockPan(locked) {
+  PAN_INPUTS.forEach(function (id) { $(id).disabled = locked; });
 }
 
 function enableAadhaar(on) {
-  $("sec-aadhaar").querySelectorAll("input, button").forEach(function (el) {
-    el.disabled = !on;
-  });
-}
-
-function stepDone(i) {
-  if (!otpVerified) return false;
-  if (i === 0) return true;
-  if (i === 1) {
-    return panVerified && ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "investment", "turnover"].every(isFilled);
-  }
-  if (i === 2) {
-    return ["business_name", "mobile", "email", "social_category", "gender", "divyang"].every(isFilled);
-  }
-  if (i === 3) {
-    return ["address_flat", "address_village", "address_city", "pin", "state", "district"].every(isFilled);
-  }
-  if (i === 4) {
-    return isFilled("business_name") && isFilled("address_flat") && isFilled("pin") && isFilled("state");
-  }
-  return ["incorporation_date", "start_date", "bank_name", "ifsc", "bank_account", "activity", "nic_code", "workers_male", "workers_female"].every(isFilled);
-}
-
-function markSteps() {
-  const items = document.querySelectorAll("#steps li");
-  items.forEach(function (li, i) {
-    const done = stepDone(i);
-    li.classList.toggle("done", done);
-    li.classList.toggle("on", (!otpVerified && i === 0) || (otpVerified && !panVerified && i === 1));
-    li.classList.toggle("open", otpVerified && !done && i > 0);
-  });
+  ["f-aadhaar", "f-name", "consent", "btn-generate-otp"].forEach(function (id) { $(id).disabled = !on; });
 }
 
 function setTick(name, on) {
@@ -78,14 +51,8 @@ function parseAmount(v) {
   return Number.isFinite(n) ? Math.round(n) : null;
 }
 
-function formatINR(n) {
-  const num = typeof n === "number" ? n : parseAmount(n);
-  if (num == null) return "";
-  const s = String(Math.abs(Math.round(num)));
-  if (s.length <= 3) return "₹" + s;
-  const head = s.slice(0, -3);
-  const tail = s.slice(-3);
-  return "₹" + head.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + tail;
+function formatAmount(n) {
+  return n == null ? "" : String(n) + ".00";
 }
 
 function maskAadhaar(raw) {
@@ -121,6 +88,21 @@ function classify(inv, turn) {
 
 function fieldEl(name) { return $(FIELD[name].id); }
 
+function radios(name) {
+  return Array.prototype.slice.call(fieldEl(name).querySelectorAll('input[type="radio"]'));
+}
+
+// Ticks the radio whose value matches (any case) and returns its value, or "" with none ticked.
+function setRadio(name, value) {
+  const want = String(value || "").trim().toLowerCase();
+  let picked = "";
+  radios(name).forEach(function (r) {
+    r.checked = want !== "" && r.value.toLowerCase() === want;
+    if (r.checked) picked = r.value;
+  });
+  return picked;
+}
+
 function normalize(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
@@ -141,13 +123,15 @@ function applyDisplay(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
   const raw = el.dataset.raw || "";
+  if (kind === "radio") { setRadio(name, raw); return; }
+  if (kind === "select" || kind === "nic") return;
   if (!raw) { el.value = ""; return; }
   if (kind === "aadhaar") el.value = maskAadhaar(raw);
   else if (kind === "pan") el.value = maskPan(raw);
   else if (kind === "bank") el.value = maskBank(raw);
-  else if (kind === "money") el.value = formatINR(raw);
+  else if (kind === "money") el.value = formatAmount(parseAmount(raw));
   else if (kind === "upper") el.value = raw.toUpperCase();
-  else if (kind !== "select") el.value = raw;
+  else el.value = raw;
 }
 
 function maskedKind(kind) {
@@ -163,29 +147,55 @@ function panChars() {
 }
 
 function isFilled(name) {
-  const el = fieldEl(name);
-  const raw = (el.dataset.raw || "").trim();
-  return raw !== "";
+  return (fieldEl(name).dataset.raw || "").trim() !== "";
 }
 
-function allRequiredFilled() {
-  return Object.keys(FIELD).every(function (name) {
-    return FIELD[name].opt || isFilled(name);
+function fieldLabel(name) {
+  if (name === "nic_code") return "20. NIC Code (Add Activity)";
+  const row = $("row-" + name);
+  const label = row && row.querySelector(".l");
+  return label ? label.firstChild.textContent.trim() : name;
+}
+
+// What still stops Submit, in form order, for the note under the button.
+function missingItems() {
+  const items = [];
+  if (!otpVerified) items.push("Aadhaar OTP");
+  if (!panVerified) items.push("PAN Validate");
+  Object.keys(FIELD).forEach(function (name) {
+    if (!FIELD[name].opt && !isFilled(name)) items.push(fieldLabel(name));
   });
+  if (!$("p-dic").value) items.push("District Industries Centre");
+  if (!plants.length) items.push("15. Location of Plant(s)/Unit(s): Add Plant");
+  if (!$("decl-child").checked) items.push("Child labour declaration");
+  if (!$("decl").checked) items.push("Declaration");
+  return items;
 }
 
 function readyToSubmit() {
-  return otpVerified && panVerified && $("decl-child").checked && $("decl").checked && allRequiredFilled();
+  return missingItems().length === 0;
 }
 
 function updateSubmit() {
-  $("btn-submit").disabled = !readyToSubmit();
+  const missing = missingItems();
+  $("btn-submit").disabled = missing.length > 0;
+  const note = $("submit-missing");
+  note.hidden = missing.length === 0 || stage < 2;
+  note.textContent = missing.length ? "Still needed: " + missing.join(", ") : "";
 }
 
-function chooseOption(el, text) {
+// Picks the option whose value or text matches (any case). With add, a missing value becomes an option.
+function chooseOption(el, text, add) {
   const want = String(text).trim().toLowerCase();
-  const opt = Array.prototype.find.call(el.options, function (o) {
+  let opt = Array.prototype.find.call(el.options, function (o) {
     return o.value.trim().toLowerCase() === want || o.text.trim().toLowerCase() === want;
   });
+  if (!opt && add && want) {
+    opt = document.createElement("option");
+    opt.value = String(text).trim();
+    opt.textContent = opt.value;
+    el.appendChild(opt);
+  }
   el.value = opt ? opt.value : "";
+  return el.value;
 }

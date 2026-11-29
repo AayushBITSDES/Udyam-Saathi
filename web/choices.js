@@ -8,7 +8,7 @@
   const state = U.state;
   const el = U.el;
   const MAX_BUTTONS = 3;
-  const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers" };
+  const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
   let list = null; // { backdrop, box } while the list sheet is open
 
   function tr(key) {

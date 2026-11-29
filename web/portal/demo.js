@@ -3,11 +3,12 @@
 function bindManual(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
-  if (kind === "select") {
+  if (kind === "nic") return; // The activity list sets it (nic.js).
+  if (kind === "select" || kind === "radio") {
     el.addEventListener("change", function () {
-      if (el.value === (el.dataset.raw || "") && (name !== "activity" || el.value === lastActivityRaw)) return;
-      if (name === "activity") lastActivityRaw = el.value;
-      el.dataset.raw = el.value;
+      const value = kind === "radio" ? (el.querySelector("input:checked") || {}).value || "" : el.value;
+      if (value === (el.dataset.raw || "")) return;
+      el.dataset.raw = value;
       setTick(name, false);
       syncDerived(name);
       updateSubmit();
@@ -35,16 +36,6 @@ function bindManual(name) {
   });
 }
 
-function bindSteps() {
-  const ids = ["sec-aadhaar", "sec-pan", "sec-basic", "sec-address", "sec-plant", "sec-other"];
-  document.querySelectorAll("#steps li").forEach(function (li, i) {
-    li.addEventListener("click", function () {
-      const sec = $(ids[i]);
-      if (sec) sec.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
-    });
-  });
-}
-
 function init() {
   initStates();
   Object.keys(FIELD).forEach(function (name) {
@@ -52,11 +43,10 @@ function init() {
     bindManual(name);
   });
   bindPortalOnly();
-  bindSteps();
-  setLocked(true);
+  bindConfirm();
   resetPortalOnly();
+  showStage(0);
   updateSubmit();
-  markSteps();
 
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
@@ -68,12 +58,10 @@ function init() {
       validateOtp();
     }
   });
-  $("decl-child").addEventListener("change", updateSubmit);
-  $("decl").addEventListener("change", updateSubmit);
   $("btn-submit").addEventListener("click", function (event) {
     if (!event.isTrusted) return;
     if ($("btn-submit").disabled || !readyToSubmit()) return;
-    openFinalOtp();
+    confirmThenSubmit();
   });
   $("btn-final-submit").addEventListener("click", function (event) {
     if (!event.isTrusted) return;
@@ -101,6 +89,10 @@ function init() {
     }
     if (data.type === "action" && data.action === "validate_pan") {
       enqueue(function () { return validatePan(true); });
+      return;
+    }
+    if (data.type === "action" && data.action === "add_plant") {
+      enqueue(addPlantFromOffice);
       return;
     }
     if (data.type === "reset") resetAll();

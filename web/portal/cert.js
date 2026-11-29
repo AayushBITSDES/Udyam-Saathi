@@ -60,37 +60,70 @@ function drawQr(text) {
   }
 }
 
+// Where each state's MSME Development and Facilitation Office sits (sample only; others show the state).
+const DFO = {
+  "Andhra Pradesh": "VISAKHAPATNAM", "Assam": "GUWAHATI", "Bihar": "PATNA", "Chhattisgarh": "RAIPUR",
+  "Delhi": "NEW DELHI", "Gujarat": "AHMEDABAD", "Haryana": "KARNAL", "Jharkhand": "RANCHI",
+  "Karnataka": "BENGALURU", "Kerala": "THRISSUR", "Madhya Pradesh": "INDORE", "Maharashtra": "MUMBAI",
+  "Odisha": "CUTTACK", "Punjab": "LUDHIANA", "Rajasthan": "JAIPUR", "Tamil Nadu": "CHENNAI",
+  "Telangana": "HYDERABAD", "Uttar Pradesh": "KANPUR", "West Bengal": "KOLKATA"
+};
+
+function raw(name) {
+  return (fieldEl(name).dataset.raw || "").trim();
+}
+
+function officeAddress() {
+  const parts = ["address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city"]
+    .map(raw).filter(Boolean);
+  return parts.concat([raw("district"), raw("state")].filter(Boolean)).join(", ") + (raw("pin") ? " - " + raw("pin") : "");
+}
+
+function tableRows(body, rows) {
+  body.textContent = "";
+  rows.forEach(function (cells) {
+    const tr = document.createElement("tr");
+    cells.forEach(function (cell) {
+      const td = document.createElement("td");
+      td.textContent = cell;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+function classificationYear() {
+  const d = new Date();
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  return y + "-" + String(y + 1).slice(2);
+}
+
 function showCertificate() {
   if (certIssued) return;
   certIssued = true;
   const urn = makeUrn();
-  const shown = function (id) {
-    const el = $(id);
-    return (el.dataset.raw || el.value || "").trim();
+  const date = todayDMY();
+  const etype = enterpriseType();
+  const nic = nicRows.length ? nicRows[0].code + " " + nicRows[0].title : raw("nic_code");
+  const rows = {
+    enterprise: raw("business_name").toUpperCase(), org: raw("organisation_type"), activity: raw("activity"),
+    social: raw("social_category"), gender: raw("gender"), divyang: raw("divyang"),
+    inc: raw("incorporation_date"), start: raw("start_date"), address: officeAddress(),
+    mobile: raw("mobile"), email: raw("email"), dic: $("p-dic").value,
+    dfo: DFO[raw("state")] || raw("state").toUpperCase(), date: date
   };
-  const cert = {
-    type: "submitted",
-    urn: urn,
-    enterprise: shown("f-business_name"),
-    owner: shown("f-name"),
-    org: $("f-organisation_type").value,
-    etype: $("etype-value").textContent,
-    activity: $("f-activity").value,
-    nic: shown("f-nic_code"),
-    date: todayDMY()
-  };
-  $("cert-urn").textContent = cert.urn;
-  $("cert-enterprise").textContent = cert.enterprise;
-  $("cert-owner").textContent = cert.owner;
-  $("cert-org").textContent = cert.org;
-  $("cert-etype").textContent = cert.etype;
-  $("cert-activity").textContent = cert.activity;
-  $("cert-nic").textContent = cert.nic;
-  $("cert-date").textContent = cert.date;
+  $("cert-urn").textContent = urn;
+  Object.keys(rows).forEach(function (key) { $("cert-" + key).textContent = rows[key]; });
+  tableRows($("cert-etype"), [["1", classificationYear(), etype, date]]);
+  tableRows($("cert-plants"), plants.map(function (p, i) { return [String(i + 1), p.unit, plantAddress(p)]; }));
+  tableRows($("cert-nic"), nicRows.map(function (r, i) { return [String(i + 1), r.d2, r.d4, r.d5, r.type]; }));
   drawQr(urn);
   $("form-body").hidden = true;
   $("certificate").hidden = false;
-  post(cert);
+  post({
+    type: "submitted", urn: urn, enterprise: raw("business_name"), owner: raw("name"),
+    org: rows.org, etype: etype, activity: rows.activity, nic: nic, date: date
+  });
   $("certificate").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
 }
 
@@ -105,37 +138,28 @@ function resetAll() {
   validatingPan = false;
   submitting = false;
   certIssued = false;
+  answerConfirm(false);
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
-    el.value = "";
     el.dataset.raw = "";
-    if (el.tagName === "SELECT") el.selectedIndex = 0;
+    if (FIELD[name].kind === "radio") setRadio(name, "");
+    else if (el.tagName === "SELECT") el.selectedIndex = 0;
+    else el.value = "";
     el.classList.remove("flash");
     setTick(name, false);
   });
-  $("otp").value = "";
-  $("otp-box").hidden = true;
-  $("aadhaar-ok").hidden = true;
-  $("aadhaar-error").hidden = true;
-  $("otp-error").hidden = true;
-  $("pan-ok").hidden = true;
-  $("pan-error").hidden = true;
-  $("final-otp").value = "";
-  $("final-otp-box").hidden = true;
-  $("final-otp-error").hidden = true;
-  $("postback").hidden = true;
+  ["otp", "final-otp"].forEach(function (id) { $(id).value = ""; });
+  ["otp-box", "aadhaar-ok", "aadhaar-error", "otp-error", "pan-ok", "pan-error", "final-otp-box",
+    "final-otp-error", "postback", "certificate"].forEach(function (id) { $(id).hidden = true; });
   $("sec-aadhaar").classList.remove("verified");
   $("sec-pan").classList.remove("verified");
-  $("certificate").hidden = true;
-  ["cert-urn", "cert-enterprise", "cert-owner", "cert-org", "cert-etype", "cert-activity", "cert-nic", "cert-date"].forEach(function (id) {
-    $(id).textContent = "";
-  });
+  $("cert-urn").textContent = "";
+  $("cert-qr").textContent = "";
   $("form-body").hidden = false;
-  $("locknote").hidden = false;
   resetPortalOnly();
   enableAadhaar(true);
-  setLocked(true);
+  lockPan(false);
+  showStage(0);
   updateSubmit();
-  markSteps();
-  $("cert-qr").textContent = "";
+  window.scrollTo(0, 0);
 }

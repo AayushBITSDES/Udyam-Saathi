@@ -13,7 +13,7 @@
       ifscTitle: "Enter the IFSC", ifscHint: "11 characters on your passbook or cheque, like SBIN0001624",
       ifscErr: "4 letters, a zero, then 6 letters or digits",
       choose: "Choose", send: "Send", passbookPhoto: "Passbook photo", typeIfsc: "Type IFSC", typeIt: "Type it",
-      optYes: "Yes", optNo: "No", optMale: "Male", optFemale: "Female", optOthers: "Others",
+      optYes: "Yes", optNo: "No", optMale: "Male", optFemale: "Female", optOthers: "Others", optExempted: "Exempted",
       secOwner: "About you", secBusiness: "Business details", secAddress: "Address", secMoney: "Money and bank"
     },
     hi: {
@@ -25,7 +25,7 @@
       ifscTitle: "IFSC डालें", ifscHint: "पासबुक या चेक पर 11 अक्षर, जैसे SBIN0001624",
       ifscErr: "4 अक्षर, फिर शून्य, फिर 6 अक्षर या अंक",
       choose: "चुनें", send: "भेजें", passbookPhoto: "पासबुक फ़ोटो", typeIfsc: "IFSC लिखें", typeIt: "लिखें",
-      optYes: "हाँ", optNo: "नहीं", optMale: "पुरुष", optFemale: "महिला", optOthers: "अन्य",
+      optYes: "हाँ", optNo: "नहीं", optMale: "पुरुष", optFemale: "महिला", optOthers: "अन्य", optExempted: "छूट है",
       secOwner: "आपकी जानकारी", secBusiness: "काम की जानकारी", secAddress: "पता", secMoney: "पैसा और बैंक"
     },
     gu: {
@@ -37,7 +37,7 @@
       ifscTitle: "IFSC લખો", ifscHint: "પાસબુક કે ચેક પર 11 અક્ષર, જેમ કે SBIN0001624",
       ifscErr: "4 અક્ષર, શૂન્ય, પછી 6 અક્ષર કે અંક",
       choose: "પસંદ કરો", send: "મોકલો", passbookPhoto: "પાસબુક ફોટો", typeIfsc: "IFSC લખો", typeIt: "લખો",
-      optYes: "હા", optNo: "ના", optMale: "પુરુષ", optFemale: "સ્ત્રી", optOthers: "અન્ય",
+      optYes: "હા", optNo: "ના", optMale: "પુરુષ", optFemale: "સ્ત્રી", optOthers: "અન્ય", optExempted: "મુક્તિ છે",
       secOwner: "તમારી માહિતી", secBusiness: "વ્યવસાયની માહિતી", secAddress: "સરનામું", secMoney: "પૈસા અને બેંક"
     },
     bn: {
@@ -49,7 +49,7 @@
       ifscTitle: "IFSC লিখুন", ifscHint: "পাসবই বা চেকে 11 অক্ষর, যেমন SBIN0001624",
       ifscErr: "4 অক্ষর, শূন্য, তারপর 6 অক্ষর বা সংখ্যা",
       choose: "বেছে নিন", send: "পাঠান", passbookPhoto: "পাসবইয়ের ছবি", typeIfsc: "IFSC লিখুন", typeIt: "লিখুন",
-      optYes: "হ্যাঁ", optNo: "না", optMale: "পুরুষ", optFemale: "মহিলা", optOthers: "অন্যান্য",
+      optYes: "হ্যাঁ", optNo: "না", optMale: "পুরুষ", optFemale: "মহিলা", optOthers: "অন্যান্য", optExempted: "ছাড় আছে",
       secOwner: "আপনার তথ্য", secBusiness: "ব্যবসার তথ্য", secAddress: "ঠিকানা", secMoney: "টাকা ও ব্যাংক"
     },
     mr: {
@@ -61,7 +61,7 @@
       ifscTitle: "IFSC टाका", ifscHint: "पासबुक किंवा चेकवरील 11 अक्षरे, उदा. SBIN0001624",
       ifscErr: "4 अक्षरे, शून्य, मग 6 अक्षरे किंवा अंक",
       choose: "निवडा", send: "पाठवा", passbookPhoto: "पासबुक फोटो", typeIfsc: "IFSC लिहा", typeIt: "लिहा",
-      optYes: "हो", optNo: "नाही", optMale: "पुरुष", optFemale: "स्त्री", optOthers: "इतर",
+      optYes: "हो", optNo: "नाही", optMale: "पुरुष", optFemale: "स्त्री", optOthers: "इतर", optExempted: "सूट आहे",
       secOwner: "तुमची माहिती", secBusiness: "व्यवसायाची माहिती", secAddress: "पत्ता", secMoney: "पैसे आणि बँक"
     },
     pa: {
@@ -73,7 +73,7 @@
       ifscTitle: "IFSC ਪਾਓ", ifscHint: "ਪਾਸਬੁੱਕ ਜਾਂ ਚੈੱਕ 'ਤੇ 11 ਅੱਖਰ, ਜਿਵੇਂ SBIN0001624",
       ifscErr: "4 ਅੱਖਰ, ਸਿਫ਼ਰ, ਫਿਰ 6 ਅੱਖਰ ਜਾਂ ਅੰਕ",
       choose: "ਚੁਣੋ", send: "ਭੇਜੋ", passbookPhoto: "ਪਾਸਬੁੱਕ ਫੋਟੋ", typeIfsc: "IFSC ਲਿਖੋ", typeIt: "ਲਿਖੋ",
-      optYes: "ਹਾਂ", optNo: "ਨਹੀਂ", optMale: "ਪੁਰਸ਼", optFemale: "ਔਰਤ", optOthers: "ਹੋਰ",
+      optYes: "ਹਾਂ", optNo: "ਨਹੀਂ", optMale: "ਪੁਰਸ਼", optFemale: "ਔਰਤ", optOthers: "ਹੋਰ", optExempted: "ਛੋਟ ਹੈ",
       secOwner: "ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ", secBusiness: "ਕਾਰੋਬਾਰ ਦੀ ਜਾਣਕਾਰੀ", secAddress: "ਪਤਾ", secMoney: "ਪੈਸਾ ਅਤੇ ਬੈਂਕ"
     },
     kn: {
@@ -85,7 +85,7 @@
       ifscTitle: "IFSC ನಮೂದಿಸಿ", ifscHint: "ಪಾಸ್‌ಬುಕ್ ಅಥವಾ ಚೆಕ್‌ನಲ್ಲಿರುವ 11 ಅಕ್ಷರಗಳು, ಉದಾ. SBIN0001624",
       ifscErr: "4 ಅಕ್ಷರ, ಸೊನ್ನೆ, ನಂತರ 6 ಅಕ್ಷರ ಅಥವಾ ಅಂಕೆ",
       choose: "ಆಯ್ಕೆಮಾಡಿ", send: "ಕಳುಹಿಸಿ", passbookPhoto: "ಪಾಸ್‌ಬುಕ್ ಫೋಟೋ", typeIfsc: "IFSC ಬರೆಯಿರಿ", typeIt: "ಬರೆಯಿರಿ",
-      optYes: "ಹೌದು", optNo: "ಇಲ್ಲ", optMale: "ಪುರುಷ", optFemale: "ಮಹಿಳೆ", optOthers: "ಇತರೆ",
+      optYes: "ಹೌದು", optNo: "ಇಲ್ಲ", optMale: "ಪುರುಷ", optFemale: "ಮಹಿಳೆ", optOthers: "ಇತರೆ", optExempted: "ವಿನಾಯಿತಿ ಇದೆ",
       secOwner: "ನಿಮ್ಮ ಮಾಹಿತಿ", secBusiness: "ವ್ಯಾಪಾರದ ಮಾಹಿತಿ", secAddress: "ವಿಳಾಸ", secMoney: "ಹಣ ಮತ್ತು ಬ್ಯಾಂಕ್"
     },
     te: {
@@ -97,7 +97,7 @@
       ifscTitle: "IFSC ఇవ్వండి", ifscHint: "పాస్‌బుక్ లేదా చెక్ పై 11 అక్షరాలు, ఉదా. SBIN0001624",
       ifscErr: "4 అక్షరాలు, సున్నా, తర్వాత 6 అక్షరాలు లేదా అంకెలు",
       choose: "ఎంచుకోండి", send: "పంపండి", passbookPhoto: "పాస్‌బుక్ ఫోటో", typeIfsc: "IFSC రాయండి", typeIt: "రాయండి",
-      optYes: "అవును", optNo: "కాదు", optMale: "పురుషుడు", optFemale: "స్త్రీ", optOthers: "ఇతరులు",
+      optYes: "అవును", optNo: "కాదు", optMale: "పురుషుడు", optFemale: "స్త్రీ", optOthers: "ఇతరులు", optExempted: "మినహాయింపు ఉంది",
       secOwner: "మీ వివరాలు", secBusiness: "వ్యాపార వివరాలు", secAddress: "చిరునామా", secMoney: "డబ్బు మరియు బ్యాంక్"
     },
     ta: {
@@ -109,7 +109,7 @@
       ifscTitle: "IFSC உள்ளிடுங்கள்", ifscHint: "பாஸ்புக் அல்லது காசோலையில் 11 எழுத்துகள், உதா. SBIN0001624",
       ifscErr: "4 எழுத்துகள், பூஜ்யம், பிறகு 6 எழுத்துகள் அல்லது இலக்கங்கள்",
       choose: "தேர்ந்தெடுங்கள்", send: "அனுப்பு", passbookPhoto: "பாஸ்புக் புகைப்படம்", typeIfsc: "IFSC எழுதுங்கள்",
-      typeIt: "எழுதுங்கள்", optYes: "ஆம்", optNo: "இல்லை", optMale: "ஆண்", optFemale: "பெண்", optOthers: "மற்றவை",
+      typeIt: "எழுதுங்கள்", optYes: "ஆம்", optNo: "இல்லை", optMale: "ஆண்", optFemale: "பெண்", optOthers: "மற்றவை", optExempted: "விலக்கு உண்டு",
       secOwner: "உங்கள் விவரங்கள்", secBusiness: "தொழில் விவரங்கள்", secAddress: "முகவரி", secMoney: "பணம் மற்றும் வங்கி"
     },
     ml: {
@@ -121,7 +121,7 @@
       ifscTitle: "IFSC നൽകുക", ifscHint: "പാസ്ബുക്കിലോ ചെക്കിലോ ഉള്ള 11 അക്ഷരം, ഉദാ. SBIN0001624",
       ifscErr: "4 അക്ഷരം, പൂജ്യം, പിന്നെ 6 അക്ഷരം അല്ലെങ്കിൽ അക്കം",
       choose: "തിരഞ്ഞെടുക്കുക", send: "അയയ്ക്കുക", passbookPhoto: "പാസ്ബുക്ക് ഫോട്ടോ", typeIfsc: "IFSC എഴുതുക",
-      typeIt: "എഴുതുക", optYes: "അതെ", optNo: "ഇല്ല", optMale: "പുരുഷൻ", optFemale: "സ്ത്രീ", optOthers: "മറ്റുള്ളവർ",
+      typeIt: "എഴുതുക", optYes: "അതെ", optNo: "ഇല്ല", optMale: "പുരുഷൻ", optFemale: "സ്ത്രീ", optOthers: "മറ്റുള്ളവർ", optExempted: "ഇളവുണ്ട്",
       secOwner: "നിങ്ങളുടെ വിവരങ്ങൾ", secBusiness: "ബിസിനസ് വിവരങ്ങൾ", secAddress: "വിലാസം", secMoney: "പണവും ബാങ്കും"
     }
   };
