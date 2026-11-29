@@ -70,7 +70,12 @@ _TOKEN = rf"(?:(?<!{_LETTER})(?:(?:double|triple|डबल|ट्रिपल)\s
 SPOKEN_RUN = re.compile(rf"{_TOKEN}(?:[\s,.-]+{_TOKEN}){{2,}}", re.I)
 SPOKEN_TOKEN = re.compile(_TOKEN, re.I)
 # Rupee amounts written with Indian or Western commas ("10,00,00,000", "1,500,000") are not IDs.
+# Only up to 11 digits (₹1,000 crore) and only next to a money word, so comma-typed IDs stay masked.
 COMMA_AMOUNT = re.compile(r"\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+")
+AMOUNT_CONTEXT = re.compile(
+    r"₹|\brs\.?|rupe\w*|rupay\w*|turnover|investment|lakh|crore|karod|रु|रुपय\w*|रुपए|लाख|करोड़|निवेश|टर्नओवर",
+    re.I,
+)
 
 
 def spoken_digits(text: str) -> str:
@@ -133,7 +138,10 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
             kind = "pan"
         else:
             length = len(decimal_digits(value))
-            if length >= 9 and COMMA_AMOUNT.fullmatch(value):
+            if (
+                9 <= length <= 11 and COMMA_AMOUNT.fullmatch(value)
+                and AMOUNT_CONTEXT.search(text[max(0, match.start() - 30):match.end() + 30])
+            ):
                 return value
             if length == 16:
                 kind = "vid"

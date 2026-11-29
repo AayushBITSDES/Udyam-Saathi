@@ -430,3 +430,9 @@ def test_state_must_match_portal_list():
         return runner.session.facts["state"].value
 
     assert asyncio.run(go()) == "Maharashtra"
+
+
+@pytest.mark.parametrize("text", ["12,34,56,78,901", "account 1,234,567,890,123", "turnover 12,34,56,78,90,123"])
+def test_redact_masks_comma_typed_ids(text):
+    masked, found = redact(text)
+    assert found and not any(ch.isdigit() for ch in masked)
