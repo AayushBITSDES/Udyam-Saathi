@@ -27,6 +27,7 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
+  browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, screencast + owner input
   handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
   documents.py   OCR fields → a safe note for the model
   live.py        hands-free mode: relays browser PCM to Sarvam realtime STT (VAD, partials, barge-in)
@@ -57,6 +58,7 @@ web/
                                            index.html, form-details.js, form-other.js; logic in data.js,
                                            fields.js, derived.js, places.js, nic.js, plant.js, fill.js,
                                            otp.js, confirm.js, cert.js, demo.js
+  portal-view.js                           browser mode: shows the streamed portal, sends the owner's input
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
@@ -77,10 +79,13 @@ OPENAI_PARALLEL_TOOLS=1  # 0 makes the model call one tool per round
 DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings only, never content)
 LIVE_MODE=1            # 0 turns off hands-free mode
 LIVE_SILENCE_MS=800    # silence that ends a hands-free turn (Sarvam VAD silence_duration_ms)
+PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (needs requirements-browser.txt)
+PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
+PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
 PORT=3000
 ```
 
-`GET /api/config` returns `{"llm": bool, "sarvam": bool, "live": bool, "model": str}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0.
+`GET /api/config` returns `{"llm": bool, "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser"}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
 
 ## Fields
 
@@ -176,6 +181,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
+- `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize",...}` → browser mode only: the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
 
 **Server → client**
 - `{"type":"hello","config":{...}}`
@@ -205,6 +211,9 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"portal_fill","name":str,"value":str}`
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
+- `{"type":"portal_mode","mode":"browser"|"iframe"}`: browser mode only, once per socket, after Chromium has (or has not) opened the portal for this session. `iframe` means it fell back.
+- `{"type":"portal_frame","b64":str,"w":int,"h":int,"y":int}`: browser mode, one JPEG screencast frame of the portal page (`w`×`h` CSS pixels, scrolled to `y`). Frames start only after `portal_mode`.
+- `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_verified`, `pan_validated`, `submitted`, the same shapes as the iframe's below). The browser handles it exactly as an iframe message, including sending `portal_event` back.
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 
@@ -214,6 +223,15 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"no_otp"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
 
 The parent forwards the event types to the server as `portal_event`, with the result fields for `pan_validated`. The certificate fields stay in the browser and feed the chat's certificate and next-steps cards.
+
+## Browser portal (`PORTAL_MODE=browser`)
+
+Off by default. One Chromium per server process (Playwright), started by the first session that needs it; each socket gets its own browser context and page at `/portal/index.html`, closed with the socket. `portal_fill` and `portal_action` still go to the chat (the progress card hears of them) and also queue on that page, where they run in order without blocking the turn:
+- text fields are cleared and typed key by key (35 ms a key), then Tab; radios are checked and selects chosen like a person would; a field in a step the page has not shown yet, a value longer than the box, a district not in the list and the NIC block go through the page's own `fill` message instead
+- `generate_otp` clicks Validate & Generate OTP; `validate_pan` and `add_plant` use the page's own action
+- the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
+
+The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (Chromium makes the image several hundred MB larger).
 
 ## Demo mode
 

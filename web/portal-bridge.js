@@ -19,6 +19,7 @@
     el.panePortal.classList.toggle("active", !isChat);
 
     if (!isChat) {
+      if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
       el.portalBadge.hidden = true;
       el.panePortal.classList.add("highlight-pulse");
       setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
@@ -40,6 +41,7 @@
   }
 
   function postToPortal(message) {
+    if (state.portalMode === "browser") return; // The server drives its own portal page (portal-view.js).
     if (!state.portalReady || !el.portalFrame.contentWindow) {
       state.portalQueue.push(message);
       return;
@@ -95,7 +97,12 @@
     if (window.location.origin !== "null" && event.origin !== window.location.origin) {
       return;
     }
-    const data = event.data;
+    if (state.portalMode === "browser") return;
+    handlePortalData(event.data);
+  }
+
+  // The portal's events, from the iframe or (browser mode) relayed by the server from its page.
+  function handlePortalData(data) {
     if (!data || typeof data !== "object") return;
 
     if (data.type === "otp_sent") {
@@ -120,6 +127,6 @@
     }
   }
 
-  U.portal = { switchTab, markPortalUpdated, postToPortal, resetPortal, bindFrame, onPortalMessage };
+  U.portal = { switchTab, markPortalUpdated, postToPortal, resetPortal, bindFrame, onPortalMessage, relay: handlePortalData };
   bindFrame();
 })();

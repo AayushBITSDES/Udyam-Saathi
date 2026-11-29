@@ -140,6 +140,8 @@ function pause(ms) {
 
 function $(id) { return document.getElementById(id); }
 
+// In PORTAL_MODE=browser the server's Chromium exposes udyamPortal; otherwise the chat page is the parent.
 function post(msg) {
-  parent.postMessage(msg, location.origin);
+  if (typeof window.udyamPortal === "function") window.udyamPortal(msg);
+  else parent.postMessage(msg, location.origin);
 }
