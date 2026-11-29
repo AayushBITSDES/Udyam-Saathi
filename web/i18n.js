@@ -38,7 +38,19 @@
       bankErr: "Enter 9 to 18 digits", otpTitle: "Enter OTP",
       otpHint: "Enter the 6-digit code", otpErr: "Please enter all 6 digits",
       markerAadhaar: "Aadhaar ✓ sent securely", markerPan: "PAN ✓ sent securely",
-      markerBank: "Bank account ✓ sent securely", markerOtp: "OTP ✓ sent securely"
+      markerBank: "Bank account ✓ sent securely", markerOtp: "OTP ✓ sent securely",
+      certTitle: "Udyam registration certificate", certSample: "Sample. Not a real certificate.",
+      certUrn: "Udyam number", certEnterprise: "Enterprise", certOwner: "Owner",
+      certOrg: "Organisation", certType: "Enterprise type", certActivity: "Major activity",
+      certNic: "NIC code", certDate: "Date",
+      nextTitle: "After you register on the real Udyam portal",
+      nextKeep: "Keep your Udyam certificate safe.",
+      nextUpdate: "When a detail changes, update it on the Udyam portal.",
+      nextItr: "File your income-tax return every year.",
+      nextLoans: "Udyam registration can help with bank loans and government buyers.",
+      typeHint: "Please don't type Aadhaar, PAN, bank account or OTP here.",
+      sessionRestarted: "The session restarted. Earlier answers are cleared. Please start again.",
+      progressPending: "{confirmed} / {total} ({pending} pending)"
     },
     hi: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चैट", form: "फ़ॉर्म",
@@ -62,7 +74,19 @@
       bankErr: "कृपया 9 से 18 अंकों का खाता नंबर डालें", otpTitle: "OTP डालें",
       otpHint: "6 अंकों का कोड डालें", otpErr: "कृपया सभी 6 अंक डालें",
       markerAadhaar: "आधार ✓ सुरक्षित भेजा", markerPan: "पैन ✓ सुरक्षित भेजा",
-      markerBank: "बैंक खाता ✓ सुरक्षित भेजा", markerOtp: "OTP ✓ सुरक्षित भेजा"
+      markerBank: "बैंक खाता ✓ सुरक्षित भेजा", markerOtp: "OTP ✓ सुरक्षित भेजा",
+      certTitle: "उद्यम पंजीकरण प्रमाणपत्र", certSample: "नमूना। यह असली प्रमाणपत्र नहीं है।",
+      certUrn: "उद्यम नंबर", certEnterprise: "उद्यम का नाम", certOwner: "स्वामी",
+      certOrg: "संगठन", certType: "उद्यम का प्रकार", certActivity: "मुख्य काम",
+      certNic: "NIC कोड", certDate: "तारीख",
+      nextTitle: "असली उद्यम पोर्टल पर रजिस्टर करने के बाद",
+      nextKeep: "अपना उद्यम प्रमाणपत्र संभालकर रखें।",
+      nextUpdate: "कोई जानकारी बदले तो उसे उद्यम पोर्टल पर अपडेट करें।",
+      nextItr: "हर साल अपना इनकम टैक्स रिटर्न (ITR) भरें।",
+      nextLoans: "उद्यम रजिस्ट्रेशन बैंक लोन और सरकारी खरीदारों के काम आ सकता है।",
+      typeHint: "आधार, पैन, बैंक खाता या OTP यहाँ मत लिखिए।",
+      sessionRestarted: "सत्र दोबारा शुरू हुआ। पहले की जानकारी हट गई है। कृपया फिर से शुरू करें।",
+      progressPending: "{confirmed} / {total} ({pending} बाकी)"
     },
     kn: {
       appTitle: "ಉದ್ಯಮ ಸಾಥಿ", portal: "ಪೋರ್ಟಲ್", chat: "ಚಾಟ್", form: "ಫಾರ್ಮ್",
@@ -87,7 +111,19 @@
       bankErr: "9 ರಿಂದ 18 ಅಂಕಿಗಳನ್ನು ಹಾಕಿ", otpTitle: "OTP ಹಾಕಿ",
       otpHint: "6 ಅಂಕಿಗಳ ಕೋಡ್ ಹಾಕಿ", otpErr: "ದಯವಿಟ್ಟು ಎಲ್ಲಾ 6 ಅಂಕಿಗಳನ್ನು ಹಾಕಿ",
       markerAadhaar: "ಆಧಾರ್ ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ", markerPan: "PAN ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ",
-      markerBank: "ಬ್ಯಾಂಕ್ ಖಾತೆ ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ", markerOtp: "OTP ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ"
+      markerBank: "ಬ್ಯಾಂಕ್ ಖಾತೆ ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ", markerOtp: "OTP ✓ ಸುರಕ್ಷಿತವಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ",
+      certTitle: "ಉದ್ಯಮ್ ನೋಂದಣಿ ಪ್ರಮಾಣಪತ್ರ", certSample: "ಮಾದರಿ. ಇದು ನಿಜವಾದ ಪ್ರಮಾಣಪತ್ರವಲ್ಲ.",
+      certUrn: "ಉದ್ಯಮ್ ಸಂಖ್ಯೆ", certEnterprise: "ಉದ್ಯಮದ ಹೆಸರು", certOwner: "ಮಾಲೀಕರು",
+      certOrg: "ಸಂಸ್ಥೆ", certType: "ಉದ್ಯಮದ ವಿಧ", certActivity: "ಮುಖ್ಯ ಚಟುವಟಿಕೆ",
+      certNic: "NIC ಕೋಡ್", certDate: "ದಿನಾಂಕ",
+      nextTitle: "ನಿಜವಾದ ಉದ್ಯಮ್ ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ನೋಂದಣಿ ಮಾಡಿದ ನಂತರ",
+      nextKeep: "ನಿಮ್ಮ ಉದ್ಯಮ್ ಪ್ರಮಾಣಪತ್ರವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಇಟ್ಟುಕೊಳ್ಳಿ.",
+      nextUpdate: "ಯಾವುದೇ ವಿವರ ಬದಲಾದರೆ ಅದನ್ನು ಉದ್ಯಮ್ ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ನವೀಕರಿಸಿ.",
+      nextItr: "ಪ್ರತಿ ವರ್ಷ ನಿಮ್ಮ ಆದಾಯ ತೆರಿಗೆ ರಿಟರ್ನ್ (ITR) ಸಲ್ಲಿಸಿ.",
+      nextLoans: "ಉದ್ಯಮ್ ನೋಂದಣಿ ಬ್ಯಾಂಕ್ ಸಾಲ ಮತ್ತು ಸರ್ಕಾರಿ ಖರೀದಿದಾರರಿಗೆ ಸಹಾಯ ಮಾಡಬಹುದು.",
+      typeHint: "ಆಧಾರ್, PAN, ಬ್ಯಾಂಕ್ ಖಾತೆ ಅಥವಾ OTP ಅನ್ನು ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಬೇಡಿ.",
+      sessionRestarted: "ಸೆಷನ್ ಮತ್ತೆ ಶುರುವಾಯಿತು. ಹಿಂದಿನ ವಿವರಗಳು ಅಳಿಸಲಾಗಿವೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಶುರು ಮಾಡಿ.",
+      progressPending: "{confirmed} / {total} ({pending} ಬಾಕಿ)"
     },
     gu: {
       appTitle: "ઉદ્યમ સાથી", portal: "પોર્ટલ", chat: "ચેટ", form: "ફોર્મ",
@@ -112,7 +148,19 @@
       bankErr: "9 થી 18 અંકો નાખો", otpTitle: "OTP નાખો",
       otpHint: "6 અંકનો કોડ નાખો", otpErr: "કૃપા કરીને બધા 6 અંકો નાખો",
       markerAadhaar: "આધાર ✓ સુરક્ષિત મોકલ્યો", markerPan: "PAN ✓ સુરક્ષિત મોકલ્યો",
-      markerBank: "બેંક ખાતું ✓ સુરક્ષિત મોકલ્યું", markerOtp: "OTP ✓ સુરક્ષિત મોકલ્યો"
+      markerBank: "બેંક ખાતું ✓ સુરક્ષિત મોકલ્યું", markerOtp: "OTP ✓ સુરક્ષિત મોકલ્યો",
+      certTitle: "ઉદ્યમ નોંધણી પ્રમાણપત્ર", certSample: "નમૂનો. આ વાસ્તવિક પ્રમાણપત્ર નથી.",
+      certUrn: "ઉદ્યમ નંબર", certEnterprise: "ઉદ્યમનું નામ", certOwner: "માલિક",
+      certOrg: "સંસ્થા", certType: "ઉદ્યમનો પ્રકાર", certActivity: "મુખ્ય પ્રવૃત્તિ",
+      certNic: "NIC કોડ", certDate: "તારીખ",
+      nextTitle: "અસલી ઉદ્યમ પોર્ટલ પર નોંધણી કર્યા પછી",
+      nextKeep: "તમારું ઉદ્યમ પ્રમાણપત્ર સુરક્ષિત રાખો.",
+      nextUpdate: "કોઈ વિગત બદલાય તો તેને ઉદ્યમ પોર્ટલ પર અપડેટ કરો.",
+      nextItr: "દર વર્ષે તમારું આવકવેરા રિટર્ન (ITR) ભરો.",
+      nextLoans: "ઉદ્યમ નોંધણી બેંક લોન અને સરકારી ખરીદદારોમાં મદદ કરી શકે છે.",
+      typeHint: "આધાર, પાન, બેંક ખાતું કે OTP અહીં લખશો નહીં.",
+      sessionRestarted: "સત્ર ફરી શરૂ થયું. અગાઉની માહિતી હટાવી દીધી છે. કૃપા કરીને ફરી શરૂ કરો.",
+      progressPending: "{confirmed} / {total} ({pending} બાકી)"
     },
     bn: {
       appTitle: "উদ্যম সাথী", portal: "পোর্টাল", chat: "চ্যাট", form: "ফর্ম",
@@ -137,7 +185,19 @@
       bankErr: "৯ থেকে ১৮টি সংখ্যা দিন", otpTitle: "OTP দিন",
       otpHint: "৬ সংখ্যার কোড দিন", otpErr: "দয়া করে সব ৬টি সংখ্যা দিন",
       markerAadhaar: "আধার ✓ সুরক্ষিতভাবে পাঠানো হয়েছে", markerPan: "PAN ✓ সুরক্ষিতভাবে পাঠানো হয়েছে",
-      markerBank: "ব্যাংক অ্যাকাউন্ট ✓ সুরক্ষিতভাবে পাঠানো হয়েছে", markerOtp: "OTP ✓ সুরক্ষিতভাবে পাঠানো হয়েছে"
+      markerBank: "ব্যাংক অ্যাকাউন্ট ✓ সুরক্ষিতভাবে পাঠানো হয়েছে", markerOtp: "OTP ✓ সুরক্ষিতভাবে পাঠানো হয়েছে",
+      certTitle: "উদ্যম নিবন্ধন সনদ", certSample: "নমুনা। এটি আসল সনদ নয়।",
+      certUrn: "উদ্যম নম্বর", certEnterprise: "উদ্যমের নাম", certOwner: "মালিক",
+      certOrg: "সংস্থা", certType: "উদ্যমের ধরন", certActivity: "প্রধান কাজ",
+      certNic: "NIC কোড", certDate: "তারিখ",
+      nextTitle: "আসল উদ্যম পোর্টালে নিবন্ধনের পর",
+      nextKeep: "আপনার উদ্যম সনদ নিরাপদে রাখুন।",
+      nextUpdate: "কোনো তথ্য বদলালে উদ্যম পোর্টালে আপডেট করুন।",
+      nextItr: "প্রতি বছর আয়কর রিটার্ন (ITR) জমা দিন।",
+      nextLoans: "উদ্যম নিবন্ধন ব্যাংক ঋণ ও সরকারি ক্রেতাদের কাজে লাগতে পারে।",
+      typeHint: "আধার, প্যান, ব্যাংক অ্যাকাউন্ট বা OTP এখানে লিখবেন না।",
+      sessionRestarted: "সেশন আবার শুরু হয়েছে। আগের তথ্য মুছে গেছে। অনুগ্রহ করে আবার শুরু করুন।",
+      progressPending: "{confirmed} / {total} ({pending} বাকি)"
     },
     mr: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चॅट", form: "फॉर्म",
@@ -162,7 +222,19 @@
       bankErr: "9 ते 18 अंक टाका", otpTitle: "OTP टाका",
       otpHint: "6 अंकी कोड टाका", otpErr: "कृपया सर्व 6 अंक टाका",
       markerAadhaar: "आधार ✓ सुरक्षित पाठवले", markerPan: "PAN ✓ सुरक्षित पाठवले",
-      markerBank: "बँक खाते ✓ सुरक्षित पाठवले", markerOtp: "OTP ✓ सुरक्षित पाठवले"
+      markerBank: "बँक खाते ✓ सुरक्षित पाठवले", markerOtp: "OTP ✓ सुरक्षित पाठवले",
+      certTitle: "उद्यम नोंदणी प्रमाणपत्र", certSample: "नमुना. हे खरे प्रमाणपत्र नाही.",
+      certUrn: "उद्यम क्रमांक", certEnterprise: "उद्यमाचे नाव", certOwner: "मालक",
+      certOrg: "संस्था", certType: "उद्यमाचा प्रकार", certActivity: "मुख्य काम",
+      certNic: "NIC कोड", certDate: "तारीख",
+      nextTitle: "खऱ्या उद्यम पोर्टलवर नोंदणी केल्यानंतर",
+      nextKeep: "तुमचे उद्यम प्रमाणपत्र सुरक्षित ठेवा.",
+      nextUpdate: "काही तपशील बदलला तर तो उद्यम पोर्टलवर अपडेट करा.",
+      nextItr: "दरवर्षी तुमचा आयकर रिटर्न (ITR) भरा.",
+      nextLoans: "उद्यम नोंदणी बँक कर्जासाठी आणि सरकारी खरेदीसाठी उपयोगी पडू शकते.",
+      typeHint: "आधार, पॅन, बँक खाते किंवा OTP इथे लिहू नका.",
+      sessionRestarted: "सत्र पुन्हा सुरू झाले. आधीची माहिती काढली आहे. कृपया पुन्हा सुरू करा.",
+      progressPending: "{confirmed} / {total} ({pending} बाकी)"
     },
     te: {
       appTitle: "ఉద్యమ్ సాథి", portal: "పోర్టల్", chat: "చాట్", form: "ఫారమ్",
@@ -187,7 +259,19 @@
       bankErr: "9 నుండి 18 అంకెలు నమోదు చేయండి", otpTitle: "OTP నమోదు చేయండి",
       otpHint: "6 అంకెల కోడ్ నమోదు చేయండి", otpErr: "దయచేసి మొత్తం 6 అంకెలు నమోదు చేయండి",
       markerAadhaar: "ఆధార్ ✓ సురక్షితంగా పంపబడింది", markerPan: "PAN ✓ సురక్షితంగా పంపబడింది",
-      markerBank: "బ్యాంక్ ఖాతా ✓ సురక్షితంగా పంపబడింది", markerOtp: "OTP ✓ సురక్షితంగా పంపబడింది"
+      markerBank: "బ్యాంక్ ఖాతా ✓ సురక్షితంగా పంపబడింది", markerOtp: "OTP ✓ సురక్షితంగా పంపబడింది",
+      certTitle: "ఉద్యమ్ నమోదు ధృవపత్రం", certSample: "నమూనా. ఇది అసలు ధృవపత్రం కాదు.",
+      certUrn: "ఉద్యమ్ నంబర్", certEnterprise: "సంస్థ పేరు", certOwner: "యజమాని",
+      certOrg: "సంస్థ", certType: "ఎంటర్‌ప్రైజ్ రకం", certActivity: "ప్రధాన పని",
+      certNic: "NIC కోడ్", certDate: "తేదీ",
+      nextTitle: "నిజమైన ఉద్యమ్ పోర్టల్‌లో నమోదు చేసిన తర్వాత",
+      nextKeep: "మీ ఉద్యమ్ ధృవపత్రాన్ని భద్రంగా ఉంచుకోండి.",
+      nextUpdate: "ఏ వివరం మారినా ఉద్యమ్ పోర్టల్‌లో నవీకరించండి.",
+      nextItr: "ప్రతి సంవత్సరం మీ ఆదాయపు పన్ను రిటర్న్ (ITR) ఫైల్ చేయండి.",
+      nextLoans: "ఉద్యమ్ నమోదు బ్యాంకు రుణాలకు మరియు ప్రభుత్వ కొనుగోలుదారులకు ఉపయోగపడవచ్చు.",
+      typeHint: "ఆధార్, PAN, బ్యాంకు ఖాతా లేదా OTP ఇక్కడ టైప్ చేయకండి.",
+      sessionRestarted: "సెషన్ మళ్లీ మొదలైంది. ముందటి వివరాలు తొలగించబడ్డాయి. దయచేసి మళ్లీ మొదలుపెట్టండి.",
+      progressPending: "{confirmed} / {total} ({pending} బాకీ)"
     },
     ta: {
       appTitle: "உத்யம் சாத்தி", portal: "போர்டல்", chat: "அரட்டை", form: "படிவம்",
@@ -212,7 +296,19 @@
       bankErr: "9 முதல் 18 இலக்கங்களை உள்ளிடவும்", otpTitle: "OTP உள்ளிடவும்",
       otpHint: "6 இலக்கக் குறியீட்டை உள்ளிடவும்", otpErr: "அனைத்து 6 இலக்கங்களையும் உள்ளிடவும்",
       markerAadhaar: "ஆதார் ✓ பாதுகாப்பாக அனுப்பப்பட்டது", markerPan: "PAN ✓ பாதுகாப்பாக அனுப்பப்பட்டது",
-      markerBank: "வங்கிக் கணக்கு ✓ பாதுகாப்பாக அனுப்பப்பட்டது", markerOtp: "OTP ✓ பாதுகாப்பாக அனுப்பப்பட்டது"
+      markerBank: "வங்கிக் கணக்கு ✓ பாதுகாப்பாக அனுப்பப்பட்டது", markerOtp: "OTP ✓ பாதுகாப்பாக அனுப்பப்பட்டது",
+      certTitle: "உத்யம் பதிவுச் சான்றிதழ்", certSample: "மாதிரி. இது உண்மையான சான்றிதழ் அல்ல.",
+      certUrn: "உத்யம் எண்", certEnterprise: "நிறுவனப் பெயர்", certOwner: "உரிமையாளர்",
+      certOrg: "அமைப்பு", certType: "நிறுவன வகை", certActivity: "முக்கிய செயல்பாடு",
+      certNic: "NIC குறியீடு", certDate: "தேதி",
+      nextTitle: "உண்மையான உத்யம் போர்ட்டலில் பதிவு செய்த பிறகு",
+      nextKeep: "உங்கள் உத்யம் சான்றிதழைப் பத்திரமாக வைத்திருங்கள்.",
+      nextUpdate: "ஏதேனும் விவரம் மாறினால் உத்யம் போர்ட்டலில் புதுப்பிக்கவும்.",
+      nextItr: "ஒவ்வொரு ஆண்டும் உங்கள் வருமான வரி அறிக்கையை (ITR) தாக்கல் செய்யுங்கள்.",
+      nextLoans: "உத்யம் பதிவு வங்கிக் கடன்களுக்கும் அரசு வாங்குபவர்களுக்கும் உதவலாம்.",
+      typeHint: "ஆதார், PAN, வங்கிக் கணக்கு அல்லது OTP-ஐ இங்கே தட்டச்சு செய்ய வேண்டாம்.",
+      sessionRestarted: "அமர்வு மீண்டும் தொடங்கியது. முந்தைய விவரங்கள் அழிக்கப்பட்டன. மீண்டும் தொடங்குங்கள்.",
+      progressPending: "{confirmed} / {total} ({pending} நிலுவை)"
     },
     pa: {
       appTitle: "ਉਦਯਮ ਸਾਥੀ", portal: "ਪੋਰਟਲ", chat: "ਚੈਟ", form: "ਫਾਰਮ",
@@ -237,7 +333,19 @@
       bankErr: "9 ਤੋਂ 18 ਅੰਕ ਪਾਓ", otpTitle: "OTP ਪਾਓ",
       otpHint: "6 ਅੰਕਾਂ ਦਾ ਕੋਡ ਪਾਓ", otpErr: "ਕਿਰਪਾ ਕਰਕੇ ਸਾਰੇ 6 ਅੰਕ ਪਾਓ",
       markerAadhaar: "ਆਧਾਰ ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ", markerPan: "PAN ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ",
-      markerBank: "ਬੈਂਕ ਖਾਤਾ ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ", markerOtp: "OTP ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ"
+      markerBank: "ਬੈਂਕ ਖਾਤਾ ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ", markerOtp: "OTP ✓ ਸੁਰੱਖਿਅਤ ਭੇਜਿਆ",
+      certTitle: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਸਰਟੀਫਿਕੇਟ", certSample: "ਨਮੂਨਾ। ਇਹ ਅਸਲੀ ਸਰਟੀਫਿਕੇਟ ਨਹੀਂ ਹੈ।",
+      certUrn: "ਉਦਯਮ ਨੰਬਰ", certEnterprise: "ਉਦਯਮ ਦਾ ਨਾਮ", certOwner: "ਮਾਲਕ",
+      certOrg: "ਸੰਸਥਾ", certType: "ਉਦਯਮ ਦੀ ਕਿਸਮ", certActivity: "ਮੁੱਖ ਕੰਮ",
+      certNic: "NIC ਕੋਡ", certDate: "ਤਾਰੀਖ",
+      nextTitle: "ਅਸਲੀ ਉਦਯਮ ਪੋਰਟਲ 'ਤੇ ਰਜਿਸਟਰ ਕਰਨ ਤੋਂ ਬਾਅਦ",
+      nextKeep: "ਆਪਣਾ ਉਦਯਮ ਸਰਟੀਫਿਕੇਟ ਸੰਭਾਲ ਕੇ ਰੱਖੋ।",
+      nextUpdate: "ਕੋਈ ਵੇਰਵਾ ਬਦਲੇ ਤਾਂ ਉਸ ਨੂੰ ਉਦਯਮ ਪੋਰਟਲ ਉੱਤੇ ਅੱਪਡੇਟ ਕਰੋ।",
+      nextItr: "ਹਰ ਸਾਲ ਆਪਣਾ ਇਨਕਮ ਟੈਕਸ ਰਿਟਰਨ (ITR) ਭਰੋ।",
+      nextLoans: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਬੈਂਕ ਲੋਨ ਅਤੇ ਸਰਕਾਰੀ ਖਰੀਦਦਾਰਾਂ ਲਈ ਮਦਦਗਾਰ ਹੋ ਸਕਦੀ ਹੈ।",
+      typeHint: "ਆਧਾਰ, ਪੈਨ, ਬੈਂਕ ਖਾਤਾ ਜਾਂ OTP ਇੱਥੇ ਨਾ ਲਿਖੋ।",
+      sessionRestarted: "ਸੈਸ਼ਨ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਹੋਇਆ। ਪਹਿਲਾਂ ਦੀ ਜਾਣਕਾਰੀ ਹਟਾ ਦਿੱਤੀ ਗਈ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕਰੋ।",
+      progressPending: "{confirmed} / {total} ({pending} ਬਾਕੀ)"
     },
     ml: {
       appTitle: "ഉദ്യം സാഥി", portal: "പോർട്ടൽ", chat: "ചാറ്റ്", form: "ഫോം",
@@ -262,7 +370,19 @@
       bankErr: "9 മുതൽ 18 അക്കങ്ങൾ വരെ നൽകുക", otpTitle: "OTP നൽകുക",
       otpHint: "6 അക്ക കോഡ് നൽകുക", otpErr: "ദയവായി 6 അക്കങ്ങളും നൽകുക",
       markerAadhaar: "ആധാർ ✓ സുരക്ഷിതമായി അയച്ചു", markerPan: "PAN ✓ സുരക്ഷിതമായി അയച്ചു",
-      markerBank: "ബാങ്ക് അക്കൗണ്ട് ✓ സുരക്ഷിതമായി അയച്ചു", markerOtp: "OTP ✓ സുരക്ഷിതമായി അയച്ചു"
+      markerBank: "ബാങ്ക് അക്കൗണ്ട് ✓ സുരക്ഷിതമായി അയച്ചു", markerOtp: "OTP ✓ സുരക്ഷിതമായി അയച്ചു",
+      certTitle: "ഉദ്യം രജിസ്ട്രേഷൻ സർട്ടിഫിക്കറ്റ്", certSample: "മാതൃക. ഇത് യഥാർത്ഥ സർട്ടിഫിക്കറ്റ് അല്ല.",
+      certUrn: "ഉദ്യം നമ്പർ", certEnterprise: "സംരംഭത്തിന്റെ പേര്", certOwner: "ഉടമ",
+      certOrg: "സ്ഥാപനം", certType: "സംരംഭ തരം", certActivity: "പ്രധാന പ്രവർത്തനം",
+      certNic: "NIC കോഡ്", certDate: "തീയതി",
+      nextTitle: "യഥാർത്ഥ ഉദ്യം പോർട്ടലിൽ രജിസ്റ്റർ ചെയ്ത ശേഷം",
+      nextKeep: "നിങ്ങളുടെ ഉദ്യം സർട്ടിഫിക്കറ്റ് സുരക്ഷിതമായി സൂക്ഷിക്കുക.",
+      nextUpdate: "ഏതെങ്കിലും വിവരം മാറിയാൽ ഉദ്യം പോർട്ടലിൽ അപ്‌ഡേറ്റ് ചെയ്യുക.",
+      nextItr: "എല്ലാ വർഷവും ആദായനികുതി റിട്ടേൺ (ITR) ഫയൽ ചെയ്യുക.",
+      nextLoans: "ഉദ്യം രജിസ്ട്രേഷൻ ബാങ്ക് വായ്പകൾക്കും സർക്കാർ വാങ്ങുന്നവർക്കും സഹായിച്ചേക്കാം.",
+      typeHint: "ആധാർ, PAN, ബാങ്ക് അക്കൗണ്ട് അല്ലെങ്കിൽ OTP ഇവിടെ ടൈപ്പ് ചെയ്യരുത്.",
+      sessionRestarted: "സെഷൻ വീണ്ടും തുടങ്ങി. മുമ്പത്തെ വിവരങ്ങൾ മായ്ച്ചു. ദയവായി വീണ്ടും തുടങ്ങുക.",
+      progressPending: "{confirmed} / {total} ({pending} ബാക്കി)"
     }
   };
 

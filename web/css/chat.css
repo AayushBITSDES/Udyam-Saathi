@@ -249,6 +249,31 @@
   overflow-wrap: anywhere;
 }
 
+.readback-item.span-2 { grid-column: 1 / -1; }
+
+.cert-kicker {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 15px;
+  color: var(--charcoal-60);
+}
+
+.next-steps {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.next-steps li {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--charcoal-80);
+}
+
 /* Typing indicator */
 .typing-row { padding: 0 32px 12px; flex-shrink: 0; background: var(--surface); }
 .typing-bubble { width: fit-content; min-height: 0; flex-direction: row; gap: 8px; padding: 12px 16px; }

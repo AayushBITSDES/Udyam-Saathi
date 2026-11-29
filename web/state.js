@@ -13,7 +13,6 @@
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
-    demo: false,
     awaitingDemoOtp: false,
     portalReady: false,
     portalQueue: [],
@@ -23,15 +22,6 @@
     recStartAt: 0,
     recTimerId: null,
     recCapTimerId: null,
-    mediaRecorder: null,
-    mediaStream: null,
-    audioChunks: [],
-    audioCtx: null,
-    silenceRafId: null,
-    speechRec: null,
-    speechFinalText: "",
-    speechInterimText: "",
-    speechSent: false,
     toastTimerId: null
   };
 

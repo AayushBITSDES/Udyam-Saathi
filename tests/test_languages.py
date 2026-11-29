@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from app.agent import Agent
 from app.main import app, handle
 from app.sarvam import SARVAM_LANGS, SARVAM_SPEAKERS, SUPPORTED_LANGS, SarvamClient, normalize_lang, sarvam_lang
-from app.session import Session, detect_lang
+from app.session import LANG_NAMES, Session, detect_lang
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 
 @pytest.mark.parametrize(("code", "expected"), [
@@ -94,7 +95,7 @@ def test_set_lang_accepts_all_supported_codes(code):
         events.append(event)
 
     asyncio.run(handle(session, send, Agent(None), None, {"type": "set_lang", "lang": code}))
-    assert session.lang == code
+    assert session.lang == session.selected_lang == code
 
 
 def test_set_lang_unknown_falls_back_to_english_and_ws_works(monkeypatch):
@@ -135,3 +136,56 @@ def test_set_lang_unknown_falls_back_to_english_and_ws_works(monkeypatch):
 ])
 def test_detect_lang_handles_all_ten_scripts(sample, current, expected):
     assert detect_lang(sample, current=current) == expected
+
+
+@pytest.mark.parametrize(("lang", "native", "romanized"), [
+    ("mr", "होय।", "ho, barobar"),
+    ("kn", "ಹೌದು, ಸರಿ.", "haudu, sari"),
+    ("gu", "હા, સાચું છે.", "haa sachu chhe"),
+    ("bn", "হ্যাঁ, ঠিক আছে।", "hya, thik ache"),
+    ("te", "అవును, సరే.", "avunu, sare"),
+    ("ta", "ஆம், சரி.", "aam, sari"),
+    ("pa", "ਹਾਂ ਜੀ।", "haan ji"),
+    ("ml", "അതെ, ശരി.", "athe, shari"),
+    ("hi", "हाँ, सही है।", "haan sahi hai"),
+])
+@pytest.mark.parametrize("form", ["native", "romanized", "correction"])
+def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, native, romanized, form):
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])),
+        say("Please check."),
+        calls(function_call("fill_portal", names=["name"])),
+        say("Understood."),
+    )
+    reply = {"native": native, "romanized": romanized, "correction": f"{native} Sunita Mehta"}[form]
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "set_lang", "lang": lang})
+        initial = send_turn(socket, "user_text", text="Sunita Devi")
+        card = next(event for event in initial if event["type"] == "readback")
+        events = send_turn(socket, "user_text", text=reply, card=card["id"])
+    state, user = responses.calls[2]["input"][-2:]
+    assert user["content"] == reply
+    assert f"Owner language: {LANG_NAMES[lang]} ({lang})" in state["content"]
+    assert next(event for event in events if event["type"] == "assistant")["lang"] == lang
+    kinds = {event["type"] for event in events}
+    if form == "correction":
+        assert {"readback_confirmed", "portal_fill"}.isdisjoint(kinds)
+    else:
+        assert {"readback_confirmed", "portal_fill"} <= kinds
+
+
+def test_romanized_hindi_stt_keeps_the_picker_language(ws_client):
+    class LatinSpeech(ScriptedSpeech):
+        async def stt(self, audio, mime, lang=None):
+            assert lang == "hi"
+            return "haan sahi hai", "en-IN"
+
+    agent, responses = make_agent(say("Understood."))
+    with ws_client(agent, LatinSpeech()) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "set_lang", "lang": "hi"})
+        events = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+    assert "Owner language: Hindi (hi)" in responses.calls[0]["input"][-2]["content"]
+    assert next(event for event in events if event["type"] == "assistant")["lang"] == "hi"
