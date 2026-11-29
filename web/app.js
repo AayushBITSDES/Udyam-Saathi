@@ -39,8 +39,12 @@
 
   function bindEvents() {
     el.btnLang.addEventListener("click", () => {
-      U.config.setLang(state.lang === "hi" ? "en" : "hi", true);
+      U.picker.open(state.lang);
     });
+
+    if (el.btnUploadDoc) {
+      el.btnUploadDoc.addEventListener("click", U.docs.handleCameraClick);
+    }
 
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
@@ -77,7 +81,6 @@
       }
     });
 
-    el.btnCamera.addEventListener("click", U.docs.handleCameraClick);
     el.fileCamera.addEventListener("change", U.docs.handleFileSelected);
 
     el.btnDocCancel.addEventListener("click", U.docs.closeDocSheet);
@@ -113,7 +116,7 @@
   function init() {
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    U.ui.applyLang(state.lang);
+    U.picker.init();
     bindEvents();
     U.config.fetchConfig();
     U.ws.connectWebSocket();

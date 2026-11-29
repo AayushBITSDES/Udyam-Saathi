@@ -176,6 +176,9 @@
       else if (st === "pending") pending += 1;
     });
     const total = ALL_FIELD_IDS.length;
+    if (el.progressCard) {
+      el.progressCard.hidden = confirmed === 0 && pending === 0;
+    }
     el.progressCount.textContent = pending > 0
       ? `${confirmed} / ${total} (${pending} pending)`
       : `${confirmed} / ${total}`;

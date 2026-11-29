@@ -4,6 +4,13 @@
 
   const pending = [];
 
+  const SECURE_MARKER_LABELS = {
+    aadhaar: { en: "Aadhaar ✓ sent securely", hi: "आधार ✓ सुरक्षित भेजा" },
+    pan: { en: "PAN ✓ sent securely", hi: "पैन ✓ सुरक्षित भेजा" },
+    bank_account: { en: "Bank account ✓ sent securely", hi: "बैंक खाता ✓ सुरक्षित भेजा" },
+    otp: { en: "OTP ✓ sent securely", hi: "OTP ✓ सुरक्षित भेजा" }
+  };
+
   function transcriptEl() {
     return document.getElementById("transcript");
   }
@@ -46,6 +53,42 @@
     transcriptEl().appendChild(row);
     scroll();
     return bubble;
+  }
+
+  function appendSecureMarker(kind, lang) {
+    hideWelcome();
+    const labels = SECURE_MARKER_LABELS[kind] || SECURE_MARKER_LABELS.aadhaar;
+    const text = lang === "en" ? labels.en : labels.hi;
+
+    const row = document.createElement("div");
+    row.className = "msg-row owner";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble bubble-owner";
+
+    const marker = document.createElement("span");
+    marker.className = "bubble-secure-row";
+    const icon = document.createElement("img");
+    icon.src = "assets/figma/icon-security.svg";
+    icon.alt = "";
+    icon.width = 15.907;
+    icon.height = 16;
+    const label = document.createElement("span");
+    label.textContent = text;
+    marker.appendChild(icon);
+    marker.appendChild(label);
+
+    const meta = document.createElement("div");
+    meta.className = "bubble-meta";
+    const time = document.createElement("span");
+    time.className = "bubble-time";
+    time.textContent = formatTime();
+    meta.appendChild(time);
+
+    bubble.appendChild(marker);
+    bubble.appendChild(meta);
+    row.appendChild(bubble);
+    transcriptEl().appendChild(row);
+    scroll();
   }
 
   function placeholder(id) {
@@ -95,5 +138,5 @@
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.chat = { placeholder, transcript, dropPlaceholder, discard };
+  window.Udyam.chat = { placeholder, transcript, dropPlaceholder, discard, appendSecureMarker };
 })();

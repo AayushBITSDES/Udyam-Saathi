@@ -3,7 +3,8 @@
   "use strict";
 
   const state = {
-    lang: "hi",
+    lang: "en",
+    audioEnabled: true,
     config: { llm: true, sarvam: true, model: "" },
     activeTab: "chat",
     ws: null,
@@ -35,11 +36,15 @@
   };
 
   const el = {
+    phone: document.getElementById("phone"),
     connBadge: document.getElementById("conn-badge"),
     connLabel: document.getElementById("conn-label"),
+    langGrid: document.getElementById("lang-grid"),
+    btnLangProceed: document.getElementById("btn-lang-proceed"),
     btnReset: document.getElementById("btn-reset"),
     btnLang: document.getElementById("btn-lang"),
     langLabel: document.getElementById("lang-label"),
+    btnUploadDoc: document.getElementById("btn-upload-doc"),
     btnDemo: document.getElementById("btn-demo"),
     btnAiView: document.getElementById("btn-ai-view"),
     btnAiViewClose: document.getElementById("btn-ai-view-close"),
@@ -52,6 +57,7 @@
     paneChat: document.getElementById("pane-chat"),
     panePortal: document.getElementById("pane-portal"),
     portalFrame: document.getElementById("portal-frame"),
+    progressCard: document.getElementById("progress-card"),
     btnProgressToggle: document.getElementById("btn-progress-toggle"),
     progressBody: document.getElementById("progress-body"),
     progressCount: document.getElementById("progress-count"),
@@ -63,7 +69,9 @@
     recBar: document.getElementById("rec-bar"),
     recStatusText: document.getElementById("rec-status-text"),
     recTimer: document.getElementById("rec-timer"),
-    btnCamera: document.getElementById("btn-camera"),
+    btnAudio: document.getElementById("btn-audio"),
+    audioSide: document.getElementById("audio-side"),
+    btnVoiceBack: document.getElementById("btn-voice-back"),
     fileCamera: document.getElementById("file-camera"),
     textInput: document.getElementById("text-input"),
     btnSend: document.getElementById("btn-send"),
@@ -75,10 +83,19 @@
     secureTitle: document.getElementById("secure-title"),
     securePrompt: document.getElementById("secure-prompt"),
     secureForm: document.getElementById("secure-form"),
+    secureInputBox: document.getElementById("secure-input-box"),
     secureInput: document.getElementById("secure-input"),
+    securePrefix: document.getElementById("secure-prefix"),
+    secureDivider: document.getElementById("secure-divider"),
+    secureOtpIntro: document.getElementById("secure-otp-intro"),
+    secureOtpTarget: document.getElementById("secure-otp-target"),
+    secureOtpWrap: document.getElementById("secure-otp-wrap"),
+    secureOtpBoxes: document.getElementById("secure-otp-boxes"),
+    btnSecureResend: document.getElementById("btn-secure-resend"),
     secureHint: document.getElementById("secure-hint"),
     secureError: document.getElementById("secure-error"),
-    btnSecureCancel: document.getElementById("btn-secure-cancel")
+    btnSecureCancel: document.getElementById("btn-secure-cancel"),
+    btnSecureSubmit: document.getElementById("btn-secure-submit")
   };
 
   function showToast(text, durationMs = 3800) {
