@@ -168,19 +168,23 @@ class ToolRunner:
         return f"{name} is pending. Read it back and wait for the owner to confirm."
 
     async def read_back(self, names: list[str]) -> str:
-        staged, values = {}, []
+        staged, values, shown = {}, [], []
         for name in check_names(names):  # Check every name before staging any, so a refusal stages nothing.
             if name in VAULT_KINDS:
                 if name not in self.session.vault_pending:
                     raise Refused(f"{name} has no secure value waiting for a check.")
                 staged[name] = Fact("", "pending")
                 values.append(f"{name}: [masked, shown on the owner's screen]")
+                shown.append({"name": name, "display": f"XXXX XXXX {self.session.vault[name][-4:]}"})
                 continue
             fact = self.session.facts.get(name)
             if fact is None or fact.status != "pending":
                 raise Refused(f"{name} has no pending value.")
             staged[name] = fact
             values.append(f"{name}: {fact.value}")
+            shown.append({"name": name, "display": fact.value})
+        # The owner sees exactly what they are approving, whatever the spoken reply says.
+        await self.send({"type": "readback", "lang": self.session.lang, "items": shown})
         self.session.read_back.update(staged)
         return "Read these back and ask for a yes: " + "; ".join(values)
 

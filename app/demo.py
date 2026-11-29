@@ -22,7 +22,8 @@ async def run_demo(
 
     async def say(text: str) -> None:
         await send(assistant_event(text, "hi"))
-        await sleep(1.8)
+        # Roughly how long the browser takes to speak it, so the screen never runs ahead of the voice.
+        await sleep(max(1.8, len(text) / 12 + 0.6))
 
     async def owner(text: str) -> None:
         await send({"type": "transcript", "text": text})
@@ -32,6 +33,7 @@ async def run_demo(
     async def draft(**fields: str) -> None:
         for name, value in fields.items():
             await runner.save_field(name, value)
+        await runner.read_back(list(fields))
 
     async def confirm(*fields: str) -> None:
         runner.confirmable = dict(session.facts)
@@ -84,7 +86,7 @@ async def run_demo(
 
     await draft(activity="Services", nic_code="56210 Event catering")
     await say("टिफ़िन सेवा के लिए कैटरिंग का कोड पाँच छह दो एक शून्य मिला। यही काम है?")
-    await owner("हाँ, यही काम है।")
+    await owner("हाँ, सही है।")
     await confirm("activity", "nic_code")
 
     await say("आपके यहाँ कितनी महिलाएँ और कितने पुरुष काम करते हैं?")
@@ -113,5 +115,5 @@ async def run_demo(
     await say("एक बार देख लेते हैं। सुनीता होम टिफ़िन, कल्याण। दो कर्मचारी, पचास हज़ार का निवेश और तीन लाख की बिक्री। सब सही है?")
     await owner("हाँ, सब सही है।")
     session.demo_ready = True
-    await say("फ़ॉर्म तैयार है। अगर ओटीपी बाकी है, तो पहले उसे डालिए। सबमिट बटन आपके हाथ में है।")
+    await say("फ़ॉर्म तैयार है। पोर्टल में नीचे घोषणा वाले बॉक्स पर टिक कीजिए, फिर सबमिट बटन आप खुद दबाइए।")
     await runner.portal_action("show_portal")

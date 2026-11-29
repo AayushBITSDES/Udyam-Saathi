@@ -43,12 +43,15 @@ NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\
 # "482913. Valid" split).
 GAP = rf"(?:{NUMBER_GAPS}*+[./_:]{NUMBER_GAPS}*+(?=\d)|{NUMBER_GAPS}++|,(?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
+# "March 2024 se", "April 2023 a": a five-letter month, a 19xx/20xx year and a lowercase word.
+_NOT_MONTH_YEAR = rf"(?!(?i:march|april){PAN_GAP}(?:19|20)\d\d{PAN_GAP}[a-z])"
 NUMBERS_OR_PAN = re.compile(
     # PAN written solid (even glued to letters), or spaced out as its own word in any case. A five-letter
     # month and a year ("March 2024 se", "April 2023 a") is not a PAN.
     rf"(?P<pan>(?i:[A-Z]{{5}}\d{{4}}[A-Z])"
     rf"|(?<![A-Za-z])[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z](?![A-Za-z])"  # capitals: always a PAN
-    rf"|(?<![A-Za-z])(?!(?i:march|april){PAN_GAP}\d)(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z])(?![A-Za-z]))"
+    rf"|(?<![A-Za-z]){_NOT_MONTH_YEAR}(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z])(?![A-Za-z])"
+    rf"|(?<![A-Za-z]){_NOT_MONTH_YEAR}(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}[A-Z]))"  # "abcdp 1234fhai": glued tail
     rf"|(?P<number>\d++(?:{GAP}\d++)*)"
 )
 # Bizki's pattern looks at digit groups inside a run, including IDs wrapped by OCR.
@@ -118,7 +121,7 @@ CLAUSE_END = re.compile(r"[!?।;\n]|\.(?=\s|$)")
 # A date only when it stands alone: no digits glued on by a separator ("12-34-5678-9012" is an ID).
 # A sentence end like "15/03/2024. 2 women" still counts as a date.
 DATE = re.compile(
-    r"(?<![\d/.\-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)"
+    r"(?<![\d/.\-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|[^\S\n]+\d)"
 )
 GLUE = re.compile(rf"{NUMBER_GAPS}|[/.\-_:,]")
 
@@ -135,11 +138,23 @@ def glued_before(text: str, start: int) -> bool:
     return False
 
 
+NEXT_LINE_NUMBER = re.compile(r"[^\S\n]*\n\s*\d")
+DATE_WORD = re.compile(r"date|tarikh|taareekh|तारीख|तारीख़|dinank|दिनांक|start|shuru|शुरू|since|from|से", re.I)
+
+
 def date_matches(text: str):
-    """Dates with no digits glued on either side ("9012 3456 12/34/5678" is an ID, not a date)."""
+    """Dates with no digits glued on either side ("9012 3456 12/34/5678" is an ID, not a date).
+
+    A date followed by a new line that starts with a number ("…15/03/2024\n2 workers") stays a date
+    only when a date word comes just before it; otherwise it may be an ID wrapped onto two lines."""
     for match in DATE.finditer(text):
-        if not glued_before(text, match.start()):
-            yield match
+        if glued_before(text, match.start()):
+            continue
+        if NEXT_LINE_NUMBER.match(text, match.end()) and not DATE_WORD.search(
+            text, max(0, match.start() - 40), match.start()
+        ):
+            continue
+        yield match
 
 
 def decimal_digits(text: str) -> str:
@@ -195,7 +210,7 @@ def clause_spans(text: str, otp_expected: bool):
         loose = [i for i in digits if i not in in_date]  # Skip only the date itself, not the whole sentence.
         if otp_expected and 4 <= len(loose) <= 8:
             number = clause[loose[0]:loose[-1] + 1]
-            if not (COMMA_AMOUNT.fullmatch(number) or AMOUNT_CONTEXT.search(clause)):
+            if not AMOUNT_CONTEXT.search(clause):  # "Here is 482,913" is an OTP; "turnover 3,00,000" is not.
                 yield start + loose[0], start + loose[-1] + 1, "otp"
         # "My OTP is.\n482913": a sentence that is only a number, next to a sentence naming the OTP.
         bare = not re.sub(r"[\d\s\W_]", "", clause)
@@ -230,7 +245,7 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
                 kind = "vid"
             elif length >= 9:
                 kind = "bank_account"
-            elif length == 6 and otp_expected and not COMMA_AMOUNT.fullmatch(value) and not AMOUNT_CONTEXT.search(
+            elif length == 6 and otp_expected and not AMOUNT_CONTEXT.search(
                 text[max(0, match.start() - 30):match.end() + 30]
             ):
                 # While an OTP is due, a bare 6-digit number is treated as one. Sentences naming the OTP are

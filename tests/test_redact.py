@@ -24,6 +24,10 @@ from app.session import Session
         ("mera abcde 1234 f hai", False, "abcde"),
         ("idABCDE1234Fok", False, "ABCDE1234F"),
         ("MARCH 1234 F", False, "MARCH"),
+        ("March 1234 F", False, "March 1234"),
+        ("abcdp 1234fhai", False, "abcdp"),
+        ("Here is 482,913", True, "482,913"),
+        ("12/34/5678\n9012 3456 78", False, "9012"),
         ("1234 5678 /12/34/5678", False, "5678 /"),
         ("1234 5678 -12-34-5678", False, "-12-34"),
         ("1234 5678" + " " * 20 + "\u200b" * 5 + "12/34/5678", False, "12/34"),
@@ -47,6 +51,7 @@ def test_review_leaks_are_masked(text, otp_expected, secret):
         ("2 male 3 female", True),
         ("shop number 12, Kalyan 421301", False),
         ("15 March 2024 se shuru kiya.", False),
+        ("Start date 15/03/2024\n2 workers", False),
         ("Since April 2023 a small shop", False),
     ],
 )

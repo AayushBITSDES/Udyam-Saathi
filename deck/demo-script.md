@@ -6,14 +6,15 @@
 
 ---
 
-## Pre-recording checklist (6 items)
+## Pre-recording checklist (7 items)
 
 1. **Mic** — test input for 5 s, set level so speech peaks near −6 dB, no clipping; headphones mic to avoid speaker echo.
 2. **Browser zoom / viewport** — phone-sized viewport (≈390 px), zoom so the field card and chat input are both visible without scrolling.
-3. **Quiet room, then noise on cue** — record the main flow quiet; have a ready noise source (a short pots/radio burst on a second device) for the retry shot at 1:54.
+3. **Quiet room, then noise on cue** — record the main flow quiet; have a ready noise source (a short pots/radio burst on a second device) for the retry shot at 1:54 (live keys only; Demo mode has no retry beat).
 4. **Keys set** — `OPENAI_API_KEY` and `SARVAM_API_KEY` in `.env`, container restarted, `/api/config` shows both `true`. If not, use the fallback plan.
 5. **Reset session** — click reset / reload: empty field card, empty OTP box, no leftover values from practice runs.
-6. **Screen recorder at 1080p, 30 fps** — capture system audio **and** mic, show cursor, record a 10 s test and check lip-sync before the take.
+6. **Plain yes** — in a live take, answer every read-back with a plain "हाँ" / "हाँ, सही है" / "haan ji". Extra words ("हाँ, बिलकुल catering ही है") count as a correction and nothing gets confirmed.
+7. **Screen recorder at 1080p, 30 fps** — capture system audio **and** mic, show cursor, record a 10 s test and check lip-sync before the take.
 
 ---
 
@@ -22,9 +23,9 @@
 ### 0:00–0:15 — Hook
 
 **Screen:** app title / welcome card, then the welcome screen with the **Demo** button visible.
-**Say (Hindi):** "Udyam registration free hai… par log ₹800 se ₹2,500 dete hain middlemen ko. Ye app voice se free mein kar deta hai. Kuchh bhi save nahi hota."
-**Romanized:** "Udyam registration free hai… par log ₹800 se ₹2,500 dete hain middlemen ko. Ye app voice se free mein kar deta hai. Kuchh bhi save nahi hota."
-**English gloss:** Udyam is free, yet people pay middlemen ₹800–2,500. This does it by voice, free, and saves nothing.
+**Say (Hindi):** "Udyam registration free hai… par log ₹800 se ₹2,500 dete hain middlemen ko. Ye app voice se free mein taiyaar karwa deta hai. App kuchh bhi save nahi karta."
+**Romanized:** "Udyam registration free hai… par log ₹800 se ₹2,500 dete hain middlemen ko. Ye app voice se free mein taiyaar karwa deta hai. App kuchh bhi save nahi karta."
+**English gloss:** Udyam is free, yet people pay middlemen ₹800–2,500. This does it by voice, free, and the app saves nothing.
 **Click:** none; hold a clear frame of the app name and the Demo button.
 
 ### 0:15–2:20 — Live flow in Hindi
@@ -65,33 +66,33 @@
 **Click:** tap the photo button → pick a fake PAN image → OCR returns `[PAN ✓]` → assistant reads NIC.
 **Say (assistant):** "आपका काम 'event catering / outdoor food' है — NIC code 56210, सही?"
 **Romanized:** "Aapka kaam 'event catering / outdoor food' hai — NIC code 56210, sahi?"
-**Say (Sunita):** "हाँ, बिलकुल catering ही है।"
-**Romanized:** "Haan, bilkul catering hi hai."
+**Say (Sunita):** "हाँ, सही है।"
+**Romanized:** "Haan, sahi hai."
 
-**1:44–1:54 — "Dedh lakh" read-back + Micro classification**
-**Say (assistant):** "निवेश ₹50,000, टर्नओवर डेढ़ लाख — आपका उद्यम Micro श्रेणी में है। क्या आंकड़े सही हैं?"
-**Romanized:** "Nivesh ₹50,000, turnover dedh lakh — aapka udyam Micro shreni mein hai. Kya aankde sahi hain?"
-**Say (Sunita):** "हाँ, डेढ़ लाख सही है।"
-**Romanized:** "Haan, dedh lakh sahi hai."
+**1:44–1:54 — "Teen lakh" read-back + Micro classification**
+**Say (assistant):** "निवेश ₹50,000, टर्नओवर तीन लाख — आपका उद्यम Micro श्रेणी में है। क्या आंकड़े सही हैं?"
+**Romanized:** "Nivesh ₹50,000, turnover teen lakh — aapka udyam Micro shreni mein hai. Kya aankde sahi hain?"
+**Say (Sunita):** "हाँ, सही है।"
+**Romanized:** "Haan, sahi hai."
 **Click:** let the **Micro** classification chip appear.
 
-**1:54–2:04 — Noise moment and retry**
+**1:54–2:04 — Noise moment and retry (live keys only)**
 **Click:** fire the noise burst off-camera while Sunita is speaking.
 **Say (assistant):** "माफ़ कीजिए, आवाज़ साफ़ नहीं आई। कृपया दोबारा बोलिए।"
 **Romanized:** "Maaf kijiye, aawaz saaf nahin aayi. Kripya dobara boliye."
-**Say (Sunita, repeat clearly):** "हाँ, डेढ़ लाख सही है।"
-**Romanized:** "Haan, dedh lakh sahi hai."
+**Say (Sunita, repeat clearly):** "हाँ, सही है।"
+**Romanized:** "Haan, sahi hai."
 **Click:** tap mic again; transcript bubble reappears and confirmation ticks green.
 
 **2:04–2:12 — Full read-back**
-**Say (assistant):** "एक बार और सुन लीजिए: Sunita Devi, कल्याण, Maharashtra 421301, Proprietary, Services, NIC 56210, दो महिला कर्मचारी, निवेश ₹50,000, टर्नओवर डेढ़ लाख। सब सही?"
-**Romanized:** "Ek baar aur sun lijiye: Sunita Devi, Kalyan, Maharashtra 421301, Proprietary, Services, NIC 56210, do mahila karmachari, nivesh ₹50,000, turnover dedh lakh. Sab sahi?"
-**Say (Sunita):** "हाँ, सब सही है। अब मैं Submit दबाती हूँ।"
-**Romanized:** "Haan, sab sahi hai. Ab main Submit dabati hoon."
+**Say (assistant):** "एक बार और सुन लीजिए: Sunita Devi, कल्याण, Maharashtra 421301, Proprietary, Services, NIC 56210, दो महिला कर्मचारी, निवेश ₹50,000, टर्नओवर तीन लाख। सब सही?"
+**Romanized:** "Ek baar aur sun lijiye: Sunita Devi, Kalyan, Maharashtra 421301, Proprietary, Services, NIC 56210, do mahila karmachari, nivesh ₹50,000, turnover teen lakh. Sab sahi?"
+**Say (Sunita):** "हाँ, सब सही है।"
+**Romanized:** "Haan, sab sahi hai."
 **Click:** all pending marks flip to confirmed on the field card.
 
 **2:12–2:20 — Owner taps Submit, mock certificate, nothing saved**
-**Click:** **Submit** in the portal (a real tap by Sunita) → mock certificate with URN slides in → reopen **"What the AI sees"** briefly to show placeholders only → hold on "Nothing saved".
+**Click:** tick the declaration box, then **Submit** in the portal (a real tap by Sunita) → mock certificate with URN slides in → reopen **"What the AI sees"** briefly to show placeholders only → hold on "Nothing saved".
 **Say (voiceover):** "Submit Sunita ने दबाया। और बंद करते ही सब खत्म — कुछ सहेजा नहीं गया।"
 **Romanized:** "Submit Sunita ne dabaya. Aur band karte hi sab khatm — kuchh saheja nahin gaya."
 
@@ -110,10 +111,10 @@ Browser ↔ WebSocket ↔ FastAPI turn loop
 1. Aadhaar, PAN, bank, OTP never reach the model — vault + redaction
 2. Only confirmed values enter the portal
 3. Only the owner presses Submit
-4. Nothing stored — memory only, photos dropped after OCR
+4. The app stores nothing — memory only, photos dropped after OCR
 ```
-**Say (Hindi):** "कैसे चलता है: ब्राउज़र, WebSocket, FastAPI, OpenAI Responses API tools और Sarvam से आवाज़ और फ़ोटो। फ़ॉर्म mock portal में भरता है। चार कड़े नियम: मॉडल को Aadhaar, PAN, बैंक या OTP कभी नहीं दिखते; फ़ॉर्म में सिर्फ़ confirm की गई values जाती हैं; Submit सिर्फ़ आप दबाते हैं; और कुछ स्टोर नहीं होता।"
-**Romanized:** "Kaise chalta hai: browser, WebSocket, FastAPI, OpenAI Responses API tools aur Sarvam se aawaz aur photo. Form mock portal mein bharta hai. Char kade niyam: model ko Aadhaar, PAN, bank ya OTP kabhi nahin dikhte; form mein sirf confirm ki gayi values jaati hain; Submit sirf aap dabate hain; aur kuchh store nahin hota."
+**Say (Hindi):** "कैसे चलता है: ब्राउज़र, WebSocket, FastAPI, OpenAI Responses API tools और Sarvam से आवाज़ और फ़ोटो। फ़ॉर्म mock portal में भरता है। चार कड़े नियम: मॉडल को Aadhaar, PAN, बैंक या OTP कभी नहीं दिखते; फ़ॉर्म में सिर्फ़ confirm की गई values जाती हैं; Submit सिर्फ़ आप दबाते हैं; और ऐप कुछ स्टोर नहीं करता।"
+**Romanized:** "Kaise chalta hai: browser, WebSocket, FastAPI, OpenAI Responses API tools aur Sarvam se aawaz aur photo. Form mock portal mein bharta hai. Char kade niyam: model ko Aadhaar, PAN, bank ya OTP kabhi nahin dikhte; form mein sirf confirm ki gayi values jaati hain; Submit sirf aap dabate hain; aur app kuchh store nahin karta."
 
 ### 2:45–3:00 — Open source and one-command start
 
@@ -129,7 +130,7 @@ Browser ↔ WebSocket ↔ FastAPI turn loop
 Switch to **Demo mode** and keep the same timestamps:
 
 1. Restart with no keys (or a `.env` with both blank), reload the page, click **Reset**, then press **Demo**.
-2. Replace mic/photo beats with the scripted beats as they auto-play: greeting → Hinglish description → checklist → secure box `[AADHAAR ✓]` → portal fill → OTP `123456` → `[PAN ✓]` + NIC 56210 → "dedh lakh" / Micro → retry beat → read-back → pause for **Submit** → mock certificate.
+2. Replace mic/photo beats with the scripted beats as they auto-play: greeting → Hinglish description → checklist → secure box `[AADHAAR ✓]` → portal fill → OTP `123456` → `[PAN ✓]` → NIC 56210 → ₹50,000 / ₹3,00,000 → Micro → bank `[BANK ACCOUNT ✓]` + IFSC → final read-back → tick the declaration and tap **Submit** yourself → mock certificate. Demo mode has no noise/retry beat; skip 1:54–2:04 and let the other beats run long. The "What the AI sees" panel in Demo mode shows the scripted turn, not a live model input.
 3. Add a small persistent caption **"Demo mode — no keys needed"** so nobody thinks the live model is running.
 4. Change the voiceover: drop the words "live" and "Sarvam"; say "ye scripted demo hai, bina kisi key ke chalta hai" ("this is a scripted demo, it runs without any key").
 5. Keep every privacy claim — Demo mode emits the same events and shows the same `[AADHAAR ✓]` placeholders in **"What the AI sees"**.

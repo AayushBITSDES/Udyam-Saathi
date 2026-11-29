@@ -63,3 +63,17 @@ def test_portal_otp_sent_marks_otp_due_without_a_turn():
 
     session, events = asyncio.run(go())
     assert session.otp_expected and not any(e["type"] == "assistant" for e in events)
+
+
+def test_read_back_shows_the_owner_what_they_approve():
+    async def go():
+        session, events = Session(), []
+        session.store_vault("pan", "ABCDP1234F", confirmed=False)
+        runner = ToolRunner(session, lambda e: collect(events, e), {})
+        await runner.run("save_field", {"name": "business_name", "value": "Sunita Tiffin"})
+        await runner.run("read_back", {"names": ["business_name", "pan"]})
+        return events
+
+    card = [e for e in asyncio.run(go()) if e["type"] == "readback"]
+    assert card == [{"type": "readback", "lang": "hi", "items": [
+        {"name": "business_name", "display": "Sunita Tiffin"}, {"name": "pan", "display": "XXXX XXXX 234F"}]}]

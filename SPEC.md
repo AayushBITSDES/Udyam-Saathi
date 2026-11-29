@@ -119,7 +119,8 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"hello","config":{...}}`
 - `{"type":"assistant","text":str,"lang":"hi|en","audio_b64":str|null}`: the browser plays the mp3 if present, otherwise uses `speechSynthesis`
 - `{"type":"transcript","text":str}`: the owner's words after redaction (shown as their bubble)
-- `{"type":"ai_view","text":str}`: exactly what the model saw this turn (for the "What the AI sees" toggle)
+- `{"type":"ai_view","text":str}`: the owner's latest message as the model received it, after redaction, plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
+- `{"type":"readback","lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; the chat shows these values as a "Please check" card so the owner sees exactly what a yes approves (secure values masked)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
 - `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
 - `{"type":"portal_fill","name":str,"value":str}`
@@ -130,7 +131,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
-- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"}`, `{"type":"reset"}`
+- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp","demo":bool}` (`demo:true` only in Demo mode, where the portal types the mock OTP itself), `{"type":"reset"}`
 - portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
 
 The parent forwards these to the server as `portal_event`.

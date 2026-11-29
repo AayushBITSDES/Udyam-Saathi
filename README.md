@@ -104,10 +104,10 @@ deck/            pitch deck source + Udyam-Saathi-deck.pdf
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --port 3000
+uvicorn app.main:app --port 3000 --env-file .env   # drop --env-file if you have no .env
 ```
 
-Open http://localhost:3000. Keys are optional; set them in your shell environment or a `.env` file before starting.
+Open http://localhost:3000. Keys are optional; without Docker, pass `--env-file .env` (as above) or export them in your shell.
 
 ## Tests
 
