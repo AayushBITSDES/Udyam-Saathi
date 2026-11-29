@@ -155,6 +155,53 @@ def test_photo_fields_are_screened_before_provider_requests(ws_client, separator
         assert secret not in provider_input
 
 
+@pytest.mark.parametrize("embedded", ["ABCDE1234Fnear", "nearABCDE1234F2"])
+def test_pan_glued_to_address_text_stays_out_of_model_requests(ws_client, embedded):
+    fields = extract_fields(f"Address: Plot 34, {embedded} Station Road, Kalyan PIN 421301", "aadhaar")
+    agent, responses = make_agent(say("Please check these details."))
+    with ws_client(agent, ScriptedSpeech(fields=fields)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "document", kind="aadhaar", b64=PHOTO, mime="image/png")
+    assert any(event.get("name") == "pan" and event.get("status") == "pending" for event in events)
+    note = responses.calls[0]["input"][-1]["content"]
+    assert "[PAN ✓ from photo]" in note and "421301" in note
+    assert PAN not in json.dumps(responses.calls)
+
+
+@pytest.mark.parametrize("address", [
+    "House No. 1234, Station Road, Kalyan, Maharashtra 421301",
+    "House No. 1234, OTP 654321, 98765 beside Station Road, Kalyan, Maharashtra 421301",
+])
+def test_ocr_address_keeps_house_and_postal_pin_but_masks_other_numbers(ws_client, address):
+    fields = extract_fields(f"Address: {address}", "aadhaar")
+    agent, responses = make_agent(say("Please check the address."))
+    with ws_client(agent, ScriptedSpeech(fields=fields)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "document", kind="aadhaar", b64=PHOTO, mime="image/png")
+    note = responses.calls[0]["input"][-1]["content"]
+    assert "House No. 1234" in note and "Maharashtra 421301" in note
+    assert "654321" not in note and "98765" not in note
+
+
+@pytest.mark.parametrize("address", [
+    "Station Road, Kalyan, OTP 654321",
+    "Station Road, Kalyan, O-T-P, 654321",
+    "Station Road, PIN 421301; verification code 654321",
+    "Station Road, ATM PIN 654321",
+    "Station Road, Kalyan, House No. 654321",
+    "654321",
+])
+def test_ambiguous_ocr_address_is_withheld_from_model(ws_client, address):
+    fields = extract_fields(f"Address: {address}", "aadhaar")
+    agent, responses = make_agent(say("Please tell me the address."))
+    with ws_client(agent, ScriptedSpeech(fields=fields)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "document", kind="aadhaar", b64=PHOTO, mime="image/png")
+    note = responses.calls[0]["input"][-1]["content"]
+    assert "[address from photo withheld — ask the owner]" in note
+    assert "654321" not in note and "421301" not in note and "Station Road" not in note
+
+
 @pytest.mark.parametrize(("code", "expected"), [
     ("missing_fields", "Required PAN details are missing."),
     ("pan_format", "The PAN format is invalid."),

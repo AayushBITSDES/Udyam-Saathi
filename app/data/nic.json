@@ -599,6 +599,39 @@
     ]
   },
   {
+    "code": "56291",
+    "title": "Activities of food service contractors (e.g. for transportation companies)",
+    "activity": "Services",
+    "keywords": [
+      "tiffin",
+      "tiffin service",
+      "tiffin delivery",
+      "daily meal delivery",
+      "dabba",
+      "ghar ka khana delivery",
+      "टिफ़िन",
+      "टिफिन",
+      "डब्बा",
+      "मेस"
+    ]
+  },
+  {
+    "code": "56292",
+    "title": "Operation of canteens or (e.g. for factories, offices, hospitals or schools) on a concession basis",
+    "activity": "Services",
+    "keywords": [
+      "canteen",
+      "canteen contract",
+      "factory canteen",
+      "office canteen",
+      "school canteen",
+      "hospital canteen",
+      "canteen ka theka",
+      "कैंटीन",
+      "कैंटीन का ठेका"
+    ]
+  },
+  {
     "code": "56302",
     "title": "Tea/coffee shops",
     "activity": "Services",

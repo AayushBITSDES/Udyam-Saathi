@@ -270,7 +270,11 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
     candidates: dict[str, set[str]] = {"aadhaar": set(), "pan": set()}
     bank_accounts = (session.vault.get("bank_account"), fields.get("bank_account"))
     if isinstance(address := fields.get("address"), str) and address.strip():
-        details["address"], found = shield_ids(address.strip())
+        safe_address, found = shield_ids(address.strip())
+        if safe_address is None:
+            note.append("[address from photo withheld — ask the owner]")
+        else:
+            details["address"] = safe_address
         for id_kind, secret in found:
             if id_kind in candidates and secret not in bank_accounts:
                 candidates[id_kind].add(secret)

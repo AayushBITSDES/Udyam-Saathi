@@ -13,6 +13,8 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
+from .postal import PIN, STATES
+
 BASE = "https://api.sarvam.ai"
 SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
@@ -85,8 +87,22 @@ _ID_LABEL = {
 
 
 PAN_NUMBER = re.compile(
-    rf"(?<![A-Za-z0-9])([A-Za-z](?:{_PHOTO_SEPARATOR}[A-Za-z]){{4}})"
-    rf"{_PHOTO_SEPARATOR}(\d(?:{_PHOTO_SEPARATOR}\d){{3}}){_PHOTO_SEPARATOR}([A-Za-z])(?![A-Za-z0-9])"
+    rf"[A-Za-z]{{5}}\d{{4}}[A-Za-z]|(?<![A-Za-z0-9])[A-Za-z](?:{_PHOTO_SEPARATOR}[A-Za-z]){{4}}"
+    rf"{_PHOTO_SEPARATOR}\d(?:{_PHOTO_SEPARATOR}\d){{3}}{_PHOTO_SEPARATOR}[A-Za-z](?![A-Za-z0-9])"
+)
+_SIX_DIGITS = re.compile(r"(?<!\d)\d{6}(?!\d)")
+_PIN_LABEL = re.compile(r"(?:\b(?:pin(?:\s*code)?|postal code)|पिन(?:\s*कोड)?)[\s:=-]*$", re.I)
+_STATE_NAMES = "|".join(map(re.escape, STATES))
+_PIN_TAIL = re.compile(
+    rf"[\s,.\-]*(?:(?:{_STATE_NAMES})[\s,.]*)?(?:India[\s,.]*)?(?:$|;\s*(?:aadhaar|vid|pan|a/c)\b)", re.I,
+)
+_ADDRESS_CONTEXT = re.compile(
+    rf"\b(?:house|flat|plot|door|unit|road|street|lane|sector|colony|nagar|village|{_STATE_NAMES})\b", re.I,
+)
+_HOUSE_LABEL = re.compile(r"\b(?:house|flat|plot|door|unit)(?:\s+(?:no\.?|number))?[\s:#=.-]*$", re.I)
+_PRIVATE_NUMBER_LABEL = re.compile(
+    r"\b(?:o[-.\s]*t[-.\s]*p|one[\s-]*time|passcode|verification|security|atm|"
+    r"pass(?:word)?|account|a\s*/\s*c|aadhaar|vid|pan|ref(?:erence)?|mobile|phone|token|code)\b|ओटीपी", re.I,
 )
 
 
@@ -95,9 +111,8 @@ def _decimal_digits(text: str) -> str:
 
 
 def _pan_value(match: re.Match[str]) -> str:
-    letters, digits, suffix = match.groups()
-    prefix = re.sub(r"[^A-Za-z]", "", letters).upper()
-    return prefix + _decimal_digits(digits) + suffix.upper()
+    letters = re.findall(r"[A-Za-z]", match[0].upper())
+    return "".join(letters[:5]) + _decimal_digits(match[0]) + letters[5]
 
 
 def _numeric_photo_ids(text: str):
@@ -129,18 +144,56 @@ def _numeric_photo_ids(text: str):
             covered_until = end
 
 
-def shield_ids(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Mask IDs and possible account numbers in an extracted address."""
+def _address_pin(text: str) -> tuple[int, int] | None:
+    runs = list(_SIX_DIGITS.finditer(text))
+    if not runs:
+        return None
+    last = runs[-1]
+    if not PIN.fullmatch(_decimal_digits(last[0])) or not _PIN_TAIL.match(text, last.end()):
+        return None
+
+    prefix = text[:last.start()]
+    label = _PIN_LABEL.search(prefix)
+    context = prefix[:label.start()] if label else prefix
+    # An OCR line can mix address text with a labelled OTP or account reference.
+    context = context.replace(_ID_LABEL["pan"], "").rstrip(" \t\r\n,;:=-.")
+    preceding_words = re.split(r"[\d,;\n]", context)[-1]
+    if _PRIVATE_NUMBER_LABEL.search(preceding_words):
+        return None
+    if label or (prefix and not prefix[-1].isalnum()
+                 and not _HOUSE_LABEL.search(prefix) and _ADDRESS_CONTEXT.search(prefix)):
+        return last.span()
+    return None
+
+
+def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
+    """Mask IDs and withhold addresses whose remaining numbers are ambiguous."""
     found = []
 
     def replace_pan(match: re.Match[str]) -> str:
         found.append(("pan", _pan_value(match)))
         return _ID_LABEL["pan"]
 
+    text = PAN_NUMBER.sub(replace_pan, text)
+    pin_span = _address_pin(text)
+    kept_pin = False
+    masked_short_number = False
+
     def replace_number(match: re.Match[str]) -> str:
+        nonlocal kept_pin, masked_short_number
         digits = _decimal_digits(match[0])
-        if len(digits) < 9:
+        if len(digits) < 4:
             return match[0]
+        if match.span() == pin_span:
+            kept_pin = True
+            return digits
+        if len(digits) < 9:
+            if (len(digits) <= 5 and match[0].isdecimal()
+                    and not text[match.end():match.end() + 1].isalnum()
+                    and _HOUSE_LABEL.search(text[:match.start()])):
+                return match[0]
+            masked_short_number = True
+            return "[NUMBER HIDDEN]"
         ids = [(kind, value) for _, _, kind, value in _numeric_photo_ids(match[0])]
         # A valid fragment inside a longer number can still be part of an account number.
         if sum(len(value) for _, value in ids) < len(digits):
@@ -148,8 +201,10 @@ def shield_ids(text: str) -> tuple[str, list[tuple[str, str]]]:
         found.extend(ids)
         return " ".join(_ID_LABEL[kind] for kind, _ in ids)
 
-    text = _ID_RUN.sub(replace_number, PAN_NUMBER.sub(replace_pan, text))
-    return text, found
+    masked = _ID_RUN.sub(replace_number, text)
+    if not kept_pin and (masked_short_number or pin_span is not None):
+        return None, found
+    return masked, found
 
 
 AUDIO_FILES = {
