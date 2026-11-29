@@ -16,6 +16,40 @@ import httpx
 from .redact import PAN
 
 BASE = "https://api.sarvam.ai"
+SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
+SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
+# Valid bulbul:v3 speaker voices for each supported language.
+SARVAM_SPEAKERS = {
+    "en": "priya",
+    "hi": "priya",
+    "kn": "kavitha",
+    "gu": "ritu",
+    "bn": "ishita",
+    "mr": "ritu",
+    "te": "kavitha",
+    "ta": "kavitha",
+    "pa": "simran",
+    "ml": "suhani",
+}
+
+
+def normalize_lang(lang: str | None) -> str:
+    """Return a supported 2-letter language code, falling back to English."""
+    if isinstance(lang, str):
+        code = lang.strip().lower().split("-", 1)[0]
+        if code in SARVAM_LANGS:
+            return code
+    return "en"
+
+
+def sarvam_lang(lang: str | None) -> str:
+    """Map a session language code to its Sarvam BCP-47 code (default en-IN)."""
+    return SARVAM_LANGS[normalize_lang(lang)]
+
+
+def sarvam_speaker(lang: str | None) -> str:
+    """Return a valid bulbul:v3 speaker name for the language."""
+    return SARVAM_SPEAKERS[normalize_lang(lang)]
 # Verhoeff tables for extracting an Aadhaar number from OCR text into the vault.
 _D = (
     (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
@@ -95,12 +129,13 @@ class SarvamClient:
         self.stt_model = os.getenv("SARVAM_STT_MODEL", "").strip() or "saaras:v3"
         self.tts_model = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v3"
 
-    async def stt(self, audio: bytes, mime: str) -> tuple[str, str]:
+    async def stt(self, audio: bytes, mime: str, lang: str | None = None) -> tuple[str, str]:
         mime = mime.split(";", 1)[0].strip().lower()
+        language_code = sarvam_lang(lang) if lang is not None else "unknown"
         response = await self.client.post(
             f"{BASE}/speech-to-text",
             headers=self.headers,
-            data={"model": self.stt_model, "mode": "transcribe", "language_code": "unknown"},
+            data={"model": self.stt_model, "mode": "transcribe", "language_code": language_code},
             files={"file": (AUDIO_FILES.get(mime, "audio.bin"), audio, mime)},
         )
         response.raise_for_status()
@@ -108,12 +143,16 @@ class SarvamClient:
         return body.get("transcript") or "", body.get("language_code") or ""
 
     async def tts(self, text: str, lang: str) -> bytes:
+        code = normalize_lang(lang)
         response = await self.client.post(
             f"{BASE}/text-to-speech",
             headers=self.headers,
             json={
-                "text": text[:1500], "language_code": f"{lang}-IN",
-                "model": self.tts_model, "output_audio_codec": "mp3",
+                "text": text[:1500],
+                "language_code": SARVAM_LANGS[code],
+                "speaker": SARVAM_SPEAKERS[code],
+                "model": self.tts_model,
+                "output_audio_codec": "mp3",
             },
         )
         response.raise_for_status()

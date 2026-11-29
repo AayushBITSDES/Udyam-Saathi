@@ -139,13 +139,20 @@ def test_demo_readback_replies_are_plain_yes_and_copy_is_casual():
 
     asyncio.run(go())
     forbidden = ("पंजीकरण", "एकल स्वामित्व", "साझेदार", "उपकरण", "घोषणा", "agent", "on your behalf")
+    tapped = 0
     for idx, event in enumerate(events):
         if event["type"] == "assistant":
             lower = event["text"].lower()
             assert not any(word in lower for word in forbidden), event["text"]
         if event["type"] == "readback":
-            reply = next(
-                e["text"] for e in events[idx + 1:]
-                if e["type"] == "transcript"
+            confirmed_idx = next(
+                i for i in range(idx + 1, len(events))
+                if events[i]["type"] == "readback_confirmed" and events[i]["id"] == event["id"]
             )
-            assert plain_yes(reply), reply
+            between = events[idx + 1:confirmed_idx]
+            if any(e["type"] == "demo_tap_readback" and e["id"] == event["id"] for e in between):
+                tapped += 1
+            else:
+                reply = next(e["text"] for e in between if e["type"] == "transcript")
+                assert plain_yes(reply), reply
+    assert tapped >= 2

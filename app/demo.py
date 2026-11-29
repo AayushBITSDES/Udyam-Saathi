@@ -30,18 +30,27 @@ async def run_demo(
         session.note_sent("assistant")
         await send(assistant_event(text, "hi"))
         # Roughly how long the browser takes to speak it, so the screen never runs ahead of the voice.
-        await sleep(max(1.4, len(text) / 13 + 0.4))
+        await sleep(max(1.3, len(text) / 13.5 + 0.35))
 
     async def owner(text: str) -> None:
         await send({"type": "transcript", "text": text})
         await send({"type": "ai_view", "text": f"{session.turn_state()}\n\n{text}"})
-        await sleep(0.75)
+        await sleep(0.65)
 
-    async def check_step(prompt: str, reply: str, **fields: str) -> None:
+    async def check_step(prompt: str, reply: str = "", *, tap: bool = False, **fields: str) -> None:
         for name, value in fields.items():
             await runner.save_field(name, value)
         await say(prompt)
         await runner.read_back(list(fields))
+        if tap and session.readback_card is not None:
+            card_id = session.readback_card.id
+            await sleep(0.55)
+            await send({"type": "demo_tap_readback", "id": card_id})
+            await sleep(0.55)
+            # Headless tests have no browser to echo readback_yes back; confirm if still pending.
+            if session.readback_card is not None and session.readback_card.id == card_id:
+                await confirm_card(session, send, card_id=card_id, fill=True)
+            return
         await sleep(0.45)
         await owner(reply)
         await confirm_card(session, send, require_last=True, fill=True)
@@ -61,7 +70,7 @@ async def run_demo(
 
     await say("आधार पर आपका नाम क्या लिखा है?")
     await owner("सुनीता देवी।")
-    await check_step("नाम सुनीता देवी, सही है?", "हाँ, सही है।", name="Sunita Devi")
+    await check_step("नाम सुनीता देवी, सही है?", tap=True, name="Sunita Devi")
     await runner.fill_portal(["aadhaar"])
     await runner.portal_action("generate_otp")
     await runner.portal_action("show_portal")
@@ -75,7 +84,7 @@ async def run_demo(
     await owner("हाँ, SUNITA DEVI और 12 अगस्त 1986।")
     await check_step(
         "अकेले का काम, SUNITA DEVI, तारीख़ 12 अगस्त 1986। ठीक है?",
-        "हाँ।",
+        tap=True,
         organisation_type="Proprietary", pan_name="SUNITA DEVI", pan_dob="12/08/1986",
     )
     await runner.portal_action("validate_pan")

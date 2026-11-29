@@ -11,6 +11,17 @@
     otp: { en: "OTP ✓ sent securely", hi: "OTP ✓ सुरक्षित भेजा" }
   };
 
+  const SECRET_TRANSCRIPTS = {
+    "[AADHAAR ✓]": "aadhaar",
+    "[PAN ✓]": "pan",
+    "[BANK ACCOUNT ✓]": "bank_account",
+    "[OTP ✓]": "otp"
+  };
+
+  function currentLang() {
+    return (window.Udyam && window.Udyam.state && window.Udyam.state.lang) || "hi";
+  }
+
   function transcriptEl() {
     return document.getElementById("transcript");
   }
@@ -30,6 +41,11 @@
   }
 
   function appendOwner(text) {
+    const secretKind = SECRET_TRANSCRIPTS[text];
+    if (secretKind) {
+      appendSecureMarker(secretKind, currentLang());
+      return null;
+    }
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row owner";
@@ -58,7 +74,9 @@
   function appendSecureMarker(kind, lang) {
     hideWelcome();
     const labels = SECURE_MARKER_LABELS[kind] || SECURE_MARKER_LABELS.aadhaar;
-    const text = lang === "en" ? labels.en : labels.hi;
+    const keyMap = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank", otp: "markerOtp" };
+    const i18nKey = keyMap[kind] || "markerAadhaar";
+    const text = (window.Udyam?.i18n?.t(i18nKey, lang)) || (lang === "en" ? labels.en : labels.hi);
 
     const row = document.createElement("div");
     row.className = "msg-row owner";
@@ -107,6 +125,15 @@
     const idx = id == null
       ? pending.findIndex((entry) => entry.id == null)
       : findPendingIndex(id);
+    const secretKind = SECRET_TRANSCRIPTS[text];
+    if (secretKind) {
+      if (idx >= 0) {
+        const [{ bubble }] = pending.splice(idx, 1);
+        if (bubble && bubble.parentElement) bubble.parentElement.remove();
+      }
+      appendSecureMarker(secretKind, currentLang());
+      return;
+    }
     if (idx >= 0) {
       const [{ bubble }] = pending.splice(idx, 1);
       if (bubble && bubble.isConnected) {

@@ -44,10 +44,26 @@ def plain_yes(text: str) -> bool:
 NO_KEY = {
     "hi": "एआई कुंजी सेट नहीं है। फ़ॉर्म तैयार होते देखने के लिए डेमो मोड खोलें।",
     "en": "AI key not set. Try Demo mode to see how the form gets filled.",
+    "kn": "AI ಕೀ ಸೆಟ್ ಆಗಿಲ್ಲ. ಫಾರ್ಮ್ ಹೇಗೆ ತುಂಬುತ್ತದೆ ನೋಡಲು Demo ಒತ್ತಿ.",
+    "gu": "AI કી સેટ નથી. ફોર્મ કેવી રીતે ભરાય છે તે જોવા Demo ખોલો.",
+    "bn": "AI কী সেট করা নেই। ফর্ম কীভাবে পূরণ হয় দেখতে Demo খুলুন।",
+    "mr": "AI की सेट नाही. फॉर्म कसा भरला जातो हे पाहण्यासाठी Demo उघडा.",
+    "te": "AI కీ సెట్ చేయలేదు. ఫారమ్ ఎలా నింపబడుతుందో చూడటానికి Demo తెరవండి.",
+    "ta": "AI விசை அமைக்கப்படவில்லை. படிவம் எப்படி நிரப்பப்படுகிறது என்பதைப் பார்க்க Demo ஐத் திறக்கவும்.",
+    "pa": "AI ਕੁੰਜੀ ਸੈੱਟ ਨਹੀਂ ਹੈ। ਫਾਰਮ ਕਿਵੇਂ ਭਰਿਆ ਜਾਂਦਾ ਹੈ ਦੇਖਣ ਲਈ Demo ਖੋਲ੍ਹੋ।",
+    "ml": "AI കീ സജ്ജമാക്കിയിട്ടില്ല. ഫോം എങ്ങനെ പൂരിപ്പിക്കുന്നു എന്ന് കാണാൻ Demo തുറക്കുക.",
 }
 NO_REPLY = {
     "hi": "इस बार जवाब पूरा नहीं हुआ। फिर से बताइए।",
     "en": "I couldn't finish that reply. Please try again.",
+    "kn": "ಈ ಬಾರಿ ಉತ್ತರ ಪೂರ್ಣವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+    "gu": "આ વખતે જવાબ પૂરો થઈ શક્યો નહીં. કૃપા કરીને ફરી કહો.",
+    "bn": "এই বার উত্তর সম্পূর্ণ হয়নি। দয়া করে আবার বলুন।",
+    "mr": "या वेळी उत्तर पूर्ण झाले नाही. कृपया पुन्हा सांगा.",
+    "te": "ఈసారి సమాధానం పూర్తి కాలేదు. దయచేసి మళ్ళీ చెప్పండి.",
+    "ta": "இந்த முறை பதில் முழுமையடையவில்லை. தயவுசெய்து மீண்டும் சொல்லுங்கள்.",
+    "pa": "ਇਸ ਵਾਰ ਜਵਾਬ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਦੱਸੋ।",
+    "ml": "ഈ തവണ മറുപടി പൂർത്തിയായില്ല. ദയവായി വീണ്ടും പറയൂ.",
 }
 
 
@@ -61,7 +77,8 @@ def instructions() -> str:
     system = system_path.read_text(encoding="utf-8") if system_path.is_file() else ""
     skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
     basics = (
-        "Help the owner prepare their application on a mock Udyam portal in Hindi or English. "
+        "Help the owner prepare their application on a mock Udyam portal in their chosen language "
+        "(English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, or Malayalam). "
         "Use the tools before writing your reply. Ask for Aadhaar, PAN and bank account "
         "only in the secure box; ask the owner to enter the OTP directly in the portal. "
         "Mobile number is an ordinary field asked in chat and saved with save_field. "
@@ -87,12 +104,12 @@ class Agent:
         emit_reply: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> tuple[str, str]:
         if owner_text:
-            session.lang = detect_lang(text, language_code)
+            session.lang = detect_lang(text, language_code, current=session.lang)
         safe_text = session.mask_vault(text)
         if owner_text:
             await send({"type": "transcript", "text": safe_text})
         if self.client is None:
-            return NO_KEY[session.lang], session.lang
+            return NO_KEY.get(session.lang, NO_KEY["en"]), session.lang
 
         confirmed_note = ""
         if session.readback_card is not None:
@@ -185,7 +202,7 @@ class Agent:
             if not reply:
                 break
             session.history.extend([user, {"role": "assistant", "content": reply}])
-            session.lang = detect_lang(reply)
+            session.lang = detect_lang(reply, current=session.lang)
             await cancel_card(session, send)
             if emit_reply is not None:
                 await emit_reply(reply, session.lang)
@@ -199,7 +216,8 @@ class Agent:
 
         runner.pending_card = None
         await cancel_card(session, send)
+        fallback_reply = NO_REPLY.get(session.lang, NO_REPLY["en"])
         if emit_reply is not None:
-            await emit_reply(NO_REPLY[session.lang], session.lang)
+            await emit_reply(fallback_reply, session.lang)
         session.note_sent("assistant")
-        return NO_REPLY[session.lang], session.lang
+        return fallback_reply, session.lang

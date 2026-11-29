@@ -37,8 +37,8 @@
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "replay-btn";
-    replayBtn.setAttribute("aria-label", lang === "en" ? "Listen again" : "फिर से सुनें");
-    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
+    replayBtn.setAttribute("aria-label", U.i18n.t("listenAgain", lang));
+    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
     replayBtn.addEventListener("click", () => {
       window.Udyam.speech.playNow(text, lang, audioB64);
     });
@@ -58,14 +58,13 @@
 
   function appendReadback(lang, items) {
     hideWelcome();
-    const english = lang === "en";
     const row = document.createElement("div");
     row.className = "msg-row assistant";
     const card = document.createElement("section");
     card.className = "readback-card";
     const title = document.createElement("h3");
     title.className = "readback-title";
-    title.textContent = english ? "Please check" : "कृपया जाँचें";
+    title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
     const list = document.createElement("dl");
     list.className = "readback-list";

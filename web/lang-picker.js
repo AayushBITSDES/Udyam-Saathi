@@ -1,4 +1,4 @@
-/* Language picker screen (01-language.png): 10 cards, only en and hi selectable. */
+/* Language picker screen (01-language.png): all 10 languages selectable. */
 (function () {
   "use strict";
 
@@ -32,8 +32,9 @@
       code: "kn",
       label: "ಕನ್ನಡ",
       font: '"Anek Kannada", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-kn-te-glyph.svg",
+      selectedSvg: "assets/figma/lang-kn-te-glyph-blue.svg",
       w: 56,
       h: 40
     },
@@ -41,8 +42,9 @@
       code: "gu",
       label: "ગુજરાતી",
       font: '"Anek Gujarati", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-gu-glyph.svg",
+      selectedSvg: "assets/figma/lang-gu-glyph-blue.svg",
       w: 58.3568,
       h: 42.1075
     },
@@ -50,8 +52,9 @@
       code: "bn",
       label: "বাংলা",
       font: '"Anek Bangla", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-bn-glyph.svg",
+      selectedSvg: "assets/figma/lang-bn-glyph-blue.svg",
       w: 56,
       h: 40
     },
@@ -59,8 +62,9 @@
       code: "mr",
       label: "मराठी",
       font: '"Anek Devanagari", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-mr-glyph.svg",
+      selectedSvg: "assets/figma/lang-mr-glyph-blue.svg",
       w: 56,
       h: 40
     },
@@ -68,8 +72,9 @@
       code: "te",
       label: "తెలుగు",
       font: '"Anek Telugu", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-kn-te-glyph.svg",
+      selectedSvg: "assets/figma/lang-kn-te-glyph-blue.svg",
       w: 56,
       h: 40
     },
@@ -77,8 +82,9 @@
       code: "ta",
       label: "தமிழ்",
       font: '"Anek Tamil", sans-serif',
-      enabled: false,
+      enabled: true,
       svg: "assets/figma/lang-ta-glyph.svg",
+      selectedSvg: "assets/figma/lang-ta-glyph-blue.svg",
       w: 56,
       h: 40.096
     },
@@ -86,7 +92,7 @@
       code: "pa",
       label: "ਪੰਜਾਬੀ",
       font: '"Anek Gurmukhi", sans-serif',
-      enabled: false,
+      enabled: true,
       textGlyph: "ਅ",
       glyphClass: "lang-glyph-pa"
     },
@@ -94,7 +100,7 @@
       code: "ml",
       label: "മലയാളം",
       font: '"Anek Malayalam", sans-serif',
-      enabled: false,
+      enabled: true,
       textGlyph: "അ",
       glyphClass: "lang-glyph-ml"
     }
@@ -105,7 +111,7 @@
   function readSavedLang() {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      return saved === "en" || saved === "hi" ? saved : null;
+      return U.i18n.isSupported(saved) ? saved : null;
     } catch (_) {
       return null;
     }
@@ -164,7 +170,7 @@
   }
 
   function select(code) {
-    selectedCode = code === "hi" ? "hi" : "en";
+    selectedCode = U.i18n.normalize(code);
     el.langGrid.querySelectorAll(".lang-card").forEach((node) => {
       const card = CARDS.find((c) => c.code === node.dataset.code);
       if (!card || !card.enabled) return;
@@ -176,9 +182,7 @@
         img.src = isSelected ? card.selectedSvg : card.svg;
       }
     });
-    el.btnLangProceed.textContent = selectedCode === "hi"
-      ? "हिंदी में आगे बढ़ें"
-      : "Proceed in English";
+    el.btnLangProceed.textContent = U.i18n.proceedText(selectedCode);
   }
 
   function open(code) {

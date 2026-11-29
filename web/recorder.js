@@ -207,7 +207,7 @@
     }
 
     const rec = new SR();
-    rec.lang = state.lang === "en" ? "en-IN" : "hi-IN";
+    rec.lang = U.i18n.bcp47(state.lang);
     rec.interimResults = true;
     rec.continuous = true;
 

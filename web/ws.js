@@ -34,9 +34,9 @@
   }
 
   function setLang(lang, sendToServer) {
-    const normalized = lang === "en" ? "en" : "hi";
+    const normalized = U.i18n.normalize(lang);
     state.lang = normalized;
-    el.langLabel.textContent = normalized === "en" ? "English" : "हिंदी";
+    el.langLabel.textContent = U.i18n.langName(normalized);
     const alt = el.btnLang.querySelector(".lang-alt");
     if (alt) {
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
@@ -148,7 +148,7 @@
 
       case "assistant":
         U.messages.setThinking(false);
-        if (msg.lang === "hi" || msg.lang === "en") {
+        if (U.i18n.isSupported(msg.lang)) {
           setLang(msg.lang, false);
         }
         U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
@@ -168,6 +168,10 @@
 
       case "readback_confirmed":
         if (U.readback) U.readback.confirm(msg.id);
+        break;
+
+      case "demo_tap_readback":
+        if (U.readback && U.readback.tap) U.readback.tap(msg.id);
         break;
 
       case "readback_cancelled":

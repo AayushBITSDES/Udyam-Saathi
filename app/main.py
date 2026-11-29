@@ -16,7 +16,7 @@ from .agent import Agent, model_name
 from .demo import run_demo
 from .readback import cancel_card, confirm_card
 from .redact import LABELS
-from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError
+from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import Send, Session, assistant_event
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -141,9 +141,7 @@ async def send_assistant(send: Send, sarvam: SarvamClient | None, agent: Agent, 
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
     if event == "set_lang":
-        if message.get("lang") not in ("hi", "en"):
-            raise BadMessage("Choose Hindi or English.")
-        session.lang = message["lang"]
+        session.lang = normalize_lang(message.get("lang"))
         return
     if event == "demo":
         if session.demo:
@@ -172,7 +170,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             text = required_text(message, "text")
         elif event == "audio":
             audio, mime = media(message)
-            text, language_code = await sarvam.stt(audio, mime)
+            text, language_code = await sarvam.stt(audio, mime, session.lang)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -186,6 +184,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             except ValueError:
                 raise BadMessage("Check the secure value and try again.") from None
             del value
+            await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
             text = f"[Owner typed {LABELS[kind]} in the secure box ✓]"
         elif event == "document":
             kind = required_text(message, "kind")
@@ -261,21 +260,42 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None,
 ):
-    while True:
-        message = await queue.get()
-        turn_send = with_message_id(send, message_id(message))
+    demo_task: asyncio.Task | None = None
+
+    async def run_demo_task(turn_send: Send) -> None:
         try:
-            await handle(session, turn_send, agent, sarvam, message)
+            await run_demo(session, turn_send)
         except (BadMessage, SarvamError) as exc:
             await turn_send({"type": "error", "message": str(exc)})
-        except OpenAIError:
-            LOG.info("ai_failed")
-            await turn_send({"type": "error", "message": "The AI couldn't reply. Please try again."})
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
-            LOG.info("sarvam_failed")
-            await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
-        finally:
-            message.clear()
+            LOG.info("demo_failed")
+            await turn_send({"type": "error", "message": "Demo couldn't finish. Please try again."})
+
+    try:
+        while True:
+            message = await queue.get()
+            turn_send = with_message_id(send, message_id(message))
+            try:
+                if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
+                    session.demo = True
+                    demo_task = asyncio.create_task(run_demo_task(turn_send))
+                else:
+                    await handle(session, turn_send, agent, sarvam, message)
+            except (BadMessage, SarvamError) as exc:
+                await turn_send({"type": "error", "message": str(exc)})
+            except OpenAIError:
+                LOG.info("ai_failed")
+                await turn_send({"type": "error", "message": "The AI couldn't reply. Please try again."})
+            except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+                LOG.info("sarvam_failed")
+                await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+            finally:
+                message.clear()
+    finally:
+        if demo_task is not None and not demo_task.done():
+            demo_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await demo_task
 
 
 @app.websocket("/ws")

@@ -37,15 +37,25 @@
     }
   }
 
-  // Swaps every data-hi / data-en label, and data-ph-* placeholders.
+  // Swaps every i18n label and placeholder using web/i18n.js (with English fallback).
   function applyLang(lang) {
-    const key = lang === "en" ? "en" : "hi";
+    const key = U.i18n.normalize(lang);
     document.documentElement.lang = key;
-    document.querySelectorAll("[data-hi][data-en]").forEach((node) => {
-      node.textContent = node.dataset[key];
+    document.querySelectorAll("[data-i18n], [data-hi][data-en]").forEach((node) => {
+      const i18nKey = node.dataset.i18n;
+      if (i18nKey) {
+        node.textContent = U.i18n.t(i18nKey, key);
+      } else {
+        node.textContent = node.dataset[key] || node.dataset.en;
+      }
     });
-    document.querySelectorAll("[data-ph-hi]").forEach((node) => {
-      node.placeholder = key === "en" ? node.dataset.phEn : node.dataset.phHi;
+    document.querySelectorAll("[data-i18n-ph], [data-ph-hi]").forEach((node) => {
+      const i18nKey = node.dataset.i18nPh;
+      if (i18nKey) {
+        node.placeholder = U.i18n.t(i18nKey, key);
+      } else {
+        node.placeholder = key === "hi" ? node.dataset.phHi : node.dataset.phEn;
+      }
     });
   }
 

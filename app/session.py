@@ -9,10 +9,24 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from .redact import LABELS, PAN, compact_find, hidden
+from .sarvam import SARVAM_LANGS
 
 Send = Callable[[dict], Awaitable[None]]
 VAULT_KINDS = ("aadhaar", "pan", "bank_account")
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+SCRIPT_PATTERNS = (
+    ("kn", re.compile(r"[\u0c80-\u0cff]")),
+    ("gu", re.compile(r"[\u0a80-\u0aff]")),
+    ("bn", re.compile(r"[\u0980-\u09ff]")),
+    ("te", re.compile(r"[\u0c00-\u0c7f]")),
+    ("ta", re.compile(r"[\u0b80-\u0bff]")),
+    ("pa", re.compile(r"[\u0a00-\u0a7f]")),
+    ("ml", re.compile(r"[\u0d00-\u0d7f]")),
+)
+LANG_NAMES = {
+    "en": "English", "hi": "Hindi", "kn": "Kannada", "gu": "Gujarati", "bn": "Bengali",
+    "mr": "Marathi", "te": "Telugu", "ta": "Tamil", "pa": "Punjabi", "ml": "Malayalam",
+}
 
 
 @dataclass(frozen=True)
@@ -106,11 +120,13 @@ class Session:
             f"[{LABELS[kind]} ✓{' from photo, pending' if kind in self.vault_pending else ''}]"
             for kind in VAULT_KINDS if kind in self.vault
         )
+        lang_name = LANG_NAMES.get(self.lang, "English")
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
             f"Secure fields entered: {vault or 'none'}.\n"
-            f"Detected language: {self.lang}. Reply in the owner's language. "
-            "Latin-script messages can be Hindi. When replying in Hindi, use Devanagari."
+            f"Owner language: {lang_name} ({self.lang}). Reply in {lang_name} using simple everyday words "
+            "and its native script (Latin for English; Devanagari for Hindi/Marathi). "
+            "Keep field values saved via save_field in English/Latin script as the portal requires."
         )
 
 
@@ -125,8 +141,19 @@ def normalize_secret(kind: str, value: str) -> str:
     raise ValueError("Invalid secure value")
 
 
-def detect_lang(text: str, language_code: str = "") -> str:
-    return "hi" if DEVANAGARI.search(text) or language_code.lower().split("-")[0] == "hi" else "en"
+def detect_lang(text: str, language_code: str = "", current: str = "hi") -> str:
+    """Detect the session language code from script, STT code, or current selection."""
+    for code, pattern in SCRIPT_PATTERNS:
+        if pattern.search(text):
+            return code
+    lang_prefix = language_code.strip().lower().split("-", 1)[0]
+    if DEVANAGARI.search(text):
+        return "mr" if (current == "mr" or lang_prefix == "mr") else "hi"
+    if lang_prefix in SARVAM_LANGS:
+        return lang_prefix
+    if current in ("kn", "gu", "bn", "mr", "te", "ta", "pa", "ml"):
+        return current
+    return "en"
 
 
 def assistant_event(text: str, lang: str, audio_b64: str | None = None) -> dict:

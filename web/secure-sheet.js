@@ -9,6 +9,8 @@
   const SECURE_META = {
     aadhaar: {
       variant: "number",
+      i18n: "aadhaar",
+      submitKey: "secureSend",
       title: { en: "Enter your Aadhaar number", hi: "अपना आधार नंबर डालें" },
       hint: { en: "12 digits (e.g. 2345 6789 1234)", hi: "12 अंक (उदा. 2345 6789 1234)" },
       placeholder: "2345 6789 1234",
@@ -22,6 +24,8 @@
     },
     pan: {
       variant: "number",
+      i18n: "pan",
+      submitKey: "secureSend",
       title: { en: "Enter your PAN", hi: "अपना पैन नंबर डालें" },
       hint: { en: "Format: ABCDE1234F (5 letters, 4 digits, 1 letter)", hi: "प्रारूप: ABCDE1234F" },
       placeholder: "ABCDE1234F",
@@ -35,6 +39,8 @@
     },
     bank_account: {
       variant: "number",
+      i18n: "bank",
+      submitKey: "secureSend",
       title: { en: "Enter your bank account", hi: "अपना बैंक खाता नंबर डालें" },
       hint: { en: "9 to 18 digits", hi: "9 से 18 अंक" },
       placeholder: "123456789012",
@@ -48,6 +54,8 @@
     },
     otp: {
       variant: "otp",
+      i18n: "otp",
+      submitKey: "secureOtpSubmit",
       title: { en: "Enter OTP", hi: "OTP डालें" },
       hint: { en: "Enter the 6-digit code", hi: "6 अंकों का कोड डालें" },
       digits: 6,
@@ -58,7 +66,11 @@
   };
 
   function langKey() {
-    return state.lang === "en" ? "en" : "hi";
+    return U.i18n ? U.i18n.normalize(state.lang) : (state.lang === "en" ? "en" : "hi");
+  }
+
+  function tr(key, fallback) {
+    return (U.i18n ? U.i18n.t(key, langKey()) : fallback) || fallback;
   }
 
   function renderOtpBoxes(count) {
@@ -108,13 +120,13 @@
     const meta = SECURE_META[kind];
     if (!meta) return;
 
-    const k = langKey();
+    const k = langKey() === "hi" ? "hi" : "en";
     const isOtp = meta.variant === "otp";
     state.currentSecureKind = kind;
     el.secureSheet.dataset.variant = meta.variant;
-    el.secureTitle.textContent = meta.title[k];
-    el.secureHint.textContent = meta.hint[k];
-    el.btnSecureSubmit.textContent = meta.submit[k];
+    el.secureTitle.textContent = tr(`${meta.i18n}Title`, meta.title[k]);
+    el.secureHint.textContent = tr(`${meta.i18n}Hint`, meta.hint[k]);
+    el.btnSecureSubmit.textContent = tr(meta.submitKey, meta.submit[k]);
     el.btnSecureSubmit.classList.toggle("is-outline", isOtp);
 
     el.secureOtpIntro.hidden = !isOtp;
@@ -170,7 +182,7 @@
     const meta = SECURE_META[kind];
     if (!meta) return;
 
-    const k = langKey();
+    const k = langKey() === "hi" ? "hi" : "en";
     let val = meta.variant === "otp"
       ? readOtpValue()
       : el.secureInput.value.replace(/\s+/g, "");
@@ -179,7 +191,7 @@
     }
 
     if (!meta.regex.test(val)) {
-      el.secureError.textContent = meta.err[k];
+      el.secureError.textContent = tr(`${meta.i18n}Err`, meta.err[k]);
       el.secureError.hidden = false;
       if (meta.variant === "otp") {
         el.secureOtpBoxes.children[0]?.focus();
@@ -195,7 +207,6 @@
     el.secureInput.value = "";
     if (sent) {
       closeSecureSheet();
-      U.chat.appendSecureMarker(kind, state.lang);
     }
   }
 
@@ -211,7 +222,7 @@
   if (el.btnSecureResend) {
     el.btnSecureResend.addEventListener("click", () => {
       U.portal.postToPortal({ type: "action", action: "generate_otp", demo: false });
-      U.showToast(state.lang === "en" ? "OTP requested again" : "दोबारा OTP भेजा गया");
+      U.showToast(tr("secureOtpResent", state.lang === "en" ? "OTP requested again" : "दोबारा OTP भेजा गया"));
     });
   }
 
