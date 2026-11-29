@@ -154,15 +154,21 @@
         if (msg.config) applyConfig(msg.config);
         break;
 
-      case "assistant":
+      case "assistant": {
+        // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
-        if (U.i18n.isSupported(msg.lang)) {
-          setLang(msg.lang, false);
-        }
-        U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        const pendingId = msg.audio === "pending" && msg.id ? msg.id : null;
+        if (U.i18n.isSupported(msg.lang)) state.talkLang = msg.lang;
+        U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null, msg.id);
         if (state.audioEnabled) {
-          window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+          window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null, pendingId);
         }
+        break;
+      }
+
+      case "assistant_audio":
+        U.messages.setBubbleAudio(msg.id, msg.b64 || null);
+        window.Udyam.speech.deliver(msg.id, msg.b64 || null);
         break;
 
       case "transcript":

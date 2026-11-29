@@ -53,8 +53,12 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
     assert transcript == "ok" and lang_code == expected and audio == b"mp3"
     assert expected.encode() in captured["stt"]
     assert captured["tts"]["language_code"] == expected
-    assert captured["tts"]["speaker"] == SARVAM_SPEAKERS[code]
-    assert captured["tts"]["model"] == "bulbul:v3"
+    assert captured["tts"]["enable_preprocessing"] is True
+    if code == "ml":  # No v4 personas for Malayalam yet.
+        assert (captured["tts"]["model"], captured["tts"]["speaker"]) == ("bulbul:v3", SARVAM_SPEAKERS[code])
+    else:
+        assert captured["tts"]["model"] == "bulbul:v4-flash"
+        assert captured["tts"]["speaker"].split("_")[1] in (code, "enhi")
 
 
 @pytest.mark.parametrize("unknown", ["xx", "fr", "fr-FR", "", None, "123"])
@@ -83,7 +87,7 @@ def test_unknown_lang_falls_back_to_english(unknown):
     asyncio.run(run())
     assert b"en-IN" in seen_stt_body[0]
     assert seen_tts["language_code"] == "en-IN"
-    assert seen_tts["speaker"] == SARVAM_SPEAKERS["en"]
+    assert seen_tts["speaker"] == "shubh_enhi_ads"
 
 
 @pytest.mark.parametrize("code", SUPPORTED_LANGS)
@@ -156,7 +160,7 @@ def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, nat
               function_call("read_back", names=["name"])),
         say("Please check."),
         calls(function_call("fill_portal", names=["name"])),
-        say("Understood."),
+        say(native),
     )
     reply = {"native": native, "romanized": romanized, "correction": f"{native} Sunita Mehta"}[form]
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
@@ -168,6 +172,7 @@ def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, nat
     state, user = responses.calls[2]["input"][-2:]
     assert user["content"] == reply
     assert f"Owner language: {LANG_NAMES[lang]} ({lang})" in state["content"]
+    # The voice follows the language the reply is written in.
     assert next(event for event in events if event["type"] == "assistant")["lang"] == lang
     kinds = {event["type"] for event in events}
     if form == "correction":
@@ -176,16 +181,17 @@ def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, nat
         assert {"readback_confirmed", "portal_fill"} <= kinds
 
 
-def test_romanized_hindi_stt_keeps_the_picker_language(ws_client):
+def test_romanized_hindi_follows_the_owner_not_the_picker(ws_client):
     class LatinSpeech(ScriptedSpeech):
-        async def stt(self, audio, mime, lang=None):
-            assert lang == "hi"
-            return "haan sahi hai", "en-IN"
+        async def stt(self, audio, mime, lang=None, *, keyterms=()):
+            assert lang is None  # Sarvam detects the language.
+            return "mera naam Ayush hai", "en-IN"
 
-    agent, responses = make_agent(say("Understood."))
+    agent, responses = make_agent(say("नमस्ते Ayush! आपका business क्या है?"))
     with ws_client(agent, LatinSpeech()) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        socket.send_json({"type": "set_lang", "lang": "hi"})
+        socket.send_json({"type": "set_lang", "lang": "en"})
         events = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
-    assert "Owner language: Hindi (hi)" in responses.calls[0]["input"][-2]["content"]
+    state = responses.calls[0]["input"][-2]["content"]
+    assert "Owner language: Hindi (hi)" in state and "Hinglish" in state
     assert next(event for event in events if event["type"] == "assistant")["lang"] == "hi"

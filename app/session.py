@@ -8,25 +8,15 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from .language import LANG_NAMES, explicit_switch, language_note, owner_lang  # noqa: F401 (LANG_NAMES re-exported)
 from .redact import LABELS, PAN, compact_find, hidden
-from .sarvam import SARVAM_LANGS
 
 Send = Callable[[dict], Awaitable[None]]
 VAULT_KINDS = ("aadhaar", "pan", "bank_account")
-DEVANAGARI = re.compile(r"[\u0900-\u097f]")
-SCRIPT_PATTERNS = (
-    ("kn", re.compile(r"[\u0c80-\u0cff]")),
-    ("gu", re.compile(r"[\u0a80-\u0aff]")),
-    ("bn", re.compile(r"[\u0980-\u09ff]")),
-    ("te", re.compile(r"[\u0c00-\u0c7f]")),
-    ("ta", re.compile(r"[\u0b80-\u0bff]")),
-    ("pa", re.compile(r"[\u0a00-\u0a7f]")),
-    ("ml", re.compile(r"[\u0d00-\u0d7f]")),
+KEYTERM_FIELDS = (
+    "name", "pan_name", "business_name", "address_premises", "address_village", "address_road",
+    "address_block", "address_city", "district", "bank_name",
 )
-LANG_NAMES = {
-    "en": "English", "hi": "Hindi", "kn": "Kannada", "gu": "Gujarati", "bn": "Bengali",
-    "mr": "Marathi", "te": "Telugu", "ta": "Tamil", "pa": "Punjabi", "ml": "Malayalam",
-}
 
 
 @dataclass(frozen=True)
@@ -76,7 +66,7 @@ class Session:
     history: list[dict] = field(default_factory=list)
     facts: dict[str, Fact] = field(default_factory=dict)
     vault: dict[str, str] = field(default_factory=dict, repr=False)
-    lang: str = "hi"
+    lang: str = "en"
     # Secure values read from a photo stay pending until the owner checks the masked value and confirms.
     vault_pending: set[str] = field(default_factory=set)
     # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
@@ -86,6 +76,10 @@ class Session:
     demo: bool = False
     demo_ready: bool = False
     selected_lang: str | None = None
+    # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
+    lang_lock: str | None = None
+    lang_style: str = "native"
+    stt_language: str = ""
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -121,14 +115,39 @@ class Session:
             f"[{LABELS[kind]} ✓{' from photo, pending' if kind in self.vault_pending else ''}]"
             for kind in VAULT_KINDS if kind in self.vault
         )
-        lang_name = LANG_NAMES.get(self.lang, "English")
+        language = language_note(
+            self.lang, self.lang_style, picker=self.selected_lang, stt_language=self.stt_language,
+            locked=self.lang_lock,
+        )
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
             f"Secure fields entered: {vault or 'none'}.\n"
-            f"Owner language: {lang_name} ({self.lang}). Reply in {lang_name} using simple everyday words "
-            "and its native script (Latin for English; Devanagari for Hindi/Marathi). "
+            f"{language}\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
         )
+
+    def hear_owner(self, text: str, stt_language: str = "") -> str:
+        """Follow the owner's language from their message; an explicit request locks it."""
+        if requested := explicit_switch(text):
+            self.lang_lock = requested
+        self.stt_language = stt_language
+        self.lang, self.lang_style = owner_lang(text, stt_language, self.lang, self.lang_lock)
+        return self.lang
+
+    def keyterms(self) -> list[str]:
+        """Names the owner already gave, to help speech recognition spell them right. Never secrets."""
+        terms: list[str] = []
+        for name in KEYTERM_FIELDS:
+            fact = self.facts.get(name)
+            if fact is None:
+                continue
+            term = " ".join(fact.value.split())
+            if (
+                0 < len(term) <= 64 and any(char.isalpha() for char in term)
+                and not re.search(r"\d{4}", term) and self.mask_vault(term) == term and term not in terms
+            ):
+                terms.append(term)
+        return terms[:50]
 
 
 def normalize_secret(kind: str, value: str) -> str:
@@ -143,21 +162,12 @@ def normalize_secret(kind: str, value: str) -> str:
 
 
 def detect_lang(text: str, language_code: str = "", current: str = "hi", *, selected: str | None = None) -> str:
-    """Detect the session language code from script, STT code, or current selection."""
-    for code, pattern in SCRIPT_PATTERNS:
-        if pattern.search(text):
-            return code
-    lang_prefix = language_code.strip().lower().split("-", 1)[0]
-    if DEVANAGARI.search(text):
-        return "mr" if (current == "mr" or lang_prefix == "mr") else "hi"
-    if selected is not None:
-        return selected
-    if lang_prefix in SARVAM_LANGS:
-        return lang_prefix
-    if current in ("kn", "gu", "bn", "mr", "te", "ta", "pa", "ml"):
-        return current
-    return "en"
+    """The owner's language for one message: script first, then romanized Hindi vs English, else current."""
+    return owner_lang(text, language_code, current)[0]
 
 
-def assistant_event(text: str, lang: str, audio_b64: str | None = None) -> dict:
-    return {"type": "assistant", "text": text, "lang": lang, "audio_b64": audio_b64}
+def assistant_event(text: str, lang: str, audio_b64: str | None = None, *, reply_id: str | None = None) -> dict:
+    event = {"type": "assistant", "text": text, "lang": lang, "audio_b64": audio_b64}
+    if reply_id:
+        event["id"] = reply_id
+    return event

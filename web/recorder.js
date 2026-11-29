@@ -229,7 +229,7 @@
     }
 
     const rec = new SR();
-    rec.lang = U.i18n.bcp47(state.lang);
+    rec.lang = U.i18n.bcp47(state.talkLang || state.lang);
     rec.interimResults = true;
     rec.continuous = true;
     tok.rec = rec;

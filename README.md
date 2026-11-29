@@ -17,6 +17,7 @@ Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are type
 ## What it does
 
 - **Opens in 10 languages:** English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Talk on a phone-sized screen with the mic or the keyboard. The scripted Demo is in Hindi.
+- **Follows how you talk.** Pick English and speak Hinglish, and the replies come back in Hinglish in a Hinglish voice. Ask "Hindi mein bolo" or "English please" and it switches and stays switched. Replies show as text at once and the voice follows.
 - **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
 - **Confirms with one card, one tap.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
 - **Fills a mock Udyam portal while the owner watches.** Only confirmed values appear in the form.
@@ -49,8 +50,8 @@ Then restart the container. `GET /api/config` reports which keys are active.
 | Demo mode (full scripted Hindi run) | ✅ | ✅ | ✅ | ✅ |
 | Live conversation, questions & read-backs | "AI key not set" | ✅ | "AI key not set" | ✅ |
 | Tools (secure boxes, field checks, NIC lookup, classification, live portal fill) | — | ✅ | — | ✅ |
-| Hindi speech-to-text (Sarvam Saaras) | Browser speech API | Browser speech API | ✅ | ✅ |
-| Natural Hindi voice replies (Sarvam Bulbul) | Browser `speechSynthesis` | Browser `speechSynthesis` | ✅ | ✅ |
+| Speech-to-text, Hinglish aware (Sarvam Saaras v4, codemix) | Browser speech API | Browser speech API | ✅ | ✅ |
+| Natural voice replies (Sarvam Bulbul v4 Flash, Hinglish voice) | Browser `speechSynthesis` | Browser `speechSynthesis` | Browser `speechSynthesis` (the only reply is "AI key not set") | ✅ |
 | Aadhaar / PAN / passbook photo reading (OCR) | Photo button says "key not set"; type in the secure box | Photo button says "key not set"; type in the secure box | ✅ | ✅ |
 
 Either key can be added on its own. With neither, nothing breaks: the app says which feature needs a key and Demo mode still works.
@@ -79,7 +80,7 @@ Four hard rules. These are not promises in a policy — code enforces them:
      ├──► OpenAI Responses API + tools
      │     ask_secure · save_field · read_back · confirm_fields · fill_portal
      │     portal_action · find_nic · classify
-     └──► SarvamClient: STT (voice→text) · TTS (text→Hindi audio) · OCR (photo→fields)
+     └──► SarvamClient: STT (saaras:v4 codemix) · TTS (bulbul:v4-flash) · OCR (photo→fields)
      ↕
   session vault ──► portal_fill ──► mock portal iframe
   (secure-box values never reach the AI; nothing is saved)
@@ -93,6 +94,8 @@ The portal is an iframe in the same page, so the owner sees fields appear as the
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
+  handlers.py    one client message → one turn; documents.py OCR notes; speech_out.py text then audio
+  language.py    follows the owner's language; voices.py picks the Sarvam voice
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
   fields.py      field definitions, choices, and format validators
   nic.py         NIC-2008 search and exclusion checks
@@ -100,7 +103,7 @@ app/
   session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
   readback.py    confirm_card / cancel_card: atomic confirmation against card id and fingerprint
   redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
-  sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
+  sarvam.py      SarvamClient: stt(audio,mime,lang,keyterms)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
   demo.py        scripted Hindi run that emits the same WS events, no keys needed
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)

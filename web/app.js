@@ -18,6 +18,7 @@
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
     state.awaitingDemoOtp = false;
+    state.talkLang = null;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
     el.portalBadge.hidden = true;
@@ -41,6 +42,8 @@
     el.llmBanner.hidden = state.config.llm;
 
     U.ws.send({ type: "reset" });
+    // The server starts a fresh session; keep the language picked on the start screen.
+    U.ws.send({ type: "set_lang", lang: state.lang });
     U.portal.switchTab("chat");
   }
 

@@ -10,8 +10,10 @@
     audio: null,
     audioUrl: null,
     utterance: null,
+    current: null,
     voices: []
   };
+  const AUDIO_WAIT_MS = 12000;
 
   function loadVoices() {
     if (!("speechSynthesis" in window)) return;
@@ -32,6 +34,12 @@
 
   function stop() {
     state.token += 1;
+    state.queue.forEach((item) => clearTimeout(item.timer));
+    if (state.current) {
+      clearTimeout(state.current.timer);
+      if (state.current.resolve) state.current.resolve(null);
+      state.current = null;
+    }
     state.queue.length = 0;
     state.busy = false;
     if (state.cancel) {
@@ -56,11 +64,26 @@
     state.utterance = null;
   }
 
-  function enqueue(text, lang, audioB64) {
+  // pendingId: the server sends this reply's audio later as assistant_audio with the same id.
+  function enqueue(text, lang, audioB64, pendingId) {
     if (!text && !audioB64) return;
     const norm = window.Udyam?.i18n ? window.Udyam.i18n.normalize(lang) : (lang === "en" ? "en" : "hi");
-    state.queue.push({ text: text || "", lang: norm, audioB64: audioB64 || null });
+    const item = { text: text || "", lang: norm, audioB64: audioB64 || null, pendingId: pendingId || null };
+    if (item.pendingId && !item.audioB64) {
+      item.ready = new Promise((resolve) => { item.resolve = resolve; });
+      // If the audio never comes, the browser voice reads the text instead.
+      item.timer = setTimeout(() => item.resolve(null), AUDIO_WAIT_MS);
+    }
+    state.queue.push(item);
     drain();
+  }
+
+  // Audio for a reply already shown. b64 null means Sarvam failed: speak with the browser voice.
+  function deliver(id, b64) {
+    const item = state.queue.concat(state.current ? [state.current] : []).find((it) => it.pendingId === id);
+    if (!item || !item.resolve) return;
+    clearTimeout(item.timer);
+    item.resolve(b64 || null);
   }
 
   function drain() {
@@ -68,7 +91,14 @@
     const item = state.queue.shift();
     const token = state.token;
     state.busy = true;
-    playOne(item, token).then(() => {
+    state.current = item;
+    const ready = item.ready ? item.ready : Promise.resolve(item.audioB64);
+    ready.then((b64) => {
+      item.audioB64 = b64 || null;
+      if (token !== state.token) return null;
+      return playOne(item, token);
+    }).then(() => {
+      if (state.current === item) state.current = null;
       if (token !== state.token) return;
       state.busy = false;
       drain();
@@ -163,5 +193,5 @@
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.speech = { stop, enqueue, playNow };
+  window.Udyam.speech = { stop, enqueue, playNow, deliver };
 })();

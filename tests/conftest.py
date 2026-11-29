@@ -51,7 +51,8 @@ class ScriptedSpeech:
         self.text = text
         self.fields = fields or {}
 
-    async def stt(self, audio, mime, lang=None):
+    async def stt(self, audio, mime, lang=None, *, keyterms=()):
+        self.heard = {"lang": lang, "keyterms": list(keyterms)}
         return self.text, "hi-IN"
 
     async def ocr(self, image, mime, kind):
