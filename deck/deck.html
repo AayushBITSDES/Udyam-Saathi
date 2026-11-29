@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Udyam Saathi — Pitch Deck</title>
+  <style>
+    @page {
+      size: 1280px 720px;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --navy: #1d3c8f;
+      --navy-dark: #132863;
+      --navy-soft: #eef2fb;
+      --saffron: #f47920;
+      --saffron-soft: #fff5ec;
+      --green: #147a4b;
+      --green-soft: #edf8f2;
+      --ink: #141b2d;
+      --muted: #4b5565;
+      --border: #d7dfef;
+      --bg-card: #f8faff;
+      --white: #ffffff;
+    }
+
+    html, body {
+      width: 1280px;
+      background: #e9edf5;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.4;
+    }
+
+    .slide {
+      width: 1280px;
+      height: 720px;
+      background: var(--white);
+      padding: 46px 64px 38px 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .slide:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    @media screen {
+      .slide {
+        margin: 24px auto;
+        box-shadow: 0 12px 36px rgba(19, 40, 99, 0.14);
+      }
+    }
+
+    /* Top accent bar */
+    .slide::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 7px;
+      background: linear-gradient(90deg, var(--navy) 0%, var(--navy) 70%, var(--saffron) 70%, var(--saffron) 100%);
+    }
+
+    /* Header */
+    .slide-header {
+      margin-bottom: 18px;
+    }
+
+    .eyebrow {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--saffron);
+      margin-bottom: 6px;
+    }
+
+    h1, h2 {
+      color: var(--navy);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    h2 {
+      font-size: 34px;
+    }
+
+    .accent-line {
+      width: 68px;
+      height: 4px;
+      background: var(--saffron);
+      margin-top: 10px;
+      border-radius: 2px;
+    }
+
+    .subtitle {
+      font-size: 18px;
+      color: var(--muted);
+      margin-top: 8px;
+      font-weight: 500;
+    }
+
+    /* Body containers */
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px;
+    }
+
+    .card-navy {
+      background: var(--navy-soft);
+      border: 1.5px solid #c5d2ef;
+      border-radius: 10px;
+      padding: 20px 22px;
+    }
+
+    .card-saffron {
+      background: var(--saffron-soft);
+      border: 1.5px solid #f6cfa9;
+      border-radius: 10px;
+      padding: 18px 22px;
+    }
+
+    .card-green {
+      background: var(--green-soft);
+      border: 1.5px solid #bde3ce;
+      border-radius: 10px;
+      padding: 18px 22px;
+    }
+
+    .card h3 {
+      font-size: 19px;
+      color: var(--navy);
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .big-stat {
+      font-size: 38px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.1;
+      margin-bottom: 6px;
+    }
+
+    .big-stat.saffron {
+      color: var(--saffron);
+    }
+
+    ul.clean {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    ul.clean li {
+      position: relative;
+      padding-left: 20px;
+      font-size: 16.5px;
+      color: var(--ink);
+      line-height: 1.42;
+    }
+
+    ul.clean li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--saffron);
+    }
+
+    p.lead {
+      font-size: 17px;
+      color: var(--ink);
+      line-height: 1.45;
+    }
+
+    .small-note {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.38;
+    }
+
+    .tag {
+      display: inline-block;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: var(--navy-soft);
+      color: var(--navy);
+      letter-spacing: 0.4px;
+    }
+
+    .tag.saffron {
+      background: var(--saffron-soft);
+      color: #b54d00;
+    }
+
+    .tag.green {
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    /* Footer */
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Title slide specifics */
+    .title-slide {
+      justify-content: space-between;
+      padding: 64px 72px 44px 72px;
+    }
+
+    .title-main {
+      margin-top: 26px;
+      margin-bottom: auto;
+    }
+
+    .title-main h1 {
+      font-size: 60px;
+      color: var(--navy);
+      margin-bottom: 16px;
+    }
+
+    .title-tagline {
+      font-size: 27px;
+      font-weight: 600;
+      color: var(--ink);
+      max-width: 920px;
+      line-height: 1.3;
+    }
+
+    .title-hindi {
+      margin-top: 14px;
+      font-size: 20px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .title-pills {
+      display: flex;
+      gap: 12px;
+      margin-top: 28px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      border: 1.5px solid var(--border);
+      background: var(--bg-card);
+      color: var(--navy);
+    }
+
+    .pill.accent {
+      background: var(--saffron-soft);
+      border-color: #f6cfa9;
+      color: #b54d00;
+    }
+
+    /* Bar chart */
+    .bar-row {
+      display: grid;
+      grid-template-columns: 330px 1fr 70px;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 13px;
+    }
+
+    .bar-label {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .bar-track {
+      height: 22px;
+      background: #e9eef8;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--navy);
+      border-radius: 6px;
+    }
+
+    .bar-fill.saffron {
+      background: var(--saffron);
+    }
+
+    .bar-val {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--navy);
+      text-align: right;
+    }
+
+    /* Flow steps */
+    .step-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border);
+      border-top: 5px solid var(--navy);
+      border-radius: 10px;
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-card.highlight {
+      border-top-color: var(--saffron);
+      background: var(--saffron-soft);
+      border-color: #f6cfa9;
+    }
+
+    .step-num {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--saffron);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .step-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.2;
+    }
+
+    .step-desc {
+      font-size: 14.5px;
+      color: var(--ink);
+      line-height: 1.42;
+    }
+
+    /* Wireframe / Demo placeholder boxes */
+    .mockup-frame {
+      border: 2px dashed #8da2d4;
+      border-radius: 10px;
+      background: #fbfcff;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .mockup-screen {
+      background: var(--white);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .mockup-topbar {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .bubble {
+      padding: 8px 11px;
+      border-radius: 6px;
+      font-size: 13.5px;
+      line-height: 1.35;
+    }
+
+    .bubble.user {
+      background: var(--navy-soft);
+      color: var(--navy-dark);
+      align-self: flex-end;
+      max-width: 92%;
+    }
+
+    .bubble.bot {
+      background: #f3f4f7;
+      color: var(--ink);
+      align-self: flex-start;
+      max-width: 94%;
+    }
+
+    .secure-box-mock {
+      border: 1.5px solid var(--green);
+      background: var(--green-soft);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+      color: #0e5836;
+      font-weight: 600;
+    }
+
+    .code-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      background: #141b2d;
+      color: #f4f7ff;
+      padding: 12px;
+      border-radius: 6px;
+      line-height: 1.45;
+    }
+
+    /* Tables */
+    table.clean-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15.5px;
+    }
+
+    table.clean-table th {
+      text-align: left;
+      background: var(--navy);
+      color: var(--white);
+      padding: 12px 16px;
+      font-weight: 700;
+      font-size: 14.5px;
+      letter-spacing: 0.3px;
+    }
+
+    table.clean-table th:first-child {
+      border-top-left-radius: 8px;
+    }
+
+    table.clean-table th:last-child {
+      border-top-right-radius: 8px;
+    }
+
+    table.clean-table td {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      line-height: 1.4;
+    }
+
+    table.clean-table tr:nth-child(even) td {
+      background: var(--bg-card);
+    }
+
+    /* Architecture boxes */
+    .arch-row {
+      display: grid;
+      grid-template-columns: 1fr 38px 1.25fr 38px 1fr;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .arch-arrow {
+      text-align: center;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--saffron);
+    }
+
+    .arch-box {
+      border: 2px solid var(--navy);
+      border-radius: 10px;
+      padding: 16px 18px;
+      background: var(--white);
+      height: 100%;
+    }
+
+    .arch-box.mid {
+      background: var(--navy-soft);
+    }
+
+    .arch-box h3 {
+      font-size: 17px;
+      color: var(--navy);
+      margin-bottom: 8px;
+      border-bottom: 2px solid var(--saffron);
+      padding-bottom: 6px;
+    }
+
+    .arch-item {
+      font-size: 14.5px;
+      margin-bottom: 7px;
+      line-height: 1.38;
+    }
+
+    .banner-note {
+      background: var(--saffron-soft);
+      border-left: 5px solid var(--saffron);
+      padding: 13px 18px;
+      border-radius: 6px;
+      font-size: 15.5px;
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .banner-navy {
+      background: var(--navy-soft);
+      border-left: 5px solid var(--navy);
+      padding: 13px 18px;
+      border-radius: 6px;
+      font-size: 15.5px;
+      color: var(--ink);
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SLIDE 1: TITLE -->
+  <section class="slide title-slide">
+    <div>
+      <span class="tag saffron">Scaler × Wispr Flow “India Runs on Voice” — Round 2</span>
+      <span class="tag" style="margin-left: 8px;">Theme: Livelihoods &amp; Small Business</span>
+    </div>
+
+    <div class="title-main">
+      <h1>Udyam Saathi</h1>
+      <div class="accent-line" style="width: 96px; height: 5px; margin-bottom: 20px;"></div>
+      <p class="title-tagline">“Udyam registration by voice, free, in your language”</p>
+      <p class="title-hindi">उद्यम रजिस्ट्रेशन — आवाज़ से, मुफ़्त, आपकी भाषा में</p>
+
+      <div class="title-pills">
+        <span class="pill accent">Open-source on GitHub</span>
+        <span class="pill">Mobile-first web app</span>
+        <span class="pill">Hindi, English &amp; Hinglish</span>
+        <span class="pill">Demo mode runs with zero API keys</span>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Open-source hackathon v1 · Self-hosted with <code>docker compose up</code></span>
+      <span>Slide 1 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: PROBLEM -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">01 · The Problem</div>
+      <h2>Udyam registration is free — yet owners pay ₹800–2,500 to get it done</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2">
+        <div class="card-navy">
+          <h3>The access tax on small businesses</h3>
+          <ul class="clean">
+            <li><strong>Free on paper, paid in practice:</strong> Udyam registration is free on the government portal, yet owners pay agents or cyber cafés roughly <strong>₹800–2,500</strong> to fill it (team’s research notes).</li>
+            <li><strong>Digital barrier:</strong> A rural Assam study found <strong>57%</strong> of citizens cannot use digital government platforms unaided.</li>
+            <li><strong>Why owners drop off:</strong> Complex multi-section forms, English-heavy business taxonomy, and fear of making an irreversible mistake.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Four common failure points on the portal</h3>
+          <ul class="clean">
+            <li><strong>OTP goes to an old number:</strong> Aadhaar-linked mobile mismatch stalls the flow before step two.</li>
+            <li><strong>Name mismatch:</strong> Small spelling differences between Aadhaar and PAN fail validation.</li>
+            <li><strong>Wrong NIC code:</strong> Owners know what they do (“home tiffin”), not 5-digit NIC classification codes.</li>
+            <li><strong>Micro vs. Small confusion:</strong> Owners cannot tell which investment and turnover slab applies to them.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="banner-note">
+        <strong>Why voice Q&amp;A alone isn’t enough:</strong> From June 2026, government MSME portals offer 22 languages and AI voice for grievances. “Speaks your language” alone is no longer the edge — <strong>the edge is finishing the form end to end, with the owner in control.</strong>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Sources: Team research notes; rural Assam digital governance study; Ministry of MSME portal updates</span>
+      <span>Slide 2 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 3: WHO IT'S FOR + MARKET SIZE -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">02 · Who It’s For &amp; Market Size</div>
+      <h2>Built for first-time micro owners — a 6.3+ crore MSME market</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2">
+        <div class="card">
+          <span class="tag saffron">Illustrative persona 1 · Peri-urban micro</span>
+          <h3 style="margin-top: 10px;">Sunita — Home tiffin service, Kalyan</h3>
+          <ul class="clean">
+            <li>Speaks Hindi &amp; Marathi; runs a proprietary kitchen (2 female workers, ₹50,000 investment, ₹3,00,000 turnover).</li>
+            <li>Does not know NIC code <strong>56210</strong> (catering/tiffin) or that she qualifies as <strong>Micro</strong>.</li>
+            <li>Refuses to hand her Aadhaar, PAN, and bank details to a cyber café operator.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="tag">Illustrative persona 2 · Small-town services</span>
+          <h3 style="margin-top: 10px;">Ravi — Mobile repair shop, Mirzapur</h3>
+          <ul class="clean">
+            <li>Speaks Hindi; wants Udyam registration to apply for formal working-capital credit.</li>
+            <li>Got stuck previously on Aadhaar vs. PAN spelling checks and picking the right NIC activity code.</li>
+            <li>Uses a basic Android smartphone; prefers talking over typing long forms.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card-navy">
+          <div class="big-stat">7.83 cr</div>
+          <p class="lead"><strong>Udyam + Udyam Assist registrations</strong> (as of 28 Feb 2026), employing <strong>34.50 cr</strong> people; <strong>~95%</strong> are micro.</p>
+          <p class="small-note" style="margin-top: 4px;">Source: Ministry of MSME figures</p>
+        </div>
+        <div class="card-navy">
+          <div class="big-stat">1.5 cr</div>
+          <p class="lead"><strong>Informal enterprises</strong> registered via Udyam Assist since Jan 2023 — <em>all through designated agencies</em>.</p>
+          <p class="small-note" style="margin-top: 4px;">Evidence the gap is access, not eligibility.</p>
+        </div>
+        <div class="card-navy">
+          <div class="big-stat saffron">14–16%</div>
+          <p class="lead">Of India’s <strong>~6.3 cr MSMEs</strong> access formal credit; Udyam is the gateway to MSME schemes &amp; priority-sector credit.</p>
+          <p class="small-note" style="margin-top: 4px;">Apr 2025 slabs: Micro ≤ ₹2.5 cr inv / ₹10 cr turnover; Small ≤ ₹25 cr / ₹100 cr; Medium ≤ ₹125 cr / ₹500 cr.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Sources: Ministry of MSME (28 Feb 2026); Apr 2025 MSME classification; credit access estimates</span>
+      <span>Slide 3 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 4: WHAT WE FOUND (SURVEY) -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">03 · What We Found</div>
+      <h2>Small-business owners want to register — they just can’t navigate it solo</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="card" style="padding: 26px 30px;">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px;">
+          <h3>Team’s 20-person user survey (small, directional)</h3>
+          <span class="tag">n = 20 prospective / first-time registrants</span>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-label">Needed help to complete registration</div>
+          <div class="bar-track"><div class="bar-fill saffron" style="width: 80%;"></div></div>
+          <div class="bar-val" style="color: var(--saffron);">80%</div>
+        </div>
+        <div class="small-note" style="margin: -6px 0 14px 344px;">Breakdown of help: Family <strong>45%</strong> · Cyber café / CSC <strong>20%</strong> · Paid agent <strong>15%</strong></div>
+
+        <div class="bar-row">
+          <div class="bar-label">Said they could not do it alone</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 70%;"></div></div>
+          <div class="bar-val">70%</div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-label">Didn’t know which documents to bring</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 50%;"></div></div>
+          <div class="bar-val">50%</div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-label">Unsure of eligibility or category (Micro/Small)</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 45%;"></div></div>
+          <div class="bar-val">45%</div>
+        </div>
+
+        <div class="bar-row" style="margin-bottom: 0;">
+          <div class="bar-label">Language was a top-2 barrier</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 25%;"></div></div>
+          <div class="bar-val">25%</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="banner-navy">
+          <strong>Corroborated externally:</strong> Rural Assam study found <strong>57%</strong> cannot use digital government platforms unaided.
+        </div>
+        <div class="banner-note">
+          <strong>Design takeaway:</strong> Ask one plain question at a time, explain documents upfront, map activity &amp; category automatically, and let the owner stay in charge.
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Directional finding from 20-person user survey + rural Assam digital platform study</span>
+      <span>Slide 4 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 5: SOLUTION IN ONE FLOW -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">04 · The Solution</div>
+      <h2>One guided voice flow — from “I make tiffin” to a ready-to-submit form</h2>
+      <div class="accent-line"></div>
+      <p class="subtitle">Mobile-first web app in Hindi, English, or a mix. Runs locally via <code>docker compose up</code> with no-key Demo mode.</p>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-5">
+        <div class="step-card">
+          <div class="step-num">Step 1</div>
+          <div class="step-title">Speak in your own words</div>
+          <div class="step-desc">Owner says <em>“I make tiffin at home”</em> in Hindi, English, or Hinglish. The assistant asks <strong>one question at a time</strong>.</div>
+        </div>
+
+        <div class="step-card">
+          <div class="step-num">Step 2</div>
+          <div class="step-title">Map NIC &amp; MSME class</div>
+          <div class="step-desc">Maps plain speech to NIC code (e.g., <strong>56210</strong>) and classifies <strong>Micro / Small / Medium</strong> using Apr 2025 limits.</div>
+        </div>
+
+        <div class="step-card highlight">
+          <div class="step-num">Step 3</div>
+          <div class="step-title">Enter sensitive IDs safely</div>
+          <div class="step-desc">Aadhaar, PAN, and bank number go into a <strong>secure keypad</strong> or document photo OCR — never into the AI prompt.</div>
+        </div>
+
+        <div class="step-card">
+          <div class="step-num">Step 4</div>
+          <div class="step-title">Read back &amp; fill live</div>
+          <div class="step-desc">Assistant reads every value aloud. Only after the owner says yes does it fill the <strong>mock Udyam portal</strong> live on screen.</div>
+        </div>
+
+        <div class="step-card highlight">
+          <div class="step-num">Step 5</div>
+          <div class="step-title">Owner enters OTP &amp; Submits</div>
+          <div class="step-desc">The owner personally types the OTP and taps <strong>Submit</strong>. The assistant never submits, and the app stores nothing.</div>
+        </div>
+      </div>
+
+      <div class="banner-navy">
+        <strong>What exists in v1 today:</strong> Full working voice chat + tool-calling assistant, 19 Udyam fields mapped and validated, live mock Udyam portal in an iframe, “What the AI sees” transparency toggle, and a scripted Hindi Demo mode requiring zero API keys.
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Helps owners prepare their own registration — never acts “on your behalf” and never replaces owner consent</span>
+      <span>Slide 5 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 6: TRUST & PRIVACY -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">05 · Trust &amp; Privacy</div>
+      <h2>Three code-enforced rules — not just prompt promises</h2>
+      <div class="accent-line"></div>
+      <p class="subtitle">Small business owners shouldn’t have to trust a black box with Aadhaar, PAN, or bank details.</p>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-3">
+        <div class="card-green">
+          <span class="tag green">Rule 1 · Vault + Redaction</span>
+          <h3 style="margin-top: 12px;">The AI never sees Aadhaar, PAN, bank account, or OTP</h3>
+          <ul class="clean" style="margin-top: 8px;">
+            <li>Sensitive IDs are typed in the owner’s <strong>secure box</strong> or extracted via OCR into <code>session.vault</code>.</li>
+            <li>Every spoken or typed message passes through <code>redact()</code> before hitting the LLM.</li>
+            <li>The model only sees tokens like <code>[AADHAAR ✓]</code>. Owners can verify this live via the <strong>“What the AI sees”</strong> toggle.</li>
+          </ul>
+        </div>
+
+        <div class="card-navy">
+          <span class="tag">Rule 2 · Explicit Read-Back</span>
+          <h3 style="margin-top: 12px;">Only owner-confirmed values reach the portal</h3>
+          <ul class="clean" style="margin-top: 8px;">
+            <li><code>save_field</code> records extracted values only as <strong>pending</strong>.</li>
+            <li><code>confirm_fields</code> marks them <strong>confirmed</strong> only after the owner says yes to a spoken read-back.</li>
+            <li><code>fill_portal</code> programmatically refuses any pending or unconfirmed field.</li>
+          </ul>
+        </div>
+
+        <div class="card-saffron">
+          <span class="tag saffron">Rule 3 · Owner Control &amp; Zero Storage</span>
+          <h3 style="margin-top: 12px;">Only the owner presses Submit — the app stores nothing</h3>
+          <ul class="clean" style="margin-top: 8px;">
+            <li><strong>No submit tool exists</strong> in the backend. The owner types the OTP and clicks Submit themselves.</li>
+            <li><strong>Zero database:</strong> everything lives in memory per WebSocket session and disappears on reset/close.</li>
+            <li>Logs record event names only — never user text or values; document photos are dropped immediately after OCR.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="banner-navy">
+        <strong>Verified by automated tests:</strong> Unit tests enforce <code>redact()</code>, verify <code>session.vault</code> values never appear in model inputs, confirm <code>fill_portal</code> rejects pending fields, and assert no submit tool exists.
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Architecture enforces privacy in Python code (app/redact.py, app/tools.py, app/session.py)</span>
+      <span>Slide 6 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 7: DEMO SCREENSHOTS PLACEHOLDERS -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">06 · Product Walkthrough (v1 Demo)</div>
+      <h2>Three views in one mobile-first screen — verifiable end to end</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-3">
+        <!-- Placeholder 1 -->
+        <div class="mockup-frame">
+          <div class="mockup-screen">
+            <div class="mockup-topbar">
+              <span>[UI PLACEHOLDER 1 · CHAT + SECURE BOX]</span>
+              <span>Hindi / EN</span>
+            </div>
+            <div class="bubble user">“मैं घर से टिफिन सर्विस चलाती हूँ, कल्याण में।”</div>
+            <div class="bubble bot">“समझ गई — Services / NIC 56210। कृपया अपना आधार नंबर नीचे सुरक्षित बॉक्स में लिखें।”</div>
+            <div class="secure-box-mock">Secure Keypad (Vault only):<br/>Aadhaar: XXXX XXXX 4812 ✓</div>
+            <div class="small-note">Progress: Name ✓ · NIC 56210 ✓ · Micro ✓</div>
+          </div>
+          <p class="small-note"><strong>Caption:</strong> Owner speaks naturally in Hindi/English. Sensitive IDs are entered in the masked secure box (or scanned via OCR) without entering chat history.</p>
+        </div>
+
+        <!-- Placeholder 2 -->
+        <div class="mockup-frame">
+          <div class="mockup-screen">
+            <div class="mockup-topbar">
+              <span>[UI PLACEHOLDER 2 · “WHAT THE AI SEES”]</span>
+              <span>Toggle: ON</span>
+            </div>
+            <div class="code-mono">
+              user_msg: "Mera naam Sunita Devi hai"<br/>
+              system_note: "[Owner typed AADHAAR in the secure box ✓]"<br/>
+              system_note: "[Owner typed PAN in the secure box ✓]"<br/>
+              vault_leak_check: 0 raw IDs sent
+            </div>
+            <div class="small-note">Owner can tap <strong>“What the AI sees”</strong> at any moment to inspect the exact redacted text sent to the LLM.</div>
+          </div>
+          <p class="small-note"><strong>Caption:</strong> Live transparency view proves that Aadhaar, PAN, and bank numbers stay inside <code>session.vault</code> and never leave as raw numbers to the AI.</p>
+        </div>
+
+        <!-- Placeholder 3 -->
+        <div class="mockup-frame">
+          <div class="mockup-screen">
+            <div class="mockup-topbar">
+              <span>[UI PLACEHOLDER 3 · LIVE MOCK PORTAL]</span>
+              <span>Tab: Portal</span>
+            </div>
+            <div style="font-size: 13px; display: flex; flex-direction: column; gap: 5px;">
+              <div><strong>Name:</strong> Sunita Devi <span style="color: var(--green);">[confirmed]</span></div>
+              <div><strong>Enterprise:</strong> Sunita Tiffin <span style="color: var(--green);">[confirmed]</span></div>
+              <div><strong>NIC:</strong> 56210 — Event catering <span style="color: var(--green);">[confirmed]</span></div>
+              <div><strong>Class:</strong> Micro (₹50k inv / ₹3L rev)</div>
+              <div style="border-top: 1px solid var(--border); padding-top: 6px; margin-top: 4px;">
+                <strong>Owner OTP:</strong> [ 1 2 3 4 5 6 ] &nbsp; <span style="background: var(--navy); color: #fff; padding: 2px 8px; border-radius: 4px; font-weight: 700;">Submit</span>
+              </div>
+            </div>
+          </div>
+          <p class="small-note"><strong>Caption:</strong> Confirmed fields fill the mock Udyam portal live via <code>postMessage</code>. Demo pauses so the owner types OTP and taps Submit.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Replace placeholder wireframes with live app captures if needed; all key demo steps remain text-readable</span>
+      <span>Slide 7 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: HOW IT WORKS (ARCHITECTURE) -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">07 · How It Works</div>
+      <h2>Simple, stateless architecture — one WebSocket session, zero database</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="arch-row">
+        <div class="arch-box">
+          <h3>1. Client (Browser / Mobile Web)</h3>
+          <div class="arch-item"><strong>Chat UI (<code>web/index.html</code>):</strong> Mic recording, text input, photo upload, audio playback.</div>
+          <div class="arch-item"><strong>Secure Box:</strong> Direct Aadhaar, PAN &amp; bank input directly to vault.</div>
+          <div class="arch-item"><strong>“What the AI sees” toggle:</strong> Renders live <code>ai_view</code> frames.</div>
+          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner enters OTP &amp; clicks Submit.</div>
+        </div>
+
+        <div class="arch-arrow">⇄</div>
+
+        <div class="arch-box mid">
+          <h3>2. FastAPI Backend (<code>/ws</code>)</h3>
+          <div class="arch-item"><strong><code>redact.py</code>:</strong> Masks Aadhaar/PAN/bank numbers in every user transcript before AI sees it.</div>
+          <div class="arch-item"><strong><code>session.py</code> (In-Memory):</strong> Holds <code>history</code>, <code>facts</code> (pending vs. confirmed), and <code>vault</code> (no DB).</div>
+          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
+          <div class="arch-item"><strong><code>demo.py</code>:</strong> Scripted Hindi run emitting identical WS events with zero keys.</div>
+        </div>
+
+        <div class="arch-arrow">⇄</div>
+
+        <div class="arch-box">
+          <h3>3. AI, Speech &amp; OCR Services</h3>
+          <div class="arch-item"><strong>Reasoning LLM:</strong> OpenAI GPT-6.2 Sol (Responses API + tool calls, low reasoning effort).</div>
+          <div class="arch-item"><strong>Speech-to-Text:</strong> Sarvam Saaras v3 (Hindi / English / Hinglish).</div>
+          <div class="arch-item"><strong>Text-to-Speech:</strong> Sarvam Bulbul v3 (natural Hindi/English read-back).</div>
+          <div class="arch-item"><strong>Document OCR:</strong> Sarvam Document Intelligence (IDs → vault; photo dropped).</div>
+        </div>
+      </div>
+
+      <div class="banner-note">
+        <strong>Deployment simplicity:</strong> Runs in one container on port 3000 with <code>docker compose up</code>. Starts cleanly with no <code>.env</code> file or API keys (Demo mode + Web Speech fallback ready out of the box).
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Source: SPEC.md system layout &amp; WebSocket protocol</span>
+      <span>Slide 8 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 9: DEPENDENCIES & FALLBACKS -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">08 · What It Depends On &amp; Fallbacks</div>
+      <h2>Every external dependency has a graceful fallback if it gets costly or stops</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <table class="clean-table">
+        <thead>
+          <tr>
+            <th style="width: 24%;">Component</th>
+            <th style="width: 26%;">What v1 Uses</th>
+            <th style="width: 50%;">Fallback if It Gets Costly or Stops Working</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Reasoning &amp; Tool-Calling LLM</strong></td>
+            <td>OpenAI GPT-6.2 Sol<br/><span class="small-note">(via <code>OPENAI_MODEL</code>)</span></td>
+            <td>Swap to <strong>any OpenAI-compatible model</strong> via one environment variable (including <strong>Sarvam-105B</strong> or open-weight models), plus built-in <strong>Demo mode</strong> with no keys.</td>
+          </tr>
+          <tr>
+            <td><strong>Voice STT &amp; TTS</strong></td>
+            <td>Sarvam Saaras v3 (STT) &amp; Bulbul v3 (TTS)</td>
+            <td>Automatic fallback to the <strong>browser Web Speech API</strong> (<code>speechSynthesis</code> / speech recognition) and <strong>typing</strong> in the chat box.</td>
+          </tr>
+          <tr>
+            <td><strong>Document Photo OCR</strong></td>
+            <td>Sarvam Document Intelligence</td>
+            <td>Falls back cleanly to <strong>typing directly on the secure keypad</strong> (Aadhaar, PAN, and bank numbers still go straight to <code>session.vault</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Target Udyam Portal</strong></td>
+            <td>ASP.NET portal (no public API) — v1 uses a <strong>mock portal</strong></td>
+            <td>Next step: browser automation of the real portal that <strong>still stops before Submit</strong>. If the portal changes and form-filling breaks, conversation and read-back still produce a <strong>checked list of values</strong> the owner can copy in.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="banner-navy">
+        <strong>Resilience principle:</strong> No single vendor outage traps the business owner — voice degrades to browser speech/text, OCR degrades to the secure keypad, and form-filling degrades to a verified checklist.
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>All API keys are optional in .env; app boots and runs Demo mode on port 3000 with zero keys</span>
+      <span>Slide 9 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 10: COST -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">09 · Unit Cost &amp; Economics</div>
+      <h2>₹0 for the business owner — ~₹10 estimated LLM cost per registration</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-3">
+        <div class="card-green">
+          <div class="big-stat" style="color: var(--green);">₹0</div>
+          <h3>Price to the applicant</h3>
+          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to human agents or cyber cafés.</p>
+        </div>
+
+        <div class="card-navy">
+          <div class="big-stat">~₹10</div>
+          <h3>Estimated LLM cost / run</h3>
+          <p class="lead">~20 turns per registration at <strong>low reasoning effort</strong> with <strong>prompt caching</strong> (estimated from token counts at list prices).</p>
+        </div>
+
+        <div class="card-saffron">
+          <div class="big-stat saffron">+ Speech</div>
+          <h3>Sarvam STT / TTS / OCR</h3>
+          <p class="lead">Sarvam voice and document OCR costs sit on top — <strong>to be measured directly in our pilot</strong> alongside real token counts.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>How we keep operating costs predictable for NGOs &amp; community hosts</h3>
+        <ul class="clean">
+          <li><strong>Prompt caching + low reasoning effort:</strong> System prompt and Udyam domain skill stay cached across the ~20 turns of a session.</li>
+          <li><strong>Model portability:</strong> One env var switches to lower-cost OpenAI-compatible models (e.g., Sarvam-105B or self-hosted open models) whenever needed.</li>
+          <li><strong>Zero storage overhead:</strong> In-memory WebSocket sessions require no database infrastructure or long-term PII compliance storage.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>LLM figure is a list-price token estimate (~20 turns); actual LLM + Sarvam cost will be measured in the 30-day pilot</span>
+      <span>Slide 10 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 11: LAUNCH PLAN -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">10 · Launch Plan</div>
+      <h2>Prove completion in 30 days, distribute open-source, grow via WhatsApp</h2>
+      <div class="accent-line"></div>
+      <p class="subtitle">Concrete, grounded rollout — no signed partnerships claimed, never sold as a government product, never charging owners.</p>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2">
+        <div class="card-saffron">
+          <span class="tag saffron">Days 1–30 · Controlled Field Pilot</span>
+          <h3 style="margin-top: 10px;">15 vs. 15 comparison in Kalyan / Mumbai suburbs</h3>
+          <ul class="clean">
+            <li><strong>15 guided sessions</strong> with real first-time owners (Hindi/Marathi speakers) using Udyam Saathi vs. <strong>15 doing it the usual way</strong>.</li>
+            <li>Measure <strong>completion rate, time-to-ready, error rate</strong>, and actual LLM + Sarvam unit costs.</li>
+            <li>An <strong>NGO pilot partner is being lined up</strong> to help reach first-time micro owners.</li>
+          </ul>
+        </div>
+
+        <div class="card-navy">
+          <span class="tag">Open-Source Distribution</span>
+          <h3 style="margin-top: 10px;">Free for ecosystem multipliers to self-host</h3>
+          <ul class="clean">
+            <li>Published open-source on <strong>GitHub</strong> so <strong>NGOs, self-help groups (SHGs), banks’ business correspondents, and WhatsApp bots</strong> can run it free.</li>
+            <li>One-command setup (<code>docker compose up</code>) lets community organizations deploy without custom engineering.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Post-pilot expansion sequence</h3>
+        <div class="grid-3" style="margin-top: 6px;">
+          <div>
+            <p class="lead"><strong>1. WhatsApp voice-note channel</strong></p>
+            <p class="small-note">Same FastAPI backend, redaction, and vault rules — meeting owners in the app already on their phone.</p>
+          </div>
+          <div>
+            <p class="lead"><strong>2. More Indian languages</strong></p>
+            <p class="small-note">Expand to languages Sarvam already supports: Marathi, Tamil, Kannada, Bengali, and beyond.</p>
+          </div>
+          <div>
+            <p class="lead"><strong>3. Real-portal browser automation</strong></p>
+            <p class="small-note">Automate filling the live ASP.NET portal while still stopping strictly before OTP &amp; Submit.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Pilot metrics &amp; partner selection are active next steps; no external partnerships are claimed as signed</span>
+      <span>Slide 11 / 12</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 12: WHAT'S NEXT / ASK -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">11 · What’s Next &amp; Try It</div>
+      <h2>Finish the form, keep the owner in control, and ship it in the open</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Immediate next milestones</h3>
+          <ul class="clean">
+            <li>Run the <strong>30-person Kalyan / Mumbai suburbs pilot</strong> (15 guided vs. 15 usual) and publish real completion, timing, and Sarvam + LLM cost numbers.</li>
+            <li>Ship the <strong>WhatsApp voice-note interface</strong> on the same FastAPI + vault backend.</li>
+            <li>Build <strong>real Udyam portal browser automation</strong> that preserves our core rule: always stop before OTP &amp; Submit.</li>
+            <li>Add <strong>Marathi, Tamil, Kannada, and Bengali</strong> voice flows using existing Sarvam language support.</li>
+          </ul>
+        </div>
+
+        <div class="card-navy" style="display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <span class="tag saffron">Try It Now · Open Source</span>
+            <h3 style="margin-top: 12px;">Run Udyam Saathi locally</h3>
+            <div class="code-mono" style="margin-top: 10px; font-size: 14px;">
+              git clone https://github.com/AayushBITSDES/Udyam-Saathi<br/>
+              cd Udyam-Saathi &amp;&amp; docker compose up
+            </div>
+            <p class="small-note" style="margin-top: 10px;">Opens on <strong>port 3000</strong>. Works with zero API keys via the built-in Hindi Demo mode.</p>
+          </div>
+
+          <div style="border-top: 1px solid #c5d2ef; padding-top: 14px; margin-top: 14px;">
+            <p class="lead"><strong>GitHub repository:</strong></p>
+            <p style="font-size: 16.5px; font-weight: 700; color: var(--navy); word-break: break-all;">https://github.com/AayushBITSDES/Udyam-Saathi</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="banner-note">
+        <strong>Our ask:</strong> Try the live Demo mode, connect us with field NGOs or SHG networks for the 30-day Kalyan/Mumbai pilot, and contribute language &amp; portal-automation PRs on GitHub.
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Udyam Saathi · Open-source voice assistant for small business owners · Free for applicants</span>
+      <span>Slide 12 / 12</span>
+    </div>
+  </section>
+
+</body>
+</html>

@@ -4,7 +4,7 @@ This spec is the contract that every builder works to. Keep it short, and change
 
 ## What it is
 
-Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. Nothing is stored. Registration is free.
+Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
 
 Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 - `docker compose up` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
@@ -13,9 +13,9 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 ## Hard rules (code enforces these, nothing more)
 
 1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into `session.vault`. The model only sees placeholders such as `[AADHAAR ✓]`. All user text (typed or transcribed) passes through `redact()` before the model sees it.
-2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `confirm_fields` marks values *confirmed* after the owner says yes to a read-back. `fill_portal` refuses anything that is still pending.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `read_back` marks the fields the assistant is reading back in this reply. `confirm_fields` marks only those fields *confirmed*, and only when the owner's next message is a plain yes (yes/filler words only, so "Yes, Sunita Mehta" is a correction, not a yes). `fill_portal` refuses anything still pending, including a secure value read from a photo that the owner has not checked.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
-4. **Nothing is stored.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR.
+4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 
 Everything else (wording, question order, language, when to read back) is the model's call, guided by `app/prompts/system.md` and `app/skills/udyam.md`.
 
@@ -66,7 +66,7 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`.
 | aadhaar | Aadhaar number | **vault** |
 | name | Name as per Aadhaar | text |
 | mobile | Mobile number | text |
-| organisation_type | Type of organisation | choice: Proprietary, Partnership, HUF, LLP, Private Limited, Public Limited, Cooperative, Self Help Group, Society, Trust, Others |
+| organisation_type | Type of organisation | choice (real portal list): Proprietary, Hindu Undivided Family, Partnership, Co-Operative, Private Limited Company, Public Limited Company, Self Help Group, Limited Liability Partnership, Society, Trust, Others |
 | pan | PAN | **vault** |
 | business_name | Name of enterprise | text |
 | address | Office address (house, street, village/town) | text |
@@ -91,7 +91,8 @@ OTP is not a field. The owner types it straight into the portal's OTP box (the m
 |---|---|---|
 | `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
 | `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused |
-| `confirm_fields` | names[] | pending → confirmed (call only after the owner says yes to a read-back) |
+| `read_back` | names[] | records the pending fields being read back in this reply (photo secrets included) |
+| `confirm_fields` | names[] | pending → confirmed, only for fields read back in the previous reply and after the owner's yes |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
 | `portal_action` | action: generate_otp\|show_portal\|show_chat | sends `portal_action` / `show_tab` |
 | `find_nic` | query | top 5 matches from data/nic.json |

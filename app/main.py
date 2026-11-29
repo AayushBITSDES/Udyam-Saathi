@@ -1,0 +1,258 @@
+"""HTTP and WebSocket entry points for Udyam Saathi."""
+
+import asyncio
+import base64
+import logging
+import os
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.staticfiles import StaticFiles
+from openai import AsyncOpenAI, OpenAIError
+
+from .agent import Agent, model_name
+from .demo import run_demo
+from .redact import LABELS, redact
+from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError
+from .session import Send, Session, assistant_event
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+LOG = logging.getLogger(__name__)
+CLIENT_EVENTS = {
+    "user_text", "audio", "secure_value", "document", "portal_event", "set_lang", "demo", "reset",
+}
+PORTAL_EVENTS = {
+    "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
+    "submitted": "[The owner pressed Submit on the mock portal.]",
+}
+DOC_VAULT_KIND = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
+
+
+def key(name: str) -> str:
+    return os.getenv(name, "").strip()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Server access logs can include query strings. Provider URLs can contain job IDs.
+    logging.getLogger("uvicorn.access").disabled = True
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    uvicorn_log = logging.getLogger("uvicorn.error")
+
+    def is_server_event(record: logging.LogRecord) -> bool:
+        return '"WebSocket %s"' not in str(record.msg)
+
+    uvicorn_log.addFilter(is_server_event)
+    try:
+        async with AsyncExitStack() as stack:
+            llm = speech = None
+            if openai_key := key("OPENAI_API_KEY"):
+                llm = await stack.enter_async_context(AsyncOpenAI(api_key=openai_key, timeout=45))
+            if sarvam_key := key("SARVAM_API_KEY"):
+                http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
+                speech = SarvamClient(sarvam_key, http)
+            app.state.assistant = Agent(llm)
+            app.state.sarvam = speech
+            yield
+    finally:
+        uvicorn_log.removeFilter(is_server_event)
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/api/config")
+def config() -> dict:
+    return {"llm": bool(key("OPENAI_API_KEY")), "sarvam": bool(key("SARVAM_API_KEY")), "model": model_name()}
+
+
+class BadMessage(ValueError):
+    pass
+
+
+def required_text(message: dict, name: str) -> str:
+    value = message.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise BadMessage("This message is missing a required value.")
+    return value
+
+
+def media(message: dict) -> tuple[bytes, str]:
+    mime = required_text(message, "mime")
+    data = required_text(message, "b64")
+    message.pop("b64")
+    try:
+        return base64.b64decode(data, validate=True), mime
+    except ValueError:
+        raise BadMessage("The upload could not be read.") from None
+
+
+async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
+    event = message["type"]
+    if event == "set_lang":
+        if message.get("lang") not in ("hi", "en"):
+            raise BadMessage("Choose Hindi or English.")
+        session.lang = message["lang"]
+        return
+    if event == "demo":
+        if session.demo:
+            raise BadMessage("Reset to replay Demo mode.")
+        await run_demo(session, send)
+        return
+    if session.demo:
+        if event == "portal_event" and message.get("event") == "submitted" and session.demo_ready:
+            await send(assistant_event("डेमो पूरा हुआ। आपने पोर्टल पर फ़ॉर्म जमा कर दिया।", "hi"))
+        elif event == "user_text":
+            text, _ = redact(required_text(message, "text"))
+            await send({"type": "transcript", "text": text})
+            await send(assistant_event("नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।", "hi"))
+        return
+    if event in ("audio", "document") and sarvam is None:
+        await send({"type": "error", "message": "Sarvam key not set"})
+        return
+
+    owner_text = event in ("user_text", "audio")
+    language_code = ""
+    await send({"type": "thinking", "on": True})
+    try:
+        if event == "user_text":
+            text = required_text(message, "text")
+        elif event == "audio":
+            audio, mime = media(message)
+            text, language_code = await sarvam.stt(audio, mime)
+            del audio
+            if not text.strip():
+                raise BadMessage("No speech was detected. Try recording again.")
+        elif event == "secure_value":
+            kind = required_text(message, "kind")
+            value = required_text(message, "value")
+            message.pop("value")
+            try:
+                await send(session.store_vault(kind, value))
+            except ValueError:
+                raise BadMessage("Check the secure value and try again.") from None
+            del value
+            text = f"[Owner typed {LABELS[kind]} in the secure box ✓]"
+        elif event == "document":
+            kind = required_text(message, "kind")
+            if kind not in DOCUMENT_KINDS:
+                raise BadMessage("Choose Aadhaar, PAN or passbook.")
+            image, mime = media(message)
+            fields = await sarvam.ocr(image, mime, kind)
+            del image
+            text = await document_note(session, send, kind, fields)
+        elif event == "portal_event":
+            portal_event = required_text(message, "event")
+            if portal_event not in PORTAL_EVENTS:
+                raise BadMessage("Unrecognized portal event.")
+            if portal_event == "otp_verified":
+                session.awaiting_otp = False
+                session.otp_verified = True
+            text = PORTAL_EVENTS[portal_event]
+        else:
+            raise BadMessage("Unrecognized message type.")
+
+        reply, lang = await agent.turn(session, send, text, owner_text=owner_text, language_code=language_code)
+        audio_b64 = None
+        if sarvam is not None and agent.client is not None:
+            try:
+                audio = await sarvam.tts(reply, lang)
+                audio_b64 = base64.b64encode(audio).decode("ascii") if audio else None
+            except (httpx.HTTPError, ValueError):
+                LOG.info("tts_failed")
+        await send(assistant_event(reply, lang, audio_b64))
+    finally:
+        await send({"type": "thinking", "on": False})
+
+
+async def document_note(session: Session, send: Send, kind: str, fields: dict) -> str:
+    vault_kind = DOC_VAULT_KIND[kind]
+    note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
+    field = None
+    if value := fields.pop(vault_kind, None):
+        try:
+            field = session.store_vault(vault_kind, value, confirmed=False)
+        except ValueError:
+            field = None
+        if field:
+            await send(field)
+            note.append(f"[{LABELS[vault_kind]} ✓ read from photo. The owner sees it masked on screen; "
+                        "call read_back for it and ask them to check it before confirming.]")
+    if field is None:
+        if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
+            session.vault_pending.discard(vault_kind)
+            session.vault.pop(vault_kind, None)
+        note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
+    for name in ("name", "dob", "address", "ifsc"):
+        if value := fields.get(name):
+            # OCR cells can carry an ID ("Address: 12 MG Road | PAN ..."), so redact before the model sees them.
+            note.append(f"{name}: {redact(session.mask_vault(value))[0]}")
+    if len(note) == 1:
+        raise BadMessage("No details were found. Try a clearer photo or use the secure box.")
+    return "\n".join(note)
+
+
+async def run_messages(
+    queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None,
+):
+    while True:
+        message = await queue.get()
+        try:
+            await handle(session, send, agent, sarvam, message)
+        except (BadMessage, SarvamError) as exc:
+            await send({"type": "error", "message": str(exc)})
+        except OpenAIError:
+            LOG.info("ai_failed")
+            await send({"type": "error", "message": "The AI couldn't reply. Please try again."})
+        except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+            LOG.info("sarvam_failed")
+            await send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+        finally:
+            message.clear()
+
+
+@app.websocket("/ws")
+async def ws(socket: WebSocket):
+    await socket.accept()
+    send = socket.send_json
+    await send({"type": "hello", "config": config()})
+
+    def worker():
+        queue: asyncio.Queue = asyncio.Queue(maxsize=8)
+        return queue, asyncio.create_task(
+            run_messages(queue, Session(), send, socket.app.state.assistant, socket.app.state.sarvam)
+        )
+
+    queue, task = worker()
+    try:
+        while True:
+            try:
+                message = await socket.receive_json()
+            except (ValueError, KeyError):
+                await send({"type": "error", "message": "Send a JSON message."})
+                continue
+            event = message.get("type") if isinstance(message, dict) else None
+            if not isinstance(event, str) or event not in CLIENT_EVENTS:
+                await send({"type": "error", "message": "Unrecognized message type."})
+                continue
+            if event == "reset":
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                queue, task = worker()
+            else:
+                try:
+                    queue.put_nowait(message)
+                except asyncio.QueueFull:
+                    await send({"type": "error", "message": "Wait for the current reply and try again."})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError, WebSocketDisconnect, OSError, RuntimeError):
+            await task
+
+
+app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

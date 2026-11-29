@@ -1,0 +1,28 @@
+# Udyam: NIC-2008 activities not covered under the MSMED Act, 2006, from MSME office memoranda.
+# A code takes the rule of its longest matching prefix. Codes are strings.
+# Divisions 45, 46 and 47 were barred in 2017 and allowed again by OM 02.07.2021, with benefits limited to
+# priority sector lending: rule "trade" (allowed, with that note on the read-back).
+# 02 and 03 are in Table 1 of the 27.06.2017 scan; that PDF's text layer drops them.
+# Checked: 2026-10-19 against https://udyamregistration.gov.in/Circular.aspx (docs/research/nic-udyam-codes-2026-10-19.md)
+prefix	rule	source
+01	excluded	OM UAM/MC/01/2017-SME 27.06.2017 para 2 (enclosed): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01462	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01463	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01492	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01493	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01612	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01620	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01631	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01632	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01633	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01639	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+01640	allowed	OM 27.06.2017 Table 2: https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+02	excluded	OM UAM/MC/01/2017-SME 27.06.2017 Table 1 (scan): https://udyamregistration.gov.in/Web/doc/Activities_NIC_CodesNotAllowed.PDF
+03	excluded	OM UAM/MC/01/2017-SME 27.06.2017 Table 1 (scan): https://udyamregistration.gov.in/Web/doc/Activities_NIC_CodesNotAllowed.PDF
+45	trade	OM 02.07.2021 (benefits limited to priority sector lending): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+46	trade	OM 02.07.2021 (benefits limited to priority sector lending): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+47	trade	OM 02.07.2021 (benefits limited to priority sector lending): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+92	excluded	OM 5/2(1)/2020/E-P&G/Policy 01.12.2020 Table 1: https://udyamregistration.gov.in/docs/OM_NIC_01.12.2020.pdf
+97	excluded	OM 27.06.2017 Table 1 (enclosed): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+98	excluded	OM 27.06.2017 Table 1 (enclosed): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
+99	excluded	OM 27.06.2017 Table 1 (enclosed): https://udyamregistration.gov.in/docs/OM_regarding_inclusion_of_Traders02072021.pdf
