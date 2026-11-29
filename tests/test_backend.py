@@ -309,3 +309,9 @@ def test_redact_hides_otp_next_to_other_numbers(text):
 def test_redact_joins_long_space_gaps():
     masked, found = redact("acct 1234      5678      9012")
     assert "bank_account" in found and not any(ch.isdigit() for ch in masked)
+
+
+@pytest.mark.parametrize("text", ["acct 1234 / 5678 / 9012", "acct 1234 . 5678 . 9012 . 3456"])
+def test_redact_joins_spaced_punctuation(text):
+    masked, found = redact(text)
+    assert found & {"bank_account", "vid"} and not any(ch.isdigit() for ch in masked)

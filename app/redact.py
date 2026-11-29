@@ -37,9 +37,10 @@ def is_aadhaar(digits: str) -> bool:
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
 # Common OCR and typed separators, including invisible marks and a line wrap.
 NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]"
-# Between digit groups: any run of spaces/invisible marks, or one . / _ : , directly followed by a digit
-# ("1,50,000" and "1234.5678.9012" stay one number; "50000, 300000" and "482913. Valid" split).
-GAP = rf"(?:{NUMBER_GAPS}++|[./_:,](?=\d))"
+# Between digit groups: any run of spaces/invisible marks; one . / _ : with optional spaces around it, before
+# a digit; or a comma touching digits ("1,50,000", "1234 / 5678 / 9012" stay one number; "50000, 300000" and
+# "482913. Valid" split).
+GAP = rf"(?:{NUMBER_GAPS}*+[./_:]{NUMBER_GAPS}*+(?=\d)|{NUMBER_GAPS}++|,(?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
 NUMBERS_OR_PAN = re.compile(
     rf"(?P<pan>(?ai:[A-Z]{{5}}{PAN_GAP}[0-9]{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}\d++)*)"
