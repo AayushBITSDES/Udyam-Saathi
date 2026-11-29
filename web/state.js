@@ -13,7 +13,6 @@
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
-    demo: false,
     awaitingDemoOtp: false,
     portalReady: false,
     portalQueue: [],

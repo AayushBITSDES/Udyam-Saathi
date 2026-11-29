@@ -17,7 +17,6 @@
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    state.demo = false;
     state.awaitingDemoOtp = false;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
@@ -25,19 +24,20 @@
     U.portal.resetPortal();
   }
 
-  U.session = { clearSessionState };
+  // Empties the chat (all but the welcome card) and the "What the AI sees" panel.
+  function clearTranscript() {
+    Array.from(el.transcript.children).forEach((child) => {
+      if (child !== el.welcomeCard) child.remove();
+    });
+    el.welcomeCard.hidden = false;
+    U.aiView.reset();
+  }
+
+  U.session = { clearSessionState, clearTranscript };
 
   function handleReset() {
     clearSessionState();
-
-    // Clear chat messages except welcome card
-    Array.from(el.transcript.children).forEach((child) => {
-      if (child !== el.welcomeCard) {
-        child.remove();
-      }
-    });
-    el.welcomeCard.hidden = false;
-    el.aiViewText.textContent = "No message sent to the AI yet. Aadhaar, PAN, and bank account numbers are always redacted before the AI sees anything.";
+    clearTranscript();
     el.llmBanner.hidden = state.config.llm;
 
     U.ws.send({ type: "reset" });
@@ -56,7 +56,6 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      // state.demo is set from the server's demo flow (ws.js), never here.
       if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
     });
 

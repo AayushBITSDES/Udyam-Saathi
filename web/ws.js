@@ -121,8 +121,8 @@
   // A reconnect is a fresh server session: drop what the browser kept from the old one.
   function restartedSession() {
     U.session.clearSessionState();
+    U.session.clearTranscript();
     U.portal.switchTab("chat");
-    if (U.readback) U.readback.deactivateAll();
     U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
     el.llmBanner.hidden = state.config.llm;
   }
@@ -179,7 +179,6 @@
         break;
 
       case "demo_tap_readback":
-        state.demo = true; // only the server's scripted Demo sends this
         if (U.readback && U.readback.tap) U.readback.tap(msg.id);
         break;
 
@@ -207,13 +206,10 @@
         break;
 
       case "portal_action":
-        if (msg.demo === true) state.demo = true;
-        if (msg.action === "generate_otp" && state.demo) state.awaitingDemoOtp = true;
-        U.portal.postToPortal({
-          type: "action",
-          action: msg.action,
-          demo: msg.action === "generate_otp" && state.demo === true
-        });
+        // Demo is per action: only the server's scripted Demo marks it, never remembered.
+        const demo = msg.action === "generate_otp" && msg.demo === true;
+        if (demo) state.awaitingDemoOtp = true;
+        U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
         break;
 

@@ -6,6 +6,14 @@
   const el = U.el;
   let captureEpoch = 0;
 
+  // Card id for the recording that just ended: the one active when it started, or null if
+  // the active card changed meanwhile (new card shown, or the old one confirmed/cancelled).
+  function spokenCard() {
+    const started = state.recCard === undefined ? null : state.recCard;
+    state.recCard = undefined;
+    return started === U.readback.activeId() ? started : null;
+  }
+
   function toggleMic() {
     window.Udyam.speech.stop();
     if (state.recording) {
@@ -46,7 +54,8 @@
 
   async function startRecording() {
     window.Udyam.speech.stop();
-    state.recCard = undefined;
+    // The card the owner is answering is the one showing when they start talking.
+    state.recCard = U.readback.activeId();
 
     if (state.config.sarvam) {
       await startMediaRecorder();
@@ -115,8 +124,7 @@
     recorder.addEventListener("stop", async () => {
       if (epoch !== captureEpoch) return;
       cleanupMediaResources();
-      const releaseCard = state.recCard === undefined ? U.readback.activeId() : state.recCard;
-      state.recCard = undefined;
+      const card = spokenCard();
       const chunks = state.audioChunks;
       state.audioChunks = [];
       if (!chunks.length) return;
@@ -125,7 +133,7 @@
       try {
         const b64 = await U.blobToBase64(blob);
         if (epoch !== captureEpoch) return;
-        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card: releaseCard });
+        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card });
       } catch (_) {
         if (epoch !== captureEpoch) return;
         U.showToast("Could not process audio recording.");
@@ -290,8 +298,7 @@
     state.speechInterimText = "";
     state.speechRec = null;
     setRecordingUI(false);
-    const card = state.recCard;
-    state.recCard = undefined;
+    const card = spokenCard();
     if (spoken) {
       U.messages.sendUserText(spoken, card);
     }
@@ -299,8 +306,6 @@
 
   function stopRecording() {
     setRecordingUI(false);
-    // The card the owner saw when they let go of the mic, not when the audio is processed.
-    if (state.recCard === undefined) state.recCard = U.readback.activeId();
 
     if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
       try {
