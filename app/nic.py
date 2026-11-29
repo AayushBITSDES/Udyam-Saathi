@@ -25,6 +25,7 @@ HI_STOP = {
 # +40 per word so a longer phrase beats a shorter one by more than title IDF can make up.
 KEYWORD_HIT = 120.0
 KEYWORD_WORD = 40.0
+MIN_TITLE_SCORE = 2.0
 TAGS = {
     "excluded": "excluded: not covered by Udyam",
     "trade": "trade: Udyam benefits limited to priority sector lending",
@@ -169,10 +170,18 @@ async def find_nic(query: str) -> str:
     else:
         terms, weights = nic_index()
         wanted = words(query)
-        scores = {code: sum(weights[word] for word in sorted(wanted & group)) for code, group in terms.items()}
+        # Home and delivery add context to an activity, so they only count in curated aliases.
+        title_query = wanted - words("home delivery")
+        scores = {}
+        for code, group in terms.items():
+            overlap = title_query & group
+            if len(overlap) * 2 >= len(title_query):
+                score = sum(weights[word] for word in sorted(overlap))
+                if score >= MIN_TITLE_SCORE:
+                    scores[code] = score
         for code, aliases in nic_aliases().items():
-            if code in scores and wanted:
-                scores[code] += keyword_bonus(wanted, aliases)
+            if code in titles and (bonus := keyword_bonus(wanted, aliases)):
+                scores[code] = scores.get(code, 0.0) + bonus
         best = max(scores.values(), default=0)
         hits = sorted(
             (code for code, score in scores.items() if score > 0 and score >= best / 3),

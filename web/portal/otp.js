@@ -125,25 +125,25 @@ function panValidationError() {
   if (missing.length) {
     return {
       ui: "Fill " + missing.join(", ") + " before PAN validation. / पैन सत्यापन से पहले सभी आवश्यक पैन विवरण भरें।",
-      reason: "Missing required fields: " + missing.join(", ")
+      code: "missing_fields"
     };
   }
   if (!isValidPan($("f-pan").dataset.raw || "")) {
     return {
       ui: "Enter a valid 10-character PAN (ABCDE1234F). / सही 10-अक्षर का पैन दर्ज करें (ABCDE1234F)।",
-      reason: "Invalid PAN format; expected ABCDE1234F."
+      code: "pan_format"
     };
   }
   if (!isValidDateDMY($("f-pan_dob").dataset.raw || "")) {
     return {
       ui: "Enter a valid DOB/DOI in DD/MM/YYYY format. / सही जन्म या निगमन तिथि (DD/MM/YYYY) दर्ज करें।",
-      reason: "Invalid DOB/DOI; expected a valid date in DD/MM/YYYY format."
+      code: "dob_format"
     };
   }
   if (!$("pan-consent").checked) {
     return {
       ui: "Tick PAN consent to continue. / आगे बढ़ने के लिए पैन सहमति दें।",
-      reason: "PAN consent checkbox is not ticked."
+      code: "no_consent"
     };
   }
   return null;
@@ -161,7 +161,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = problem.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, reason: problem.reason });
+    post({ type: "pan_validated", ok: false, code: problem.code });
     return;
   }
   err.hidden = true;
@@ -175,7 +175,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = recheck.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, reason: recheck.reason });
+    post({ type: "pan_validated", ok: false, code: recheck.code });
     return;
   }
   panVerified = true;
@@ -202,7 +202,7 @@ async function openFinalOtp() {
 }
 
 async function submitFinalOtp() {
-  if (!readyToSubmit()) return;
+  if (submitting || certIssued || !readyToSubmit()) return;
   const err = $("final-otp-error");
   const val = $("final-otp").value.trim();
   if (val !== "123456") {
@@ -212,7 +212,14 @@ async function submitFinalOtp() {
   }
   err.hidden = true;
   const token = epoch;
+  submitting = true;
+  $("btn-final-submit").disabled = true;
   await postbackWait("btn-final-submit");
-  if (token !== epoch || !readyToSubmit()) return;
+  if (token !== epoch) return;
+  submitting = false;
+  if (certIssued || !readyToSubmit()) {
+    $("btn-final-submit").disabled = certIssued;
+    return;
+  }
   showCertificate();
 }

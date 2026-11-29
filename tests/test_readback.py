@@ -1,8 +1,10 @@
 """Confirmation applies to the exact values shown to the owner."""
 
+import asyncio
 import base64
 
 import pytest
+from fastapi import WebSocket
 
 from app import main
 from app.session import Fact, Session
@@ -51,7 +53,7 @@ def test_tap_approves_only_the_shown_batch(ws_client):
     assert not effects(replay, "portal_fill")
 
 
-@pytest.mark.parametrize("reply", ["typed", "spoken", "late", "tap-after-error", "no"])
+@pytest.mark.parametrize("reply", ["typed", "spoken", "late", "tap-after-error", "no", "missing", "null", "wrong"])
 def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
     fill = calls(function_call("confirm_fields", names=["name"]), function_call("fill_portal", names=["name"]))
     agent, responses = make_agent(
@@ -75,9 +77,11 @@ def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
         if reply == "tap-after-error":
             result = send_turn(socket, "readback_yes", card=card["id"])
         elif reply == "spoken":
-            result = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm")
+            result = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(),
+                               mime="audio/webm", card=card["id"])
         else:
-            result = send_turn(socket, "user_text", text="नहीं" if reply == "no" else "हाँ, सही है।")
+            card_field = {} if reply == "missing" else {"card": {"null": None, "wrong": "stale"}.get(reply, card["id"])}
+            result = send_turn(socket, "user_text", text="नहीं" if reply == "no" else "हाँ, सही है।", **card_field)
 
     if reply in ("typed", "spoken", "tap-after-error"):
         assert effects(result, "readback_confirmed") == [{"type": "readback_confirmed", "id": card["id"]}]
@@ -85,12 +89,56 @@ def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
     else:
         assert not effects(result, "readback_confirmed") and not effects(result, "portal_fill")
         assert results_from(responses)[-1].startswith("refused:")
-        if reply == "no":
-            assert responses.calls[2]["input"][-1]["content"] == "नहीं"
+        assert responses.calls[2]["input"][-1]["content"] == ("नहीं" if reply == "no" else "हाँ, सही है।")
 
 
 def results_from(responses):
     return [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
+
+
+def test_queued_yes_cannot_approve_a_card_published_by_the_current_turn(ws_client, monkeypatch):
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])),
+        say("Please check."),
+        calls(function_call("fill_portal", names=["name"])),
+        say("Please confirm the current card."),
+    )
+    early_reply_received = asyncio.Event()
+    receive_json = WebSocket.receive_json
+    create = responses.create
+
+    async def observe_receive(socket):
+        message = await receive_json(socket)
+        if message.get("id") == "early-yes":
+            early_reply_received.set()
+        return message
+
+    async def pause_before_reply(**kwargs):
+        if len(responses.calls) == 1:
+            await asyncio.wait_for(early_reply_received.wait(), timeout=5)
+        return await create(**kwargs)
+
+    monkeypatch.setattr(WebSocket, "receive_json", observe_receive)
+    monkeypatch.setattr(responses, "create", pause_before_reply)
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        for event_type in ("thinking", "transcript", "ai_view", "field"):
+            assert socket.receive_json()["type"] == event_type
+        socket.send_json({"type": "user_text", "text": "Yes", "card": None, "id": "early-yes"})
+        assert socket.receive_json()["type"] == "assistant"
+        assert socket.receive_json()["type"] == "readback"
+        assert socket.receive_json() == {"type": "thinking", "on": False}
+        events = []
+        while (event := socket.receive_json()) != {"type": "thinking", "on": False}:
+            events.append(event)
+
+    assert not effects(events, "readback_confirmed") and not effects(events, "portal_fill")
+    request = responses.calls[2]["input"]
+    assert request[-1] == {"role": "user", "content": "Yes"}
+    assert "name=pending" in request[-2]["content"]
+    assert results_from(responses)[-1].startswith("refused:")
 
 
 def test_correction_reaches_model_and_neither_old_tap_nor_late_yes_fills(ws_client):
@@ -109,7 +157,7 @@ def test_correction_reaches_model_and_neither_old_tap_nor_late_yes_fills(ws_clie
         initial = send_turn(socket, "user_text", text="Sunita Devi")
         card, = effects(initial, "readback")
         correction = "Yes, Sunita Mehta"
-        corrected = send_turn(socket, "user_text", text=correction)
+        corrected = send_turn(socket, "user_text", text=correction, card=card["id"])
         stale = send_turn(socket, "readback_yes", card=card["id"])
         late = send_turn(socket, "user_text", text="Yes")
     assert responses.calls[2]["input"][-1]["content"] == correction

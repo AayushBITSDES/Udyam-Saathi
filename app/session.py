@@ -85,6 +85,7 @@ class Session:
     filled: set[str] = field(default_factory=set)
     demo: bool = False
     demo_ready: bool = False
+    selected_lang: str | None = None
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -141,7 +142,7 @@ def normalize_secret(kind: str, value: str) -> str:
     raise ValueError("Invalid secure value")
 
 
-def detect_lang(text: str, language_code: str = "", current: str = "hi") -> str:
+def detect_lang(text: str, language_code: str = "", current: str = "hi", *, selected: str | None = None) -> str:
     """Detect the session language code from script, STT code, or current selection."""
     for code, pattern in SCRIPT_PATTERNS:
         if pattern.search(text):
@@ -149,6 +150,8 @@ def detect_lang(text: str, language_code: str = "", current: str = "hi") -> str:
     lang_prefix = language_code.strip().lower().split("-", 1)[0]
     if DEVANAGARI.search(text):
         return "mr" if (current == "mr" or lang_prefix == "mr") else "hi"
+    if selected is not None:
+        return selected
     if lang_prefix in SARVAM_LANGS:
         return lang_prefix
     if current in ("kn", "gu", "bn", "mr", "te", "ta", "pa", "ml"):

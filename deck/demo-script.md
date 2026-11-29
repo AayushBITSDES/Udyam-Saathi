@@ -1,12 +1,12 @@
 # Demo script
 
-Two ways to record. Both use Sunita Devi, a home tiffin service in Kalyan, Maharashtra 421301. Proprietary, Services, NIC 56210, 2 female workers, investment ₹50,000, turnover ₹3,00,000. Every ID below is fake. The mock portal OTP is `123456`.
+Two ways to record. Both use Sunita Devi, Sunita Catering, which cooks for weddings and parties in Kalyan, Maharashtra 421301. Proprietary, Services, NIC 56210 (Event catering), 2 female workers, investment ₹50,000, turnover ₹3,00,000. Every ID below is fake. The mock portal OTP is `123456`.
 
 The app opens on a language picker (English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, Malayalam), then a Namaste home screen with **Watch the demo**.
 
 ---
 
-## A. Scripted Demo — about 2:14, no keys
+## A. Scripted Demo — about 2:13, no keys
 
 Press **Watch the demo** on the home screen. Do not type and do not speak. The run is Hindi. Clock starts at that click.
 
@@ -14,24 +14,24 @@ The first two **कृपया जाँचें** cards are tapped for you (*
 
 | Time | What you see |
 |---|---|
-| 0:00–0:07 | Greeting, then Sunita says she runs a tiffin service from home in Kalyan. |
+| 0:00–0:07 | Greeting, then Sunita says she cooks for weddings and parties in Kalyan. |
 | 0:07–0:14 | Aadhaar secure box opens and closes. The chat shows `[AADHAAR ✓]`, not the number. |
 | 0:14–0:21 | Name question, then the first card (**Name: Sunita Devi**) is tapped. |
 | 0:21–0:25 | Portal opens. The line asks the owner to type the OTP themselves. Demo fills `123456` in the portal. |
 | 0:25–0:32 | Organisation question, then the PAN secure box. Chat shows `[PAN ✓]`. |
 | 0:32–0:42 | Second card (Proprietary, SUNITA DEVI, 12/08/1986) is tapped. PAN fields fill. |
-| 0:42–0:56 | ITR, ₹50,000 investment, ₹3,00,000 turnover. Card confirmed by **जी, ठीक है।** Micro. |
-| 0:56–1:10 | Enterprise name, mobile, email, OBC, Female, not divyang. Card confirmed by **हाँ।** |
+| 0:42–0:55 | ITR, ₹50,000 investment, ₹3,00,000 turnover. Card confirmed by **जी, ठीक है।** Micro. |
+| 0:55–1:10 | Enterprise name (Sunita Catering), mobile, `sunita.catering@example.com`, OBC, Female, not divyang. Card confirmed by **हाँ।** |
 | 1:10–1:20 | Address and PIN 421301. Card confirmed by **जी।** |
 | 1:20–1:30 | Both dates 15/03/2024. Card confirmed by **हाँ।** |
 | 1:30–1:35 | Bank-account secure box. Chat shows `[BANK ACCOUNT ✓]`. |
 | 1:35–1:44 | State Bank of India, IFSC `DEMO0504020`. Card confirmed by **हाँ।** |
-| 1:44–1:49 | Services, NIC 56210 event catering. Card confirmed by **हाँ, सही है।** |
-| 1:49–1:59 | 0 male, 2 female, 0 other workers. Card confirmed by **हाँ।** |
-| 1:59–2:07 | Short summary. Sunita says **हाँ, सब सही है।** |
-| 2:07–2:14 | “फ़ॉर्म तैयार है…” The portal comes forward. Recording of the script ends here. |
+| 1:44–1:50 | Services, NIC 56210 Event catering. Card confirmed by **हाँ, सही है।** |
+| 1:50–1:59 | 0 male, 2 female, 0 other workers. Card confirmed by **हाँ।** |
+| 1:59–2:06 | Short summary. Sunita says **हाँ, सब सही है।** |
+| 2:06–2:13 | “फ़ॉर्म तैयार है…” The portal comes forward. Recording of the script ends here. (The scripted pauses add up to 133 s. Waiting for the owner at the portal OTP adds to that.) |
 
-After 2:14, on camera, tick both declaration boxes, press **Submit & Get Final OTP**, enter the OTP the portal shows, and tap **Final Submit**. The mock certificate appears. Caption the clip **Demo mode — no keys needed**. Do not say the speech recognition or the document reading was live. The voice in Demo mode is the browser’s `speechSynthesis`.
+After 2:13, on camera, tick both declaration boxes, press **Submit & Get Final OTP**, enter the OTP the portal shows, and tap **Final Submit**. The mock certificate appears. Caption the clip **Demo mode — no keys needed**. Do not say the speech recognition or the document reading was live. The voice in Demo mode is the browser’s `speechSynthesis`.
 
 ---
 
@@ -41,7 +41,7 @@ Needs `OPENAI_API_KEY` and `SARVAM_API_KEY`. Reload, pick **हिंदी**, a
 
 Say one short answer at a time. When a **कृपया जाँचें** card is the last message, either tap **सही है ✓** or say a plain **हाँ**. Extra words count as a change, and nothing is confirmed.
 
-1. Describe the tiffin work in Kalyan.
+1. Say you cook for weddings and parties in Kalyan.
 2. Type a fake Aadhaar in the secure box. It never appears in the chat.
 3. Confirm the name on the card (tap or **हाँ**).
 4. On the portal, type OTP `123456` yourself.

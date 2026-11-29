@@ -25,7 +25,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         </figure>
         <figure class="shot shot-wide">
           <img src="../docs/screens/06-demo-wide.png" alt="Chat and portal side by side during Demo">
-          <figcaption>Demo: chat and mock portal together. The owner still types the OTP and taps Submit.</figcaption>
+          <figcaption>Demo: chat and mock portal together. The first OTP is entered for you; the owner types the final OTP and taps Submit.</figcaption>
         </figure>
       </div>
     </div>
@@ -51,7 +51,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
           <div class="arch-item"><strong>Chat UI (<code>web/index.html</code>):</strong> Mic recording, text input, photo upload, audio playback.</div>
           <div class="arch-item"><strong>Secure Box:</strong> Direct Aadhaar, PAN &amp; bank input directly to vault.</div>
           <div class="arch-item"><strong>“What the AI sees” toggle:</strong> Renders live <code>ai_view</code> frames.</div>
-          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner enters OTP &amp; clicks Submit.</div>
+          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner types the OTPs (Demo fills the first) &amp; clicks Submit.</div>
         </div>
 
         <div class="arch-arrow">⇄</div>
@@ -151,7 +151,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="card-green">
           <div class="big-stat" style="color: var(--green);">₹0</div>
           <h3>Price to the applicant</h3>
-          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to human agents or cyber cafés.</p>
+          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to middlemen or cyber cafés.</p>
         </div>
 
         <div class="card-navy">

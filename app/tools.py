@@ -180,8 +180,11 @@ class ToolRunner:
         return "Sent to the portal: " + ", ".join(values)
 
     async def portal_action(self, action: str) -> str:
+        event = {"type": "portal_action", "action": action}
+        if self.session.demo:
+            event["demo"] = True
         if action == "generate_otp":
-            await self.send({"type": "portal_action", "action": action})
+            await self.send(event)
             return "OTP requested. The owner enters it in the portal."
         if action == "validate_pan":
             if "pan" not in self.session.vault:
@@ -198,7 +201,7 @@ class ToolRunner:
             ]
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
-            await self.send({"type": "portal_action", "action": action})
+            await self.send(event)
             return "PAN validation requested on the portal. Wait for the portal's confirmation event before announcing success."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")

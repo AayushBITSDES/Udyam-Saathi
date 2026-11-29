@@ -61,6 +61,8 @@ function drawQr(text) {
 }
 
 function showCertificate() {
+  if (certIssued) return;
+  certIssued = true;
   const urn = makeUrn();
   const shown = function (id) {
     const el = $(id);
@@ -101,6 +103,8 @@ function resetAll() {
   generating = false;
   validating = false;
   validatingPan = false;
+  submitting = false;
+  certIssued = false;
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
     el.value = "";

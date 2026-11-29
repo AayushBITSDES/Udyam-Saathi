@@ -33,6 +33,7 @@ def test_only_owner_can_complete_submission(ws_client):
         socket.receive_json()
         actions = send_turn(socket, "user_text", text="Send the OTP")
         assert portal_actions(actions) == ["generate_otp"]
+        assert {"type": "portal_action", "action": "generate_otp"} in actions
         assert not any(event["type"] == "portal_fill" for event in actions)
         refused = [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
         assert all(output.startswith("refused:") for output in refused[:5])
@@ -90,10 +91,12 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         socket.receive_json()
         empty = send_turn(socket, "user_text", text="Validate PAN")
         photo = base64.b64encode(b"fake photo").decode()
-        send_turn(socket, "document", kind="pan", b64=photo, mime="image/png")
-        pending = send_turn(socket, "user_text", text="Yes")
-        send_turn(socket, "user_text", text="Show the photo PAN")
-        unfilled = send_turn(socket, "user_text", text="Yes, no changes")
+        details = send_turn(socket, "document", kind="pan", b64=photo, mime="image/png")
+        details_card = next(event["id"] for event in details if event["type"] == "readback")
+        pending = send_turn(socket, "user_text", text="Yes", card=details_card)
+        photo_pan = send_turn(socket, "user_text", text="Show the photo PAN")
+        pan_card = next(event["id"] for event in photo_pan if event["type"] == "readback")
+        unfilled = send_turn(socket, "user_text", text="Yes, no changes", card=pan_card)
         complete = send_turn(socket, "user_text", text="Fill the approved PAN")
         edited = send_turn(socket, "user_text", text="Name is Sunita K Devi")
 
@@ -104,9 +107,9 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         assert not any(event["type"] == "portal_fill" for event in unfilled)
 
         send_turn(socket, "portal_event", event="pan_validated", ok=True)
-        send_turn(socket, "portal_event", event="pan_validated", ok=False, reason="PAN consent is missing.")
+        send_turn(socket, "portal_event", event="pan_validated", ok=False, code="no_consent")
         assert "validated" in responses.calls[-2]["input"][-1]["content"]
-        assert "PAN consent is missing." in responses.calls[-1]["input"][-1]["content"]
+        assert "The owner needs to give PAN consent on the portal." in responses.calls[-1]["input"][-1]["content"]
 
         before = len(responses.calls)
         send_turn(socket, "portal_event", event="pan_validated", id="malformed")
