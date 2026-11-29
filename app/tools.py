@@ -15,7 +15,9 @@ from .fields import (
     Refused,
     clean_field,
 )
+from .inputs import INPUT_NAMES, InputBox, build_box, confirm
 from .nic import NicError, find_nic
+from .pin import find_pin
 from .readback import cancel_card
 from .session import VAULT_KINDS, Fact, ReadbackCard, Send, Session
 
@@ -39,6 +41,8 @@ def function(name: str, description: str, /, **properties: dict) -> dict:
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
+# Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
+NO_CARD = frozenset({"itr_filed", "divyang", "gender", "social_category"})
 
 TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
@@ -55,6 +59,15 @@ TOOLS = [
              names=NAMES),
     function("portal_action", "Run a portal action (generate_otp, validate_pan, or switch tabs). The owner enters the OTP.",
              action={**STRING, "enum": ["generate_otp", "validate_pan", "show_portal", "show_chat"]}),
+    function("ask_input", "Show a box or tap options under your reply for the owner to answer with. "
+             "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
+             "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
+             "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
+             "confirmation: the value is saved and filled, no card.",
+             name={**STRING, "enum": list(INPUT_NAMES)}, prompt=STRING, options={"type": "array", "items": STRING}),
+    function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
+             "Use empty strings for parts you don't know.",
+             locality=STRING, city=STRING, district=STRING, state=STRING),
     function("find_nic", "Find up to five NIC codes matching a business activity.", query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
              investment=INTEGER, turnover=INTEGER),
@@ -77,12 +90,14 @@ class ToolRunner:
         self.send = send
         self.defer_readback = defer_readback
         self.pending_card: ReadbackCard | None = None
+        self.pending_input: InputBox | None = None
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
             "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
+            "ask_input": self.ask_input, "find_pin": pin_lookup,
         }
         if tool not in handlers:
             return "refused: Unknown tool."
@@ -110,13 +125,35 @@ class ToolRunner:
             raise Refused("A hidden value cannot be saved in a regular field.")
         self.pending_card = None
         await cancel_card(self.session, self.send)
+        if name in NO_CARD:
+            await confirm(self.session, self.send, name, value)
+            return f"{name} = {value} saved, confirmed and filled on the portal. No card needed."
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
         self.session.filled.discard(name)
         await self.send(field_event(name, fact))
         return f"{name} is pending. Call read_back when ready to check with the owner."
 
+    async def ask_input(self, name: str, prompt: str, options: list[str]) -> str:
+        if self.pending_card is not None:
+            raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        box = build_box(self.session, name, prompt, options)
+        if self.defer_readback:
+            self.pending_input = box
+        else:
+            await self.send_input(box)
+        shown = ", ".join(label for _, label in box.options)
+        what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
+        return f"{what} Ask in one short line and wait; the owner can also say or type the answer."
+
+    async def send_input(self, box: InputBox) -> None:
+        self.session.input_box = box
+        self.session.note_sent(f"input:{box.id}")
+        await self.send(box.event())
+
     async def read_back(self, names: list[str]) -> str:
+        if self.pending_input is not None:
+            raise Refused("An input box is already waiting this turn. Read back after the owner answers it.")
         snapshot: list[tuple[str, str]] = []
         values, shown = [], []
         for name in check_names(names):  # Check every name before building the card, so a refusal sends nothing.
@@ -134,7 +171,7 @@ class ToolRunner:
             snapshot.append((name, fact.value))
             values.append(f"{name}: {fact.value}")
             shown.append({"name": name, "display": fact.value})
-        card = ReadbackCard.create(self.session.lang, shown, snapshot)
+        card = ReadbackCard.create(self.session.lang, shown, snapshot, sections(name for name, _ in snapshot))
         if self.defer_readback:
             self.pending_card = card
         else:
@@ -208,6 +245,25 @@ class ToolRunner:
             await self.send({"type": "show_tab", "tab": tab})
             return f"Opened the {tab} tab."
         raise Refused("Unknown portal action.")
+
+
+async def pin_lookup(locality: str, city: str, district: str, state: str) -> str:
+    return find_pin(locality, city, district, state)
+
+
+SECTIONS = {
+    "business": ("business_name", "organisation_type", "activity", "nic_code", "incorporation_date", "start_date",
+                 "itr_filed"),
+    "address": ("address_flat", "address_premises", "address_village", "address_block", "address_road",
+                "address_city", "district", "state", "pin"),
+    "money": ("investment", "turnover", *WORKERS, "bank_name", "ifsc", "bank_account"),
+}
+
+
+def sections(names) -> list[str]:
+    """Card sections in form order, so one card can say "Business details · Address"."""
+    found = {next((key for key, members in SECTIONS.items() if name in members), "owner") for name in names}
+    return [key for key in ("owner", *SECTIONS) if key in found]
 
 
 async def classify(investment: int, turnover: int) -> str:

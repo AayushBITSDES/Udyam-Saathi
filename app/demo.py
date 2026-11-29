@@ -6,7 +6,8 @@ from collections.abc import Awaitable, Callable
 from .readback import confirm_card
 from .redact import LABELS
 from .session import Send, Session, assistant_event
-from .tools import ToolRunner
+from .inputs import apply_input, build_box
+from .tools import NO_CARD, ToolRunner
 
 
 async def run_demo(
@@ -41,7 +42,7 @@ async def run_demo(
         for name, value in fields.items():
             await runner.save_field(name, value)
         await say(prompt)
-        await runner.read_back(list(fields))
+        await runner.read_back([name for name in fields if name not in NO_CARD])
         if tap and session.readback_card is not None:
             card_id = session.readback_card.id
             await sleep(0.55)
@@ -54,6 +55,17 @@ async def run_demo(
         await sleep(0.45)
         await owner(reply)
         await confirm_card(session, send, require_last=True, fill=True)
+
+    async def tap(name: str, prompt: str, value: str) -> None:
+        """Reply buttons under the message; the owner's tap is the confirmation, so no card follows."""
+        await say(prompt)
+        box = build_box(session, name, prompt, [])
+        await runner.send_input(box)
+        await sleep(0.6)
+        await send({"type": "demo_tap_input", "id": box.id, "value": value})
+        await sleep(0.35)
+        shown, _ = await apply_input(session, send, box, value)
+        await send({"type": "transcript", "text": shown, "input": name})
 
     async def secure(kind: str, value: str, prompt: str, *, fill: bool = True) -> None:
         await runner.ask_secure(kind, prompt)
@@ -89,24 +101,25 @@ async def run_demo(
     )
     await runner.portal_action("validate_pan")
 
-    await say("पिछले वित्त वर्ष में आईटीआर भरा? मशीनों की मौजूदा क़ीमत (WDV) और कुल सेल कितनी थी?")
-    await owner("आईटीआर नहीं। पचास हज़ार निवेश और तीन लाख की कुल सेल।")
+    await tap("itr_filed", "पिछले साल ITR भरा था?", "No")
+    await say("मशीनों की मौजूदा क़ीमत और पिछले साल की कुल सेल?")
+    await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
     await check_step(
-        "आईटीआर नहीं, पचास हज़ार निवेश, तीन लाख सेल — माइक्रो श्रेणी। सही है?",
+        "पचास हज़ार निवेश, तीन लाख सेल, यानी माइक्रो श्रेणी। सही है?",
         "जी, ठीक है।",
-        itr_filed="No", investment="50000", turnover="300000",
+        investment="50000", turnover="300000",
     )
 
-    await say("अब उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी, जेंडर और दिव्यांग की जानकारी बताइए।")
-    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं।")
+    await tap("gender", "Gender बता दीजिए।", "Female")
+    await say("उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी और दिव्यांग की जानकारी बताइए।")
+    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, दिव्यांग नहीं।")
     await check_step(
-        "सुनीता कैटरिंग, 0000000042, sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं। सही है?",
+        "सुनीता कैटरिंग, 0000000042, यह ईमेल। सही है? कैटेगरी भर दी।",
         "हाँ।",
         business_name="Sunita Catering",
         mobile="0000000042",
         email="sunita.catering@example.com",
         social_category="OBC",
-        gender="Female",
         divyang="No",
     )
 

@@ -13,7 +13,7 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 ## Hard rules (code enforces these, nothing more)
 
 1. **Secure entry keeps private values out of model requests.** The owner enters Aadhaar, PAN and bank account in the secure box and enters OTPs directly in the portal. The model receives placeholders such as `[AADHAAR ✓]` for secure-box values. `session.mask_vault()` masks known vault values in text sent to the model. Typed chat and speech transcripts otherwise reach the model as entered or transcribed, and the browser warns the owner against typing IDs or OTPs in chat. The server masks ID-shaped values from photos and withholds ambiguous OCR addresses.
-2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and a server-side fingerprint of the values shown. A `readback_yes` tap confirms the active card if its id and draft fingerprint match. A typed or spoken `plain_yes` also requires the active card to be the server's last message and the same card the browser had rendered when the owner replied. A correction, other chat reply, or changed draft cancels the card while drafts stay pending. An intervening error makes a free-form yes ineligible, but the active card can still be tapped. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and a server-side fingerprint of the values shown. A `readback_yes` tap confirms the active card if its id and draft fingerprint match. A typed or spoken `plain_yes` also requires the active card to be the server's last message and the same card the browser had rendered when the owner replied. A correction, other chat reply, or changed draft cancels the card while drafts stay pending. An intervening error makes a free-form yes ineligible, but the active card can still be tapped. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation. The owner's own answer in a checked input box or a tap on an option (`input_value`) is their confirmation: it is saved as confirmed and filled at once. Yes/no and short choices (`itr_filed`, `divyang`, `gender`, `social_category`) are hard to mishear, so `save_field` saves them as confirmed and fills them with no card.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
 4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 
@@ -29,6 +29,8 @@ app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
   handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
   documents.py   OCR fields → a safe note for the model
+  inputs.py      input boxes and tap options (ask_input): build, validate, save + fill the answer
+  pin.py         find_pin over data/pincodes.json.gz; a PIN's state and district
   stream.py      streamed replies: deltas, sentence splitter, per-sentence TTS, barge-in
   language.py    owner language, explicit switches, reply language
   voices.py      Sarvam model + speaker per language, voice gender
@@ -42,10 +44,14 @@ app/
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
+  data/pincodes.json.gz  India Post offices by PIN (GeoNames, CC BY 4.0), built by scripts/build_pincodes.py
+  data/banks.json   IFSC bank code → bank name (razorpay/ifsc, MIT)
 web/
   index.html  app.js  styles.css           chat UI (single page); app.js wires state, ws, messages,
                                            readback-card, progress, secure-sheet, recorder, speech,
-                                           chat-bubbles, documents, portal-bridge and ai-view (each its own <script>)
+                                           chat-bubbles, documents, portal-bridge, ai-view, input-sheet and
+                                           choices (each its own <script>); strings in i18n-north.js,
+                                           i18n-south.js and i18n-inputs.js
   portal/index.html  portal.css            mock Udyam portal, loaded in an iframe; scripts data.js,
                                            fields.js, fill.js, otp.js, demo.js
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
@@ -123,8 +129,10 @@ OTP is not a field. The owner types both OTPs straight into the portal (the mock
 | tool | args | effect |
 |---|---|---|
 | `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
-| `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused |
-| `read_back` | names[] | sends ONE "Please check" / "कृपया जाँचें" card for the pending fields with a Correct button and server-side fingerprint |
+| `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused. `itr_filed`, `divyang`, `gender`, `social_category` are stored as confirmed and filled (no card) |
+| `read_back` | names[] | sends ONE "Please check" / "कृपया जाँचें" card for the pending fields with a Correct button and server-side fingerprint, titled by its sections (owner, business, address, money). Refused in the same turn as `ask_input` |
+| `ask_input` | name: mobile\|email\|pin\|ifsc\|a choice field, prompt, options[] | after the reply, sends `input_box`: a checked box, IFSC as photo or typed, or tap options (options [] = all of the field's choices; PIN options are `find_pin` labels). Refuses options outside the field's choices, any secure value, and a second widget in the turn |
+| `find_pin` | locality, city, district, state | top 3 PINs from data/pincodes.json.gz as "421103 · Shahad (Kalyan, Thane, Maharashtra)" |
 | `confirm_fields` | names[] | verifies that the fields from the read-back card have been confirmed; refuses any field still pending |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
 | `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks them plus PAN consent and sends `pan_validated` |
@@ -141,6 +149,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - For text and audio, `card` is the id of the newest still-active read-back card rendered in the chat when the owner sent the message. If `card` is missing, null, or stale, the reply goes through the normal chat turn without confirming a card.
 - `{"type":"secure_value","kind":str,"value":str}` → vault. The model is told `[Owner typed AADHAAR in the secure box ✓]` and a turn runs.
 - `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. Secure fields go to the vault pending owner confirmation. The server forwards a name only if it contains letters, spaces, and periods, a DOB only if it parses as a date, and an IFSC only if it matches the IFSC format. In addresses, it masks identifiers, possible OTPs, and other long numbers. It can keep a clear house or plot number and one clear postal PIN near the end. For an ambiguous address it tells the model `[address from photo withheld — ask the owner]`. Aadhaar and PAN can use the pending vault path.
+- `{"type":"input_value","box":str,"value":str}` → the answer to the open `input_box`. The server checks it again (mobile: 10 digits starting 6 to 9, a leading +91 allowed; PIN: 6 digits; email; IFSC `^[A-Z]{4}0[A-Z0-9]{6}$`; a choice from the options), refuses a stored secure value, then saves it as confirmed, sends `field` and `portal_fill`, echoes the answer's label as `transcript` (with `input`: the field name) and runs a turn with a note like `[Owner answered gender = Male in the tap options. Saved, confirmed and filled on the portal; no check needed.]`. A PIN also fills `state` and `district` (unless they were confirmed as something else; then the model is told to ask). An IFSC also fills `bank_name` from its bank code. A bad value gets `input_error` and no turn; a closed box gets `input_closed` and an `error`.
 - `{"type":"readback_yes","card":str}` → confirms and fills the exact values shown on the current read-back card if `card` matches and drafts are unchanged
 - `{"type":"portal_event","event":"otp_sent|otp_verified|pan_validated|submitted",...}` → `otp_sent` is a no-op. `pan_validated` includes `ok:bool` and optional `code` from the iframe contract below. The server maps failures to fixed messages and uses `other` for an unrecognized or missing code. `otp_verified` and `pan_validated` run a model turn. `submitted` ends any active read-back. The chat shows the certificate and next steps from the iframe event.
 - `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
@@ -158,12 +167,16 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
   - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"}`: one complete MP3 per sentence (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
   - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed), the browser speaks the final text itself.
-  - A read-back card, if any, follows the final `assistant`.
-- **Barge-in:** a new `user_text` or `audio`, or `interrupt`, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
+  - A read-back card or an input box, if any, follows the final `assistant` (never both in one turn).
+- **Barge-in:** a new `user_text`, `audio` or `input_value`, or `interrupt`, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
 - **Without the AI key, and in Demo mode,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
-- `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
+- `{"type":"input_box","id":str,"name":str,"kind":"mobile|email|pin|ifsc|choice","prompt":str,"options":[{"value":str,"label":str}],"lang":str}`: sent by `ask_input`. `mobile`, `email` and `pin` open the checked box at once (mobile shows +91 and enables Send only at 10 digits starting 6 to 9) with a chip under the question to reopen it; `ifsc` shows [📷 Passbook photo] (the passbook OCR flow without the kind picker) and [⌨ Type IFSC]; `choice` shows reply buttons for up to 3 options and a "Choose ▾" list sheet with radios and Send for more. The box says its value goes to the AI and the form, unlike the secure box.
+- `{"type":"input_closed","id":str}`: a new reply started, so the box is gone (speaking or typing the answer still works)
+- `{"type":"input_error","id":str,"message":str}`: the server refused the value; the box opens again with the field's own message
+- `{"type":"demo_tap_input","id":str,"value":str}`: Demo mode only, animates the scripted tap
+- `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}],"sections":["owner"|"business"|"address"|"money"]}`: sent by `read_back`; the sections title one grouped card ("Business details · Address"); shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
 - `{"type":"readback_confirmed","id":str}`: marks that card confirmed (button disabled, "✓ सही है" / "✓ Correct")
 - `{"type":"readback_cancelled","id":str}`: marks an older or invalidated card inactive (button disabled)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.

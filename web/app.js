@@ -13,6 +13,7 @@
     el.textInput.value = "";
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
+    U.choices.reset();
     U.docs.cancelPending();
 
     U.progress.resetFieldState();
@@ -111,6 +112,7 @@
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
         if (!el.docSheet.hidden) U.docs.closeDocSheet();
+        U.choices.closeList();
       }
     });
 

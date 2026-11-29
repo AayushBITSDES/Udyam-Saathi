@@ -5,6 +5,8 @@ import base64
 from .agent import Agent
 from .demo import run_demo
 from .documents import document_note
+from .fields import Refused
+from .inputs import apply_input
 from .readback import cancel_card, confirm_card
 from .redact import LABELS
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
@@ -145,6 +147,18 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             del image
             text = await document_note(session, send, kind, fields)
             del fields
+        elif event == "input_value":
+            box = session.input_box
+            if box is None or message.get("box") != box.id:
+                if stale := message_id({"id": message.get("box")}):
+                    await send({"type": "input_closed", "id": stale})
+                raise BadMessage("That question has closed. Answer in the chat instead.")
+            try:
+                shown, text = await apply_input(session, send, box, message.get("value"))
+            except Refused as exc:
+                await send({"type": "input_error", "id": box.id, "message": str(exc)})
+                return
+            await send({"type": "transcript", "text": shown, "input": box.name})
         elif event == "readback_yes":
             card_id = required_text(message, "card")
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True)

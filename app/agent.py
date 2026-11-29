@@ -152,6 +152,7 @@ class Agent:
 
         async def before_first_word() -> None:
             await cancel_card(session, send)
+            await close_input(session, send)
 
         voice.on_start = before_first_word
         return await self._run(session, send, safe_text, confirmed_note, voice)
@@ -259,9 +260,11 @@ class Agent:
                 session.readback_card = card
                 session.note_sent(f"readback:{card.id}")
                 await send(card.event())
+            elif runner.pending_input is not None:
+                await runner.send_input(runner.pending_input)
             return text, lang
 
-        runner.pending_card = None
+        runner.pending_card = runner.pending_input = None
         await cancel_card(session, send)
         reply.separate()
         await reply.feed(NO_REPLY.get(session.lang, NO_REPLY["en"]))
@@ -287,6 +290,13 @@ class Agent:
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
         output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
         return replay, output
+
+
+async def close_input(session: Session, send: Send) -> None:
+    """A new reply replaces the open input box; the owner can still say or type the answer."""
+    box, session.input_box = session.input_box, None
+    if box is not None:
+        await send({"type": "input_closed", "id": box.id})
 
 
 def message_text(item) -> str:

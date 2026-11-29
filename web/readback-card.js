@@ -54,6 +54,16 @@
     title.className = "readback-title";
     title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
+    // One card per form section ("Business details · Address"), not one per field.
+    const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
+    const sections = (Array.isArray(msg.sections) ? msg.sections : [])
+      .map((key) => SECTION_KEYS[key] && U.i18n.t(SECTION_KEYS[key], lang)).filter(Boolean);
+    let section = null;
+    if (sections.length) {
+      section = document.createElement("span");
+      section.className = "readback-section";
+      section.textContent = sections.join(" · ");
+    }
 
     const list = document.createElement("dl");
     list.className = "readback-list";
@@ -90,6 +100,7 @@
     actions.appendChild(btn);
 
     card.appendChild(title);
+    if (section) card.appendChild(section);
     card.appendChild(list);
     card.appendChild(actions);
     row.appendChild(card);

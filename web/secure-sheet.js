@@ -122,6 +122,7 @@
 
     const k = langKey() === "hi" ? "hi" : "en";
     const isOtp = meta.variant === "otp";
+    if (state.currentInput && U.inputSheet) U.inputSheet.restore();
     state.currentSecureKind = kind;
     el.secureSheet.dataset.variant = meta.variant;
     el.secureTitle.textContent = tr(`${meta.i18n}Title`, meta.title[k]);
@@ -174,10 +175,15 @@
     el.secureError.hidden = true;
     el.secureError.textContent = "";
     state.currentSecureKind = null;
+    if (state.currentInput && U.inputSheet) U.inputSheet.restore();
   }
 
   function handleSecureSubmit(e) {
     e.preventDefault();
+    if (state.currentInput && U.inputSheet) {
+      U.inputSheet.submit(e);
+      return;
+    }
     const kind = state.currentSecureKind;
     const meta = SECURE_META[kind];
     if (!meta) return;
@@ -211,6 +217,10 @@
   }
 
   function onSecureInput() {
+    if (state.currentInput && U.inputSheet) {
+      U.inputSheet.onInput();
+      return;
+    }
     if (state.currentSecureKind === "pan") {
       el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     } else {

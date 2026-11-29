@@ -5,6 +5,7 @@
 @import "css/readback.css";
 @import "css/composer.css";
 @import "css/secure-sheet.css";
+@import "css/choices.css";
 
 /* Make the hidden attribute win over component display rules. */
 [hidden] { display: none !important; }
