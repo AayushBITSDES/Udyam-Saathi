@@ -112,7 +112,15 @@ ID_WORDS = {
 CLAUSE_END = re.compile(r"[!?।;\n]|\.(?=\s|$)")
 # A date only when it stands alone: no digits glued on by a separator ("12-34-5678-9012" is an ID).
 # A sentence end like "15/03/2024. 2 women" still counts as a date.
-DATE = re.compile(r"(?<![\d/.\-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)")
+DATE = re.compile(r"\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)")
+GLUED_BEFORE = re.compile(r"\d(?:[/.\-_:,]\s*|\s+)?$")
+
+
+def date_matches(text: str):
+    """Dates with no digits glued on either side ("9012 3456 12/34/5678" is an ID, not a date)."""
+    for match in DATE.finditer(text):
+        if not GLUED_BEFORE.search(text[:match.start()]):
+            yield match
 
 
 def decimal_digits(text: str) -> str:
@@ -148,7 +156,7 @@ def clause_spans(text: str, otp_expected: bool):
     for end in [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]:
         clause = text[start:end]
         digits = [i for i, c in enumerate(clause) if c.isdecimal()]
-        in_date = {i for m in DATE.finditer(clause) for i in range(m.start(), m.end())}
+        in_date = {i for m in date_matches(clause) for i in range(m.start(), m.end())}
         for kind, word in ID_WORDS.items():
             label = word.search(clause)
             if not label:
@@ -222,7 +230,11 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
         previous = end
     text = "".join([*pieces, text[previous:]])
     # Keep dates whole so "15/03/2024. 2 women" is not joined into one long number.
-    dates = DATE.findall(text)
-    text = DATE.sub("\x00", text)
+    dates, pieces, previous = [], [], 0
+    for match in date_matches(text):
+        dates.append(match[0])
+        pieces.extend([text[previous:match.start()], "\x00"])
+        previous = match.end()
+    text = "".join([*pieces, text[previous:]])
     text = NUMBERS_OR_PAN.sub(replace, text)
     return re.sub("\x00", lambda _: dates.pop(0), text), found
