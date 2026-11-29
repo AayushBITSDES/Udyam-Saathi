@@ -1,16 +1,27 @@
 # Udyam Saathi
 
-**Udyam registration by voice — free, in Hindi or English, nothing stored by the app.**
+**Udyam registration by voice — free, in 10 Indian languages, no account, nothing saved.**
 
-Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTP themselves, and press Submit themselves. Registration is free.
+Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTPs into the portal themselves, and press Submit themselves. (In the scripted Demo the first OTP is entered automatically; the owner still types the final one.) Registration is free.
+
+Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.
+
+<p>
+  <img src="docs/screens/01-language-picker.png" width="150" alt="Language picker with 10 Indian languages">
+  <img src="docs/screens/02-home.png" width="150" alt="Namaste home screen">
+  <img src="docs/screens/03-readback.png" width="150" alt="Read-back card with a सही है button">
+</p>
+
+![Demo: chat and mock portal, with a read-back card being confirmed](docs/screens/demo.gif)
 
 ## What it does
 
-- **Talks in Hindi, English, or a mix of both**, on a phone-sized screen, using the mic or the keyboard.
-- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover — and reads it back before using it.
-- **Fills a mock Udyam portal while the owner watches.** Only values the owner has confirmed appear in the form.
-- **Handles ID details safely.** Aadhaar, PAN and bank account go into a per-session vault via a secure box or a document photo; the model only ever sees placeholders like `[AADHAAR ✓]`.
-- **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
+- **Opens in 10 languages:** English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Talk on a phone-sized screen with the mic or the keyboard. The scripted Demo is in Hindi.
+- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
+- **Confirms with one card, one tap.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
+- **Fills a mock Udyam portal while the owner watches.** Only confirmed values appear in the form.
+- **Handles ID details safely.** Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser. The model only ever sees placeholders like `[AADHAAR ✓]`.
+- **Saves nothing.** Everything lives in memory for the session (only your language choice stays in this browser); no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
 
 ## Run it in one command
 
@@ -18,7 +29,7 @@ Udyam Saathi is a mobile-first web app that helps a first-time business owner pr
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. It works with **no keys and no `.env` file** — on the welcome screen press **Demo** to see a full scripted Hindi run (Sunita Devi, tiffin service, Kalyan) with no setup at all.
+Open **http://localhost:3000**. It works with **no keys and no `.env` file** — on the welcome screen press **Demo** to see a full scripted Hindi run (Sunita Devi, who cooks for weddings and parties, Kalyan) with no setup at all.
 
 To use the live experience, copy `.env.example` to `.env` and set the optional keys:
 
@@ -48,12 +59,12 @@ Either key can be added on its own. With neither, nothing breaks: the app says w
 
 Four hard rules. These are not promises in a policy — code enforces them:
 
-1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into a session vault. Every word the owner says — typed or spoken — passes through redaction before the model sees it. The model only gets placeholders such as `[AADHAAR ✓]`.
-2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. It becomes *confirmed* only when the assistant read it back in its last reply and the owner answered with a plain yes (no extra words, no correction). An ID read from a photo also stays pending until the owner checks it. An ID the owner types into the secure box counts as confirmed, because they typed it themselves. The portal fill refuses anything still pending.
+1. **Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.** Aadhaar, PAN and bank account go into a session vault via the secure box. In the live flow both OTPs are typed straight into the portal; in the scripted Demo the first OTP is entered automatically. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Everything else you type or say in chat, including your mobile number, goes to the AI, and the AI sees earlier chat as history.
+2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
-4. **Nothing is stored by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
+4. **Nothing is saved by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
 
-**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, after redaction, plus the form state sent with it. (The model also gets its instructions, the earlier redacted chat and its own tool results.) Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
+**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, plus the form state sent with it. Expect placeholders like `[AADHAAR ✓]`, never values entered in the secure box.
 
 ## How it works
 
@@ -64,14 +75,14 @@ Four hard rules. These are not promises in a policy — code enforces them:
      ↕
   FastAPI (serves web/, GET /api/config)
      ↕
-  FastAPI agent loop (app/agent.py)
+  FastAPI turn loop (app/agent.py)
      ├──► OpenAI Responses API + tools
      │     ask_secure · save_field · read_back · confirm_fields · fill_portal
      │     portal_action · find_nic · classify
      └──► SarvamClient: STT (voice→text) · TTS (text→Hindi audio) · OCR (photo→fields)
      ↕
-  redact() + session vault ──► portal_fill ──► mock portal iframe
-  (owner types OTP and taps Submit; nothing is written to disk)
+  session vault ──► portal_fill ──► mock portal iframe
+  (secure-box values never reach the AI; nothing is saved)
 ```
 
 The portal is an iframe in the same page, so the owner sees fields appear as they are confirmed. Speech and photos are only sent when a Sarvam key is set; otherwise the browser's own speech API is used.
@@ -83,9 +94,12 @@ docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
+  fields.py      field definitions, choices, and format validators
+  nic.py         NIC-2008 search and exclusion checks
   tools.py       tool schemas + implementations (operate on Session)
-  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
-  redact.py      redact(text) -> (masked_text, found_kinds)
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
+  readback.py    confirm_card / cancel_card: atomic confirmation against card id and fingerprint
+  redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
   sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
   demo.py        scripted Hindi run that emits the same WS events, no keys needed
   prompts/system.md
@@ -93,8 +107,8 @@ app/
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
 web/
   index.html  app.js  styles.css           chat UI (single page)
-  portal/index.html  portal.js  portal.css   mock Udyam portal, loaded in an iframe
-tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
+  portal/index.html  portal.css  *.js       mock Udyam portal, loaded in an iframe
+tests/           pytest: vault never in model input, card read-back confirm, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
 
@@ -104,10 +118,10 @@ deck/            pitch deck source + Udyam-Saathi-deck.pdf
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --port 3000
+uvicorn app.main:app --port 3000 --env-file .env   # drop --env-file if you have no .env
 ```
 
-Open http://localhost:3000. Keys are optional; set them in your shell environment or a `.env` file before starting.
+Open http://localhost:3000. Keys are optional; without Docker, pass `--env-file .env` (as above) or export them in your shell.
 
 ## Tests
 
@@ -115,7 +129,7 @@ Open http://localhost:3000. Keys are optional; set them in your shell environmen
 pytest -q
 ```
 
-The tests cover redaction, the vault never entering model input, portal fill refusing pending values, and the absence of a submit tool.
+The tests cover vault masking, the vault never entering model input, atomic read-back card confirmation, portal fill refusing pending values, and the absence of a submit tool.
 
 ## Limits & honesty
 
@@ -123,6 +137,13 @@ The tests cover redaction, the vault never entering model input, portal fill ref
 - **Real-portal automation is the next step.** It will still stop before Submit — the owner will always make that click.
 - **Not affiliated with the Ministry of MSME.** Udyam is a government scheme; this is an independent hackathon prototype. All identities and ID numbers shown are fake.
 - Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon.
+
+### Mock limits
+
+- **District is free text:** the real portal uses cascading District and DIC dropdowns.
+- **One plant/unit:** the mock mirrors one plant/unit from the official address (no Add Unit / Add Plant).
+- **Single NIC activity:** one 5-digit NIC activity is selected (no multi-activity search or add-row).
+- **Final OTP screen is modelled:** the official sample form ends at the first Submit; the mock models the final OTP verification step before showing the sample certificate.
 
 ## License
 
