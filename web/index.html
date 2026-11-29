@@ -117,11 +117,14 @@ Feel free to ask me about anything related to your business needs.</p>
             <button type="button" id="btn-voice-back" class="voice-back-btn" aria-label="Back to voice">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
-            <div class="text-pill">
-              <input type="text" id="text-input" class="text-input" placeholder="Type here..." data-i18n-ph="typePlaceholder" data-ph-hi="यहाँ लिखिए..." data-ph-en="Type here..." autocomplete="off">
-              <button type="button" id="btn-send" class="send-btn" aria-label="Send message">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              </button>
+            <div class="text-field">
+              <div class="text-pill">
+                <input type="text" id="text-input" class="text-input" placeholder="Type here..." data-i18n-ph="typePlaceholder" data-ph-hi="यहाँ लिखिए..." data-ph-en="Type here..." autocomplete="off" aria-describedby="text-hint">
+                <button type="button" id="btn-send" class="send-btn" aria-label="Send message">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </div>
+              <p class="text-hint" id="text-hint" data-i18n="typeHint">Please don't type Aadhaar, PAN, bank account or OTP here.</p>
             </div>
           </div>
 

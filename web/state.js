@@ -32,6 +32,7 @@
     speechFinalText: "",
     speechInterimText: "",
     speechSent: false,
+    recCard: undefined,
     toastTimerId: null
   };
 

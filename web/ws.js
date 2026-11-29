@@ -90,9 +90,7 @@
       state.reconnectAttempt = 0;
       setConnStatus("open");
       wsSend({ type: "set_lang", lang: state.lang });
-      if (state.hasConnectedOnce) {
-        U.messages.appendSystemNote("Reconnected — new session / पुनः कनेक्ट हुआ — नया सत्र");
-      }
+      if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
     });
 
@@ -118,6 +116,15 @@
       if (state.ws !== ws) return;
       setConnStatus("closed");
     });
+  }
+
+  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  function restartedSession() {
+    U.session.clearSessionState();
+    U.portal.switchTab("chat");
+    if (U.readback) U.readback.deactivateAll();
+    U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
+    el.llmBanner.hidden = state.config.llm;
   }
 
   function scheduleReconnect() {
@@ -172,6 +179,7 @@
         break;
 
       case "demo_tap_readback":
+        state.demo = true; // only the server's scripted Demo sends this
         if (U.readback && U.readback.tap) U.readback.tap(msg.id);
         break;
 
@@ -199,6 +207,7 @@
         break;
 
       case "portal_action":
+        if (msg.demo === true) state.demo = true;
         if (msg.action === "generate_otp" && state.demo) state.awaitingDemoOtp = true;
         U.portal.postToPortal({
           type: "action",

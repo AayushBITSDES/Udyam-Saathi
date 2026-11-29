@@ -184,11 +184,13 @@
     if (on) scrollTranscript();
   }
 
-  function sendUserText(rawText) {
+  // card: id of the active read-back card when the owner sent it; omit to read it now.
+  function sendUserText(rawText, card) {
     const text = (rawText || "").trim();
     if (!text) return;
     const id = U.ws.nextId();
-    if (!U.ws.send({ type: "user_text", text, id })) return;
+    const cardId = card === undefined ? U.readback.activeId() : card;
+    if (!U.ws.send({ type: "user_text", text, id, card: cardId })) return;
     window.Udyam.chat.placeholder(id);
   }
 

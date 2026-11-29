@@ -46,6 +46,7 @@
 
   async function startRecording() {
     window.Udyam.speech.stop();
+    state.recCard = undefined;
 
     if (state.config.sarvam) {
       await startMediaRecorder();
@@ -114,6 +115,8 @@
     recorder.addEventListener("stop", async () => {
       if (epoch !== captureEpoch) return;
       cleanupMediaResources();
+      const releaseCard = state.recCard === undefined ? U.readback.activeId() : state.recCard;
+      state.recCard = undefined;
       const chunks = state.audioChunks;
       state.audioChunks = [];
       if (!chunks.length) return;
@@ -122,7 +125,7 @@
       try {
         const b64 = await U.blobToBase64(blob);
         if (epoch !== captureEpoch) return;
-        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId() });
+        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card: releaseCard });
       } catch (_) {
         if (epoch !== captureEpoch) return;
         U.showToast("Could not process audio recording.");
@@ -287,13 +290,17 @@
     state.speechInterimText = "";
     state.speechRec = null;
     setRecordingUI(false);
+    const card = state.recCard;
+    state.recCard = undefined;
     if (spoken) {
-      U.messages.sendUserText(spoken);
+      U.messages.sendUserText(spoken, card);
     }
   }
 
   function stopRecording() {
     setRecordingUI(false);
+    // The card the owner saw when they let go of the mic, not when the audio is processed.
+    if (state.recCard === undefined) state.recCard = U.readback.activeId();
 
     if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
       try {
@@ -323,6 +330,7 @@
     state.speechFinalText = "";
     state.speechInterimText = "";
     state.speechSent = true;
+    state.recCard = undefined;
     setRecordingUI(false);
     cleanupMediaResources();
     if (media && media.state !== "inactive") {

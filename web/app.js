@@ -6,7 +6,8 @@
   const state = U.state;
   const el = U.el;
 
-  function handleReset() {
+  // Drops everything the browser holds for the old server session. Used by New conversation and by reconnect.
+  function clearSessionState() {
     window.Udyam.speech.stop();
     U.recorder.cancelRecording();
     el.textInput.value = "";
@@ -20,6 +21,14 @@
     state.awaitingDemoOtp = false;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
+    el.portalBadge.hidden = true;
+    U.portal.resetPortal();
+  }
+
+  U.session = { clearSessionState };
+
+  function handleReset() {
+    clearSessionState();
 
     // Clear chat messages except welcome card
     Array.from(el.transcript.children).forEach((child) => {
@@ -29,10 +38,8 @@
     });
     el.welcomeCard.hidden = false;
     el.aiViewText.textContent = "No message sent to the AI yet. Aadhaar, PAN, and bank account numbers are always redacted before the AI sees anything.";
-    el.portalBadge.hidden = true;
     el.llmBanner.hidden = state.config.llm;
 
-    U.portal.postToPortal({ type: "reset" });
     U.ws.send({ type: "reset" });
     U.portal.switchTab("chat");
   }
@@ -49,10 +56,8 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      if (U.ws.send({ type: "demo" })) {
-        state.demo = true;
-        el.llmBanner.hidden = true;
-      }
+      // state.demo is set from the server's demo flow (ws.js), never here.
+      if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
     });
 
     el.btnReset.addEventListener("click", handleReset);

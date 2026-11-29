@@ -81,6 +81,15 @@
     onFrameLoad();
   }
 
+  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "other"];
+  // The certificate and next-steps cards show once per session, until the portal is reset.
+  let certShown = false;
+
+  function resetPortal() {
+    certShown = false;
+    postToPortal({ type: "reset" });
+  }
+
   function onPortalMessage(event) {
     if (event.source !== el.portalFrame.contentWindow) return;
     if (window.location.origin !== "null" && event.origin !== window.location.origin) {
@@ -98,19 +107,19 @@
         switchTab("chat");
       }
     } else if (data.type === "pan_validated") {
-      U.ws.send({
-        type: "portal_event",
-        event: "pan_validated",
-        ok: Boolean(data.ok),
-        reason: typeof data.reason === "string" ? data.reason : ""
-      });
+      const ok = data.ok === true;
+      const msg = { type: "portal_event", event: "pan_validated", ok };
+      if (!ok) msg.code = PAN_CODES.includes(data.code) ? data.code : "other";
+      U.ws.send(msg);
     } else if (data.type === "submitted") {
+      if (certShown) return;
+      certShown = true;
       U.messages.showSubmitted(data);
       switchTab("chat");
       U.ws.send({ type: "portal_event", event: "submitted" });
     }
   }
 
-  U.portal = { switchTab, markPortalUpdated, postToPortal, bindFrame, onPortalMessage };
+  U.portal = { switchTab, markPortalUpdated, postToPortal, resetPortal, bindFrame, onPortalMessage };
   bindFrame();
 })();
