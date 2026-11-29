@@ -162,7 +162,16 @@
         break;
 
       case "readback":
-        U.messages.appendReadback(msg.lang, msg.items);
+        if (U.readback) U.readback.append(msg);
+        else U.messages.appendReadback(msg.lang, msg.items);
+        break;
+
+      case "readback_confirmed":
+        if (U.readback) U.readback.confirm(msg.id);
+        break;
+
+      case "readback_cancelled":
+        if (U.readback) U.readback.cancel(msg.id);
         break;
 
       case "ai_view":

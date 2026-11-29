@@ -13,9 +13,52 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from .redact import PAN, aadhaar_matches
+from .redact import PAN
 
 BASE = "https://api.sarvam.ai"
+# Verhoeff tables for extracting an Aadhaar number from OCR text into the vault.
+_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6), (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8), (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2), (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4), (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2), (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0), (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5), (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+_ID_RUN = re.compile(
+    r"\d++(?:(?:(?:[^\w\n]|_){1,3}"
+    r"|(?:[^\w\n]|_)*+\n(?:[^\w\n]|_)*+"
+    r"|(?:[^\w\r\n]|_)*+\r(?:[^\w\r\n]|_)*+)\d++)*"
+)
+_DIGIT_GROUP = re.compile(r"\d+")
+
+
+def _is_aadhaar(digits: str) -> bool:
+    if len(digits) != 12 or not digits.isascii() or not digits.isdecimal() or digits[0] in "01":
+        return False
+    checksum = 0
+    for i, digit in enumerate(reversed(digits)):
+        checksum = _D[checksum][_P[i % 8][int(digit)]]
+    return checksum == 0
+
+
+def _aadhaar_matches(text: str):
+    for run in _ID_RUN.finditer(text):
+        groups = list(_DIGIT_GROUP.finditer(text, run.start(), run.end()))
+        for first in range(len(groups)):
+            digits = ""
+            for index in range(first, len(groups)):
+                group = groups[index]
+                digits += "".join(str(unicodedata.decimal(c)) for c in group[0] if c.isdecimal())
+                if len(digits) >= 12:
+                    if _is_aadhaar(digits) and text[groups[first].start():group.end()].count("\n") <= 1:
+                        yield groups[first].start(), group.end(), digits
+                    break
 AUDIO_FILES = {
     "audio/webm": "audio.webm", "audio/ogg": "audio.ogg", "audio/mp4": "audio.m4a",
     "audio/mpeg": "audio.mp3", "audio/wav": "audio.wav", "audio/x-wav": "audio.wav",
@@ -164,7 +207,7 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
             fields[field] = value.strip()
 
     if kind == "aadhaar":
-        if match := next(aadhaar_matches(text), None):
+        if match := next(_aadhaar_matches(text), None):
             fields["aadhaar"] = match[2]
     elif kind == "pan" and (match := PAN_NUMBER.search(
         "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)

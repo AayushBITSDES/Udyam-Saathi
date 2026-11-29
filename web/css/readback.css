@@ -1,0 +1,36 @@
+/* Read-back confirmation card button and confirmed/cancelled states. */
+.readback-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.readback-yes-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.readback-yes-btn:hover:not(:disabled) { background: var(--primary-dark); }
+
+.readback-card.is-confirmed .readback-yes-btn {
+  background: var(--green-bg);
+  color: var(--green);
+  cursor: default;
+}
+
+.readback-card.is-cancelled .readback-yes-btn {
+  background: var(--border-soft);
+  color: var(--charcoal-60);
+  cursor: default;
+}
+
+.readback-yes-btn:disabled { opacity: 0.92; }

@@ -9,39 +9,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agent import Agent, plain_yes
+from app.agent import Agent
 from app.demo import run_demo
 from app.fields import OPTIONAL_FIELDS
-from app.main import app, document_note
-from app.redact import redact
+from app.main import app, document_note, handle
 from app.sarvam import SarvamClient
 from app.session import Session
 from app.tools import FIELDS, TOOLS, ToolRunner, classify, find_nic
-
-
-@pytest.mark.parametrize(("source", "secret", "kind"), [
-    ("Aadhaar is 234567890124", "234567890124", "aadhaar"),
-    ("आधार २३४५ ६७८९ ०१२४", "२३४५ ६७८९ ०१२४", "aadhaar"),
-    ("Aadhaar 2345-6789-0124", "2345-6789-0124", "aadhaar"),
-    ("Aadhaar 2345.6789\n0124", "2345.6789\n0124", "aadhaar"),
-    ("Number 234567890125", "234567890125", "bank_account"),
-    ("VID 1234 5678 9012 3456", "1234 5678 9012 3456", "vid"),
-    ("PAN abcdp1234f", "abcdp1234f", "pan"),
-    ("Acc 90000000000", "90000000000", "bank_account"),
-    ("OTP: 734112", "734112", "otp"),
-    ("८३१०६४ मेरा ओटीपी है", "८३१०६४", "otp"),
-])
-def test_redact(source, secret, kind):
-    masked, found = redact(source)
-    assert secret not in masked
-    assert "HIDDEN" in masked
-    assert found == {kind}
-
-
-def test_redact_leaves_pin_date_and_amount():
-    text = "PIN 421301, date 15/03/2024, investment ₹50,000"
-    assert redact(text) == (text, set())
-    assert redact("421301", otp_expected=True)[1] == {"otp"}
 
 
 def function_call(name, /, **args):
@@ -59,49 +33,144 @@ class FakeResponses:
         return next(self.replies)
 
 
-def test_model_inputs_never_include_vault_across_tool_rounds_or_turns():
-    aadhaar, pan, bank, otp = "234567890124", "ABCDP1234F", "90000000000", "734112"
+def test_chat_text_with_numbers_reaches_model_unchanged():
+    msg = "Mera mobile 9876543210 hai, PIN 421301, started 15/03/2024, investment 50000."
+    responses = FakeResponses(SimpleNamespace(output=[], output_text="Got it."))
+    agent = Agent(SimpleNamespace(responses=responses))
+
+    async def run():
+        session, events = Session(), []
+        await agent.turn(session, lambda e: asyncio.sleep(0, result=events.append(e)), msg, owner_text=True)
+        return events
+
+    events = asyncio.run(run())
+    assert {"type": "transcript", "text": msg} in events
+    sent_input = responses.calls[0]["input"]
+    assert sent_input[-1] == {"role": "user", "content": msg}
+
+
+def test_secure_box_values_never_reach_model_across_rounds_and_turns():
+    aadhaar, pan, bank = "234567890124", "ABCDP1234F", "90000000000"
     reason = SimpleNamespace(type="reasoning", id="rs_1", encrypted_content="opaque",
                              summary=[{"text": "omitted summary"}])
     responses = FakeResponses(
+        SimpleNamespace(output=[], output_text="Got Aadhaar."),
+        SimpleNamespace(output=[], output_text="Got PAN."),
         SimpleNamespace(output=[reason, function_call("fill_portal", names=["aadhaar", "pan", "bank_account"])],
                         output_text=""),
         SimpleNamespace(output=[function_call("save_field", name="name", value=bank)], output_text=""),
         SimpleNamespace(output=[], output_text="Please tell me your business name."),
+        SimpleNamespace(output=[], output_text="Echo masked."),
         SimpleNamespace(output=[], output_text="आपने दुकान का नाम बताया।"),
     )
     agent = Agent(SimpleNamespace(responses=responses))
 
     async def run():
-        session = Session()
-        for kind, value in (("aadhaar", aadhaar), ("pan", pan), ("bank_account", bank)):
-            session.store_vault(kind, value)
-        events = []
+        session, events = Session(), []
 
         async def send(event):
             events.append(event)
 
-        await agent.turn(session, send, f"My Aadhaar is {aadhaar}, PAN {pan}, bank {bank}, OTP {otp}.",
-                         owner_text=True)
+        for kind, value in (("aadhaar", aadhaar), ("pan", pan), ("bank_account", bank)):
+            await handle(session, send, agent, None, {"type": "secure_value", "kind": kind, "value": value})
+        await agent.turn(session, send, f"Echo {aadhaar} {pan} {bank}", owner_text=True)
         reply, lang = await agent.turn(session, send, "मेरी दुकान शुभ स्टोर है।", owner_text=True)
         assert lang == "hi" and reply.startswith("आपने")
         assert [event["value"] for event in events if event["type"] == "portal_fill"] == [aadhaar, pan, bank]
         assert all(secret not in event["text"] for event in events if event["type"] in ("transcript", "ai_view")
-                   for secret in (aadhaar, pan, bank, otp))
+                   for secret in (aadhaar, pan, bank))
 
     asyncio.run(run())
     for request in responses.calls:
         serialized = json.dumps(request, ensure_ascii=False)
-        assert all(secret not in serialized for secret in (aadhaar, pan, bank, otp))
+        assert all(secret not in serialized for secret in (aadhaar, pan, bank))
         assert request["store"] is False
         assert request["instructions"] == responses.calls[0]["instructions"]
-    initial = responses.calls[0]["input"]
-    assert initial[-2]["role"] == "developer"
-    assert "[AADHAAR ✓]" in initial[-2]["content"]
-    assert initial[-1]["role"] == "user"
-    replay = responses.calls[1]["input"]
-    assert {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "opaque"} in replay
-    assert any(item.get("output", "").startswith("refused:") for item in responses.calls[2]["input"])
+    assert "[Owner typed AADHAAR in the secure box ✓]" in json.dumps(responses.calls[0]["input"], ensure_ascii=False)
+    assert any(item.get("output", "").startswith("refused:") for item in responses.calls[4]["input"])
+
+
+def test_readback_tap_confirms_and_fills_exact_shown_values():
+    responses = FakeResponses(
+        SimpleNamespace(output=[function_call("save_field", name="name", value="Sunita Devi"),
+                                function_call("save_field", name="pin", value="421301")], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["name", "pin"])], output_text=""),
+        SimpleNamespace(output=[], output_text="कृपया जाँचें।"),
+        SimpleNamespace(output=[], output_text="आगे बढ़ते हैं।"),
+    )
+    agent = Agent(SimpleNamespace(responses=responses))
+
+    async def run():
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        await handle(session, send, agent, None, {"type": "user_text", "text": "Sunita Devi, 421301"})
+        card = next(e for e in events if e["type"] == "readback")
+        assert card["items"] == [
+            {"name": "name", "display": "Sunita Devi"},
+            {"name": "pin", "display": "421301"},
+        ]
+
+        # Wrong card id does nothing.
+        await handle(session, send, agent, None, {"type": "readback_yes", "card": "wrong-id"})
+        assert session.facts["name"].status == "pending"
+        assert not any(e["type"] == "portal_fill" for e in events)
+
+        # Tap on current card confirms and fills the exact shown values.
+        await handle(session, send, agent, None, {"type": "readback_yes", "card": card["id"]})
+        return session, events, card["id"]
+
+    session, events, card_id = asyncio.run(run())
+    assert session.facts["name"].status == "confirmed"
+    assert session.facts["pin"].status == "confirmed"
+    assert {"type": "readback_confirmed", "id": card_id} in events
+    assert {"type": "portal_fill", "name": "name", "value": "Sunita Devi"} in events
+    assert {"type": "portal_fill", "name": "pin", "value": "421301"} in events
+
+
+def test_typed_yes_confirms_only_when_card_is_last_and_draft_unchanged():
+    def setup_and_say_yes(*, intervene=False, change_draft=False, yes_text="हाँ, सही है।"):
+        replies = [
+            SimpleNamespace(output=[function_call("save_field", name="name", value="Sunita Devi")], output_text=""),
+            SimpleNamespace(output=[function_call("read_back", names=["name"])], output_text=""),
+            SimpleNamespace(output=[], output_text="Is Sunita Devi right?"),
+        ]
+        if intervene:
+            replies.append(SimpleNamespace(output=[], output_text="Also, please share your email."))
+        replies.append(SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""))
+        replies.append(SimpleNamespace(output=[], output_text="Noted."))
+        agent = Agent(SimpleNamespace(responses=FakeResponses(*replies)))
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        async def go():
+            await handle(session, send, agent, None, {"type": "user_text", "text": "Sunita Devi"})
+            if intervene:
+                await handle(session, send, agent, None, {"type": "portal_event", "event": "otp_verified"})
+            if change_draft:
+                await ToolRunner(session, send).run("save_field", {"name": "name", "value": "Sunita Mehta"})
+            await handle(session, send, agent, None, {"type": "user_text", "text": yes_text})
+            return session, events
+
+        return asyncio.run(go())
+
+    s_ok, ev_ok = setup_and_say_yes()
+    assert s_ok.facts["name"].status == "confirmed"
+    assert any(e["type"] == "readback_confirmed" for e in ev_ok)
+
+    s_mid, _ = setup_and_say_yes(intervene=True)
+    assert s_mid.facts["name"].status == "pending"
+
+    s_chg, _ = setup_and_say_yes(change_draft=True)
+    assert s_chg.facts["name"].value == "Sunita Mehta"
+    assert s_chg.facts["name"].status == "pending"
+
+    s_corr, _ = setup_and_say_yes(yes_text="Yes, Sunita Mehta")
+    assert s_corr.facts["name"].status == "pending"
 
 
 def test_fill_is_atomic_and_requires_a_readback_and_yes():
@@ -120,8 +189,7 @@ def test_fill_is_atomic_and_requires_a_readback_and_yes():
     agent = Agent(SimpleNamespace(responses=responses))
 
     async def run():
-        session = Session()
-        events = []
+        session, events = Session(), []
 
         async def send(event):
             events.append(event)
@@ -129,9 +197,8 @@ def test_fill_is_atomic_and_requires_a_readback_and_yes():
         await agent.turn(session, send, "My name is Sunita Devi.", owner_text=True)
         assert session.facts["name"].status == "pending"
         session.store_vault("pan", "ABCDP1234F")
-        runner = ToolRunner(session, send, {})
-        result = await runner.run("fill_portal", {"names": ["pan", "name"]})
-        assert result.startswith("refused:")
+        runner = ToolRunner(session, send)
+        assert (await runner.run("fill_portal", {"names": ["pan", "name"]})).startswith("refused:")
         await agent.turn(session, send, "No", owner_text=True)
         assert session.facts["name"].status == "pending"
         assert not any(event["type"] == "portal_fill" for event in events)
@@ -155,10 +222,7 @@ def test_tool_list_and_actions_leave_submit_and_otp_to_owner():
 
 def test_full_nic_search_and_exclusions():
     async def run():
-        async def send(_):
-            pass
-
-        runner = ToolRunner(Session(), send, {})
+        runner = ToolRunner(Session(), lambda _: asyncio.sleep(0))
         assert json.loads(await find_nic("मेरी टिफिन सर्विस"))[0] == {
             "code": "56210", "title": "Event catering", "activity_hint": "Services",
         }
@@ -208,7 +272,7 @@ def test_sarvam_speech_and_digitise_zip():
         zip_file.writestr("pages/001.md", "NAME: Sunita Devi\n| Account Number | 90000000000 |\nIFSC: DEMO0000042")
     paths = []
 
-    def handle(request):
+    def handle_req(request):
         assert request.headers["api-subscription-key"] == "fixture-key"
         paths.append(request.url.path)
         match request.url.path:
@@ -236,7 +300,7 @@ def test_sarvam_speech_and_digitise_zip():
         async def send(event):
             events.append(event)
 
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle_req)) as http:
             sarvam = SarvamClient("fixture-key", http)
             assert await sarvam.stt(b"voice", "audio/webm;codecs=opus") == ("haan", "hi-IN")
             assert await sarvam.tts("a" * 1600, "hi") == b"ab"
@@ -246,7 +310,7 @@ def test_sarvam_speech_and_digitise_zip():
         assert "90000000000" not in note
         assert "Sunita Devi" in note and "DEMO0000042" in note and "[BANK ACCOUNT ✓" in note
         assert events == [{"type": "field", "name": "bank_account", "status": "pending", "display": "XXXX XXXX 0000"}]
-        runner = ToolRunner(session, send, {})
+        runner = ToolRunner(session, send)
         assert (await runner.run("fill_portal", {"names": ["bank_account"]})).startswith("refused:")
 
     asyncio.run(run())
@@ -298,60 +362,6 @@ def test_demo_fills_confirmed_fixture_fields_and_waits_for_owner():
     assert events[-1] == {"type": "show_tab", "tab": "portal"}
 
 
-@pytest.mark.parametrize(
-    "text, kind",
-    [
-        ("acct 1234.5678.9012", "bank_account"),
-        ("acct 1234/5678/9012", "bank_account"),
-        ("pan ABCDE 1234 F", "pan"),
-        ("pan abcde-1234-f", "pan"),
-    ],
-)
-def test_redact_catches_ids_with_other_separators(text, kind):
-    masked, found = redact(text)
-    assert kind in found
-    assert not any(ch.isdigit() for ch in masked)
-
-
-@pytest.mark.parametrize("text", ["invest 50000, 300000", "turnover 1,50,000", "date 15/03/2024"])
-def test_redact_leaves_amounts_and_dates(text):
-    assert redact(text) == (text, set())
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["OTP is 482913. Valid for 10 minutes", "otp 482913 10 min", "OTP: 482913, use it now"],
-)
-def test_redact_hides_otp_next_to_other_numbers(text):
-    masked, found = redact(text)
-    assert "otp" in found and "482913" not in masked
-
-
-def test_redact_joins_long_space_gaps():
-    masked, found = redact("acct 1234      5678      9012")
-    assert "bank_account" in found and not any(ch.isdigit() for ch in masked)
-
-
-@pytest.mark.parametrize("text", ["acct 1234 / 5678 / 9012", "acct 1234 . 5678 . 9012 . 3456"])
-def test_redact_joins_spaced_punctuation(text):
-    masked, found = redact(text)
-    assert found & {"bank_account", "vid"} and not any(ch.isdigit() for ch in masked)
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["account nine eight seven six five four three two one zero", "khata nau aath saat chhe paanch char teen do ek",
-     "खाता नौ आठ सात छह पांच चार तीन दो एक"],
-)
-def test_redact_hides_spoken_digits(text):
-    assert "bank_account" in redact(text)[1]
-
-
-def test_redact_hides_spoken_otp_and_keeps_large_amounts():
-    assert "otp" in redact("otp is four eight two nine one three")[1]
-    assert redact("turnover 10,00,00,000") == ("turnover 10,00,00,000", set())
-
-
 def run_turns(replies, setup, *texts):
     responses = FakeResponses(*replies)
     agent = Agent(SimpleNamespace(responses=responses))
@@ -377,11 +387,7 @@ def test_unrelated_yes_does_not_confirm_a_value_that_was_not_read_back():
         SimpleNamespace(output=[function_call("confirm_fields", names=["business_name"])], output_text=""),
         SimpleNamespace(output=[], output_text="Noted."),
     ]
-
-    async def setup(session, send):
-        pass
-
-    session, events = run_turns(replies, setup, "Sunita Tiffin", "Yes, I work alone.")
+    session, _ = run_turns(replies, lambda s, send: asyncio.sleep(0), "Sunita Tiffin", "Yes, I work alone.")
     assert session.facts["business_name"].status == "pending"
 
 
@@ -394,11 +400,7 @@ def test_common_yeses_confirm_after_read_back(yes):
         SimpleNamespace(output=[function_call("confirm_fields", names=["name"])], output_text=""),
         SimpleNamespace(output=[], output_text="Done."),
     ]
-
-    async def setup(session, send):
-        pass
-
-    session, _ = run_turns(replies, setup, "Sunita Devi", yes)
+    session, _ = run_turns(replies, lambda s, send: asyncio.sleep(0), "Sunita Devi", yes)
     assert session.facts["name"].status == "confirmed"
 
 
@@ -410,11 +412,7 @@ def test_yes_with_a_correction_does_not_confirm():
         SimpleNamespace(output=[function_call("confirm_fields", names=["address_road"])], output_text=""),
         SimpleNamespace(output=[], output_text="Tell me the new one."),
     ]
-
-    async def setup(session, send):
-        pass
-
-    session, _ = run_turns(replies, setup, "12 MG Road", "Yes, the address is different")
+    session, _ = run_turns(replies, lambda s, send: asyncio.sleep(0), "12 MG Road", "Yes, the address is different")
     assert session.facts["address_road"].status == "pending"
 
 
@@ -438,26 +436,10 @@ def test_photo_secret_needs_read_back_and_yes_before_fill():
 
 def test_state_must_match_portal_list():
     async def go():
-        async def send(event):
-            pass
-        runner = ToolRunner(Session(), send, {})
+        runner = ToolRunner(Session(), lambda _: asyncio.sleep(0))
         assert (await runner.run("save_field", {"name": "state", "value": "महाराष्ट्र"})).startswith("refused:")
         assert (await runner.run("save_field", {"name": "investment", "value": "50,000.75"})).startswith("refused:")
         assert not (await runner.run("save_field", {"name": "state", "value": "maharashtra"})).startswith("refused:")
         return runner.session.facts["state"].value
 
     assert asyncio.run(go()) == "Maharashtra"
-
-
-@pytest.mark.parametrize("text", ["12,34,56,78,901", "account 1,234,567,890,123", "turnover 12,34,56,78,90,123"])
-def test_redact_masks_comma_typed_ids(text):
-    masked, found = redact(text)
-    assert found and not any(ch.isdigit() for ch in masked)
-
-
-def test_new_otp_request_after_verification_is_expected_again():
-    session = Session(otp_verified=True)
-    session.store_vault("aadhaar", "234567890124")
-    assert not session.otp_expected
-    session.awaiting_otp = True
-    assert session.otp_expected

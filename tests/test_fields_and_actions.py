@@ -5,6 +5,7 @@ import pytest
 from app.agent import plain_yes
 from app.demo import run_demo
 from app.fields import OPTIONAL_FIELDS
+from app.readback import confirm_card
 from app.session import Session
 from app.tools import FIELDS, ToolRunner
 
@@ -75,7 +76,8 @@ def test_optional_fields_follow_confirm_flow_when_provided():
             assert name in OPTIONAL_FIELDS
             assert "pending" in await runner.run("save_field", {"name": name, "value": value})
         await runner.run("read_back", {"names": list(OPTIONAL_FIELDS)})
-        runner.confirmable = dict(session.facts)
+        confirmed = await confirm_card(session, send, require_last=True)
+        assert set(confirmed or ()) == OPTIONAL_FIELDS
         await runner.run("confirm_fields", {"names": list(OPTIONAL_FIELDS)})
         result = await runner.run("fill_portal", {"names": list(OPTIONAL_FIELDS)})
         assert result.startswith("Sent to the portal:")
@@ -100,14 +102,14 @@ def test_validate_pan_refuses_until_all_four_fields_confirmed_and_filled():
         for name, value in (("organisation_type", "Proprietary"), ("pan_name", "SUNITA DEVI"), ("pan_dob", "12/08/1986")):
             await runner.run("save_field", {"name": name, "value": value})
         await runner.run("read_back", {"names": ["organisation_type", "pan_name", "pan_dob"]})
-        runner.confirmable = dict(session.facts)
+        assert await confirm_card(session, send, require_last=True) == ["organisation_type", "pan_name", "pan_dob"]
         await runner.run("confirm_fields", {"names": ["organisation_type", "pan_name", "pan_dob"]})
         await runner.run("fill_portal", {"names": ["organisation_type", "pan_name", "pan_dob"]})
         assert (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
 
         # Confirming PAN via read_back still requires fill_portal(["pan"]).
         await runner.run("read_back", {"names": ["pan"]})
-        runner.confirmable = {"pan": session.read_back["pan"]}
+        assert await confirm_card(session, send, require_last=True) == ["pan"]
         await runner.run("confirm_fields", {"names": ["pan"]})
         assert (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
 

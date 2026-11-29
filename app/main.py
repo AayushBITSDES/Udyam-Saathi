@@ -14,17 +14,18 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, model_name
 from .demo import run_demo
-from .redact import LABELS, redact
+from .readback import cancel_card, confirm_card
+from .redact import LABELS
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError
 from .session import Send, Session, assistant_event
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
-    "user_text", "audio", "secure_value", "document", "portal_event", "set_lang", "demo", "reset",
+    "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
 }
 PORTAL_EVENTS = {
-    "otp_sent": None,  # The owner pressed Generate/Resend OTP in the portal: only update state, no reply.
+    "otp_sent": None,  # The owner pressed Generate/Resend OTP in the portal: no turn.
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
     "pan_validated": None,  # Formatted below from ok + optional reason.
     "submitted": "[The owner pressed Submit on the mock portal.]",
@@ -126,6 +127,17 @@ def media(message: dict) -> tuple[bytes, str]:
         raise BadMessage("The upload could not be read.") from None
 
 
+async def send_assistant(send: Send, sarvam: SarvamClient | None, agent: Agent, reply: str, lang: str) -> None:
+    audio_b64 = None
+    if sarvam is not None and agent.client is not None:
+        try:
+            audio = await sarvam.tts(reply, lang)
+            audio_b64 = base64.b64encode(audio).decode("ascii") if audio else None
+        except (httpx.HTTPError, ValueError):
+            LOG.info("tts_failed")
+    await send(assistant_event(reply, lang, audio_b64))
+
+
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
     if event == "set_lang":
@@ -139,12 +151,12 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         await run_demo(session, send)
         return
     if session.demo:
-        if event == "portal_event" and message.get("event") == "submitted" and session.demo_ready:
-            session.awaiting_otp = False
-            session.otp_verified = True
+        if event == "readback_yes":
+            await confirm_card(session, send, card_id=required_text(message, "card"), fill=True)
+        elif event == "portal_event" and message.get("event") == "submitted" and session.demo_ready:
             await send(assistant_event("डेमो पूरा हुआ। आपने पोर्टल पर फ़ॉर्म जमा कर दिया।", "hi"))
         elif event == "user_text":
-            text, _ = redact(required_text(message, "text"))
+            text = required_text(message, "text")
             await send({"type": "transcript", "text": text})
             await send(assistant_event("नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।", "hi"))
         return
@@ -168,6 +180,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             kind = required_text(message, "kind")
             value = required_text(message, "value")
             message.pop("value")
+            await cancel_card(session, send)
             try:
                 await send(session.store_vault(kind, value))
             except ValueError:
@@ -182,16 +195,18 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             fields = await sarvam.ocr(image, mime, kind)
             del image
             text = await document_note(session, send, kind, fields)
+        elif event == "readback_yes":
+            card_id = required_text(message, "card")
+            confirmed = await confirm_card(session, send, card_id=card_id, fill=True)
+            if not confirmed or agent.client is None:
+                return
+            text = f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]"
         elif event == "portal_event":
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:
                 raise BadMessage("Unrecognized portal event.")
             if portal_event == "otp_sent":
-                session.awaiting_otp, session.otp_verified = True, False
                 return
-            if portal_event in ("otp_verified", "submitted"):
-                session.awaiting_otp = False
-                session.otp_verified = True
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
             else:
@@ -199,15 +214,19 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         else:
             raise BadMessage("Unrecognized message type.")
 
-        reply, lang = await agent.turn(session, send, text, owner_text=owner_text, language_code=language_code)
-        audio_b64 = None
-        if sarvam is not None and agent.client is not None:
-            try:
-                audio = await sarvam.tts(reply, lang)
-                audio_b64 = base64.b64encode(audio).decode("ascii") if audio else None
-            except (httpx.HTTPError, ValueError):
-                LOG.info("tts_failed")
-        await send(assistant_event(reply, lang, audio_b64))
+        sent_reply = False
+
+        async def emit_reply(reply: str, lang: str) -> None:
+            nonlocal sent_reply
+            sent_reply = True
+            await send_assistant(send, sarvam, agent, reply, lang)
+
+        reply, lang = await agent.turn(
+            session, send, text, owner_text=owner_text, language_code=language_code, emit_reply=emit_reply,
+        )
+        if not sent_reply:
+            await send_assistant(send, sarvam, agent, reply, lang)
+            session.note_sent("assistant")
     finally:
         await send({"type": "thinking", "on": False})
 
@@ -216,6 +235,7 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
     vault_kind = DOC_VAULT_KIND[kind]
     note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
     field = None
+    await cancel_card(session, send)
     if value := fields.pop(vault_kind, None):
         try:
             field = session.store_vault(vault_kind, value, confirmed=False)
@@ -232,8 +252,7 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
     for name in ("name", "dob", "address", "ifsc"):
         if value := fields.get(name):
-            # OCR cells can carry an ID ("Address: 12 MG Road | PAN ..."), so redact before the model sees them.
-            note.append(f"{name}: {redact(session.mask_vault(value))[0]}")
+            note.append(f"{name}: {session.mask_vault(value)}")
     if len(note) == 1:
         raise BadMessage("No details were found. Try a clearer photo or use the secure box.")
     return "\n".join(note)

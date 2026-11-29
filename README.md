@@ -9,7 +9,7 @@ Udyam Saathi is a mobile-first web app that helps a first-time business owner pr
 - **Talks in Hindi, English, or a mix of both**, on a phone-sized screen, using the mic or the keyboard.
 - **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover — and reads it back before using it.
 - **Fills a mock Udyam portal while the owner watches.** Only values the owner has confirmed appear in the form.
-- **Handles ID details safely.** Aadhaar, PAN and bank account go into a per-session vault via a secure box or a document photo; the model only ever sees placeholders like `[AADHAAR ✓]`.
+- **Handles ID details safely.** What you type in the secure box never reaches the AI; nothing is saved. Aadhaar, PAN and bank account go into a per-session vault via the secure box (or a document photo), and OTPs go straight into the portal; the model only ever sees placeholders like `[AADHAAR ✓]`.
 - **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
 
 ## Run it in one command
@@ -48,12 +48,12 @@ Either key can be added on its own. With neither, nothing breaks: the app says w
 
 Four hard rules. These are not promises in a policy — code enforces them:
 
-1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into a session vault. Every word the owner says — typed or spoken — passes through redaction before the model sees it. The model only gets placeholders such as `[AADHAAR ✓]`.
-2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. It becomes *confirmed* only when the assistant read it back in its last reply and the owner answered with a plain yes (no extra words, no correction). An ID read from a photo also stays pending until the owner checks it. An ID the owner types into the secure box counts as confirmed, because they typed it themselves. The portal fill refuses anything still pending.
+1. **What you type in the secure box never reaches the AI.** Aadhaar, PAN and bank account go into a session vault via the secure box (or a document photo), and OTPs are typed straight into the portal. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Ordinary chat text — including your mobile number — reaches the model as spoken or typed.
+2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
-4. **Nothing is stored by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
+4. **Nothing is saved by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
 
-**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, after redaction, plus the form state sent with it. (The model also gets its instructions, the earlier redacted chat and its own tool results.) Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
+**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, plus the form state sent with it. Expect placeholders like `[AADHAAR ✓]`, never values entered in the secure box.
 
 ## How it works
 
@@ -70,8 +70,8 @@ Four hard rules. These are not promises in a policy — code enforces them:
      │     portal_action · find_nic · classify
      └──► SarvamClient: STT (voice→text) · TTS (text→Hindi audio) · OCR (photo→fields)
      ↕
-  redact() + session vault ──► portal_fill ──► mock portal iframe
-  (owner types OTP and taps Submit; nothing is written to disk)
+  session vault ──► portal_fill ──► mock portal iframe
+  (what you type in the secure box never reaches the AI; nothing is saved)
 ```
 
 The portal is an iframe in the same page, so the owner sees fields appear as they are confirmed. Speech and photos are only sent when a Sarvam key is set; otherwise the browser's own speech API is used.
@@ -86,8 +86,9 @@ app/
   fields.py      field definitions, choices, and format validators
   nic.py         NIC-2008 search and exclusion checks
   tools.py       tool schemas + implementations (operate on Session)
-  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
-  redact.py      redact(text) -> (masked_text, found_kinds)
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
+  readback.py    confirm_card / cancel_card: atomic confirmation against card id and fingerprint
+  redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
   sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
   demo.py        scripted Hindi run that emits the same WS events, no keys needed
   prompts/system.md
@@ -96,7 +97,7 @@ app/
 web/
   index.html  app.js  styles.css           chat UI (single page)
   portal/index.html  portal.css  *.js       mock Udyam portal, loaded in an iframe
-tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
+tests/           pytest: vault never in model input, card read-back confirm, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
 
@@ -117,7 +118,7 @@ Open http://localhost:3000. Keys are optional; without Docker, pass `--env-file 
 pytest -q
 ```
 
-The tests cover redaction, the vault never entering model input, portal fill refusing pending values, and the absence of a submit tool.
+The tests cover vault masking, the vault never entering model input, atomic read-back card confirmation, portal fill refusing pending values, and the absence of a submit tool.
 
 ## Limits & honesty
 

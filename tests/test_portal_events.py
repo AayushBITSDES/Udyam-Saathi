@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from app.agent import Agent
 from app.main import BadMessage, app, handle, run_messages
-from app.redact import redact
 from app.session import Session
 
 
@@ -20,7 +19,7 @@ class FakeResponses:
         return next(self.replies)
 
 
-def test_submitted_portal_event_clears_otp_expected():
+def test_submitted_portal_event_runs_turn_and_numbers_stay_unredacted():
     responses = FakeResponses(
         SimpleNamespace(output=[], output_text="Application submitted."),
         SimpleNamespace(output=[], output_text="Got your PIN."),
@@ -35,22 +34,15 @@ def test_submitted_portal_event_clears_otp_expected():
 
     async def run():
         await handle(session, send, agent, None, {"type": "portal_event", "event": "otp_sent"})
-        assert session.awaiting_otp is True
-        assert session.otp_verified is False
-        assert session.otp_expected is True
+        assert not any(e["type"] == "assistant" for e in events)
 
         await handle(session, send, agent, None, {"type": "portal_event", "event": "submitted"})
-        assert session.awaiting_otp is False
-        assert session.otp_verified is True
-        assert session.otp_expected is False
-
-        # A 6-digit number after submission must not be treated as an expected OTP.
         await agent.turn(session, send, "My PIN is 421301", owner_text=True)
 
     asyncio.run(run())
     transcripts = [e["text"] for e in events if e["type"] == "transcript"]
     assert transcripts == ["My PIN is 421301"]
-    assert redact("421301", otp_expected=session.otp_expected)[1] == set()
+    assert "421301" in json.dumps(responses.calls[1]["input"], ensure_ascii=False)
 
 
 def test_pan_validated_portal_event_feeds_model_and_rejects_missing_ok():

@@ -1,6 +1,9 @@
 """State owned by a single connected browser."""
 
+import hashlib
+import json
 import re
+import secrets
 import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -18,26 +21,68 @@ class Fact:
     status: str
 
 
+@dataclass(frozen=True)
+class ReadbackCard:
+    id: str
+    lang: str
+    items: list[dict[str, str]]
+    snapshot: tuple[tuple[str, str], ...]
+    fp: str
+
+    @classmethod
+    def create(cls, lang: str, items: list[dict[str, str]], snapshot: list[tuple[str, str]]) -> "ReadbackCard":
+        snap = tuple(snapshot)
+        fp = hashlib.sha256(json.dumps(snap, ensure_ascii=False).encode()).hexdigest()
+        return cls(id=secrets.token_hex(4), lang=lang, items=items, snapshot=snap, fp=fp)
+
+    def event(self) -> dict:
+        return {"type": "readback", "id": self.id, "lang": self.lang, "items": self.items}
+
+    def unchanged(self, session: "Session") -> bool:
+        current: list[tuple[str, str]] = []
+        for name, expected in self.snapshot:
+            if name in VAULT_KINDS:
+                if name not in session.vault_pending:
+                    return False
+                val = session.vault.get(name)
+            else:
+                fact = session.facts.get(name)
+                if fact is None or fact.status != "pending":
+                    return False
+                val = fact.value
+            if val != expected:
+                return False
+            current.append((name, val))
+        fp = hashlib.sha256(json.dumps(tuple(current), ensure_ascii=False).encode()).hexdigest()
+        return fp == self.fp
+
+
 @dataclass
 class Session:
     history: list[dict] = field(default_factory=list)
     facts: dict[str, Fact] = field(default_factory=dict)
     vault: dict[str, str] = field(default_factory=dict, repr=False)
     lang: str = "hi"
-    awaiting_otp: bool = False
-    otp_verified: bool = False
-    # Secure values read from a photo stay pending until the owner checks the masked value and says yes.
+    # Secure values read from a photo stay pending until the owner checks the masked value and confirms.
     vault_pending: set[str] = field(default_factory=set)
-    # Fields the assistant read back in its last reply; only these can be confirmed by the next yes.
-    read_back: dict[str, Fact] = field(default_factory=dict)
+    # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
+    readback_card: ReadbackCard | None = None
+    last_sent: str = ""
     filled: set[str] = field(default_factory=set)
     demo: bool = False
     demo_ready: bool = False
+
+    def note_sent(self, tag: str) -> None:
+        self.last_sent = tag
+
+    def card_is_last(self) -> bool:
+        return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
         self.vault[kind] = value
         self.filled.discard(kind)
+        self.readback_card = None
         if confirmed:
             self.vault_pending.discard(kind)
         else:
@@ -54,11 +99,6 @@ class Session:
             for start, end in reversed(spans):
                 text = text[:start] + hidden(kind) + text[end:]
         return text
-
-    @property
-    def otp_expected(self) -> bool:
-        # The owner can start OTP from the portal itself, so expect it once Aadhaar is in and until verified.
-        return self.awaiting_otp or (not self.otp_verified and "aadhaar" in self.vault)
 
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())

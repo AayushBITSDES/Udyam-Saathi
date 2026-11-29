@@ -16,8 +16,8 @@ from .fields import (
     clean_field,
 )
 from .nic import NicError, find_nic
-from .redact import redact
-from .session import VAULT_KINDS, Fact, Send, Session
+from .readback import cancel_card
+from .session import VAULT_KINDS, Fact, ReadbackCard, Send, Session
 
 __all__ = [
     "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
@@ -47,10 +47,9 @@ TOOLS = [
              "Use digits for counts and rupee amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
-    function("read_back", "Mark the pending fields you are reading back in this reply. Only these can be "
-             "confirmed after the owner's next yes. For a secure value from a photo, ask the owner to check "
-             "the masked value on their screen.", names=NAMES),
-    function("confirm_fields", "Confirm the fields you read back in your last reply, once the owner says yes.",
+    function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
+             "For a secure value from a photo, ask the owner to check the masked value on their screen.", names=NAMES),
+    function("confirm_fields", "Verify that the fields from the read-back card have been confirmed by the owner.",
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
@@ -73,10 +72,11 @@ def check_names(names: list[str]) -> list[str]:
 
 
 class ToolRunner:
-    def __init__(self, session: Session, send: Send, confirmable: dict[str, Fact]):
+    def __init__(self, session: Session, send: Send, _unused=None, *, defer_readback: bool = False):
         self.session = session
         self.send = send
-        self.confirmable = confirmable
+        self.defer_readback = defer_readback
+        self.pending_card: ReadbackCard | None = None
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
@@ -96,7 +96,7 @@ class ToolRunner:
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
-        prompt, _ = redact(self.session.mask_vault(prompt))
+        prompt = self.session.mask_vault(prompt)
         await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
         return "Secure box opened. Wait for the owner to enter the value."
 
@@ -108,60 +108,56 @@ class ToolRunner:
         value = clean_field(name, value)
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
             raise Refused("A hidden value cannot be saved in a regular field.")
+        self.pending_card = None
+        await cancel_card(self.session, self.send)
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
         self.session.filled.discard(name)
         await self.send(field_event(name, fact))
-        return f"{name} is pending. Read it back and wait for the owner to confirm."
+        return f"{name} is pending. Call read_back when ready to check with the owner."
 
     async def read_back(self, names: list[str]) -> str:
-        staged, values, shown = {}, [], []
-        for name in check_names(names):  # Check every name before staging any, so a refusal stages nothing.
+        snapshot: list[tuple[str, str]] = []
+        values, shown = [], []
+        for name in check_names(names):  # Check every name before building the card, so a refusal sends nothing.
             if name in VAULT_KINDS:
                 if name not in self.session.vault_pending:
                     raise Refused(f"{name} has no secure value waiting for a check.")
-                staged[name] = Fact("", "pending")
+                secret = self.session.vault[name]
+                snapshot.append((name, secret))
                 values.append(f"{name}: [masked, shown on the owner's screen]")
-                shown.append({"name": name, "display": f"XXXX XXXX {self.session.vault[name][-4:]}"})
+                shown.append({"name": name, "display": f"XXXX XXXX {secret[-4:]}"})
                 continue
             fact = self.session.facts.get(name)
             if fact is None or fact.status != "pending":
                 raise Refused(f"{name} has no pending value.")
-            staged[name] = fact
+            snapshot.append((name, fact.value))
             values.append(f"{name}: {fact.value}")
             shown.append({"name": name, "display": fact.value})
-        # The owner sees exactly what they are approving, whatever the spoken reply says.
-        await self.send({"type": "readback", "lang": self.session.lang, "items": shown})
-        self.session.read_back.update(staged)
-        return "Read these back and ask for a yes: " + "; ".join(values)
+        card = ReadbackCard.create(self.session.lang, shown, snapshot)
+        if self.defer_readback:
+            self.pending_card = card
+        else:
+            await cancel_card(self.session, self.send)
+            self.session.readback_card = card
+            self.session.note_sent(f"readback:{card.id}")
+            await self.send(card.event())
+        return "Read these back and ask the owner to check the card and confirm: " + "; ".join(values)
 
     async def confirm_fields(self, names: list[str]) -> str:
         names = check_names(names)
         for name in names:
             if name in VAULT_KINDS:
-                if name in self.session.vault_pending and name not in self.confirmable:
-                    raise Refused(f"Call read_back for {name} and wait for the owner's yes first.")
+                if name in self.session.vault_pending:
+                    raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
                 continue
             fact = self.session.facts.get(name)
             if fact is None:
                 raise Refused(f"{name} has no pending regular value.")
-            if fact.status == "pending" and self.confirmable.get(name) is not fact:
-                raise Refused(f"Call read_back for {name}, read it back and wait for the owner's yes first.")
-        for name in names:
-            if name in VAULT_KINDS:
-                if name in self.session.vault_pending:
-                    self.session.vault_pending.discard(name)
-                    value = self.session.vault[name]
-                    await self.send({"type": "field", "name": name, "status": "confirmed",
-                                     "display": f"XXXX XXXX {value[-4:]}"})
-                continue
-            fact = self.session.facts[name]
             if fact.status == "pending":
-                fact = Fact(fact.value, "confirmed")
-                self.session.facts[name] = fact
-                await self.send(field_event(name, fact))
+                raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
         return "Confirmed: " + ", ".join(names)
 
     async def fill_portal(self, names: list[str]) -> str:
@@ -171,7 +167,7 @@ class ToolRunner:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
                 if name in self.session.vault_pending:
-                    raise Refused(f"{name} came from a photo. Call read_back and get the owner's yes first.")
+                    raise Refused(f"{name} came from a photo. Call read_back and wait for the owner to confirm first.")
                 values[name] = self.session.vault[name]
             else:
                 fact = self.session.facts.get(name)
@@ -186,14 +182,12 @@ class ToolRunner:
     async def portal_action(self, action: str) -> str:
         if action == "generate_otp":
             await self.send({"type": "portal_action", "action": action})
-            self.session.awaiting_otp = True
-            self.session.otp_verified = False
             return "OTP requested. The owner enters it in the portal."
         if action == "validate_pan":
             if "pan" not in self.session.vault:
                 raise Refused("Ask for PAN in the secure box before validating.")
             if "pan" in self.session.vault_pending:
-                raise Refused("Confirm the PAN from the photo with read_back and confirm_fields first.")
+                raise Refused("Confirm the PAN from the photo with read_back first.")
             for name in ("organisation_type", "pan_name", "pan_dob"):
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
