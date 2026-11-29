@@ -153,7 +153,8 @@ def compact_find(text: str, pattern: str, *, letters: bool = False, start: int =
 def clause_spans(text: str, otp_expected: bool):
     """Spans to hide because the sentence names an ID or OTP, or an OTP is due."""
     ends = [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]
-    bounds = list(zip([0, *ends[:-1]], ends))
+    # Drop empty sentences (a "." then a line break) so neighbours are real sentences.
+    bounds = [(a, b) for a, b in zip([0, *ends[:-1]], ends) if re.sub(r"[\s\W_]", "", text[a:b])]
     for index, (start, end) in enumerate(bounds):
         clause = text[start:end]
         digits = [i for i, c in enumerate(clause) if c.isdecimal()]
