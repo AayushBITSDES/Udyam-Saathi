@@ -1,15 +1,26 @@
 # Udyam Saathi
 
-**Udyam registration by voice — free, in Hindi or English, nothing stored by the app.**
+**Udyam registration by voice — free, in 10 Indian languages, nothing stored.**
 
 Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTP themselves, and press Submit themselves. Registration is free.
 
+What you type in the secure box (Aadhaar, PAN, bank account, OTP) never reaches the AI. Everything else you say goes to the AI for that turn. Nothing is saved.
+
+<p>
+  <img src="docs/screens/01-language-picker.png" width="150" alt="Language picker with 10 Indian languages">
+  <img src="docs/screens/02-home.png" width="150" alt="Namaste home screen">
+  <img src="docs/screens/03-readback.png" width="150" alt="Read-back card with a सही है button">
+</p>
+
+![Demo: chat and mock portal, with a read-back card being confirmed](docs/screens/demo.gif)
+
 ## What it does
 
-- **Talks in Hindi, English, or a mix of both**, on a phone-sized screen, using the mic or the keyboard.
-- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover — and reads it back before using it.
-- **Fills a mock Udyam portal while the owner watches.** Only values the owner has confirmed appear in the form.
-- **Handles ID details safely.** What you type in the secure box never reaches the AI; nothing is saved. Aadhaar, PAN and bank account go into a per-session vault via the secure box (or a document photo), and OTPs go straight into the portal; the model only ever sees placeholders like `[AADHAAR ✓]`.
+- **Opens in 10 languages:** English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Talk on a phone-sized screen with the mic or the keyboard. The scripted Demo is in Hindi.
+- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
+- **Confirms with one card, one tap.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
+- **Fills a mock Udyam portal while the owner watches.** Only confirmed values appear in the form.
+- **Handles ID details safely.** What you type in the secure box (Aadhaar, PAN, bank account, OTP) never reaches the AI. Everything else you say goes to the AI for that turn. Nothing is saved. The model only ever sees placeholders like `[AADHAAR ✓]`.
 - **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
 
 ## Run it in one command
@@ -48,7 +59,7 @@ Either key can be added on its own. With neither, nothing breaks: the app says w
 
 Four hard rules. These are not promises in a policy — code enforces them:
 
-1. **What you type in the secure box never reaches the AI.** Aadhaar, PAN and bank account go into a session vault via the secure box (or a document photo), and OTPs are typed straight into the portal. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Ordinary chat text — including your mobile number — reaches the model as spoken or typed.
+1. **What you type in the secure box (Aadhaar, PAN, bank account, OTP) never reaches the AI. Everything else you say goes to the AI for that turn. Nothing is saved.** Aadhaar, PAN and bank account go into a session vault via the secure box (or a document photo), and OTPs are typed in the secure box or straight into the portal. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Ordinary chat text — including your mobile number — reaches the model for that turn.
 2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
 4. **Nothing is saved by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
@@ -64,7 +75,7 @@ Four hard rules. These are not promises in a policy — code enforces them:
      ↕
   FastAPI (serves web/, GET /api/config)
      ↕
-  FastAPI agent loop (app/agent.py)
+  FastAPI turn loop (app/agent.py)
      ├──► OpenAI Responses API + tools
      │     ask_secure · save_field · read_back · confirm_fields · fill_portal
      │     portal_action · find_nic · classify

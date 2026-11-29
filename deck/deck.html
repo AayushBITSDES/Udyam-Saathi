@@ -25,7 +25,7 @@
       <div class="title-pills">
         <span class="pill accent">Open-source on GitHub</span>
         <span class="pill">Mobile-first web app</span>
-        <span class="pill">Hindi, English &amp; Hinglish</span>
+        <span class="pill">10 Indian languages</span>
         <span class="pill">Demo mode runs with zero API keys</span>
       </div>
     </div>
@@ -202,7 +202,7 @@
       <div class="eyebrow">04 · The Solution</div>
       <h2>One guided voice flow — from “I make tiffin” to a ready-to-submit form</h2>
       <div class="accent-line"></div>
-      <p class="subtitle">Mobile-first web app in Hindi, English, or a mix. Runs locally via <code>docker compose up</code> with no-key Demo mode.</p>
+      <p class="subtitle">Mobile-first web app in 10 Indian languages. Runs locally via <code>docker compose up</code> with no-key Demo mode.</p>
     </div>
 
     <div class="slide-body">
@@ -210,7 +210,7 @@
         <div class="step-card">
           <div class="step-num">Step 1</div>
           <div class="step-title">Speak in your own words</div>
-          <div class="step-desc">Owner says <em>“I make tiffin at home”</em> in Hindi, English, or Hinglish. The assistant asks <strong>one question at a time</strong>.</div>
+          <div class="step-desc">Owner says <em>“I make tiffin at home”</em> in any of <strong>10 Indian languages</strong>. The app asks <strong>one question at a time</strong>.</div>
         </div>
 
         <div class="step-card">
@@ -227,8 +227,8 @@
 
         <div class="step-card">
           <div class="step-num">Step 4</div>
-          <div class="step-title">Read back &amp; fill live</div>
-          <div class="step-desc">Assistant reads every value aloud. Only after the owner says yes does it fill the <strong>mock Udyam portal</strong> live on screen.</div>
+          <div class="step-title">One card, one tap</div>
+          <div class="step-desc">A <strong>कृपया जाँचें</strong> card lists the values. One tap on <strong>सही है ✓</strong> confirms them and fills the <strong>mock portal</strong>. A plain “हाँ” works too.</div>
         </div>
 
         <div class="step-card highlight">
@@ -244,7 +244,7 @@
     </div>
 
     <div class="slide-footer">
-      <span>Helps owners prepare their own registration — never acts “on your behalf” and never replaces owner consent</span>
+      <span>Helps owners prepare their own registration. Only the owner taps Submit.</span>
       <span>Slide 5 / 12</span>
     </div>
   </section>
@@ -255,7 +255,7 @@
       <div class="eyebrow">05 · Trust &amp; Privacy</div>
       <h2>Three code-enforced rules — not just prompt promises</h2>
       <div class="accent-line"></div>
-      <p class="subtitle">Small business owners shouldn’t have to trust a black box with Aadhaar, PAN, or bank details.</p>
+      <p class="subtitle">What you type in the secure box (Aadhaar, PAN, bank account, OTP) never reaches the AI. Everything else you say goes to the AI for that turn. Nothing is saved.</p>
     </div>
 
     <div class="slide-body">
@@ -275,8 +275,8 @@
           <h3 style="margin-top: 12px;">Only owner-confirmed values reach the portal</h3>
           <ul class="clean" style="margin-top: 8px;">
             <li><code>save_field</code> records extracted values only as <strong>pending</strong>.</li>
-            <li><code>confirm_fields</code> marks them <strong>confirmed</strong> only after the owner says yes to a spoken read-back.</li>
-            <li><code>fill_portal</code> programmatically refuses any pending or unconfirmed field.</li>
+            <li>One <strong>कृपया जाँचें</strong> card, one tap on <strong>सही है ✓</strong>, confirms them. A plain “हाँ” confirms too, when that card is the last message.</li>
+            <li><code>fill_portal</code> refuses any value that is still pending.</li>
           </ul>
         </div>
 
