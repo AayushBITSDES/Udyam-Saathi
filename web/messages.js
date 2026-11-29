@@ -3,8 +3,11 @@
   "use strict";
 
   const U = window.Udyam;
-  const state = U.state;
   const el = U.el;
+
+  function formatTime() {
+    return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
 
   function hideWelcome() {
     if (el.welcomeCard && !el.welcomeCard.hidden) {
@@ -23,23 +26,32 @@
 
     const bubble = document.createElement("div");
     bubble.className = "bubble bubble-assistant";
-    bubble.textContent = text;
 
-    const footer = document.createElement("div");
-    footer.className = "msg-footer";
+    const body = document.createElement("span");
+    body.className = "bubble-text";
+    body.textContent = text;
+
+    const meta = document.createElement("div");
+    meta.className = "bubble-meta";
 
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "replay-btn";
     replayBtn.setAttribute("aria-label", lang === "en" ? "Listen again" : "फिर से सुनें");
-    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
+    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
     replayBtn.addEventListener("click", () => {
       window.Udyam.speech.playNow(text, lang, audioB64);
     });
 
-    footer.appendChild(replayBtn);
+    const time = document.createElement("span");
+    time.className = "bubble-time";
+    time.textContent = formatTime();
+
+    meta.appendChild(replayBtn);
+    meta.appendChild(time);
+    bubble.appendChild(body);
+    bubble.appendChild(meta);
     row.appendChild(bubble);
-    row.appendChild(footer);
     el.transcript.appendChild(row);
     scrollTranscript();
   }
@@ -81,10 +93,11 @@
   }
 
   function appendSystemNote(text) {
+    hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row system";
     const bubble = document.createElement("div");
-    bubble.className = "bubble bubble-system";
+    bubble.className = "bubble-system";
     bubble.textContent = text;
     row.appendChild(bubble);
     el.transcript.appendChild(row);
@@ -92,6 +105,7 @@
   }
 
   function appendErrorBubble(text) {
+    hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row system";
     const bubble = document.createElement("div");
@@ -110,8 +124,9 @@
   function sendUserText(rawText) {
     const text = (rawText || "").trim();
     if (!text) return;
-    if (!U.ws.send({ type: "user_text", text })) return;
-    window.Udyam.chat.placeholder();
+    const id = U.ws.nextId();
+    if (!U.ws.send({ type: "user_text", text, id })) return;
+    window.Udyam.chat.placeholder(id);
   }
 
   function handleSendClick() {

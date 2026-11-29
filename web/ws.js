@@ -5,6 +5,12 @@
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+  let nextTurnId = 0;
+
+  function nextId() {
+    nextTurnId += 1;
+    return String(nextTurnId);
+  }
 
   async function fetchConfig() {
     try {
@@ -36,7 +42,7 @@
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
     }
     U.ui.applyLang(normalized);
-    if (sendToServer) {
+    if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
     }
   }
@@ -82,6 +88,7 @@
       state.wsConnected = true;
       state.reconnectAttempt = 0;
       setConnStatus("open");
+      wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) {
         U.messages.appendSystemNote("Reconnected — new session / पुनः कनेक्ट हुआ — नया सत्र");
       }
@@ -145,11 +152,13 @@
           setLang(msg.lang, false);
         }
         U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
-        window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        if (state.audioEnabled) {
+          window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        }
         break;
 
       case "transcript":
-        window.Udyam.chat.transcript(msg.text || "");
+        window.Udyam.chat.transcript(msg.text || "", msg.id);
         break;
 
       case "readback":
@@ -196,7 +205,7 @@
 
       case "error":
         U.messages.setThinking(false);
-        window.Udyam.chat.dropPlaceholder();
+        window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
 
@@ -205,6 +214,6 @@
     }
   }
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage };
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId };
   U.config = { fetchConfig, setLang };
 })();

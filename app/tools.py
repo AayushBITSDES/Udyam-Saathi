@@ -205,7 +205,7 @@ class ToolRunner:
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
             await self.send({"type": "portal_action", "action": action})
-            return "PAN validated on the portal."
+            return "PAN validation requested on the portal. Wait for the portal's confirmation event before announcing success."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")
             await self.send({"type": "show_tab", "tab": tab})

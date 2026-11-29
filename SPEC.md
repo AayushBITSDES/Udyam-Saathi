@@ -116,7 +116,7 @@ OTP is not a field. The owner types both OTPs straight into the portal (the mock
 | `read_back` | names[] | records the pending fields being read back in this reply (photo secrets included) |
 | `confirm_fields` | names[] | pending → confirmed, only for fields read back in the previous reply and after the owner's yes |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
-| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the mock then marks PAN verified |
+| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks them plus PAN consent and sends `pan_validated` |
 | `find_nic` | query | top 5 matches from data/nic.json |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
@@ -125,11 +125,11 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 ## WebSocket `/ws` (JSON messages)
 
 **Client → server**
-- `{"type":"user_text","text":str}`
-- `{"type":"audio","b64":str,"mime":str}` → server runs STT → redacts → echoes `transcript` → runs the turn
+- `{"type":"user_text","text":str,"id"?:str}` (optional `id` echoed on `transcript` / `error`)
+- `{"type":"audio","b64":str,"mime":str,"id"?:str}` → server runs STT → redacts → echoes `transcript` → runs the turn
 - `{"type":"secure_value","kind":str,"value":str}` → vault. The model is told `[Owner typed AADHAAR in the secure box ✓]` and a turn runs.
 - `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. ID numbers go to the vault; name, DOB, address and IFSC go to the model as text to read back.
-- `{"type":"portal_event","event":"otp_sent|otp_verified|submitted"}` → `otp_sent` only marks an OTP as due (no turn); for the others the model is told, and a turn runs
+- `{"type":"portal_event","event":"otp_sent|otp_verified|pan_validated|submitted",...}` → `otp_sent` only marks an OTP as due (no turn); `pan_validated` includes `ok:bool` and optional `reason:str`; for `otp_verified`, `pan_validated` and `submitted` the model is told, and a turn runs
 - `{"type":"set_lang","lang":"hi|en"}`
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
@@ -137,7 +137,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 **Server → client**
 - `{"type":"hello","config":{...}}`
 - `{"type":"assistant","text":str,"lang":"hi|en","audio_b64":str|null}`: the browser plays the mp3 if present, otherwise uses `speechSynthesis`
-- `{"type":"transcript","text":str}`: the owner's words after redaction (shown as their bubble)
+- `{"type":"transcript","text":str,"id"?:str}`: the owner's words after redaction (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it, after redaction, plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
 - `{"type":"readback","lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; the chat shows these values as a "Please check" card so the owner sees exactly what a yes approves (secure values masked)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
@@ -146,12 +146,12 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"}`
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"thinking","on":bool}`
-- `{"type":"error","message":str}`
+- `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
 - parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp","demo":bool}` (`demo:true` only in Demo mode, where the portal types the mock OTP itself), `{"type":"reset"}`
-- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
+- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"pan_validated","ok":bool,"reason"?:str}`, `{"type":"submitted","urn":str}`
 
 The parent forwards these to the server as `portal_event`.
 

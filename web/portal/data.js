@@ -143,6 +143,7 @@ let panVerified = false;
 let finalOtpSent = false;
 let generating = false;
 let validating = false;
+let validatingPan = false;
 let lastActivityRaw = "";
 let running = false;
 const queue = [];

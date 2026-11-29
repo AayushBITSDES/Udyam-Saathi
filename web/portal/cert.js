@@ -89,6 +89,7 @@ function resetAll() {
   finalOtpSent = false;
   generating = false;
   validating = false;
+  validatingPan = false;
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
     el.value = "";

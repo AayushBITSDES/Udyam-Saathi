@@ -12,7 +12,7 @@
     el.textInput.value = "";
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
-    U.docs.closeDocSheet();
+    U.docs.cancelPending();
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();

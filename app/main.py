@@ -26,6 +26,7 @@ CLIENT_EVENTS = {
 PORTAL_EVENTS = {
     "otp_sent": None,  # The owner pressed Generate/Resend OTP in the portal: only update state, no reply.
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
+    "pan_validated": None,  # Formatted below from ok + optional reason.
     "submitted": "[The owner pressed Submit on the mock portal.]",
 }
 DOC_VAULT_KIND = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
@@ -85,6 +86,36 @@ def required_text(message: dict, name: str) -> str:
     return value
 
 
+def message_id(message: dict) -> str | None:
+    value = message.get("id")
+    if isinstance(value, str) and 0 < len(value) <= 64:
+        return value
+    return None
+
+
+def with_message_id(send: Send, msg_id: str | None) -> Send:
+    if not msg_id:
+        return send
+
+    async def tagged_send(event: dict) -> None:
+        if event.get("type") in ("transcript", "error") and "id" not in event:
+            event = {**event, "id": msg_id}
+        await send(event)
+
+    return tagged_send
+
+
+def pan_validated_note(message: dict) -> str:
+    ok = message.get("ok")
+    if not isinstance(ok, bool):
+        raise BadMessage("PAN validation event is missing ok.")
+    if ok:
+        return "[PAN was validated on the portal.]"
+    raw_reason = message.get("reason")
+    reason = raw_reason.strip()[:300] if isinstance(raw_reason, str) and raw_reason.strip() else "Validation failed."
+    return f"[PAN validation failed on the portal: {reason}]"
+
+
 def media(message: dict) -> tuple[bytes, str]:
     mime = required_text(message, "mime")
     data = required_text(message, "b64")
@@ -109,6 +140,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         return
     if session.demo:
         if event == "portal_event" and message.get("event") == "submitted" and session.demo_ready:
+            session.awaiting_otp = False
+            session.otp_verified = True
             await send(assistant_event("डेमो पूरा हुआ। आपने पोर्टल पर फ़ॉर्म जमा कर दिया।", "hi"))
         elif event == "user_text":
             text, _ = redact(required_text(message, "text"))
@@ -156,10 +189,13 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if portal_event == "otp_sent":
                 session.awaiting_otp, session.otp_verified = True, False
                 return
-            if portal_event == "otp_verified":
+            if portal_event in ("otp_verified", "submitted"):
                 session.awaiting_otp = False
                 session.otp_verified = True
-            text = PORTAL_EVENTS[portal_event]
+            if portal_event == "pan_validated":
+                text = pan_validated_note(message)
+            else:
+                text = PORTAL_EVENTS[portal_event]
         else:
             raise BadMessage("Unrecognized message type.")
 
@@ -208,16 +244,17 @@ async def run_messages(
 ):
     while True:
         message = await queue.get()
+        turn_send = with_message_id(send, message_id(message))
         try:
-            await handle(session, send, agent, sarvam, message)
+            await handle(session, turn_send, agent, sarvam, message)
         except (BadMessage, SarvamError) as exc:
-            await send({"type": "error", "message": str(exc)})
+            await turn_send({"type": "error", "message": str(exc)})
         except OpenAIError:
             LOG.info("ai_failed")
-            await send({"type": "error", "message": "The AI couldn't reply. Please try again."})
+            await turn_send({"type": "error", "message": "The AI couldn't reply. Please try again."})
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             LOG.info("sarvam_failed")
-            await send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+            await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
         finally:
             message.clear()
 
@@ -255,7 +292,10 @@ async def ws(socket: WebSocket):
                 try:
                     queue.put_nowait(message)
                 except asyncio.QueueFull:
-                    await send({"type": "error", "message": "Wait for the current reply and try again."})
+                    err = {"type": "error", "message": "Wait for the current reply and try again."}
+                    if msg_id := message_id(message):
+                        err["id"] = msg_id
+                    await send(err)
     except WebSocketDisconnect:
         pass
     finally:

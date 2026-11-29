@@ -100,31 +100,91 @@ async function validateOtp() {
   post({ type: "otp_verified" });
 }
 
-async function validatePan() {
-  if (panVerified) return;
-  const err = $("pan-error");
+function isValidPan(raw) {
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(raw || "").replace(/\s+/g, "").toUpperCase());
+}
+
+function isValidDateDMY(raw) {
+  const s = String(raw || "").trim();
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return false;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}
+
+function panValidationError() {
   const missing = [];
   if (!isFilled("organisation_type")) missing.push("Type of Organisation");
   if (!isFilled("pan")) missing.push("PAN");
   if (!isFilled("pan_name")) missing.push("Name of PAN Holder");
   if (!isFilled("pan_dob")) missing.push("DOB/DOI as per PAN");
   if (missing.length) {
+    return {
+      ui: "Fill " + missing.join(", ") + " before PAN validation. / पैन सत्यापन से पहले सभी आवश्यक पैन विवरण भरें।",
+      reason: "Missing required fields: " + missing.join(", ")
+    };
+  }
+  if (!isValidPan($("f-pan").dataset.raw || "")) {
+    return {
+      ui: "Enter a valid 10-character PAN (ABCDE1234F). / सही 10-अक्षर का पैन दर्ज करें (ABCDE1234F)।",
+      reason: "Invalid PAN format; expected ABCDE1234F."
+    };
+  }
+  if (!isValidDateDMY($("f-pan_dob").dataset.raw || "")) {
+    return {
+      ui: "Enter a valid DOB/DOI in DD/MM/YYYY format. / सही जन्म या निगमन तिथि (DD/MM/YYYY) दर्ज करें।",
+      reason: "Invalid DOB/DOI; expected a valid date in DD/MM/YYYY format."
+    };
+  }
+  if (!$("pan-consent").checked) {
+    return {
+      ui: "Tick PAN consent to continue. / आगे बढ़ने के लिए पैन सहमति दें।",
+      reason: "PAN consent checkbox is not ticked."
+    };
+  }
+  return null;
+}
+
+async function validatePan(fromAction) {
+  if (validatingPan) return;
+  if (panVerified) {
+    if (fromAction) post({ type: "pan_validated", ok: true });
+    return;
+  }
+  const err = $("pan-error");
+  const problem = panValidationError();
+  if (problem) {
     err.hidden = false;
-    err.textContent = "Fill " + missing.join(", ") + " before PAN validation. / पैन सत्यापन से पहले सभी आवश्यक पैन विवरण भरें।";
+    err.textContent = problem.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    post({ type: "pan_validated", ok: false, reason: problem.reason });
     return;
   }
   err.hidden = true;
   const token = epoch;
+  validatingPan = true;
   await postbackWait("btn-validate-pan");
+  validatingPan = false;
   if (token !== epoch) return;
-  $("pan-consent").checked = true;
-  setTick("pan-consent", true);
+  const recheck = panValidationError();
+  if (recheck) {
+    err.hidden = false;
+    err.textContent = recheck.ui;
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    post({ type: "pan_validated", ok: false, reason: recheck.reason });
+    return;
+  }
   panVerified = true;
+  $("sec-pan").classList.add("verified");
   $("pan-ok").hidden = false;
   $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
   updateSubmit();
   markSteps();
+  post({ type: "pan_validated", ok: true });
 }
 
 async function openFinalOtp() {

@@ -112,7 +112,8 @@ def test_validate_pan_refuses_until_all_four_fields_confirmed_and_filled():
         assert (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
 
         await runner.run("fill_portal", {"names": ["pan"]})
-        assert (await runner.run("portal_action", {"action": "validate_pan"})).startswith("PAN validated")
+        pan_result = await runner.run("portal_action", {"action": "validate_pan"})
+        assert pan_result.startswith("PAN validation requested")
         assert {"type": "portal_action", "action": "validate_pan"} in events
 
         # Editing a filled field drops it from filled until re-confirmed and re-filled.

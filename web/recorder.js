@@ -122,7 +122,7 @@
       try {
         const b64 = await U.blobToBase64(blob);
         if (epoch !== captureEpoch) return;
-        U.ws.send({ type: "audio", b64, mime: actualMime });
+        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId() });
       } catch (_) {
         if (epoch !== captureEpoch) return;
         U.showToast("Could not process audio recording.");

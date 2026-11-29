@@ -97,6 +97,13 @@
         state.awaitingDemoOtp = false;
         switchTab("chat");
       }
+    } else if (data.type === "pan_validated") {
+      U.ws.send({
+        type: "portal_event",
+        event: "pan_validated",
+        ok: Boolean(data.ok),
+        reason: typeof data.reason === "string" ? data.reason : ""
+      });
     } else if (data.type === "submitted") {
       U.ws.send({ type: "portal_event", event: "submitted" });
     }

@@ -8,6 +8,10 @@
     return document.getElementById("transcript");
   }
 
+  function formatTime() {
+    return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
   function hideWelcome() {
     const welcome = document.getElementById("welcome-card");
     if (welcome && !welcome.hidden) welcome.hidden = true;
@@ -24,37 +28,70 @@
     row.className = "msg-row owner";
     const bubble = document.createElement("div");
     bubble.className = "bubble bubble-owner";
-    bubble.textContent = text;
+
+    const body = document.createElement("span");
+    body.className = "bubble-text";
+    body.textContent = text;
+
+    const meta = document.createElement("div");
+    meta.className = "bubble-meta";
+    const time = document.createElement("span");
+    time.className = "bubble-time";
+    time.textContent = formatTime();
+    meta.appendChild(time);
+
+    bubble.appendChild(body);
+    bubble.appendChild(meta);
     row.appendChild(bubble);
     transcriptEl().appendChild(row);
     scroll();
     return bubble;
   }
 
-  function placeholder() {
+  function placeholder(id) {
     const bubble = appendOwner("…");
     bubble.setAttribute("aria-busy", "true");
-    pending.push(bubble);
+    pending.push({ id: id == null ? null : String(id), bubble });
   }
 
-  function transcript(text) {
-    const bubble = pending.shift();
-    if (bubble && bubble.isConnected) {
-      bubble.textContent = text || "";
-      bubble.removeAttribute("aria-busy");
-      scroll();
-      return;
+  function findPendingIndex(id) {
+    if (id == null) return -1;
+    const key = String(id);
+    return pending.findIndex((entry) => entry.id === key);
+  }
+
+  function transcript(text, id) {
+    const idx = id == null
+      ? pending.findIndex((entry) => entry.id == null)
+      : findPendingIndex(id);
+    if (idx >= 0) {
+      const [{ bubble }] = pending.splice(idx, 1);
+      if (bubble && bubble.isConnected) {
+        const body = bubble.querySelector(".bubble-text");
+        const time = bubble.querySelector(".bubble-time");
+        if (body) body.textContent = text || "";
+        if (time) time.textContent = formatTime();
+        bubble.removeAttribute("aria-busy");
+        scroll();
+        return;
+      }
     }
     appendOwner(text || "");
   }
 
-  function dropPlaceholder() {
-    const bubble = pending.shift();
+  function dropPlaceholder(id) {
+    if (id == null) return;
+    const idx = findPendingIndex(id);
+    if (idx < 0) return;
+    const [{ bubble }] = pending.splice(idx, 1);
     if (bubble && bubble.parentElement) bubble.parentElement.remove();
   }
 
   function discard() {
-    while (pending.length) dropPlaceholder();
+    while (pending.length) {
+      const { bubble } = pending.shift();
+      if (bubble && bubble.parentElement) bubble.parentElement.remove();
+    }
   }
 
   window.Udyam = window.Udyam || {};
