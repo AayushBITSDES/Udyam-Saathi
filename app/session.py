@@ -54,7 +54,7 @@ class Session:
     @property
     def otp_expected(self) -> bool:
         # The owner can start OTP from the portal itself, so expect it once Aadhaar is in and until verified.
-        return not self.otp_verified and (self.awaiting_otp or "aadhaar" in self.vault)
+        return self.awaiting_otp or (not self.otp_verified and "aadhaar" in self.vault)
 
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())

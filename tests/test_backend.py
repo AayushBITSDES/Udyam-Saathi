@@ -436,3 +436,11 @@ def test_state_must_match_portal_list():
 def test_redact_masks_comma_typed_ids(text):
     masked, found = redact(text)
     assert found and not any(ch.isdigit() for ch in masked)
+
+
+def test_new_otp_request_after_verification_is_expected_again():
+    session = Session(otp_verified=True)
+    session.store_vault("aadhaar", "234567890124")
+    assert not session.otp_expected
+    session.awaiting_otp = True
+    assert session.otp_expected

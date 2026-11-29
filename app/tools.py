@@ -234,6 +234,7 @@ class ToolRunner:
         if action == "generate_otp":
             await self.send({"type": "portal_action", "action": action})
             self.session.awaiting_otp = True
+            self.session.otp_verified = False
             return "OTP requested. The owner enters it in the portal."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")
