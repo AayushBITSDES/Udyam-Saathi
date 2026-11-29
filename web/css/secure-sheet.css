@@ -1,6 +1,6 @@
-/* Bottom Sheets */
+/* Bottom sheets open inside the phone. */
 .sheet-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: rgba(15, 23, 42, 0.56);
   display: flex;
@@ -18,7 +18,7 @@
   width: 100%;
   max-width: 460px;
   background: var(--surface);
-  border-radius: 20px;
+  border-radius: 24px;
   padding: 12px 16px 18px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.25);
   animation: sheet-up 0.18s ease-out;

@@ -35,6 +35,7 @@
     if (alt) {
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
     }
+    U.ui.applyLang(normalized);
     if (sendToServer) {
       wsSend({ type: "set_lang", lang: normalized });
     }

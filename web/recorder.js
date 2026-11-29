@@ -20,6 +20,7 @@
     el.btnMic.setAttribute("aria-pressed", String(active));
     el.btnMic.setAttribute("aria-label", active ? "Stop voice recording" : "Start voice recording");
     el.recBar.hidden = !active;
+    el.btnMic.closest(".dock").classList.toggle("is-recording", active);
 
     if (active) {
       el.recStatusText.textContent = statusText || "सुन रहे हैं... / Listening...";

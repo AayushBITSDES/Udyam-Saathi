@@ -31,7 +31,8 @@
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "replay-btn";
-    replayBtn.innerHTML = "<span>🔊</span><span>Listen / सुनें</span>";
+    replayBtn.setAttribute("aria-label", lang === "en" ? "Listen again" : "फिर से सुनें");
+    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
     replayBtn.addEventListener("click", () => {
       window.Udyam.speech.playNow(text, lang, audioB64);
     });

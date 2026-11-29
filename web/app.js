@@ -10,6 +10,7 @@
     window.Udyam.speech.stop();
     U.recorder.cancelRecording();
     el.textInput.value = "";
+    U.ui.setMode("voice");
     U.secure.closeSecureSheet();
     U.docs.closeDocSheet();
 
@@ -29,6 +30,7 @@
     el.welcomeCard.hidden = false;
     el.aiViewText.textContent = "No message sent to the AI yet. Aadhaar, PAN, and bank account numbers are always redacted before the AI sees anything.";
     el.portalBadge.hidden = true;
+    el.llmBanner.hidden = state.config.llm;
 
     U.portal.postToPortal({ type: "reset" });
     U.ws.send({ type: "reset" });
@@ -43,7 +45,10 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      if (U.ws.send({ type: "demo" })) state.demo = true;
+      if (U.ws.send({ type: "demo" })) {
+        state.demo = true;
+        el.llmBanner.hidden = true;
+      }
     });
 
     el.btnReset.addEventListener("click", handleReset);
@@ -60,7 +65,10 @@
       el.progressBody.hidden = expanded;
     });
 
-    el.btnMic.addEventListener("click", U.recorder.toggleMic);
+    el.btnMic.addEventListener("click", () => {
+      U.ui.setMode("voice");
+      U.recorder.toggleMic();
+    });
     el.btnSend.addEventListener("click", U.messages.handleSendClick);
     el.textInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -105,6 +113,7 @@
   function init() {
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
+    U.ui.applyLang(state.lang);
     bindEvents();
     U.config.fetchConfig();
     U.ws.connectWebSocket();
