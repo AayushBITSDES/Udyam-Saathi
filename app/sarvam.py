@@ -4,6 +4,7 @@ import asyncio
 import base64
 import gzip
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -14,23 +15,18 @@ from zipfile import BadZipFile, ZipFile
 import httpx
 
 from .postal import PIN, STATES
+from .voices import V3_MODEL, V3_SPEAKERS, tts_model, v3_speaker, voice_for
 
 BASE = "https://api.sarvam.ai"
+LOG = logging.getLogger(__name__)
 SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
-# Valid bulbul:v3 speaker voices for each supported language.
-SARVAM_SPEAKERS = {
-    "en": "priya",
-    "hi": "priya",
-    "kn": "kavitha",
-    "gu": "ritu",
-    "bn": "ishita",
-    "mr": "ritu",
-    "te": "kavitha",
-    "ta": "kavitha",
-    "pa": "simran",
-    "ml": "suhani",
-}
+# bulbul:v3 fallback speaker per language (the v4 personas live in voices.py).
+SARVAM_SPEAKERS = {code: V3_SPEAKERS["male"] for code in SUPPORTED_LANGS}
+STT_MODEL = "saaras:v4"
+# codemix writes English words in Latin and Indic words in their own script: "मेरा phone number है".
+STT_MODE = "codemix"
+TTS_MAX_CHARS = 1500
 
 
 def normalize_lang(lang: str | None) -> str:
@@ -48,8 +44,8 @@ def sarvam_lang(lang: str | None) -> str:
 
 
 def sarvam_speaker(lang: str | None) -> str:
-    """Return a valid bulbul:v3 speaker name for the language."""
-    return SARVAM_SPEAKERS[normalize_lang(lang)]
+    """Return the speaker that reads this language with the configured model."""
+    return voice_for(normalize_lang(lang))[1]
 
 
 # Verhoeff tables for recognising Aadhaar and VID in OCR text.
@@ -243,35 +239,59 @@ class SarvamClient:
     def __init__(self, key: str, client: httpx.AsyncClient):
         self.headers = {"api-subscription-key": key}
         self.client = client
-        self.stt_model = os.getenv("SARVAM_STT_MODEL", "").strip() or "saaras:v3"
-        self.tts_model = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v3"
+        self.stt_model = os.getenv("SARVAM_STT_MODEL", "").strip() or STT_MODEL
+        self.stt_mode = os.getenv("SARVAM_STT_MODE", "").strip() or STT_MODE
+        self.tts_model = tts_model()
 
-    async def stt(self, audio: bytes, mime: str, lang: str | None = None) -> tuple[str, str]:
+    def stt_form(self, lang: str | None, keyterms: list[str] | tuple[str, ...] = ()) -> dict[str, str]:
+        """Multipart fields for speech-to-text. lang=None lets Sarvam detect the language."""
+        form = {
+            "model": self.stt_model,
+            "mode": self.stt_mode,
+            "language_code": sarvam_lang(lang) if lang is not None else "unknown",
+        }
+        if keyterms and self.stt_model.startswith("saaras:v4"):
+            # v4 only: up to 50 terms of 64 characters, one JSON array in one form field.
+            terms = [term for term in dict.fromkeys(keyterms) if 0 < len(term) <= 64][:50]
+            if terms:
+                form["keyterms"] = json.dumps(terms, ensure_ascii=False)
+        return form
+
+    async def stt(
+        self, audio: bytes, mime: str, lang: str | None = None, *, keyterms: list[str] | tuple[str, ...] = (),
+    ) -> tuple[str, str]:
         mime = mime.split(";", 1)[0].strip().lower()
-        language_code = sarvam_lang(lang) if lang is not None else "unknown"
         response = await self.client.post(
             f"{BASE}/speech-to-text",
             headers=self.headers,
-            data={"model": self.stt_model, "mode": "transcribe", "language_code": language_code},
+            data=self.stt_form(lang, keyterms),
             files={"file": (AUDIO_FILES.get(mime, "audio.bin"), audio, mime)},
         )
         response.raise_for_status()
         body = response.json()
         return body.get("transcript") or "", body.get("language_code") or ""
 
-    async def tts(self, text: str, lang: str) -> bytes:
+    def tts_payload(self, text: str, lang: str, model: str | None = None) -> dict:
         code = normalize_lang(lang)
-        response = await self.client.post(
-            f"{BASE}/text-to-speech",
-            headers=self.headers,
-            json={
-                "text": text[:1500],
-                "language_code": SARVAM_LANGS[code],
-                "speaker": SARVAM_SPEAKERS[code],
-                "model": self.tts_model,
-                "output_audio_codec": "mp3",
-            },
-        )
+        model, speaker = voice_for(code, model or self.tts_model)
+        return {
+            "text": text[:TTS_MAX_CHARS],
+            "language_code": SARVAM_LANGS[code],
+            "speaker": speaker,
+            "model": model,
+            "output_audio_codec": "mp3",
+            # Reads "10-digit", dates and rupee amounts the way people say them.
+            "enable_preprocessing": True,
+        }
+
+    async def tts(self, text: str, lang: str) -> bytes:
+        payload = self.tts_payload(text, lang)
+        response = await self.client.post(f"{BASE}/text-to-speech", headers=self.headers, json=payload)
+        if response.status_code == 400 and payload["model"] != V3_MODEL:
+            # A persona the v4 model rejects: retry once with the v3 voice. Log the language only.
+            LOG.info("tts_v3_fallback lang=%s", payload["language_code"])
+            payload = {**payload, "model": V3_MODEL, "speaker": v3_speaker()}
+            response = await self.client.post(f"{BASE}/text-to-speech", headers=self.headers, json=payload)
         response.raise_for_status()
         return b"".join(base64.b64decode(audio) for audio in response.json().get("audios") or [])
 

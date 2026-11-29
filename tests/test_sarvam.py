@@ -25,7 +25,7 @@ def test_speech_and_ocr_responses_are_parsed():
         paths.append(request.url.path)
         match request.url.path:
             case "/speech-to-text":
-                assert b"saaras:v3" in request.content and b"transcribe" in request.content
+                assert b"saaras:v4" in request.content and b"codemix" in request.content
                 return httpx.Response(200, json={"transcript": "haan", "language_code": "hi-IN"})
             case "/text-to-speech":
                 payload = json.loads(request.content)

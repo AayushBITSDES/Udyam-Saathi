@@ -19,10 +19,12 @@
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
-  function appendAssistantBubble(text, lang, audioB64) {
+  function appendAssistantBubble(text, lang, audioB64, replyId) {
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row assistant";
+    row.udyamAudio = audioB64 || null;
+    if (replyId) row.dataset.replyId = replyId;
 
     const bubble = document.createElement("div");
     bubble.className = "bubble bubble-assistant";
@@ -40,7 +42,7 @@
     replayBtn.setAttribute("aria-label", U.i18n.t("listenAgain", lang));
     replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
     replayBtn.addEventListener("click", () => {
-      window.Udyam.speech.playNow(text, lang, audioB64);
+      window.Udyam.speech.playNow(text, lang, row.udyamAudio);
     });
 
     const time = document.createElement("span");
@@ -54,6 +56,14 @@
     row.appendChild(bubble);
     el.transcript.appendChild(row);
     scrollTranscript();
+  }
+
+  // Audio that arrived after its text: the replay button uses it from now on.
+  function setBubbleAudio(replyId, audioB64) {
+    if (!replyId || !audioB64) return;
+    const row = Array.from(el.transcript.querySelectorAll(".msg-row.assistant"))
+      .find((node) => node.dataset.replyId === replyId);
+    if (row) row.udyamAudio = audioB64;
   }
 
   function appendReadback(lang, items) {
@@ -203,6 +213,7 @@
 
   U.messages = {
     appendAssistantBubble,
+    setBubbleAudio,
     appendReadback,
     showSubmitted,
     appendSystemNote,

@@ -26,13 +26,18 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ```
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws
+  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
+  handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
+  documents.py   OCR fields → a safe note for the model
+  speech_out.py  reply text first, then its Sarvam audio
+  language.py    owner language, explicit switches, reply language
+  voices.py      Sarvam model + speaker per language, voice gender
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
   tools.py       tool schemas + implementations (operate on Session)
   session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
   readback.py    confirm_card / cancel_card: atomic confirmation against card id, last_sent, and fingerprint
   redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
-  sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
+  sarvam.py      SarvamClient: stt(audio,mime,lang,keyterms)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
   demo.py        scripted Hindi run that emits the same WS events, no keys needed
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
@@ -51,11 +56,13 @@ deck/            pitch deck source + Udyam-Saathi-deck.pdf
 
 ```
 OPENAI_API_KEY=        # brain; without it: "AI key not set" + Demo mode only
-OPENAI_MODEL=gpt-6.2-sol
+OPENAI_MODEL=gpt-6-luna
 OPENAI_REASONING=low
 SARVAM_API_KEY=        # speech-to-text, text-to-speech, document OCR; without it the browser speech API is used and the photo button says "key not set"
-SARVAM_STT_MODEL=saaras:v3
-SARVAM_TTS_MODEL=bulbul:v3
+SARVAM_STT_MODEL=saaras:v4      # mode=codemix, language_code=unknown, keyterms from names the owner gave
+SARVAM_TTS_MODEL=bulbul:v4-flash  # enable_preprocessing=true; ml (no v4 personas) and any rejected persona use bulbul:v3 "shubh"
+SARVAM_TTS_SPEAKER=    # Hindi/English/Hinglish voice, default shubh_enhi_ads
+SARVAM_TTS_GENDER=     # male|female override for the prompt's Hindi verb forms
 PORT=3000
 ```
 
@@ -133,13 +140,16 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. Secure fields go to the vault pending owner confirmation. The server forwards a name only if it contains letters, spaces, and periods, a DOB only if it parses as a date, and an IFSC only if it matches the IFSC format. In addresses, it masks identifiers, possible OTPs, and other long numbers. It can keep a clear house or plot number and one clear postal PIN near the end. For an ambiguous address it tells the model `[address from photo withheld — ask the owner]`. Aadhaar and PAN can use the pending vault path.
 - `{"type":"readback_yes","card":str}` → confirms and fills the exact values shown on the current read-back card if `card` matches and drafts are unchanged
 - `{"type":"portal_event","event":"otp_sent|otp_verified|pan_validated|submitted",...}` → `otp_sent` is a no-op. `pan_validated` includes `ok:bool` and optional `code` from the iframe contract below. The server maps failures to fixed messages and uses `other` for an unrecognized or missing code. `otp_verified` and `pan_validated` run a model turn. `submitted` ends any active read-back. The chat shows the certificate and next steps from the iframe event.
-- `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`. Ambiguous Latin-script turns use the owner's picker choice.
+- `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
+
+**Language.** After the first message the reply follows the owner (`app/language.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
 
 **Server → client**
 - `{"type":"hello","config":{...}}`
-- `{"type":"assistant","text":str,"lang":"hi|en","audio_b64":str|null}`: the browser plays the mp3 if present, otherwise uses `speechSynthesis`
+- `{"type":"assistant","id"?:str,"text":str,"lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml","audio_b64":str|null,"audio"?:"pending"}`: sent as soon as the text is ready. With `audio:"pending"` the browser waits for `assistant_audio` with the same `id`; otherwise it plays `audio_b64` if present, or uses `speechSynthesis`.
+- `{"type":"assistant_audio","id":str,"b64":str|null,"mime":"audio/mpeg"}`: the Sarvam audio for that reply, always sent after a pending promise (`b64:null` if TTS failed: the browser speaks the text itself). It can follow a read-back card.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
 - `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
