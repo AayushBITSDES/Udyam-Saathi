@@ -48,13 +48,15 @@
     appendOwner(text || "");
   }
 
+  function dropPlaceholder() {
+    const bubble = pending.shift();
+    if (bubble && bubble.parentElement) bubble.parentElement.remove();
+  }
+
   function discard() {
-    while (pending.length) {
-      const bubble = pending.shift();
-      if (bubble.parentElement) bubble.parentElement.remove();
-    }
+    while (pending.length) dropPlaceholder();
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.chat = { placeholder, transcript, discard };
+  window.Udyam.chat = { placeholder, transcript, dropPlaceholder, discard };
 })();

@@ -151,6 +151,10 @@
         window.Udyam.chat.transcript(msg.text || "");
         break;
 
+      case "readback":
+        U.messages.appendReadback(msg.lang, msg.items);
+        break;
+
       case "ai_view":
         U.aiView.setText(msg.text || "(empty)");
         break;
@@ -191,6 +195,7 @@
 
       case "error":
         U.messages.setThinking(false);
+        window.Udyam.chat.dropPlaceholder();
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
 

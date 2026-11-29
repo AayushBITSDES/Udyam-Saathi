@@ -8,7 +8,8 @@
 
   function handleReset() {
     window.Udyam.speech.stop();
-    if (state.recording) U.recorder.stopRecording();
+    U.recorder.cancelRecording();
+    el.textInput.value = "";
     U.secure.closeSecureSheet();
     U.docs.closeDocSheet();
 

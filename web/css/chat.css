@@ -109,6 +109,55 @@
   padding: 8px 12px;
 }
 
+.readback-card {
+  width: 100%;
+  background: var(--saffron-soft);
+  border: 1px solid #fdba74;
+  border-left: 4px solid var(--saffron);
+  border-radius: 16px;
+  border-bottom-left-radius: 4px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+
+.readback-title {
+  margin: 0 0 8px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #9a3412;
+}
+
+.readback-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.readback-item {
+  display: grid;
+  gap: 2px;
+}
+
+.readback-label,
+.readback-value {
+  margin: 0;
+}
+
+.readback-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.readback-value {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .msg-footer {
   display: flex;
   align-items: center;

@@ -8,6 +8,34 @@ async function postbackWait() {
   bar.hidden = true;
 }
 
+function delay(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function revealOtp() {
+  const box = $("otp-box");
+  const smooth = !reduced();
+  const scroller = document.scrollingElement || document.documentElement;
+  return new Promise(function (resolve) {
+    let done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      scroller.removeEventListener("scrollend", finish);
+      resolve();
+    }
+    requestAnimationFrame(function () {
+      if (smooth) {
+        scroller.addEventListener("scrollend", finish);
+        setTimeout(finish, 900);
+      }
+      box.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+      if (smooth) $("otp").focus({ preventScroll: true });
+      else finish();
+    });
+  });
+}
+
 async function generateOtp(demoFill) {
   if (generating || otpVerified) return;
   const err = $("aadhaar-error");
@@ -31,9 +59,14 @@ async function generateOtp(demoFill) {
   post({ type: "otp_sent" }); // Tells the server an OTP is due, so it stays hidden even if typed in chat.
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
-  if (!reduced()) $("otp").focus();
+  await revealOtp();
+  if (token !== epoch || otpVerified) return;
   if (demoFill) {
+    await delay(1500);
+    if (token !== epoch || otpVerified) return;
     await typeValue($("otp"), "123456", token);
+    if (token !== epoch || otpVerified) return;
+    await delay(1000);
     if (token !== epoch || otpVerified) return;
     await validateOtp();
   }

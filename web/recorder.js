@@ -4,6 +4,7 @@
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+  let captureEpoch = 0;
 
   function toggleMic() {
     window.Udyam.speech.stop();
@@ -67,6 +68,7 @@
   }
 
   async function startMediaRecorder() {
+    const epoch = captureEpoch;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
       U.showToast("Microphone recording not supported in this browser — please type below.");
       return;
@@ -76,7 +78,12 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (_) {
+      if (epoch !== captureEpoch) return;
       U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+      return;
+    }
+    if (epoch !== captureEpoch) {
+      stream.getTracks().forEach((t) => t.stop());
       return;
     }
 
@@ -97,12 +104,14 @@
     const actualMime = recorder.mimeType || mime || "audio/webm";
 
     recorder.addEventListener("dataavailable", (e) => {
+      if (epoch !== captureEpoch) return;
       if (e.data && e.data.size > 0) {
         state.audioChunks.push(e.data);
       }
     });
 
     recorder.addEventListener("stop", async () => {
+      if (epoch !== captureEpoch) return;
       cleanupMediaResources();
       const chunks = state.audioChunks;
       state.audioChunks = [];
@@ -111,8 +120,10 @@
       if (blob.size < 256) return;
       try {
         const b64 = await U.blobToBase64(blob);
+        if (epoch !== captureEpoch) return;
         U.ws.send({ type: "audio", b64, mime: actualMime });
       } catch (_) {
+        if (epoch !== captureEpoch) return;
         U.showToast("Could not process audio recording.");
       }
     });
@@ -122,7 +133,7 @@
 
     // 30s hard cap
     state.recCapTimerId = setTimeout(() => {
-      if (state.recording) stopRecording();
+      if (epoch === captureEpoch && state.recording) stopRecording();
     }, 30000);
 
     // 6s silence auto-stop via AnalyserNode
@@ -187,6 +198,7 @@
   }
 
   function startWebSpeech() {
+    const epoch = captureEpoch;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       U.showToast("Voice recognition not supported here — please type below.");
@@ -207,11 +219,12 @@
     const resetSilence = () => {
       if (silenceTimer) clearTimeout(silenceTimer);
       silenceTimer = setTimeout(() => {
-        if (state.recording) stopRecording();
+        if (epoch === captureEpoch && state.recording) stopRecording();
       }, 6000);
     };
 
     rec.addEventListener("result", (event) => {
+      if (epoch !== captureEpoch) return;
       resetSilence();
       let finalStr = "";
       let interimStr = "";
@@ -230,18 +243,20 @@
     });
 
     rec.addEventListener("error", (e) => {
+      if (epoch !== captureEpoch) return;
       if (silenceTimer) clearTimeout(silenceTimer);
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
       } else if (e.error !== "aborted" && e.error !== "no-speech") {
         U.showToast("Voice recognition error — please try again or type.");
       }
-      finalizeWebSpeech();
+      finalizeWebSpeech(epoch);
     });
 
     rec.addEventListener("end", () => {
+      if (epoch !== captureEpoch) return;
       if (silenceTimer) clearTimeout(silenceTimer);
-      finalizeWebSpeech();
+      finalizeWebSpeech(epoch);
     });
 
     try {
@@ -249,7 +264,7 @@
       setRecordingUI(true, "बोलें... / Listening (Web Speech)...");
       resetSilence();
       state.recCapTimerId = setTimeout(() => {
-        if (state.recording) stopRecording();
+        if (epoch === captureEpoch && state.recording) stopRecording();
       }, 30000);
     } catch (_) {
       state.speechRec = null;
@@ -258,7 +273,8 @@
     }
   }
 
-  function finalizeWebSpeech() {
+  function finalizeWebSpeech(epoch) {
+    if (epoch !== captureEpoch) return;
     if (state.speechSent) {
       setRecordingUI(false);
       state.speechRec = null;
@@ -291,10 +307,34 @@
       try {
         state.speechRec.stop();
       } catch (_) {
-        finalizeWebSpeech();
+        finalizeWebSpeech(captureEpoch);
       }
     }
   }
 
-  U.recorder = { toggleMic, stopRecording };
+  function cancelRecording() {
+    captureEpoch += 1;
+    const media = state.mediaRecorder;
+    const rec = state.speechRec;
+    state.mediaRecorder = null;
+    state.speechRec = null;
+    state.audioChunks = [];
+    state.speechFinalText = "";
+    state.speechInterimText = "";
+    state.speechSent = true;
+    setRecordingUI(false);
+    cleanupMediaResources();
+    if (media && media.state !== "inactive") {
+      try { media.stop(); } catch (_) {}
+    }
+    if (rec) {
+      try {
+        rec.abort();
+      } catch (_) {
+        try { rec.stop(); } catch (__) {}
+      }
+    }
+  }
+
+  U.recorder = { toggleMic, stopRecording, cancelRecording };
 })();

@@ -48,6 +48,17 @@
 
   const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields.map((f) => f.id));
 
+  function fieldLabel(name) {
+    const id = String(name || "");
+    for (let g = 0; g < FIELD_GROUPS.length; g += 1) {
+      const fields = FIELD_GROUPS[g].fields;
+      for (let i = 0; i < fields.length; i += 1) {
+        if (fields[i].id === id) return fields[i].label;
+      }
+    }
+    return id;
+  }
+
   function resetFieldState() {
     ALL_FIELD_IDS.forEach((id) => {
       state.fields[id] = { status: "empty", display: "" };
@@ -144,5 +155,5 @@
     el.progressFill.style.width = `${Math.round((confirmed / total) * 100)}%`;
   }
 
-  U.progress = { resetFieldState, renderProgressCard, updateFieldUI };
+  U.progress = { resetFieldState, renderProgressCard, updateFieldUI, fieldLabel };
 })();
