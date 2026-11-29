@@ -238,6 +238,12 @@
 
 .browser-url em { font-style: normal; color: var(--red); font-weight: 600; }
 #portal-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+#portal-frame[hidden] { display: none; }
+/* PORTAL_MODE=browser: the server's portal page as a picture the owner can tap and type into. */
+.portal-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e9eef3; outline: none; }
+.portal-view[hidden] { display: none; }
+.portal-view img { display: block; width: 100%; height: auto; touch-action: none; user-select: none; cursor: pointer; }
+.portal-keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
 .pane-portal.highlight-pulse { box-shadow: 0 0 0 3px var(--primary-line), 0 25px 50px -12px rgba(15, 23, 42, 0.25); }
 
 /* Wide screens: 402px phone column + portal side by side. */

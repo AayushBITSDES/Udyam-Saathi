@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, model_name
+from .browser_portal import BrowserHost, open_driver, portal_mode
 from .demo import run_demo
 from .documents import document_note
 from .handlers import BadMessage, handle, message_id, with_message_id
@@ -27,12 +28,13 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
-    "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_cancel",
+    "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_cancel", "portal_input",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
 LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_cancel"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
+PORTAL_JOBS = {"portal_fill", "portal_action"}
 def key(name: str) -> str:
     return os.getenv(name, "").strip()
 
@@ -58,6 +60,8 @@ async def lifespan(app: FastAPI):
                 speech = SarvamClient(sarvam_key, http)
             app.state.assistant = Agent(llm)
             app.state.sarvam = speech
+            app.state.browser = BrowserHost()
+            stack.push_async_callback(app.state.browser.close)
             yield
     finally:
         uvicorn_log.removeFilter(is_server_event)
@@ -71,7 +75,7 @@ def config() -> dict:
     sarvam = bool(key("SARVAM_API_KEY"))
     return {
         "llm": bool(key("OPENAI_API_KEY")), "sarvam": sarvam, "live": sarvam and live_enabled(),
-        "model": model_name(),
+        "model": model_name(), "portal": portal_mode(),
     }
 
 
@@ -131,13 +135,36 @@ async def run_messages(
 async def ws(socket: WebSocket):
     await socket.accept()
     session = Session()
+    # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
+    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
 
     async def send(event: dict) -> None:
         if event["type"] == "error":
             session.note_sent("error")
+        if event["type"] in PORTAL_JOBS:
+            if portal["driver"] is not None:
+                portal["driver"].enqueue(event)
+            elif portal["pending"] is not None:
+                portal["pending"].append(event)
         await socket.send_json(event)
 
     await send({"type": "hello", "config": config()})
+
+    async def start_portal() -> None:
+        port = (socket.scope.get("server") or ("", 3000))[1]
+        base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
+        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send)
+        pending, portal["pending"] = portal["pending"] or [], None
+        if driver is not None:
+            portal["driver"] = driver
+            for event in pending:
+                driver.enqueue(event)
+        with suppress(Exception):
+            await send({"type": "portal_mode", "mode": "browser" if driver else "iframe"})
+            if driver is not None:
+                await driver.start_screencast()
+
+    portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
 
     def worker():
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
@@ -173,6 +200,11 @@ async def ws(socket: WebSocket):
                 session.reply.cancel()
             if event == "interrupt":
                 continue
+            if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
+                if portal["driver"] is not None:
+                    with suppress(Exception):
+                        await portal["driver"].owner_input(message)
+                continue
             if event in LIVE_EVENTS:
                 if event == "live_audio":
                     await listener.audio(message.get("b64"))
@@ -194,6 +226,8 @@ async def ws(socket: WebSocket):
                     session.lang = session.selected_lang = picked
                 queue, task = worker()
                 listener = listener_for(session)
+                if portal["driver"] is not None:
+                    portal["driver"].enqueue({"type": "portal_reset"})
             else:
                 try:
                     queue.put_nowait(message)
@@ -207,6 +241,12 @@ async def ws(socket: WebSocket):
     finally:
         with suppress(Exception):
             await listener.stop(notify=False)
+        if portal_task is not None:
+            portal_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await portal_task
+        if portal["driver"] is not None:
+            await portal["driver"].close()
         task.cancel()
         with suppress(asyncio.CancelledError, WebSocketDisconnect, OSError, RuntimeError):
             await task

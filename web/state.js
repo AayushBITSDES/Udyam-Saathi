@@ -16,6 +16,7 @@
     awaitingDemoOtp: false,
     portalReady: false,
     portalQueue: [],
+    portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)
     currentSecureKind: null,
     pendingDocFile: null,
     docPreset: null, // "passbook" when the IFSC buttons asked for the photo

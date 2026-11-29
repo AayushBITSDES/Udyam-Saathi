@@ -97,6 +97,7 @@ The portal is an iframe in the same page, so the owner sees fields appear as the
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
+  browser_portal.py  optional: the portal in a server-side Chromium, streamed to the owner
   handlers.py    one client message → one turn; documents.py OCR notes; stream.py streamed text and audio
   live.py        hands-free mode: browser audio → Sarvam realtime speech-to-text
   language.py    follows the owner's language; voices.py picks the Sarvam voice
@@ -133,6 +134,16 @@ uvicorn app.main:app --port 3000 --env-file .env   # drop --env-file if you have
 
 Open http://localhost:3000. Keys are optional; without Docker, pass `--env-file .env` (as above) or export them in your shell.
 
+## Optional: the portal in a real browser
+
+By default the practice portal runs in an iframe on the owner's phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server instead: the assistant's fills are real keystrokes, the owner watches a live picture of the page and taps and types on it, and only the owner's own taps can press Submit, OK and Final Submit.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build
+```
+
+Without Docker: `pip install -r requirements-browser.txt && playwright install chromium`, then start with `PORTAL_MODE=browser`. If Chromium cannot start, the app uses the iframe.
+
 ## Tests
 
 ```bash
@@ -153,6 +164,7 @@ The tests cover vault masking, the vault never entering model input, atomic read
 - **DIC is one option per district** ("DIC THANE"); the real list can hold more than one centre.
 - **The assistant fills one NIC activity and one unit.** The owner can add more on the portal (Add Activity, Add Unit / Add Plant).
 - **No GSTIN number box** and no EM-II/UAM number box: those choices are radios only here.
+- **Browser mode streams JPEG frames.** It needs a steady connection and uses more server memory per session than the iframe. Phone keyboards type through a hidden text box; autocorrect may not reach the page.
 - **Final OTP screen is modelled:** the official sample form ends at the first Submit; the practice form models the final OTP step before showing the sample certificate.
 
 ## License

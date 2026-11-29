@@ -1,0 +1,3 @@
+# PORTAL_MODE=browser: the portal runs in a server-side Chromium. Not needed for the default image or CI.
+-r requirements.txt
+playwright>=1.55

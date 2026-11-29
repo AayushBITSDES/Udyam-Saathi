@@ -1,0 +1,220 @@
+"""Phase F with a fake browser: fills go through the driver, the server can never press Submit, owner
+input is forwarded, and a failed launch falls back to the iframe portal."""
+
+import asyncio
+
+import pytest
+
+from app import main
+from app.browser_portal import OWNER_ONLY, BrowserHost, PortalDriver, open_driver
+from app.fields import FIELDS
+from tests.conftest import calls, function_call, make_agent, say, send_turn
+
+
+class FakePage:
+    def __init__(self, hidden=()):
+        self.hidden = set(hidden)
+        self.log = []
+
+    async def is_visible(self, selector):
+        return not any(selector.startswith(h) for h in self.hidden)
+
+    async def evaluate(self, script, arg=None):
+        if "postMessage" in script:
+            self.log.append(("post", arg))
+        elif "options" in script:
+            return arg[1]  # The option exists.
+        elif "maxLength" in script:
+            return False
+        return None
+
+    def __getattr__(self, name):
+        async def record(*args, **kwargs):
+            self.log.append((name, *args, *sorted(kwargs.items())))
+        return record
+
+
+class FakeCdp:
+    def __init__(self):
+        self.sent, self.handlers = [], {}
+
+    def on(self, event, handler):
+        self.handlers[event] = handler
+
+    async def send(self, method, params=None):
+        self.sent.append((method, params))
+
+
+def driver_for(page, sent=None):
+    async def send(event):
+        if sent is not None:
+            sent.append(event)
+    return PortalDriver(page, FakeCdp(), send)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_fills_are_keystrokes_radios_and_selects():
+    async def go():
+        page = FakePage()
+        driver = driver_for(page)
+        await driver.fill("business_name", "Sunita Catering")
+        await driver.fill("gender", "Female")
+        await driver.fill("state", "Maharashtra")
+        await driver.fill("nic_code", "56210 Event catering")
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("fill", "#f-business_name", "") in log
+    assert ("type", "#f-business_name", "Sunita Catering", ("delay", 35)) in log
+    assert ("press", "#f-business_name", "Tab") in log
+    assert ("check", '#f-gender input[value="Female"]') in log
+    assert ("select_option", "#f-state", ("value", "Maharashtra")) in log
+    assert ("post", {"type": "fill", "name": "nic_code", "value": "56210 Event catering"}) in log
+
+
+def test_a_field_in_a_step_not_shown_yet_is_handed_to_the_page():
+    async def go():
+        page = FakePage(hidden={"#f-mobile"})
+        driver = driver_for(page)
+        await driver.fill("mobile", "9876543210")
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "fill", "name": "mobile", "value": "9876543210"}) in log
+    assert not [entry for entry in log if entry[0] == "type"]
+
+
+def test_the_server_can_never_press_submit_ok_or_final_submit():
+    async def go():
+        page = FakePage()
+        driver = driver_for(page)
+        for name in FIELDS:
+            await driver.fill(name, "x")
+        for action in ("generate_otp", "validate_pan", "add_plant", "show_portal", "submit", "final_submit"):
+            await driver.action(action, demo=False)
+            await driver.action(action, demo=True)
+        for event in ({"type": "portal_action", "action": "submit"}, {"type": "portal_fill", "name": "btn-submit"}):
+            await driver.apply(event)
+        refused = []
+        for selector in (*OWNER_ONLY, "#btn-validate-pan", "#decl", "button"):
+            with pytest.raises(PermissionError):
+                await driver.click(selector)
+            refused.append(selector)
+        await driver.close()
+        return page.log, refused
+
+    log, refused = run(go())
+    clicks = [entry[1] for entry in log if entry[0] == "click"]
+    assert clicks == ["#btn-generate-otp"] and not set(clicks) & OWNER_ONLY
+    posts = [entry[1] for entry in log if entry[0] == "post"]
+    assert all(post["type"] in ("fill", "action", "reset") for post in posts)
+    assert {post.get("action") for post in posts if post["type"] == "action"} <= {"generate_otp", "validate_pan", "add_plant"}
+    assert set(OWNER_ONLY) <= set(refused)
+
+
+def test_owner_input_is_forwarded_and_bounded():
+    async def go():
+        driver = driver_for(FakePage())
+        await driver.owner_input({"kind": "click", "x": 120, "y": 9999})
+        await driver.owner_input({"kind": "text", "text": "1" * 200})
+        await driver.owner_input({"kind": "key", "key": "Enter"})
+        await driver.owner_input({"kind": "key", "key": "F12"})
+        await driver.owner_input({"kind": "eval", "js": "submit()"})
+        await driver.owner_input({"kind": "resize", "w": 5000, "h": 100})
+        await driver.close()
+        return driver.cdp.sent, driver.page.log
+
+    sent, log = run(go())
+    mouse = [params for method, params in sent if method == "Input.dispatchMouseEvent"]
+    assert [m["type"] for m in mouse] == ["mousePressed", "mouseReleased"] and mouse[0]["y"] == 4000
+    assert ("Input.insertText", {"text": "1" * 64}) in sent
+    assert [p["key"] for m, p in sent if m == "Input.dispatchKeyEvent"] == ["Enter", "Enter"]
+    assert ("set_viewport_size", {"width": 1280, "height": 480}) in log
+
+
+def test_screencast_frames_reach_the_owner_and_are_acknowledged():
+    async def go():
+        sent = []
+        driver = driver_for(FakePage(), sent)
+        driver.size = (400, 800)
+        await driver.start_screencast()
+        await driver._frame({"data": "QUJD", "sessionId": 7, "metadata": {"deviceWidth": 400, "deviceHeight": 800}})
+        await driver.relay({"type": "otp_verified"})
+        await driver.relay({"type": "fill", "name": "x"})
+        await driver.close()
+        return sent, driver.cdp.sent
+
+    sent, cdp = run(go())
+    assert sent[0] == {"type": "portal_frame", "b64": "QUJD", "w": 400, "h": 800, "y": 0}
+    assert sent[1:] == [{"type": "portal_relay", "data": {"type": "otp_verified"}}]
+    assert ("Page.screencastFrameAck", {"sessionId": 7}) in cdp
+
+
+class FakeDriver:
+    def __init__(self):
+        self.jobs, self.inputs, self.closed = [], [], False
+
+    async def start_screencast(self):
+        self.jobs.append("screencast")
+
+    def enqueue(self, event):
+        self.jobs.append(event)
+
+    async def owner_input(self, message):
+        self.inputs.append(message)
+
+    async def close(self):
+        self.closed = True
+
+
+def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monkeypatch):
+    fake = FakeDriver()
+
+    async def opened(host, base, send):
+        assert base.startswith("http://127.0.0.1:")
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"), say("Hi"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["config"]["portal"] == "browser"
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        events = send_turn(socket, "user_text", text="mahila")
+        socket.send_json({"type": "portal_input", "kind": "click", "x": 10, "y": 20})
+        socket.send_json({"type": "reset"})
+        send_turn(socket, "user_text", text="Hello")  # Handled in order, so the reset went first.
+    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in events  # The chat still hears of it.
+    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in fake.jobs
+    assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
+    assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
+
+
+def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
+    class NoChromium(BrowserHost):
+        async def get(self):
+            self.failed = True
+            return None
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    assert run(open_driver(NoChromium(), "http://127.0.0.1:3000", None)) is None
+    monkeypatch.setattr(main, "open_driver", lambda host, base, send: open_driver(NoChromium(), base, send))
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Male")), say("ठीक है।"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        events = send_turn(socket, "user_text", text="purush")
+    assert {"type": "portal_fill", "name": "gender", "value": "Male"} in events
+
+
+def test_iframe_is_the_default_and_sends_no_portal_mode(ws_client, monkeypatch):
+    monkeypatch.delenv("PORTAL_MODE", raising=False)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["config"]["portal"] == "iframe"
+        events = send_turn(socket, "user_text", text="Hello")
+    assert "portal_mode" not in [event["type"] for event in events]

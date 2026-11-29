@@ -277,6 +277,18 @@
         U.portal.markPortalUpdated();
         break;
 
+      case "portal_mode":
+        if (U.portalView) U.portalView.setMode(msg.mode);
+        break;
+
+      case "portal_frame":
+        if (U.portalView) U.portalView.frame(msg);
+        break;
+
+      case "portal_relay":
+        if (state.portalMode === "browser") U.portal.relay(msg.data);
+        break;
+
       case "show_tab":
         if (state.awaitingDemoOtp && msg.tab !== "portal") break;
         U.portal.switchTab(msg.tab === "portal" ? "portal" : "chat");
