@@ -152,8 +152,9 @@ def compact_find(text: str, pattern: str, *, letters: bool = False, start: int =
 
 def clause_spans(text: str, otp_expected: bool):
     """Spans to hide because the sentence names an ID or OTP, or an OTP is due."""
-    start = 0
-    for end in [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]:
+    ends = [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]
+    bounds = list(zip([0, *ends[:-1]], ends))
+    for index, (start, end) in enumerate(bounds):
         clause = text[start:end]
         digits = [i for i, c in enumerate(clause) if c.isdecimal()]
         in_date = {i for m in date_matches(clause) for i in range(m.start(), m.end())}
@@ -176,7 +177,11 @@ def clause_spans(text: str, otp_expected: bool):
             number = clause[loose[0]:loose[-1] + 1]
             if not (COMMA_AMOUNT.fullmatch(number) or AMOUNT_CONTEXT.search(clause)):
                 yield start + loose[0], start + loose[-1] + 1, "otp"
-        start = end
+        # "My OTP is.\n482913": a sentence that is only a number, next to a sentence naming the OTP.
+        bare = not re.sub(r"[\d\s\W_]", "", clause)
+        nearby = [text[a:b] for a, b in bounds[max(0, index - 1):index + 2] if (a, b) != (start, end)]
+        if bare and 4 <= len(digits) <= 8 and any(OTP_WORD.search(other) for other in nearby):
+            yield start + digits[0], start + digits[-1] + 1, "otp"
 
 
 def hidden(kind: str) -> str:
