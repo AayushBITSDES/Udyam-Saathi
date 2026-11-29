@@ -138,7 +138,7 @@ def glued_before(text: str, start: int) -> bool:
     return False
 
 
-WRAPPED_DIGITS = re.compile(r"[^\S\n]*\n\s*\d(?:[\d\s,./-]*\d)?")
+WRAPPED_DIGITS = re.compile(rf"[^\S\n]*\n\s*\d++(?:{GAP}\d++)*")  # same separators as NUMBERS_OR_PAN
 NEXT_LINE_NUMBER = re.compile(r"[^\S\n]*\n\s*(\d[\d\s,./-]*)")
 DATE_WORD = re.compile(r"\bdate\b|tarikh|taareekh|तारीख|dinank|दिनांक|commencement|started|shuru|शुरू", re.I)
 
