@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from functools import cache
 from pathlib import Path
@@ -11,6 +12,19 @@ DATA = Path(__file__).parent / "data"
 # Adapted from Bizki's NIC index. Titles stay official and codes keep their leading zeros.
 TOKEN = re.compile(r"[\w\u0900-\u097f]+(?:-[\w\u0900-\u097f]+)*")
 STOP = {"and", "the", "for", "with", "other", "etc", "service", "services"}
+# Two-letter words that are real business words. Other strings of length 1–2 are dropped.
+SHORT_OK = {"dj", "ca", "ac", "tv", "pc", "pg"}
+# Postpositions and fillers. Dropped on both the query and the keyword so the rest can match.
+HI_STOP = {
+    "के", "का", "की", "को", "से", "में", "ने", "पर", "भी", "ही", "तो", "और", "या",
+    "है", "हैं", "हो", "यह", "वह", "एक", "लिए", "कर", "मेरे", "मेरी", "मेरा",
+    "अपना", "अपनी", "हम", "मैं", "जो", "कि", "नहीं", "नही", "इस", "उस", "तक",
+    "था", "थे", "थी", "हूं", "हूँ", "रहा", "रही", "रहे",
+}
+# A curated keyword phrase that sits inside the query must beat any title-only overlap.
+# +40 per word so a longer phrase beats a shorter one by more than title IDF can make up.
+KEYWORD_HIT = 120.0
+KEYWORD_WORD = 40.0
 TAGS = {
     "excluded": "excluded: not covered by Udyam",
     "trade": "trade: Udyam benefits limited to priority sector lending",
@@ -69,7 +83,13 @@ def check_nic(value: str) -> None:
         raise NicError("Use the five-digit code alone or include its official title from find_nic.")
 
 
+def _devanagari(word: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in word)
+
+
 def stem(word: str) -> str:
+    if _devanagari(word):
+        return word
     for suffix, replacement in (("ies", "y"), ("ing", ""), ("ed", ""), ("es", ""), ("s", ""), ("e", "")):
         if word.endswith(suffix) and len(word) - len(suffix) >= 3 and not (
             suffix == "s" and word.endswith("ss")
@@ -80,14 +100,44 @@ def stem(word: str) -> str:
 
 def words(text: str) -> set[str]:
     terms = set()
+    text = unicodedata.normalize("NFC", text)
     for word in TOKEN.findall(text.casefold()):
         parts = {word.replace("-", ""), *word.split("-")}
         for part in parts:
-            if len(part) > 2 and part not in STOP:
-                terms.add(stem(part))
-                if part.endswith("ves") and len(part) >= 6:
-                    terms.add(part[:-3] + "f")
+            if not part or part in STOP or part in HI_STOP:
+                continue
+            if _devanagari(part):
+                if len(part) >= 2:
+                    terms.add(part)
+                continue
+            if len(part) <= 2 and part not in SHORT_OK:
+                continue
+            terms.add(stem(part))
+            if part.endswith("ves") and len(part) >= 6:
+                terms.add(part[:-3] + "f")
     return terms
+
+
+@cache
+def nic_aliases() -> dict[str, tuple[frozenset[str], ...]]:
+    aliases = {}
+    for code, entry in nic_keywords().items():
+        phrases = tuple(
+            frozenset(tokens)
+            for keyword in entry.get("keywords", [])
+            if (tokens := words(str(keyword)))
+        )
+        if phrases:
+            aliases[code] = phrases
+    return aliases
+
+
+def keyword_bonus(wanted: set[str], aliases: tuple[frozenset[str], ...]) -> float:
+    best = 0.0
+    for alias in aliases:
+        if alias <= wanted:
+            best = max(best, KEYWORD_HIT + KEYWORD_WORD * len(alias))
+    return best
 
 
 @cache
@@ -120,10 +170,9 @@ async def find_nic(query: str) -> str:
         terms, weights = nic_index()
         wanted = words(query)
         scores = {code: sum(weights[word] for word in sorted(wanted & group)) for code, group in terms.items()}
-        for code, entry in nic_keywords().items():
-            if code in scores:
-                aliases = [words(str(keyword)) for keyword in entry.get("keywords", [])]
-                scores[code] += max((len(wanted & alias) * 8 for alias in aliases), default=0)
+        for code, aliases in nic_aliases().items():
+            if code in scores and wanted:
+                scores[code] += keyword_bonus(wanted, aliases)
         best = max(scores.values(), default=0)
         hits = sorted(
             (code for code, score in scores.items() if score > 0 and score >= best / 3),
