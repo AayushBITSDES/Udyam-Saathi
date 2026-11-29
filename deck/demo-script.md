@@ -127,10 +127,22 @@ Browser ↔ WebSocket ↔ FastAPI turn loop
 
 ## Fallback plan — if live AI keys misbehave
 
-Switch to **Demo mode** and keep the same timestamps:
+Switch to **Demo mode** (`app/demo.py`, ~2:18 scripted playback + ~15 s for the owner's final ticks and submit = ~2:33 total, leaving ~27 s for a short intro/outro within the 3:00 video limit):
 
 1. Restart with no keys (or a `.env` with both blank), reload the page, click **Reset**, then press **Demo**.
-2. Replace mic/photo beats with the scripted beats as they auto-play: greeting → Hinglish description → secure box `[AADHAAR ✓]` + name → OTP `123456` → org type + `[PAN ✓]` + PAN name/DOB → `validate_pan` → ITR + ₹50,000 / ₹3,00,000 → Micro → basic details + enterprise name → address parts → dates + bank `[BANK ACCOUNT ✓]` + IFSC → Services + NIC 56210 + workers → final read-back → check the portal, tick both declarations, press **Submit & Get Final OTP**, type the OTP, and tap **Final Submit** yourself → mock certificate. Demo mode has no noise/retry beat; skip 1:54–2:04 and let the other beats run long. The "What the AI sees" panel in Demo mode shows the scripted turn, not a live model input.
+2. Follow the scripted Demo timestamps (measured from **Demo** click):
+   - **0:00–0:21** — Greeting, tiffin description, Aadhaar secure box `[AADHAAR ✓]`, Aadhaar name confirmation, `generate_otp` (portal opens; Demo types the mock OTP).
+   - **0:21–0:44** — Organisation type (Proprietary), PAN secure box `[PAN ✓]`, PAN name/DOB confirmation, `validate_pan`.
+   - **0:44–0:57** — Previous FY ITR, WDV investment (₹50,000), gross turnover (₹3,00,000) → Micro classification.
+   - **0:57–1:13** — Enterprise name (`Sunita Home Tiffin`, field 8) + email, social category, gender, divyang, demo mobile.
+   - **1:13–1:23** — Official address + PIN `421301`.
+   - **1:23–1:33** — Incorporation & commencement date (`15/03/2024`).
+   - **1:33–1:47** — Bank account secure box `[BANK ACCOUNT ✓]`, bank name & IFSC.
+   - **1:47–1:52** — Major activity (`Services`) + NIC `56210 Event catering`.
+   - **1:52–2:02** — Employees (`0` male, `2` female, `0` others).
+   - **2:02–2:18** — Final summary + handoff to portal (`show_portal`).
+   - **2:18–2:33** — Owner checks portal, ticks both declaration boxes, presses **Submit & Get Final OTP**, enters the OTP shown on the portal, and taps **Final Submit** → mock certificate.
+   Demo mode has no noise/retry beat, and **"What the AI sees"** shows the scripted turn rather than a live model input.
 3. Add a small persistent caption **"Demo mode — no keys needed"** so nobody thinks the live model is running.
 4. Change the voiceover: drop the words "live" and "Sarvam"; say "ye scripted demo hai, bina kisi key ke chalta hai" ("this is a scripted demo, it runs without any key").
 5. Keep every privacy claim — Demo mode emits the same events and shows the same `[AADHAAR ✓]` placeholders in **"What the AI sees"**.

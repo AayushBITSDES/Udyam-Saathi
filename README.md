@@ -126,6 +126,13 @@ The tests cover redaction, the vault never entering model input, portal fill ref
 - **Not affiliated with the Ministry of MSME.** Udyam is a government scheme; this is an independent hackathon prototype. All identities and ID numbers shown are fake.
 - Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon.
 
+### Mock limits
+
+- **District is free text:** the real portal uses cascading District and DIC dropdowns.
+- **One plant/unit:** the mock mirrors one plant/unit from the official address (no Add Unit / Add Plant).
+- **Single NIC activity:** one 5-digit NIC activity is selected (no multi-activity search or add-row).
+- **Final OTP screen is modelled:** the official sample form ends at the first Submit; the mock models the final OTP verification step before showing the sample certificate.
+
 ## License
 
 MIT.

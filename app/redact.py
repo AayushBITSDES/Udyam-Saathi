@@ -43,8 +43,9 @@ NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\
 # "482913. Valid" split).
 GAP = rf"(?:{NUMBER_GAPS}*+[./_:]{NUMBER_GAPS}*+(?=\d)|{NUMBER_GAPS}++|,(?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
-# "March 2024 se", "April 2023 a": a five-letter month, a 19xx/20xx year and a lowercase word.
-_NOT_MONTH_YEAR = rf"(?!(?i:march|april){PAN_GAP}(?:19|20)\d\d{PAN_GAP}[a-z])"
+# "15 March 2024 se", "Since April 2023 a small shop": a month word + 4-digit year followed by an ordinary word,
+# not a lone letter that completes a PAN-like shape ("march 2024 f").
+_NOT_MONTH_YEAR = rf"(?!(?i:march|april){PAN_GAP}(?:19|20)\d\d\s+(?:[a-z]{{2,}}|a\s+[a-z]))"
 NUMBERS_OR_PAN = re.compile(
     # PAN written solid (even glued to letters), or spaced out as its own word in any case. A five-letter
     # month and a year ("March 2024 se", "April 2023 a") is not a PAN.
@@ -88,6 +89,28 @@ AMOUNT_CONTEXT = re.compile(
     r"₹|\brs\.?|rupe\w*|rupay\w*|turnover|investment|lakh|crore|karod|रु|रुपय\w*|रुपए|लाख|करोड़|निवेश|टर्नओवर",
     re.I,
 )
+_SUBCLAUSE_BREAK = re.compile(
+    r"\d|[,;!?।()\n]|(?<!\brs)\.(?=\s|$)|\b(?:and|or|but|aur|phir|fir|ya)\b|और|या|फिर",
+    re.I,
+)
+_AMOUNT_LABEL = re.compile(r"₹|turnover|investment|निवेश|टर्नओवर", re.I)
+_LABEL_BEFORE_NUM = re.compile(r"\s*(?:is|was|of|are|hai|हैं|है|का|की|के|:|=)?\s*\d", re.I)
+
+
+def amount_describes(text: str, start: int, end: int) -> bool:
+    """True if a nearby money word in the same sub-clause describes this number, not another."""
+    before = _SUBCLAUSE_BREAK.split(text[max(0, start - 30):start])[-1]
+    if AMOUNT_CONTEXT.search(before):
+        return True
+    after_window = text[end:min(len(text), end + 30)]
+    after = _SUBCLAUSE_BREAK.split(after_window)[0]
+    match = AMOUNT_CONTEXT.search(after)
+    if not match:
+        return False
+    # "482913 turnover 50000": a label followed by another number describes that number, not the preceding one.
+    if _AMOUNT_LABEL.fullmatch(match[0]) and _LABEL_BEFORE_NUM.match(after_window, len(after)):
+        return False
+    return True
 
 
 def spoken_digits(text: str) -> str:
@@ -216,8 +239,7 @@ def clause_spans(text: str, otp_expected: bool):
                 yield start + after[0], end_at, kind
         loose = [i for i in digits if i not in in_date]  # Skip only the date itself, not the whole sentence.
         if otp_expected and 4 <= len(loose) <= 8:
-            number = clause[loose[0]:loose[-1] + 1]
-            if not AMOUNT_CONTEXT.search(clause):  # "Here is 482,913" is an OTP; "turnover 3,00,000" is not.
+            if not amount_describes(text, start + loose[0], start + loose[-1] + 1):
                 yield start + loose[0], start + loose[-1] + 1, "otp"
         # "My OTP is.\n482913": a sentence that is only a number, next to a sentence naming the OTP.
         bare = not re.sub(r"[\d\s\W_]", "", clause)
@@ -262,7 +284,7 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
             length = len(decimal_digits(value))
             if (
                 9 <= length <= 11 and COMMA_AMOUNT.fullmatch(value)
-                and AMOUNT_CONTEXT.search(text[max(0, match.start() - 30):match.end() + 30])
+                and amount_describes(text, match.start(), match.end())
             ):
                 return value
             if is_mobile(text, match.start(), value):
@@ -271,9 +293,7 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
                 kind = "vid"
             elif length >= 9:
                 kind = "bank_account"
-            elif length == 6 and otp_expected and not AMOUNT_CONTEXT.search(
-                text[max(0, match.start() - 30):match.end() + 30]
-            ):
+            elif length == 6 and otp_expected and not amount_describes(text, match.start(), match.end()):
                 # While an OTP is due, a bare 6-digit number is treated as one. Sentences naming the OTP are
                 # handled by clause_spans.
                 kind = "otp"

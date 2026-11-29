@@ -39,11 +39,22 @@ from app.session import Session
         ("My OTP is.\n482913", False, "482913"),
         ("482913. That is the OTP", False, "482913"),
         ("date 15/03/2024, otp 4829 13", True, "4829"),
+        ("march 2024 f", False, "march 2024 f"),
+        ("March 2024 a", False, "March 2024 a"),
+        ("The code is 482913 and turnover is 50000", True, "482913"),
+        ("turnover is 50000 and the code is 482913", True, "482913"),
+        ("The code is 482913 turnover 50000", True, "482913"),
     ],
 )
 def test_review_leaks_are_masked(text, otp_expected, secret):
     masked, found = redact(text, otp_expected=otp_expected)
     assert found and secret not in masked
+
+
+def test_otp_masked_while_same_sentence_turnover_stays_visible():
+    masked, found = redact("The code is 482913 and turnover is 500000", otp_expected=True)
+    assert found == {"otp"}
+    assert "482913" not in masked and "500000" in masked
 
 
 @pytest.mark.parametrize(
@@ -52,9 +63,11 @@ def test_review_leaks_are_masked(text, otp_expected, secret):
         ("OTP done. PIN 421301", False),
         ("Started 15/03/2024. 2 women", False),
         ("turnover 3,00,000", True),
+        ("Rs. 500000", True),
         ("teen lakh", False),
         ("2 male 3 female", True),
         ("shop number 12, Kalyan 421301", False),
+        ("15 March 2024 se", False),
         ("15 March 2024 se shuru kiya.", False),
         ("Start date 15/03/2024\n2 workers", False),
         ("Since April 2023 a small shop", False),
