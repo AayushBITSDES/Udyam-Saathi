@@ -1,0 +1,93 @@
+/* Desktop side-by-side layout (>= 1024px) */
+@media (min-width: 1024px) {
+  .app-shell {
+    max-width: 1320px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  .app-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+  }
+
+  .header-top {
+    flex: 1;
+  }
+
+  .header-actions {
+    flex-wrap: nowrap;
+  }
+
+  .tab-bar {
+    display: none;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: 460px 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .pane {
+    position: static;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    z-index: 1;
+  }
+
+  .pane-chat {
+    border-right: 1px solid var(--border);
+  }
+
+  .progress-body {
+    max-height: 220px;
+  }
+
+  .portal-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--primary);
+    flex-shrink: 0;
+  }
+
+  .portal-pane-sub {
+    font-weight: 500;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+  }
+
+  .pane-portal.highlight-pulse .portal-pane-head {
+    background: var(--primary-soft);
+  }
+
+  .sheet-backdrop {
+    align-items: center;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .typing-bubble .dot,
+  .rec-pulse,
+  .mic-btn.recording,
+  .sheet-card {
+    animation: none;
+  }
+
+  .progress-fill,
+  .chevron {
+    transition: none;
+  }
+}
+

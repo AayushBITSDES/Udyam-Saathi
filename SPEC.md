@@ -40,7 +40,8 @@ web/
   index.html  app.js  styles.css           chat UI (single page); app.js wires state, ws, messages,
                                            progress, secure-sheet, recorder, speech, chat-bubbles,
                                            documents, portal-bridge and ai-view (each its own <script>)
-  portal/index.html  portal.js  portal.css   mock Udyam portal, loaded in an iframe
+  portal/index.html  portal.css            mock Udyam portal, loaded in an iframe; scripts data.js,
+                                           fields.js, fill.js, otp.js, demo.js
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```

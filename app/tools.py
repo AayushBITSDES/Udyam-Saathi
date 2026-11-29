@@ -24,7 +24,7 @@ COUNTS = (*WORKERS, *AMOUNTS)
 # Adapted from Bizki's skills/formats.py. These checks preserve the owner's string.
 PHONE = re.compile(r"\+?[0-9 -]+")
 AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
-# Must match the mock portal's state dropdown (web/portal/portal.js STATES).
+# Must match the mock portal's state dropdown (web/portal/data.js STATES).
 STATES = (
     "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
     "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana",

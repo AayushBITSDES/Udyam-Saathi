@@ -93,7 +93,7 @@ app/
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
 web/
   index.html  app.js  styles.css           chat UI (single page)
-  portal/index.html  portal.js  portal.css   mock Udyam portal, loaded in an iframe
+  portal/index.html  portal.css  *.js       mock Udyam portal, loaded in an iframe
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```

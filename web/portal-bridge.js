@@ -89,7 +89,9 @@
     const data = event.data;
     if (!data || typeof data !== "object") return;
 
-    if (data.type === "otp_verified") {
+    if (data.type === "otp_sent") {
+      U.ws.send({ type: "portal_event", event: "otp_sent" });
+    } else if (data.type === "otp_verified") {
       U.ws.send({ type: "portal_event", event: "otp_verified" });
       if (state.awaitingDemoOtp) {
         state.awaitingDemoOtp = false;
