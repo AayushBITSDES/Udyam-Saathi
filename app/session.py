@@ -32,15 +32,19 @@ class ReadbackCard:
     items: list[dict[str, str]]
     snapshot: tuple[tuple[str, str], ...]
     fp: str
+    sections: tuple[str, ...] = ()
 
     @classmethod
-    def create(cls, lang: str, items: list[dict[str, str]], snapshot: list[tuple[str, str]]) -> "ReadbackCard":
+    def create(
+        cls, lang: str, items: list[dict[str, str]], snapshot: list[tuple[str, str]], sections=(),
+    ) -> "ReadbackCard":
         snap = tuple(snapshot)
         fp = hashlib.sha256(json.dumps(snap, ensure_ascii=False).encode()).hexdigest()
-        return cls(id=secrets.token_hex(4), lang=lang, items=items, snapshot=snap, fp=fp)
+        return cls(id=secrets.token_hex(4), lang=lang, items=items, snapshot=snap, fp=fp, sections=tuple(sections))
 
     def event(self) -> dict:
-        return {"type": "readback", "id": self.id, "lang": self.lang, "items": self.items}
+        return {"type": "readback", "id": self.id, "lang": self.lang, "items": self.items,
+                "sections": list(self.sections)}
 
     def unchanged(self, session: "Session") -> bool:
         current: list[tuple[str, str]] = []
@@ -82,6 +86,8 @@ class Session:
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
     reply: object | None = field(default=None, repr=False)
+    # The input box or tap options under the last reply (inputs.InputBox), until answered or replaced.
+    input_box: object | None = None
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag

@@ -8,18 +8,35 @@
   let docEpoch = 0;
 
   function handleCameraClick() {
+    openPicker(null);
+  }
+
+  function openPicker(preset) {
+    state.docPreset = null;
     if (!state.config.sarvam) {
-      U.showToast("Sarvam key not set — document photo OCR is unavailable / Sarvam कुंजी सेट नहीं है");
+      U.showToast("Sarvam key not set: document photo reading is unavailable / Sarvam कुंजी सेट नहीं है");
       return;
     }
+    state.docPreset = preset;
     el.fileCamera.value = "";
     el.fileCamera.click();
   }
 
+  // From the IFSC buttons: the kind is already known, so the photo goes without the kind picker.
+  function pickFor(kind) {
+    openPicker(kind);
+  }
+
   function handleFileSelected(e) {
     const file = e.target.files && e.target.files[0];
+    const preset = state.docPreset;
+    state.docPreset = null;
     if (!file) return;
     state.pendingDocFile = file;
+    if (preset) {
+      submitDocument(preset);
+      return;
+    }
     el.docFileName.textContent = file.name || "Selected photo";
     el.docSheet.hidden = false;
   }
@@ -32,6 +49,7 @@
 
   function cancelPending() {
     docEpoch += 1;
+    state.docPreset = null;
     closeDocSheet();
   }
 
@@ -100,5 +118,5 @@
     });
   }
 
-  U.docs = { handleCameraClick, handleFileSelected, closeDocSheet, cancelPending, submitDocument };
+  U.docs = { handleCameraClick, handleFileSelected, closeDocSheet, cancelPending, submitDocument, pickFor };
 })();

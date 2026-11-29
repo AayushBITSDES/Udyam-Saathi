@@ -207,6 +207,22 @@
         else U.messages.appendReadback(msg.lang, msg.items);
         break;
 
+      case "input_box":
+        U.choices.show(msg);
+        break;
+
+      case "input_closed":
+        U.choices.close(msg.id);
+        break;
+
+      case "input_error":
+        U.choices.refused(msg.id);
+        break;
+
+      case "demo_tap_input":
+        U.choices.demoTap(msg.id, msg.value);
+        break;
+
       case "readback_confirmed":
         if (U.readback) U.readback.confirm(msg.id);
         break;

@@ -18,6 +18,9 @@
     portalQueue: [],
     currentSecureKind: null,
     pendingDocFile: null,
+    docPreset: null, // "passbook" when the IFSC buttons asked for the photo
+    inputBox: null, // the input_box under the last reply, until answered or closed
+    currentInput: null, // the input_box shown in the sheet
     recording: false,
     recStartAt: 0,
     recTimerId: null,

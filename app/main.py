@@ -24,10 +24,10 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
-    "interrupt",
+    "interrupt", "input_value",
 }
-# The owner talking (or pressing the mic, which sends interrupt) cuts off the reply being spoken.
-BARGE_IN = {"user_text", "audio", "interrupt"}
+# The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
+BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 def key(name: str) -> str:
     return os.getenv(name, "").strip()
 

@@ -20,8 +20,8 @@ The first two **कृपया जाँचें** cards are tapped for you (*
 | 0:21–0:25 | Portal opens. The line asks the owner to type the OTP themselves. Demo fills `123456` in the portal. |
 | 0:25–0:32 | Organisation question, then the PAN secure box. Chat shows `[PAN ✓]`. |
 | 0:32–0:42 | Second card (Proprietary, SUNITA DEVI, 12/08/1986) is tapped. PAN fields fill. |
-| 0:42–0:55 | ITR, ₹50,000 investment, ₹3,00,000 turnover. Card confirmed by **जी, ठीक है।** Micro. |
-| 0:55–1:10 | Enterprise name (Sunita Catering), mobile, `sunita.catering@example.com`, OBC, Female, not divyang. Card confirmed by **हाँ।** |
+| 0:42–0:55 | ITR question with **हाँ · नहीं** buttons; the scripted tap on **नहीं** fills it with no card. Then ₹50,000 investment, ₹3,00,000 turnover. Card confirmed by **जी, ठीक है।** Micro. |
+| 0:55–1:12 | Gender buttons; the tap on **महिला** fills it. Enterprise name (Sunita Catering), mobile, `sunita.catering@example.com` on one card confirmed by **हाँ।** OBC and not divyang fill without a card. |
 | 1:10–1:20 | Address and PIN 421301. Card confirmed by **जी।** |
 | 1:20–1:30 | Both dates 15/03/2024. Card confirmed by **हाँ।** |
 | 1:30–1:35 | Bank-account secure box. Chat shows `[BANK ACCOUNT ✓]`. |
@@ -29,7 +29,7 @@ The first two **कृपया जाँचें** cards are tapped for you (*
 | 1:44–1:50 | Services, NIC 56210 Event catering. Card confirmed by **हाँ, सही है।** |
 | 1:50–1:59 | 0 male, 2 female, 0 other workers. Card confirmed by **हाँ।** |
 | 1:59–2:06 | Short summary. Sunita says **हाँ, सब सही है।** |
-| 2:06–2:13 | “फ़ॉर्म तैयार है…” The portal comes forward. Recording of the script ends here. (The scripted pauses add up to 133 s. Waiting for the owner at the portal OTP adds to that.) |
+| 2:06–2:13 | “फ़ॉर्म तैयार है…” The portal comes forward. Recording of the script ends here. (The scripted pauses add up to about 132 s. Waiting for the owner at the portal OTP adds to that.) |
 
 After 2:13, on camera, tick both declaration boxes, press **Submit & Get Final OTP**, enter the OTP the portal shows, and tap **Final Submit**. The mock certificate appears. Caption the clip **Demo mode — no keys needed**. Do not say the speech recognition or the document reading was live. The voice in Demo mode is the browser’s `speechSynthesis`.
 
@@ -46,11 +46,11 @@ Say one short answer at a time. When a **कृपया जाँचें** ca
 3. Confirm the name on the card (tap or **हाँ**).
 4. On the portal, type OTP `123456` yourself.
 5. Say the business is hers alone. Type a fake PAN (`DEMOX0042Z`) in the secure box. Confirm name and date of birth on the card.
-6. Say there was no ITR, investment was ₹50,000, turnover was ₹3,00,000. Confirm the card.
-7. Give the enterprise name, a fake mobile, the example email, OBC, female, not divyang. Confirm.
-8. Give the Kalyan address and PIN 421301. Confirm.
+6. Tap **No** for ITR (no card follows). Say investment was ₹50,000, turnover was ₹3,00,000. Confirm the card.
+7. Give the enterprise name. Type a mobile starting 6 to 9 in the +91 box (Send stays off until it has 10 digits) and the example email in its box. Tap OBC in the list, **Female**, and **No** for divyang.
+8. Give the Kalyan address and say you don't know the PIN. Tap **421301 · Kalyan** from the matches; State and District fill too. Confirm the address card.
 9. Say the work started on 15 March 2024. Confirm both dates.
-10. Type a fake bank account in the secure box. Say State Bank of India and `DEMO0504020`. Confirm.
+10. When it offers the passbook photo, tap **Type IFSC** and enter `SBIN0001624`: the bank name fills itself. Type a fake bank account in the secure box.
 11. Agree to Services and NIC 56210. Confirm.
 12. Say two women work there and no one else. Confirm.
 13. On the portal, tick both boxes and press Submit yourself, then the final OTP.

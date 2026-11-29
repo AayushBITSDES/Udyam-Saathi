@@ -7,7 +7,7 @@ import pytest
 
 from app.nic import find_nic
 from app.session import Session
-from app.tools import ToolRunner, classify
+from app.tools import NO_CARD, ToolRunner, classify
 
 
 @pytest.mark.parametrize(("name", "value", "display", "invalid"), [
@@ -44,7 +44,11 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
             assert (await runner.run("save_field", {"name": name, "value": bad})).startswith("refused:")
         assert not events
         await runner.run("save_field", {"name": name, "value": value})
-        assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
+        if name in NO_CARD:  # Yes/no and short choices need no card: confirmed and filled at once.
+            assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
+                              {"type": "portal_fill", "name": name, "value": display}]
+        else:
+            assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
 
     asyncio.run(go())
 
