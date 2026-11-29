@@ -120,6 +120,14 @@ class Agent:
                         "type": "reasoning", "id": item.id, "summary": [],
                         "encrypted_content": item.encrypted_content,
                     })
+                if item.type == "message":
+                    # Keep commentary between tool calls so the stateless replay stays in order.
+                    said = "".join(
+                        getattr(part, "text", "") for part in getattr(item, "content", None) or []
+                        if getattr(part, "type", "") == "output_text"
+                    )
+                    if said:
+                        replay.append({"role": "assistant", "content": session.mask_vault(said)})
                 if item.type != "function_call":
                     continue
                 arguments = item.arguments
