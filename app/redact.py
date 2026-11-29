@@ -112,14 +112,26 @@ ID_WORDS = {
 CLAUSE_END = re.compile(r"[!?।;\n]|\.(?=\s|$)")
 # A date only when it stands alone: no digits glued on by a separator ("12-34-5678-9012" is an ID).
 # A sentence end like "15/03/2024. 2 women" still counts as a date.
-DATE = re.compile(r"\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)")
-GLUED_BEFORE = re.compile(r"\d(?:[/.\-_:,]\s*|\s+)?$")
+DATE = re.compile(
+    r"(?<![\d/.\-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)"
+)
+GLUE = re.compile(rf"{NUMBER_GAPS}|[/.\-_:,]")
+
+
+def glued_before(text: str, start: int) -> bool:
+    """True if a digit sits before start with only separators between (scans at most 16 characters)."""
+    for i in range(start - 1, max(-1, start - 17), -1):
+        if text[i].isdecimal():
+            return True
+        if not GLUE.fullmatch(text[i]):
+            return False
+    return False
 
 
 def date_matches(text: str):
     """Dates with no digits glued on either side ("9012 3456 12/34/5678" is an ID, not a date)."""
     for match in DATE.finditer(text):
-        if not GLUED_BEFORE.search(text[:match.start()]):
+        if not glued_before(text, match.start()):
             yield match
 
 

@@ -72,10 +72,15 @@ class BadMessage(ValueError):
     pass
 
 
+MAX_TEXT = 4000
+
+
 def required_text(message: dict, name: str) -> str:
     value = message.get(name)
     if not isinstance(value, str) or not value.strip():
         raise BadMessage("This message is missing a required value.")
+    if name != "b64" and len(value) > MAX_TEXT:
+        raise BadMessage("That message is too long. Please send a shorter one.")
     return value
 
 

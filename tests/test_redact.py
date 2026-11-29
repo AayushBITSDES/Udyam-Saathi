@@ -21,6 +21,8 @@ from app.session import Session
         ("9012 3456 12/34/5678", False, "5678"),
         ("1234 5678 12/34/5678", False, "5678"),
         ("12345 67/89/0123", False, "0123"),
+        ("1234 5678 /12/34/5678", False, "5678 /"),
+        ("1234 5678 -12-34-5678", False, "-12-34"),
         ("My OTP is.\n482913", False, "482913"),
         ("482913. That is the OTP", False, "482913"),
         ("date 15/03/2024, otp 4829 13", True, "4829"),
@@ -64,3 +66,11 @@ def test_vault_value_is_masked_however_it_is_punctuated():
 )
 def test_plain_yes(text, ok):
     assert plain_yes(text) is ok
+
+
+def test_redact_is_fast_on_many_dates():
+    import time
+    text = "12/03/2024 x " * 3000
+    began = time.perf_counter()
+    redact(text)
+    assert time.perf_counter() - began < 1
