@@ -44,8 +44,10 @@ NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\
 GAP = rf"(?:{NUMBER_GAPS}*+[./_:]{NUMBER_GAPS}*+(?=\d)|{NUMBER_GAPS}++|,(?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
 NUMBERS_OR_PAN = re.compile(
-    # PAN written solid in any case, or spaced out in capitals ("ABCDE 1234 F"); "March 2024 se" is not a PAN.
-    rf"(?P<pan>(?<![A-Za-z])(?:(?i:[A-Z]{{5}}\d{{4}}[A-Z])|[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z])(?![A-Za-z]))"
+    # PAN written solid (even glued to letters), or spaced out as its own word in any case. A five-letter
+    # month and a year ("March 2024 se", "April 2023 a") is not a PAN.
+    rf"(?P<pan>(?i:[A-Z]{{5}}\d{{4}}[A-Z])"
+    rf"|(?<![A-Za-z])(?!(?i:march|april){PAN_GAP}\d)(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z])(?![A-Za-z]))"
     rf"|(?P<number>\d++(?:{GAP}\d++)*)"
 )
 # Bizki's pattern looks at digit groups inside a run, including IDs wrapped by OCR.
