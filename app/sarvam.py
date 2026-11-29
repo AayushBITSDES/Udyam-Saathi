@@ -306,6 +306,12 @@ class SarvamClient:
             response.raise_for_status()
             return b"".join([chunk async for chunk in response.aiter_bytes()])
 
+    async def realtime(self, params: dict):
+        """A realtime speech-to-text socket for hands-free mode (app/live.py)."""
+        from .live import SarvamRealtime
+
+        return await SarvamRealtime.open(self.headers, params)
+
     async def ocr(self, image: bytes, mime: str, kind: str) -> dict:
         mime = mime.split(";", 1)[0].strip().lower()
         if mime not in IMAGE_FILES or kind not in DOCUMENT_KINDS:

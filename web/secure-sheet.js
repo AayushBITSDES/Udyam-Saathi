@@ -169,6 +169,11 @@
   }
 
   function closeSecureSheet() {
+    // Tell the server the box is gone, so hands-free listening can resume.
+    if (state.currentSecureKind && state.currentSecureKind !== "otp" && state.ws &&
+        state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "secure_cancel" }));
+    }
     el.secureSheet.hidden = true;
     el.secureInput.value = "";
     if (el.secureOtpBoxes) el.secureOtpBoxes.innerHTML = "";

@@ -1,0 +1,230 @@
+/* Hands-free mode: the mic stays open, audio streams to the server as 16 kHz PCM (live_audio), the
+   server's speech detection decides when a turn ends, and talking over a reply stops it.
+   Upload pauses while the secure box is open, the portal is in front, or the tab is hidden. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+  const live = {
+    wanted: false, // the toggle
+    running: false, // the server has a speech-to-text socket open
+    muted: false, // the owner tapped the mic to pause
+    stream: null, ctx: null, node: null, source: null,
+    retried: false,
+    touched: false // the owner used the toggle, so the default no longer applies
+  };
+
+  function supported() {
+    return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
+      (window.AudioContext || window.webkitAudioContext) && window.AudioWorkletNode);
+  }
+
+  function available() {
+    return Boolean(state.config.live && state.config.llm && supported());
+  }
+
+  function tr(key) {
+    return U.i18n.t(key, state.lang);
+  }
+
+  function portalFocused() {
+    return state.activeTab === "portal" || document.activeElement === el.portalFrame;
+  }
+
+  // Why audio may not go out right now, or "" when it may.
+  function blocked() {
+    if (!live.running || live.muted || state.demo) return "off";
+    if (!el.secureSheet.hidden && state.currentSecureKind) return "private";
+    if (portalFocused()) return "private";
+    if (document.visibilityState === "hidden") return "off";
+    return "";
+  }
+
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  async function openMic() {
+    if (live.stream) return true;
+    try {
+      live.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      live.ctx = new Ctx();
+      await live.ctx.audioWorklet.addModule("pcm-worklet.js");
+      live.source = live.ctx.createMediaStreamSource(live.stream);
+      live.node = new AudioWorkletNode(live.ctx, "pcm-16k");
+      live.node.port.onmessage = (e) => onFrame(e.data);
+      live.source.connect(live.node);
+      if (live.ctx.state === "suspended") await live.ctx.resume();
+      return true;
+    } catch (_) {
+      closeMic();
+      U.showToast(tr("liveUnavailable"));
+      return false;
+    }
+  }
+
+  function closeMic() {
+    if (live.stream) live.stream.getTracks().forEach((t) => t.stop());
+    try { if (live.source) live.source.disconnect(); } catch (_) {}
+    try { if (live.ctx) live.ctx.close(); } catch (_) {}
+    live.stream = live.ctx = live.node = live.source = null;
+    setLevel(0);
+  }
+
+  function onFrame(data) {
+    const why = blocked();
+    setLevel(why ? 0 : data.level);
+    render();
+    if (why || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    state.ws.send(JSON.stringify({ type: "live_audio", b64: toBase64(data.pcm) }));
+  }
+
+  function setLevel(level) {
+    const scaled = Math.min(1, level * 6);
+    el.btnMic.style.setProperty("--level", scaled.toFixed(2));
+  }
+
+  async function start() {
+    live.wanted = true;
+    render();
+    if (!available()) return;
+    if (!(await openMic())) {
+      setWanted(false);
+      return;
+    }
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "live_start" }));
+    }
+  }
+
+  function stop() {
+    live.wanted = false;
+    live.running = false;
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify({ type: "live_stop" }));
+    closeMic();
+    render();
+  }
+
+  function setWanted(on) {
+    live.touched = true;
+    if (on) start();
+    else stop();
+  }
+
+  // live_state from the server.
+  function onState(msg) {
+    live.running = Boolean(msg.on);
+    if (live.running) {
+      live.retried = false;
+    } else if (live.wanted && msg.reason === "ended" && !live.retried) {
+      live.retried = true; // Sarvam closed the socket: try once more before falling back.
+      setTimeout(() => { if (live.wanted) start(); }, 800);
+    } else if (live.wanted && msg.reason !== "stopped") {
+      if (msg.reason !== "demo") U.showToast(tr("liveUnavailable"));
+      live.wanted = false;
+      closeMic();
+    }
+    render();
+  }
+
+  // The mic button while hands-free is on: pause or resume listening (and stop the reply, like barge-in).
+  function toggleMute() {
+    U.speech.stop();
+    U.audioQueue.unlock();
+    live.muted = !live.muted;
+    if (live.ctx && live.ctx.state === "suspended") live.ctx.resume().catch(() => {});
+    render();
+  }
+
+  function onSpeech(on) {
+    el.btnMic.classList.toggle("is-hearing", Boolean(on) && live.running);
+    render();
+  }
+
+  // A partial transcript: the owner is talking, so the reply stops here too.
+  function onPartial(msg) {
+    if (msg.text) U.speech.stop();
+    if (U.chat.partial) U.chat.partial(msg.id, msg.text || "", Boolean(msg.done));
+  }
+
+  function render() {
+    const active = live.running && live.wanted;
+    const dock = el.btnMic.closest(".dock");
+    dock.classList.toggle("is-live", active && !live.muted);
+    el.btnMic.classList.toggle("is-live", active && !live.muted);
+    if (el.btnLive) {
+      el.btnLive.hidden = !available();
+      el.btnLive.setAttribute("aria-pressed", String(live.wanted));
+      el.btnLive.classList.toggle("is-on", live.wanted);
+    }
+    if (!el.dockIdle) return;
+    const why = blocked();
+    if (!active) el.dockIdle.textContent = tr("pressMic");
+    else if (live.muted) el.dockIdle.textContent = tr("livePaused");
+    else if (why === "private") el.dockIdle.textContent = tr("livePrivate");
+    else if (el.btnMic.classList.contains("is-hearing")) el.dockIdle.textContent = tr("liveHearing");
+    else el.dockIdle.textContent = tr("liveListening");
+  }
+
+  // After reset or a reconnect the server has a new session: ask for listening again.
+  function resume() {
+    live.running = false;
+    if (live.wanted && live.stream && state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "live_start" }));
+    } else if (live.wanted && !live.stream && available()) {
+      start();
+    }
+    render();
+  }
+
+  // On by default when both keys are set (config arrives after boot). The mic itself opens on the
+  // first tap anywhere, because browsers allow audio and mic only after one.
+  function configured() {
+    if (available() && !live.touched && !state.demo) live.wanted = true;
+    render();
+  }
+
+  function init() {
+    el.btnLive = document.getElementById("btn-live");
+    el.dockIdle = document.getElementById("dock-idle");
+    if (el.btnLive) el.btnLive.addEventListener("click", () => setWanted(!live.wanted));
+    document.addEventListener("visibilitychange", render);
+    const firstTap = () => {
+      document.removeEventListener("pointerdown", firstTap, true);
+      if (live.wanted && !live.stream && available() && !state.demo) start();
+    };
+    document.addEventListener("pointerdown", firstTap, true);
+    // The reply being played shows moving bars, so the owner knows they can talk over it.
+    U.audioQueue.onSpeaking((on) => {
+      el.transcript.querySelectorAll(".msg-row.assistant.is-speaking").forEach((row) => row.classList.remove("is-speaking"));
+      const rows = el.transcript.querySelectorAll(".msg-row.assistant[data-reply-id]");
+      if (on && rows.length) rows[rows.length - 1].classList.add("is-speaking");
+    });
+    render();
+  }
+
+  // Demo mode is scripted: no listening while it runs.
+  function pauseForDemo() {
+    state.demo = true;
+    if (live.wanted) {
+      stop();
+      live.wanted = false;
+    }
+    render();
+  }
+
+  U.live = {
+    init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
+    isOn: () => live.wanted && live.running
+  };
+})();

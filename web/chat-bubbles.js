@@ -142,11 +142,31 @@
         if (body) body.textContent = text || "";
         if (time) time.textContent = formatTime();
         bubble.removeAttribute("aria-busy");
+        bubble.classList.remove("is-live");
         scroll();
         return;
       }
     }
     appendOwner(text || "");
+  }
+
+  // Hands-free: the owner's words appear while they talk; the turn's transcript replaces them.
+  function partial(id, text, done) {
+    if (id == null) return;
+    if (done && !text) {
+      dropPlaceholder(id);
+      return;
+    }
+    let idx = findPendingIndex(id);
+    if (idx < 0) {
+      placeholder(id);
+      idx = findPendingIndex(id);
+    }
+    const { bubble } = pending[idx];
+    const body = bubble && bubble.querySelector(".bubble-text");
+    if (body) body.textContent = text;
+    if (bubble) bubble.classList.add("is-live");
+    scroll();
   }
 
   function dropPlaceholder(id) {
@@ -165,5 +185,5 @@
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.chat = { placeholder, transcript, dropPlaceholder, discard, appendSecureMarker };
+  window.Udyam.chat = { placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker };
 })();

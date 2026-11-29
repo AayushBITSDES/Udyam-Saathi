@@ -29,9 +29,11 @@
     state.config = {
       llm: cfg.llm !== false,
       sarvam: cfg.sarvam !== false,
+      live: cfg.live === true,
       model: cfg.model || ""
     };
     el.llmBanner.hidden = state.config.llm;
+    if (U.live) U.live.configured();
   }
 
   function setLang(lang, sendToServer) {
@@ -93,6 +95,7 @@
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
+      if (U.live) U.live.resume();
     });
 
     ws.addEventListener("message", (event) => {
@@ -205,6 +208,18 @@
       case "readback":
         if (U.readback) U.readback.append(msg);
         else U.messages.appendReadback(msg.lang, msg.items);
+        break;
+
+      case "live_state":
+        U.live.onState(msg);
+        break;
+
+      case "live_speech":
+        U.live.onSpeech(msg.on);
+        break;
+
+      case "live_partial":
+        U.live.onPartial(msg);
         break;
 
       case "input_box":
