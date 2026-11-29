@@ -16,6 +16,9 @@ from app.session import Session
         ("aadhaar 2345 then 6789 then 0124", False, "6789"),
         ("Address: 12 MG Road | PAN ABCDP१२३४F", False, "१२३४"),
         ("८३१०६४ मेरा ओटीपी है", False, "८३१०६४"),
+        ("12-34-5678-9012-3456", False, "9012"),
+        ("12/34/5678 9012 3456", False, "9012"),
+        ("date 15/03/2024, otp 4829 13", True, "4829"),
     ],
 )
 def test_review_leaks_are_masked(text, otp_expected, secret):

@@ -110,7 +110,9 @@ ID_WORDS = {
     "otp": OTP_WORD,
 }
 CLAUSE_END = re.compile(r"[!?।;\n]|\.(?=\s|$)")
-DATE = re.compile(r"(?<!\d)\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d)")
+# A date only when it stands alone: no digits glued on by a separator ("12-34-5678-9012" is an ID).
+# A sentence end like "15/03/2024. 2 women" still counts as a date.
+DATE = re.compile(r"(?<![\d/.\-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d|[/\-_:,]\s*\d|\.\d|\s+\d)")
 
 
 def decimal_digits(text: str) -> str:
@@ -146,6 +148,7 @@ def clause_spans(text: str, otp_expected: bool):
     for end in [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]:
         clause = text[start:end]
         digits = [i for i, c in enumerate(clause) if c.isdecimal()]
+        in_date = {i for m in DATE.finditer(clause) for i in range(m.start(), m.end())}
         for kind, word in ID_WORDS.items():
             label = word.search(clause)
             if not label:
@@ -160,10 +163,11 @@ def clause_spans(text: str, otp_expected: bool):
                 after = digits  # "८३१०६४ मेरा ओटीपी है": the OTP can come before the word.
             if len(after) >= need:
                 yield start + after[0], start + after[-1] + 1, kind
-        if otp_expected and 4 <= len(digits) <= 8 and not DATE.search(clause):
-            number = clause[digits[0]:digits[-1] + 1]
+        loose = [i for i in digits if i not in in_date]  # Skip only the date itself, not the whole sentence.
+        if otp_expected and 4 <= len(loose) <= 8:
+            number = clause[loose[0]:loose[-1] + 1]
             if not (COMMA_AMOUNT.fullmatch(number) or AMOUNT_CONTEXT.search(clause)):
-                yield start + digits[0], start + digits[-1] + 1, "otp"
+                yield start + loose[0], start + loose[-1] + 1, "otp"
         start = end
 
 
@@ -174,7 +178,7 @@ def hidden(kind: str) -> str:
 
 def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
     found: set[str] = set()
-    text = spoken_digits(text)
+    text = spoken_digits(text.replace("\x00", ""))  # \x00 is reserved for the date placeholder below.
     spans = [(start, end, "aadhaar") for start, end, _ in aadhaar_matches(text)]
     spans += list(clause_spans(text, otp_expected))
 
