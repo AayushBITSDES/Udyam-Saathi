@@ -138,8 +138,9 @@ def glued_before(text: str, start: int) -> bool:
     return False
 
 
-NEXT_LINE_NUMBER = re.compile(r"[^\S\n]*\n\s*\d")
-DATE_WORD = re.compile(r"date|tarikh|taareekh|तारीख|तारीख़|dinank|दिनांक|start|shuru|शुरू|since|from|से", re.I)
+WRAPPED_DIGITS = re.compile(r"[^\S\n]*\n\s*\d(?:[\d\s,./-]*\d)?")
+NEXT_LINE_NUMBER = re.compile(r"[^\S\n]*\n\s*(\d[\d\s,./-]*)")
+DATE_WORD = re.compile(r"\bdate\b|tarikh|taareekh|तारीख|dinank|दिनांक|commencement|started|shuru|शुरू", re.I)
 
 
 def date_matches(text: str):
@@ -150,8 +151,10 @@ def date_matches(text: str):
     for match in DATE.finditer(text):
         if glued_before(text, match.start()):
             continue
-        if NEXT_LINE_NUMBER.match(text, match.end()) and not DATE_WORD.search(
-            text, max(0, match.start() - 40), match.start()
+        following = NEXT_LINE_NUMBER.match(text, match.end())
+        if following and (
+            sum(c.isdecimal() for c in following[1]) >= 4  # a long run on the next line: likely a wrapped ID
+            or not DATE_WORD.search(text, max(0, match.start() - 40), match.start())
         ):
             continue
         yield match
@@ -206,7 +209,10 @@ def clause_spans(text: str, otp_expected: bool):
             if len(after) < need and kind == "otp":
                 after = digits  # "८३१०६४ मेरा ओटीपी है": the OTP can come before the word.
             if len(after) >= need:
-                yield start + after[0], start + after[-1] + 1, kind
+                end_at = start + after[-1] + 1
+                if kind != "otp" and (wrapped := WRAPPED_DIGITS.match(text, end_at)):
+                    end_at = wrapped.end()  # The ID continues on the next line.
+                yield start + after[0], end_at, kind
         loose = [i for i in digits if i not in in_date]  # Skip only the date itself, not the whole sentence.
         if otp_expected and 4 <= len(loose) <= 8:
             number = clause[loose[0]:loose[-1] + 1]
