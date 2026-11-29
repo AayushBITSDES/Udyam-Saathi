@@ -27,6 +27,13 @@
     });
   }
 
+  // Id of the newest card that is still active, or null. Sent with each owner message.
+  function activeId() {
+    if (!el.transcript) return null;
+    const open = el.transcript.querySelectorAll(".readback-card[data-card-id]:not(.is-confirmed):not(.is-cancelled)");
+    return open.length ? open[open.length - 1].dataset.cardId : null;
+  }
+
   function append(msg) {
     if (!msg || typeof msg !== "object" || !el.transcript) return;
     if (el.welcomeCard && !el.welcomeCard.hidden) el.welcomeCard.hidden = true;
@@ -124,5 +131,5 @@
     if (btn) btn.disabled = true;
   }
 
-  U.readback = { append, confirm, cancel, tap };
+  U.readback = { append, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
 })();

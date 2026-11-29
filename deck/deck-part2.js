@@ -25,7 +25,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         </figure>
         <figure class="shot shot-wide">
           <img src="../docs/screens/06-demo-wide.png" alt="Chat and portal side by side during Demo">
-          <figcaption>Demo: chat and mock portal together. The owner still types the OTP and taps Submit.</figcaption>
+          <figcaption>Demo: chat and mock portal together. The first OTP is entered for you; the owner types the final OTP and taps Submit.</figcaption>
         </figure>
       </div>
     </div>
@@ -51,16 +51,16 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
           <div class="arch-item"><strong>Chat UI (<code>web/index.html</code>):</strong> Mic recording, text input, photo upload, audio playback.</div>
           <div class="arch-item"><strong>Secure Box:</strong> Direct Aadhaar, PAN &amp; bank input directly to vault.</div>
           <div class="arch-item"><strong>“What the AI sees” toggle:</strong> Renders live <code>ai_view</code> frames.</div>
-          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner enters OTP &amp; clicks Submit.</div>
+          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner types the OTPs (Demo fills the first) &amp; clicks Submit.</div>
         </div>
 
         <div class="arch-arrow">⇄</div>
 
         <div class="arch-box mid">
           <h3>2. FastAPI Backend (<code>/ws</code>)</h3>
-          <div class="arch-item"><strong><code>redact.py</code>:</strong> Masks Aadhaar/PAN/bank numbers in every user transcript before AI sees it.</div>
+          <div class="arch-item"><strong><code>redact.py</code>:</strong> Holds back vault values (IDs read from photos) from any text sent to the AI.</div>
           <div class="arch-item"><strong><code>session.py</code> (In-Memory):</strong> Holds <code>history</code>, <code>facts</code> (pending vs. confirmed), and <code>vault</code> (no DB).</div>
-          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
+          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (121 activities), <code>classify</code>, <code>portal_action</code>.</div>
           <div class="arch-item"><strong><code>demo.py</code>:</strong> Scripted Hindi run emitting identical WS events with zero keys.</div>
         </div>
 
@@ -151,7 +151,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="card-green">
           <div class="big-stat" style="color: var(--green);">₹0</div>
           <h3>Price to the applicant</h3>
-          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to human agents or cyber cafés.</p>
+          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to middlemen or cyber cafés.</p>
         </div>
 
         <div class="card-navy">
@@ -219,7 +219,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="grid-3" style="margin-top: 6px;">
           <div>
             <p class="lead"><strong>1. WhatsApp voice-note channel</strong></p>
-            <p class="small-note">Same FastAPI backend, redaction, and vault rules — meeting owners in the app already on their phone.</p>
+            <p class="small-note">Same FastAPI backend, secure-box, and vault rules — meeting owners in the app already on their phone.</p>
           </div>
           <div>
             <p class="lead"><strong>2. Voice in all 10 languages</strong></p>

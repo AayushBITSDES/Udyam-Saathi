@@ -64,7 +64,7 @@ async def run_demo(
             await runner.fill_portal([kind])
 
     await say("नमस्ते! यह फ़्री उद्यम फ़ॉर्म है, किसी को पैसे मत दीजिए। आप क्या काम करती हैं?")
-    await owner("घर से टिफ़िन बनाकर भेजती हूँ, कल्याण में।")
+    await owner("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।")
     await say("बढ़िया! आधार, पैन और पासबुक पास रखिए। पहले आधार सुरक्षित बॉक्स में भरते हैं।")
     await secure("aadhaar", "000000000042", "डेमो का आधार नंबर सुरक्षित बॉक्स में भरा जा रहा है।", fill=False)
 
@@ -98,13 +98,13 @@ async def run_demo(
     )
 
     await say("अब उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी, जेंडर और दिव्यांग की जानकारी बताइए।")
-    await owner("सुनीता होम टिफ़िन, मोबाइल 0000000042, ईमेल sunita.tiffin@example.com, ओबीसी, महिला, दिव्यांग नहीं।")
+    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं।")
     await check_step(
-        "सुनीता होम टिफ़िन, 0000000042, sunita.tiffin@example.com, ओबीसी, महिला, दिव्यांग नहीं। सही है?",
+        "सुनीता कैटरिंग, 0000000042, sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं। सही है?",
         "हाँ।",
-        business_name="Sunita Home Tiffin",
+        business_name="Sunita Catering",
         mobile="0000000042",
-        email="sunita.tiffin@example.com",
+        email="sunita.catering@example.com",
         social_category="OBC",
         gender="Female",
         divyang="No",
@@ -143,7 +143,7 @@ async def run_demo(
     )
 
     await check_step(
-        "Services में कैटरिंग कोड 56210 मिला। यही काम है?",
+        "शादियों और पार्टियों की कैटरिंग का कोड 56210 है। सही है?",
         "हाँ, सही है।",
         activity="Services", nic_code="56210 Event catering",
     )
@@ -156,7 +156,7 @@ async def run_demo(
         workers_male="0", workers_female="2", workers_other="0",
     )
 
-    await say("देख लीजिए: सुनीता होम टिफ़िन, कल्याण, दो महिला कर्मचारी, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
+    await say("सुनीता कैटरिंग, कल्याण, दो महिला कर्मचारी, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
     await owner("हाँ, सब सही है।")
     session.demo_ready = True
     await say(

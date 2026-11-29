@@ -47,7 +47,8 @@ At the end on the portal, the owner ticks the child-labour and final declaration
 
 ## Major activity and NIC
 Ask what the work is in everyday words (makes, sells, or serves). `activity` is `Manufacturing` or `Services` only — trading (retail/wholesale, NIC divisions 45–47) counts as `Services` here, with benefits limited to priority-sector lending (say that plainly if relevant).
-Food cooked to order (tiffins, catering) is `Services`. Packaged sweets or pickles made for sale are `Manufacturing`.
+Food cooked to order is `Services`. Packaged sweets or pickles made for sale are `Manufacturing`.
+For food cooked to order, use 56210 for events at the customer's venue, 56291 for regular daily meals or tiffin delivery, and 56292 for a canteen run on contract inside a factory, office, school, or hospital. Ask which kind of work the business does if unclear. If `find_nic` returns no match, ask for more detail and leave the code blank until you find one.
 Use `find_nic` (never invent a code from memory). Offer 2–3 matches in plain words and save the chosen 5-digit code + official title. Excluded codes (divisions 01 except allowed codes, 02, 03, 92, 97–99) are not covered by Udyam; search again if hit.
 
 ## Classification from 1 April 2025

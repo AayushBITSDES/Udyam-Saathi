@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.nic import find_nic, nic_rule, nic_titles, words
+from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 CATALOG = Path(__file__).resolve().parents[1] / "app" / "data" / "nic.json"
 
@@ -25,7 +26,12 @@ CASES = [
     ("चाय की दुकान", "56302"),
     ("chai", "56302"),
     ("ढाबा", "56101"),
-    ("मेरी टिफिन सर्विस", "56210"),
+    ("शादियों और पार्टियों के लिए खाना बनाती हूँ", "56210"),
+    ("home tiffin delivery", "56291"),
+    ("मेरी टिफिन सर्विस", "56291"),
+    ("ghar ka khana delivery", "56291"),
+    ("I run a canteen in a factory", "56292"),
+    ("स्कूल की कैंटीन का ठेका", "56292"),
     ("बेकरी", "10711"),
     ("मिठाई", "10734"),
     ("अचार", "10306"),
@@ -83,6 +89,7 @@ CASES = [
     ("एसी रिपेयर", "95221"),
     ("कंप्यूटर रिपेयर", "95111"),
     ("knives manufacturing", "25931"),
+    ("bicycle manufacturing", "30921"),
 ]
 
 
@@ -95,6 +102,28 @@ def test_common_query_ranks_expected_code_first(query, code):
     hits = _search(query)
     assert hits, query
     assert hits[0]["code"] == code
+
+
+@pytest.mark.parametrize(("query", "code"), [
+    ("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।", "56210"),
+    ("home tiffin delivery", "56291"),
+    ("मेरी टिफिन सर्विस", "56291"),
+    ("I run a school canteen", "56292"),
+])
+def test_food_nic_search_on_provider_path(ws_client, query, code):
+    agent, responses = make_agent(calls(function_call("find_nic", query=query)), say("I checked the catalog."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text=query)
+    lookup = responses.calls[1]
+    hits = json.loads(lookup["input"][-1]["output"])
+    assert "56291 for regular daily meals or tiffin delivery" in lookup["instructions"]
+    assert hits[0] == {"code": code, "title": nic_titles()[code], "activity_hint": "Services"}
+
+
+@pytest.mark.parametrize("query", ["delivery", "home widget delivery", "manufacturing"])
+def test_weak_title_overlap_returns_no_matches(query):
+    assert _search(query) == []
 
 
 def test_devanagari_and_short_business_words_stay_in_the_query():
