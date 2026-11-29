@@ -64,12 +64,9 @@ _P = (
     (9, 4, 5, 3, 1, 2, 6, 8, 7, 0), (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
     (2, 7, 9, 3, 8, 0, 6, 4, 1, 5), (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
 )
-_ID_RUN = re.compile(r"\d++(?:[\s\-‐‑‒–—]++\d++)*")
-_MARKDOWN_ID_RUN = re.compile(
-    r"\d++(?:(?:(?:[^\S\r\n]|[-‐‑‒–—])++|(?:[^\w\n]|_){1,3}"
-    r"|(?:[^\w\n]|_)*+\n(?:[^\w\n]|_)*+"
-    r"|(?:[^\w\r\n]|_)*+\r(?:[^\w\r\n]|_)*+)\d++)*"
-)
+# OCR can put punctuation or a Markdown line break between groups of an identifier.
+_PHOTO_SEPARATOR = r"(?:[^\w\r\n]|_)*+(?:(?:\r\n?|\n)(?:[^\w\r\n]|_)*+)?"
+_ID_RUN = re.compile(rf"\d++(?:{_PHOTO_SEPARATOR}\d++)*")
 _DIGIT_GROUP = re.compile(r"\d+")
 
 
@@ -87,19 +84,26 @@ _ID_LABEL = {
 }
 
 
-PAN_NUMBER = re.compile(r"(?ai:(?<![A-Z0-9])([A-Z]{5}))[ -]*(\d{4})[ -]*(?ai:([A-Z])(?![A-Z0-9]))")
+PAN_NUMBER = re.compile(
+    rf"(?<![A-Za-z0-9])([A-Za-z](?:{_PHOTO_SEPARATOR}[A-Za-z]){{4}})"
+    rf"{_PHOTO_SEPARATOR}(\d(?:{_PHOTO_SEPARATOR}\d){{3}}){_PHOTO_SEPARATOR}([A-Za-z])(?![A-Za-z0-9])"
+)
+
+
+def _decimal_digits(text: str) -> str:
+    return "".join(str(unicodedata.decimal(char)) for char in text if char.isdecimal())
 
 
 def _pan_value(match: re.Match[str]) -> str:
     letters, digits, suffix = match.groups()
-    number = "".join(str(unicodedata.decimal(char)) for char in digits)
-    return letters.upper() + number + suffix.upper()
+    prefix = re.sub(r"[^A-Za-z]", "", letters).upper()
+    return prefix + _decimal_digits(digits) + suffix.upper()
 
 
-def _numeric_photo_ids(text: str, pattern: re.Pattern[str] = _ID_RUN):
-    for run in pattern.finditer(text):
+def _numeric_photo_ids(text: str):
+    for run in _ID_RUN.finditer(text):
         groups = list(_DIGIT_GROUP.finditer(text, run.start(), run.end()))
-        normalized = ["".join(str(unicodedata.decimal(char)) for char in group[0]) for group in groups]
+        normalized = [_decimal_digits(group[0]) for group in groups]
         matches = []
         for first, start in enumerate(groups):
             digits = ""
@@ -126,17 +130,25 @@ def _numeric_photo_ids(text: str, pattern: re.Pattern[str] = _ID_RUN):
 
 
 def shield_ids(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Replace Aadhaar, VID and PAN in a value extracted from a photo."""
+    """Mask IDs and possible account numbers in an extracted address."""
     found = []
 
     def replace_pan(match: re.Match[str]) -> str:
         found.append(("pan", _pan_value(match)))
         return _ID_LABEL["pan"]
 
-    text = PAN_NUMBER.sub(replace_pan, text)
-    for start, end, kind, value in reversed(list(_numeric_photo_ids(text))):
-        text = text[:start] + _ID_LABEL[kind] + text[end:]
-        found.append((kind, value))
+    def replace_number(match: re.Match[str]) -> str:
+        digits = _decimal_digits(match[0])
+        if len(digits) < 9:
+            return match[0]
+        ids = [(kind, value) for _, _, kind, value in _numeric_photo_ids(match[0])]
+        # A valid fragment inside a longer number can still be part of an account number.
+        if sum(len(value) for _, value in ids) < len(digits):
+            return "[BANK ACCOUNT HIDDEN]"
+        found.extend(ids)
+        return " ".join(_ID_LABEL[kind] for kind, _ in ids)
+
+    text = _ID_RUN.sub(replace_number, PAN_NUMBER.sub(replace_pan, text))
     return text, found
 
 
@@ -149,7 +161,6 @@ AUDIO_FILES = {
 IMAGE_FILES = {"image/jpeg": "page.jpg", "image/png": "page.png", "image/jpg": "page.jpg"}
 DOCUMENT_KINDS = ("aadhaar", "pan", "passbook")
 MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
-BANK_NUMBER = re.compile(r"(?<![0-9])[0-9](?:[ -]*[0-9]){8,17}(?![ -]*[0-9])")
 IFSC_CODE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I | re.ASCII)
 LABELS = {
     "name": r"(?:(?:full|cardholder(?:'s)?|account holder(?:'s)?) +)?name|नाम",
@@ -292,15 +303,16 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
             fields[field] = value.strip()
 
     if kind == "aadhaar":
-        ids = _numeric_photo_ids(text, _MARKDOWN_ID_RUN)
+        ids = _numeric_photo_ids(text)
         if aadhaar := next((value for _, _, kind, value in ids if kind == "aadhaar"), None):
             fields["aadhaar"] = aadhaar
     elif kind == "pan" and (match := PAN_NUMBER.search(text)):
         fields["pan"] = _pan_value(match)
     elif kind == "passbook":
-        account = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in fields.pop("bank_account", ""))
-        if match := BANK_NUMBER.search(account):
-            fields["bank_account"] = re.sub(r"[^0-9]", "", match[0])
-        if match := IFSC_CODE.search(text):
-            fields["ifsc"] = match[0].upper()
+        account = fields.pop("bank_account", "")
+        if _ID_RUN.fullmatch(account) and 9 <= len(digits := _decimal_digits(account)) <= 18:
+            fields["bank_account"] = digits
+        if "ifsc" not in fields:
+            if ifsc := next((line for line in lines if IFSC_CODE.fullmatch(line)), None):
+                fields["ifsc"] = ifsc
     return fields

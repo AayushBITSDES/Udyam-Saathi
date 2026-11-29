@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.nic import find_nic, nic_rule, nic_titles, words
+from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 CATALOG = Path(__file__).resolve().parents[1] / "app" / "data" / "nic.json"
 
@@ -25,7 +26,7 @@ CASES = [
     ("चाय की दुकान", "56302"),
     ("chai", "56302"),
     ("ढाबा", "56101"),
-    ("मेरी टिफिन सर्विस", "56210"),
+    ("शादियों और पार्टियों के लिए खाना बनाती हूँ", "56210"),
     ("बेकरी", "10711"),
     ("मिठाई", "10734"),
     ("अचार", "10306"),
@@ -95,6 +96,25 @@ def test_common_query_ranks_expected_code_first(query, code):
     hits = _search(query)
     assert hits, query
     assert hits[0]["code"] == code
+
+
+@pytest.mark.parametrize(("query", "catering"), [
+    ("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।", True),
+    ("home tiffin delivery", False),
+    ("मेरी टिफिन सर्विस", False),
+])
+def test_food_nic_search_matches_event_work_on_provider_path(ws_client, query, catering):
+    agent, responses = make_agent(calls(function_call("find_nic", query=query)), say("I checked the catalog."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text=query)
+    lookup = responses.calls[1]
+    hits = json.loads(lookup["input"][-1]["output"])
+    assert "ask whether it caters events or delivers meals regularly" in lookup["instructions"]
+    if catering:
+        assert hits[0] == {"code": "56210", "title": "Event catering", "activity_hint": "Services"}
+    else:
+        assert all(hit["code"] != "56210" for hit in hits)
 
 
 def test_devanagari_and_short_business_words_stay_in_the_query():

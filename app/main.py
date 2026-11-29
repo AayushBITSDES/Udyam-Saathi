@@ -5,6 +5,7 @@ import base64
 import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,7 @@ from .agent import Agent, model_name
 from .demo import run_demo
 from .readback import cancel_card, confirm_card
 from .redact import LABELS
-from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang, shield_ids
+from .sarvam import DOCUMENT_KINDS, IFSC_CODE, SarvamClient, SarvamError, normalize_lang, shield_ids
 from .session import Send, Session, assistant_event
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -26,7 +27,14 @@ CLIENT_EVENTS = {
 }
 PORTAL_EVENTS = {
     "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
-    "pan_validated": None,  # Formatted below from ok + optional reason.
+    "pan_validated": None,  # Formatted below from ok and the optional code.
+}
+PAN_FAILURES = {
+    "missing_fields": "Required PAN details are missing.",
+    "pan_format": "The PAN format is invalid.",
+    "dob_format": "The date of birth format is invalid.",
+    "no_consent": "The owner needs to give PAN consent on the portal.",
+    "other": "Validation failed.",
 }
 DOC_VAULT_KIND = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
 
@@ -110,8 +118,8 @@ def pan_validated_note(message: dict) -> str:
         raise BadMessage("PAN validation event is missing ok.")
     if ok:
         return "[PAN was validated on the portal.]"
-    raw_reason = message.get("reason")
-    reason = raw_reason.strip()[:300] if isinstance(raw_reason, str) and raw_reason.strip() else "Validation failed."
+    code = message.get("code")
+    reason = PAN_FAILURES.get(code, PAN_FAILURES["other"]) if isinstance(code, str) else PAN_FAILURES["other"]
     return f"[PAN validation failed on the portal: {reason}]"
 
 
@@ -139,7 +147,7 @@ async def send_assistant(send: Send, sarvam: SarvamClient | None, agent: Agent, 
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
     if event == "set_lang":
-        session.lang = normalize_lang(message.get("lang"))
+        session.lang = session.selected_lang = normalize_lang(message.get("lang"))
         return
     if event == "demo":
         if session.demo:
@@ -223,7 +231,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             await send_assistant(send, sarvam, agent, reply, lang)
 
         reply, lang = await agent.turn(
-            session, send, text, owner_text=owner_text, language_code=language_code, emit_reply=emit_reply,
+            session, send, text, owner_text=owner_text, language_code=language_code,
+            card_id=message.get("card") if owner_text else None, emit_reply=emit_reply,
         )
         if not sent_reply:
             await send_assistant(send, sarvam, agent, reply, lang)
@@ -232,21 +241,39 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         await send({"type": "thinking", "on": False})
 
 
+def photo_field(name: str, value: str) -> str | None:
+    value = value.strip()
+    if name == "name" and any(char.isalpha() for char in value) and all(
+        char.isalpha() or char in " ." for char in value
+    ):
+        return value
+    if name == "ifsc" and IFSC_CODE.fullmatch(value):
+        return value.upper()
+    if name == "dob":
+        for date_format in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%d %b %Y", "%d %B %Y"):
+            try:
+                return datetime.strptime(value, date_format).strftime("%d/%m/%Y")
+            except ValueError:
+                continue
+    return None
+
+
 async def document_note(session: Session, send: Send, kind: str, fields: dict) -> str:
     vault_kind = DOC_VAULT_KIND[kind]
     note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
     await cancel_card(session, send)
 
     details = {}
+    for name in ("name", "dob", "ifsc"):
+        if isinstance(raw := fields.get(name), str) and (value := photo_field(name, raw)):
+            details[name] = value
     candidates: dict[str, set[str]] = {"aadhaar": set(), "pan": set()}
     bank_accounts = (session.vault.get("bank_account"), fields.get("bank_account"))
-    for name in ("name", "dob", "address", "ifsc"):
-        if value := fields.get(name):
-            masked, found = shield_ids(value)
-            details[name] = session.mask_vault(masked)
-            for id_kind, secret in found:
-                if id_kind in candidates and secret not in bank_accounts:
-                    candidates[id_kind].add(secret)
+    if isinstance(address := fields.get("address"), str) and address.strip():
+        details["address"], found = shield_ids(address.strip())
+        for id_kind, secret in found:
+            if id_kind in candidates and secret not in bank_accounts:
+                candidates[id_kind].add(secret)
 
     pending = {vault_kind: fields.get(vault_kind)}
     for id_kind, values in candidates.items():

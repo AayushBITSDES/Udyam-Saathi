@@ -48,6 +48,7 @@ At the end on the portal, the owner ticks the child-labour and final declaration
 ## Major activity and NIC
 Ask what the work is in everyday words (makes, sells, or serves). `activity` is `Manufacturing` or `Services` only — trading (retail/wholesale, NIC divisions 45–47) counts as `Services` here, with benefits limited to priority-sector lending (say that plainly if relevant).
 Food cooked to order (tiffins, catering) is `Services`. Packaged sweets or pickles made for sale are `Manufacturing`.
+For a food business, ask whether it caters events or delivers meals regularly before choosing a NIC code. Use 56210 only for event catering, such as weddings or parties. If `app/data/nic.json` has no matching food activity, leave the NIC code blank and explain that the catalog has no match.
 Use `find_nic` (never invent a code from memory). Offer 2–3 matches in plain words and save the chosen 5-digit code + official title. Excluded codes (divisions 01 except allowed codes, 02, 03, 92, 97–99) are not covered by Udyam; search again if hit.
 
 ## Classification from 1 April 2025
