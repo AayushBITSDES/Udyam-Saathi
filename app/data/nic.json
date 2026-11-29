@@ -1,0 +1,284 @@
+[
+  {
+    "code": "56210",
+    "title": "Event catering",
+    "activity": "Services",
+    "keywords": ["tiffin", "tiffin service", "catering", "khana", "खाना", "टिफिन", "food delivery", "caterer", "दावत"]
+  },
+  {
+    "code": "56101",
+    "title": "Restaurants without bars",
+    "activity": "Services",
+    "keywords": ["restaurant", "hotel", "dhaba", "ढाबा", "रेस्टोरेंट", "food joint", "mess"]
+  },
+  {
+    "code": "56102",
+    "title": "Cafeterias, fast-food restaurants and other food preparation in market stalls",
+    "activity": "Services",
+    "keywords": ["fast food", "snack stall", "cafeteria", "stall", "खानपान", "ढाबा", "pastry shop"]
+  },
+  {
+    "code": "56304",
+    "title": "Mobile beverage vendors",
+    "activity": "Services",
+    "keywords": ["tea stall", "chai", "चाय", "chai stall", "coffee", "बेवरेज", "drinks", "juice"]
+  },
+  {
+    "code": "10711",
+    "title": "Manufacture of bread",
+    "activity": "Manufacturing",
+    "keywords": ["bakery", "bread", "ब्रेड", "बेकरी", "bakery products"]
+  },
+  {
+    "code": "10712",
+    "title": "Manufacture of biscuits, cakes, pastries, rusks etc.",
+    "activity": "Manufacturing",
+    "keywords": ["bakery", "cakes", "biscuits", "पेस्ट्री", "केक", "बिस्किट", "rusk"]
+  },
+  {
+    "code": "10734",
+    "title": "Manufacture sweetmeats including dairy based sweetmeats",
+    "activity": "Manufacturing",
+    "keywords": ["sweets", "mithai", "मिठाई", "sweet shop", "halwa", "laddu"]
+  },
+  {
+    "code": "10306",
+    "title": "Manufacture of pickles, chutney etc.",
+    "activity": "Manufacturing",
+    "keywords": ["pickles", "achar", "अचार", "chutney", "चटनी", "preserves"]
+  },
+  {
+    "code": "10796",
+    "title": "Manufacture of papads, appalam and similar food products",
+    "activity": "Manufacturing",
+    "keywords": ["papad", "papadum", "पापड़", "appalam", "snacks"]
+  },
+  {
+    "code": "14105",
+    "title": "Custom tailoring",
+    "activity": "Manufacturing",
+    "keywords": ["tailoring", "tailor", "दर्जी", "stitching", "silai", "सिलाई", "custom stitching"]
+  },
+  {
+    "code": "14101",
+    "title": "Manufacture of all types of textile garments and clothing accessories",
+    "activity": "Manufacturing",
+    "keywords": ["garments", "clothes", "कपड़े", "readymade clothes", "kurti", "shirt making", "boutique"]
+  },
+  {
+    "code": "47711",
+    "title": "Retail sale of readymade garments, hosiery goods, other articles of clothing and clothing accessories",
+    "activity": "Trading",
+    "keywords": ["garment shop", "clothing shop", "कपड़े की दुकान", "readymade", "boutique", "dress shop"]
+  },
+  {
+    "code": "96020",
+    "title": "Hairdressing and other beauty treatment",
+    "activity": "Services",
+    "keywords": ["beauty parlour", "salon", "सैलून", "haircut", "ब्यूटी पार्लर", "makeup", "facial"]
+  },
+  {
+    "code": "96905",
+    "title": "Activities of sauna and steam baths, massage salons etc.",
+    "activity": "Services",
+    "keywords": ["spa", "massage", "मसाज", "beauty spa", "steam bath"]
+  },
+  {
+    "code": "95120",
+    "title": "Repair of communication equipment",
+    "activity": "Services",
+    "keywords": ["mobile repair", "phone repair", "मोबाइल रिपेयर", "mobile mechanic", "servicing"]
+  },
+  {
+    "code": "47414",
+    "title": "Retail sale of telecommunication equipment",
+    "activity": "Trading",
+    "keywords": ["mobile shop", "phone shop", "मोबाइल दुकान", "sim card", "accessories"]
+  },
+  {
+    "code": "33140",
+    "title": "Repair of electrical equipment",
+    "activity": "Services",
+    "keywords": ["electrical repair", "electrician", "इलेक्ट्रीशियन", "repair", "servicing", "upholstery"]
+  },
+  {
+    "code": "47211",
+    "title": "Retail sale of cereals and pulses, tea, coffee, spices and flour",
+    "activity": "Trading",
+    "keywords": ["kirana", "grocery", "किराना", "general store", "provision store", "ration", "दुकान"]
+  },
+  {
+    "code": "47212",
+    "title": "Retail sale of fresh or preserved fruit and vegetables",
+    "activity": "Trading",
+    "keywords": ["vegetable shop", "fruit shop", "सब्जी", "फल", "greengrocer", "sabzi vendor"]
+  },
+  {
+    "code": "47810",
+    "title": "Retail sale via stalls and markets of food, beverages and tobacco products",
+    "activity": "Trading",
+    "keywords": ["street vendor", "stall", "ठेला", "thela", "market stall", "food stall", "rehri"]
+  },
+  {
+    "code": "01412",
+    "title": "Production of milk from cows or buffaloes",
+    "activity": "Manufacturing",
+    "keywords": ["dairy", "milk", "दूध", "dairy farm", "gau shala", "buffalo milk"]
+  },
+  {
+    "code": "10504",
+    "title": "Manufacture of cream, butter, cheese, curd, ghee, khoya etc.",
+    "activity": "Manufacturing",
+    "keywords": ["dairy products", "ghee", "घी", "curd", "paneer", "खोया", "butter", "cheese"]
+  },
+  {
+    "code": "13991",
+    "title": "Embroidery work and making of laces and fringes",
+    "activity": "Manufacturing",
+    "keywords": ["embroidery", "कढ़ाई", "zari", "zardozi", "lace", "handicraft", "thread work"]
+  },
+  {
+    "code": "23933",
+    "title": "Manufacture of statuettes and other ornamental ceramic articles",
+    "activity": "Manufacturing",
+    "keywords": ["pottery", "कुम्हार", "ceramics", "handicraft", "clay articles", "idols", "mud work"]
+  },
+  {
+    "code": "16229",
+    "title": "Manufacture of builders' carpentry and joinery n.e.c.",
+    "activity": "Manufacturing",
+    "keywords": ["carpentry", "बढ़ई", "wood work", "carpenter", "joinery", "wooden items"]
+  },
+  {
+    "code": "31001",
+    "title": "Manufacture of furniture made of wood",
+    "activity": "Manufacturing",
+    "keywords": ["furniture", "फर्नीचर", "wooden furniture", "chair", "table", "carpenter"]
+  },
+  {
+    "code": "25999",
+    "title": "Manufacture of other fabricated metal products n.e.c.",
+    "activity": "Manufacturing",
+    "keywords": ["welding", "वेल्डिंग", "fabrication", "iron work", "metal work", "grill", "gate making"]
+  },
+  {
+    "code": "82191",
+    "title": "Photocopying, duplicating and blueprinting services",
+    "activity": "Services",
+    "keywords": ["photocopy", "फोटोकॉपी", "xerox", "printing shop", "DTP", "duplicating"]
+  },
+  {
+    "code": "18119",
+    "title": "Other printing activities like screen printing other than textile n.e.c.",
+    "activity": "Manufacturing",
+    "keywords": ["printing", "प्रिंटिंग", "printing press", "screen printing", "visiting cards", "posters"]
+  },
+  {
+    "code": "85499",
+    "title": "Other educational services n.e.c.",
+    "activity": "Services",
+    "keywords": ["tuition", "ट्यूशन", "coaching", "coaching classes", "classes", "teaching", "padhai"]
+  },
+  {
+    "code": "49224",
+    "title": "Taxi operation",
+    "activity": "Services",
+    "keywords": ["taxi", "auto", "ऑटो", "auto rickshaw", "cab", "ride", "driver"]
+  },
+  {
+    "code": "49231",
+    "title": "Motorised road freight transport",
+    "activity": "Services",
+    "keywords": ["goods transport", "truck", "ट्रक", "delivery", "carrier", "freight", "transport"]
+  },
+  {
+    "code": "63114",
+    "title": "Providing data entry services",
+    "activity": "Services",
+    "keywords": ["data entry", "DTP", "computer", "कंप्यूटर", "typing", "back office", "digitization"]
+  },
+  {
+    "code": "62011",
+    "title": "Writing, modifying, testing of computer program to meet the needs of a particular client",
+    "activity": "Services",
+    "keywords": ["software", "सॉफ्टवेयर", "IT services", "website", "app development", "programming", "developer"]
+  },
+  {
+    "code": "96010",
+    "title": "Washing and (dry-) cleaning of textile and fur products",
+    "activity": "Services",
+    "keywords": ["laundry", "धोबी", "dry cleaning", "washing", "press", "dhobi"]
+  },
+  {
+    "code": "74102",
+    "title": "Activities of interior decorators",
+    "activity": "Services",
+    "keywords": ["decoration", "सजावट", "event decoration", "wedding decorator", "mandap", "interior"]
+  },
+  {
+    "code": "20238",
+    "title": "Manufacture of \"agarbatti\" and other preparations which operate by burning",
+    "activity": "Manufacturing",
+    "keywords": ["agarbatti", "अगरबत्ती", "incense sticks", "candle", "मोमबत्ती", "dhoop", "puja items"]
+  },
+  {
+    "code": "47733",
+    "title": "Retail sale of jewellery and immitation jewellery",
+    "activity": "Trading",
+    "keywords": ["jewellery shop", "ज्वेलरी", "gold shop", "ornaments", "imitation jewellery", "saree and jewellery"]
+  },
+  {
+    "code": "95230",
+    "title": "Repair of footwear and leather goods",
+    "activity": "Services",
+    "keywords": ["footwear repair", "shoe repair", "जूता मरम्मत", "chappal repair", "leather repair", "cobbler"]
+  },
+  {
+    "code": "53200",
+    "title": "Courier activities",
+    "activity": "Services",
+    "keywords": ["courier", "कूरियर", "parcel delivery", "package delivery", "delivery service"]
+  },
+  {
+    "code": "41001",
+    "title": "Construction of buildings carried out on own-account basis or on a fee or contract basis",
+    "activity": "Services",
+    "keywords": ["construction", "निर्माण", "labour contractor", "building work", "mason", "contractor"]
+  },
+  {
+    "code": "43221",
+    "title": "Installation of plumbing for water, gas and sanitation equipments",
+    "activity": "Services",
+    "keywords": ["plumbing", "प्लंबिंग", "plumber", "pipe fitting", "tap repair", "sanitation"]
+  },
+  {
+    "code": "74201",
+    "title": "Commercial and consumer photograph production",
+    "activity": "Services",
+    "keywords": ["photography", "फोटोग्राफी", "photo studio", "photographer", "wedding photos", "studio"]
+  },
+  {
+    "code": "63992",
+    "title": "Activities of cyber cafe",
+    "activity": "Services",
+    "keywords": ["cyber cafe", "साइबर कैफे", "internet cafe", "internet", "computer rental", "gaming cafe"]
+  },
+  {
+    "code": "47613",
+    "title": "Retail sale of stationery office supplies such as pens, pencils, paper etc.",
+    "activity": "Trading",
+    "keywords": ["stationery", "स्टेशनरी", "book shop", "notebook", "pen", "copy shop"]
+  },
+  {
+    "code": "45403",
+    "title": "Maintenance and repair of motor cycles, mopeds, scooters and three wheelers",
+    "activity": "Services",
+    "keywords": ["bike repair", "two wheeler repair", "बाइक रिपेयर", "scooter repair", "mechanic", "servicing"]
+  },
+  {
+    "code": "46301",
+    "title": "Wholesale of fruits & vegetables",
+    "activity": "Trading",
+    "keywords": ["fruit wholesale", "vegetable wholesale", "सब्जी थोक", "mandi", "commission agent", "thok"]
+  }
+]

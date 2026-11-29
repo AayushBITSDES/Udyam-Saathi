@@ -1,0 +1,129 @@
+# Udyam Saathi
+
+**Udyam registration by voice — free, in Hindi or English, nothing stored.**
+
+Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTP themselves, and press Submit themselves. Registration is free.
+
+## What it does
+
+- **Talks in Hindi, English, or a mix of both**, on a phone-sized screen, using the mic or the keyboard.
+- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover — and reads it back before using it.
+- **Fills a mock Udyam portal while the owner watches.** Only values the owner has confirmed appear in the form.
+- **Handles ID details safely.** Aadhaar, PAN and bank account go into a per-session vault via a secure box or a document photo; the model only ever sees placeholders like `[AADHAAR ✓]`.
+- **Keeps nothing.** Everything lives in memory for the session; no database, no saved photos, no stored conversations.
+
+## Run it in one command
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:3000**. It works with **no keys and no `.env` file** — on the welcome screen press **Demo** to see a full scripted Hindi run (Sunita Devi, tiffin service, Kalyan) with no setup at all.
+
+To use the live experience, copy `.env.example` to `.env` and set the optional keys:
+
+```bash
+cp .env.example .env
+# OPENAI_API_KEY=sk-...   # the brain
+# SARVAM_API_KEY=...      # speech + document reading
+```
+
+Then restart the container. `GET /api/config` reports which keys are active.
+
+## What works with and without keys
+
+| Capability | No keys | `OPENAI_API_KEY` only | `SARVAM_API_KEY` only | Both keys |
+|---|---|---|---|---|
+| Main screen & mock portal | ✅ | ✅ | ✅ | ✅ |
+| Demo mode (full scripted Hindi run) | ✅ | ✅ | ✅ | ✅ |
+| Live conversation, questions & read-backs | "AI key not set" | ✅ | "AI key not set" | ✅ |
+| Tools (secure boxes, field checks, NIC lookup, classification, live portal fill) | — | ✅ | — | ✅ |
+| Hindi speech-to-text (Sarvam Saaras) | Browser speech API | Browser speech API | ✅ | ✅ |
+| Natural Hindi voice replies (Sarvam Bulbul) | Browser `speechSynthesis` | Browser `speechSynthesis` | ✅ | ✅ |
+| Aadhaar / PAN / passbook photo reading (OCR) | Photo button says "key not set"; type in the secure box | Photo button says "key not set"; type in the secure box | ✅ | ✅ |
+
+Either key can be added on its own. With neither, nothing breaks: the app says which feature needs a key and Demo mode still works.
+
+## Privacy, enforced in code
+
+Four hard rules. These are not promises in a policy — code enforces them:
+
+1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into a session vault. Every word the owner says — typed or spoken — passes through redaction before the model sees it. The model only gets placeholders such as `[AADHAAR ✓]`.
+2. **Only confirmed values reach the portal.** A value is stored as *pending* first. It becomes *confirmed* only after the owner hears a read-back and says yes. The portal fill refuses anything still pending.
+3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
+4. **Nothing is stored.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading.
+
+**"What the AI sees" toggle:** open it in the chat to see exactly what the model received on the last turn. Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
+
+## How it works
+
+```
+  Browser (phone-sized chat + mock portal iframe)
+     ↕  JSON messages
+  WebSocket /ws
+     ↕
+  FastAPI (serves web/, GET /api/config)
+     ↕
+  FastAPI agent loop (app/agent.py)
+     ├──► OpenAI Responses API + tools
+     │     ask_secure · save_field · confirm_fields · fill_portal
+     │     portal_action · find_nic · classify
+     └──► SarvamClient: STT (voice→text) · TTS (text→Hindi audio) · OCR (photo→fields)
+     ↕
+  redact() + session vault ──► portal_fill ──► mock portal iframe
+  (owner types OTP and taps Submit; nothing is written to disk)
+```
+
+The portal is an iframe in the same page, so the owner sees fields appear as they are confirmed. Speech and photos are only sent when a Sarvam key is set; otherwise the browser's own speech API is used.
+
+## Project layout
+
+```
+docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
+app/
+  main.py        FastAPI: serves web/, GET /api/config, WS /ws
+  agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
+  tools.py       tool schemas + implementations (operate on Session)
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
+  redact.py      redact(text) -> (masked_text, found_kinds)
+  sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
+  demo.py        scripted Hindi run that emits the same WS events, no keys needed
+  prompts/system.md
+  skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
+  data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
+web/
+  index.html  app.js  styles.css           chat UI (single page)
+  portal/index.html  portal.js  portal.css   mock Udyam portal, loaded in an iframe
+tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
+deck/            pitch deck source + Udyam-Saathi-deck.pdf
+```
+
+## Run without Docker
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --port 3000
+```
+
+Open http://localhost:3000. Keys are optional; set them in your shell environment or a `.env` file before starting.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+The tests cover redaction, the vault never entering model input, portal fill refusing pending values, and the absence of a submit tool.
+
+## Limits & honesty
+
+- This uses a **mock Udyam portal**, not the government site. Nothing here files a real registration.
+- **Real-portal automation is the next step.** It will still stop before Submit — the owner will always make that click.
+- **Not affiliated with the Ministry of MSME.** Udyam is a government scheme; this is an independent hackathon prototype. All identities and ID numbers shown are fake.
+- Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon.
+
+## License
+
+MIT.

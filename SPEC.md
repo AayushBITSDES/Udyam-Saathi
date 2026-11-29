@@ -66,7 +66,7 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`.
 | aadhaar | Aadhaar number | **vault** |
 | name | Name as per Aadhaar | text |
 | mobile | Mobile number | text |
-| organisation_type | Type of organisation | choice: Proprietary, Partnership, HUF, LLP, Private Limited, Public Limited, Cooperative, Self Help Group, Society, Trust, Others |
+| organisation_type | Type of organisation | choice (real portal list): Proprietary, Hindu Undivided Family, Partnership, Co-Operative, Private Limited Company, Public Limited Company, Self Help Group, Limited Liability Partnership, Society, Trust, Others |
 | pan | PAN | **vault** |
 | business_name | Name of enterprise | text |
 | address | Office address (house, street, village/town) | text |

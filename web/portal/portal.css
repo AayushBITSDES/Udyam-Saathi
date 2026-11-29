@@ -1,0 +1,249 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #1a1a1a;
+  background: #e7edf3;
+}
+button, input, select, textarea { font-family: inherit; font-size: inherit; }
+
+.hdr {
+  background: #0c3c7c;
+  color: #fff;
+  padding: 10px 12px 12px;
+}
+.ministry { margin: 0; font-size: 12px; line-height: 1.35; opacity: 0.95; }
+.hdr h1 { margin: 4px 0 0; font-size: 18px; font-weight: 700; }
+
+.tricolor { display: flex; height: 4px; }
+.tricolor span { flex: 1; }
+.tricolor span:nth-child(1) { background: #ff9933; }
+.tricolor span:nth-child(2) { background: #fff; }
+.tricolor span:nth-child(3) { background: #138808; }
+
+.ribbon {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #d32f2f;
+  color: #fff;
+  border-bottom: 4px solid #ff6f00;
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  padding: 8px 10px;
+}
+
+.postback {
+  position: sticky;
+  top: 38px;
+  z-index: 19;
+  background: #fff8e1;
+  color: #5d4037;
+  border-bottom: 1px solid #f9a825;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 8px;
+}
+
+.wrap { max-width: 840px; margin: 0 auto; padding-bottom: 24px; }
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  background: #fff;
+  border-bottom: 1px solid #d0d7de;
+}
+.steps li {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 6px;
+  background: #eceff1;
+  color: #546e7a;
+}
+.steps li.on { background: #0c3c7c; color: #fff; }
+.steps li.done { background: #2e7d32; color: #fff; }
+.steps li.open { background: #e3f2fd; color: #0c3c7c; }
+
+.section {
+  background: #f4f6f8;
+  border: 1px solid #c5ced6;
+  margin: 10px 8px;
+}
+.section h2 {
+  margin: 0;
+  background: #0c3c7c;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 10px;
+}
+.section .body { padding: 4px 10px 12px; }
+.section.verified { background: #e8f5e9; border-color: #2e7d32; }
+.section.verified h2 { background: #1b5e20; }
+.lockable.locked { opacity: 0.72; }
+.lockable.locked input,
+.lockable.locked select,
+.lockable.locked textarea {
+  background: #eef1f4;
+  color: #1a1a1a;
+}
+
+.locknote {
+  margin: 10px 8px;
+  background: #fff3e0;
+  border: 1px solid #ef6c00;
+  color: #e65100;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+
+.row { margin: 10px 0; }
+.l { display: block; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.req { color: #c62828; }
+.tick { display: none; color: #1b5e20; font-weight: 800; margin-left: 4px; }
+.tick.on { display: inline; }
+
+input[type="text"], select, textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #90a4ae;
+  background: #fff;
+  color: #1a1a1a;
+}
+textarea { min-height: 58px; resize: vertical; }
+input:focus, select:focus, textarea:focus {
+  outline: 2px solid #0c3c7c;
+  outline-offset: 1px;
+}
+input:disabled, select:disabled, textarea:disabled { color: #1a1a1a; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 8px 0; }
+.chk input { margin-top: 2px; flex: 0 0 auto; }
+
+.btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  background: #1565c0;
+  color: #fff;
+  border: 1px solid #0d47a1;
+  padding: 10px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn small { display: block; font-weight: 600; font-size: 12px; margin-top: 2px; }
+.btn:disabled { background: #90a4ae; border-color: #78909c; cursor: not-allowed; }
+.btn-final { background: #0d47a1; font-size: 16px; padding: 14px 12px; }
+
+.note {
+  background: #fff8e1;
+  border: 1px solid #ffe082;
+  padding: 8px;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.hint { font-size: 12px; color: #455a64; margin: 6px 0; }
+.err { color: #b71c1c; font-size: 13px; font-weight: 700; margin: 6px 0; }
+.ok {
+  background: #2e7d32;
+  color: #fff;
+  font-weight: 700;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.etype {
+  background: #fff;
+  border-left: 4px solid #0c3c7c;
+  padding: 8px 10px;
+  margin: 8px 0 4px;
+  font-weight: 700;
+}
+.total {
+  background: #fff;
+  border: 1px solid #c5ced6;
+  padding: 8px 10px;
+  font-weight: 700;
+}
+.decl-h { margin: 14px 0 6px; font-size: 14px; color: #0c3c7c; }
+
+.cert {
+  background: #fff;
+  margin: 16px 12px 8px;
+  padding: 12px;
+  border: 3px solid #0c3c7c;
+  box-shadow: 0 0 0 4px #fff, 0 0 0 6px #0c3c7c;
+}
+.sample {
+  margin: 0 0 8px;
+  background: #ff6f00;
+  color: #1a1a1a;
+  font-weight: 800;
+  text-align: center;
+  padding: 8px;
+  border: 2px dashed #b71c1c;
+}
+.cert-kicker { margin: 0; font-size: 12px; color: #0c3c7c; text-align: center; }
+.cert h2 { margin: 4px 0 8px; text-align: center; font-size: 18px; color: #0c3c7c; }
+.cert h2 span { font-size: 14px; font-weight: 700; }
+.urn {
+  margin: 0 0 8px;
+  text-align: center;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #0c3c7c;
+  overflow-wrap: anywhere;
+}
+.cert dl { margin: 0; }
+.cert dt { font-size: 11px; color: #546e7a; margin-top: 8px; }
+.cert dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.qr {
+  width: 116px;
+  height: 116px;
+  display: grid;
+  grid-template-columns: repeat(21, 1fr);
+  margin: 12px auto 4px;
+  background: #fff;
+  border: 1px solid #111;
+  padding: 4px;
+}
+.qr i { background: #fff; }
+.qr i.on { background: #111; }
+.qr-cap { text-align: center; }
+
+.foot {
+  margin: 12px 8px;
+  font-size: 12px;
+  color: #546e7a;
+  text-align: center;
+}
+
+@keyframes yel {
+  0% { background-color: #ffe082; }
+  100% { background-color: #fff; }
+}
+.flash { animation: yel 0.8s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .flash { animation: none; background-color: #fff4c2; }
+}
+
+@media (min-width: 700px) {
+  .btn { width: auto; min-width: 240px; }
+  .btn-final { min-width: 320px; }
+  .cert dl { display: grid; grid-template-columns: 220px 1fr; column-gap: 12px; }
+  .cert dt { margin-top: 0; padding: 6px 0; }
+  .cert dd { padding: 6px 0; }
+}
