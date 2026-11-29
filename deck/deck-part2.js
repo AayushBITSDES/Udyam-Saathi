@@ -5,69 +5,33 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
   <section class="slide">
     <div class="slide-header">
       <div class="eyebrow">06 · Product Walkthrough (v1 Demo)</div>
-      <h2>Three views in one mobile-first screen — verifiable end to end</h2>
+      <h2>Language, one card, the secure box, and the portal filling live</h2>
       <div class="accent-line"></div>
     </div>
 
     <div class="slide-body">
-      <div class="grid-3">
-        <!-- Placeholder 1 -->
-        <div class="mockup-frame">
-          <div class="mockup-screen">
-            <div class="mockup-topbar">
-              <span>[UI PLACEHOLDER 1 · CHAT + SECURE BOX]</span>
-              <span>Hindi / EN</span>
-            </div>
-            <div class="bubble user">“मैं घर से टिफिन सर्विस चलाती हूँ, कल्याण में।”</div>
-            <div class="bubble bot">“समझ गई — Services / NIC 56210। कृपया अपना आधार नंबर नीचे सुरक्षित बॉक्स में लिखें।”</div>
-            <div class="secure-box-mock">Secure Keypad (Vault only):<br/>Aadhaar: XXXX XXXX 4812 ✓</div>
-            <div class="small-note">Progress: Name ✓ · NIC 56210 ✓ · Micro ✓</div>
-          </div>
-          <p class="small-note"><strong>Caption:</strong> Owner speaks naturally in Hindi/English. Sensitive IDs are entered in the masked secure box (or scanned via OCR) without entering chat history.</p>
-        </div>
-
-        <!-- Placeholder 2 -->
-        <div class="mockup-frame">
-          <div class="mockup-screen">
-            <div class="mockup-topbar">
-              <span>[UI PLACEHOLDER 2 · “WHAT THE AI SEES”]</span>
-              <span>Toggle: ON</span>
-            </div>
-            <div class="code-mono">
-              user_msg: "Mera naam Sunita Devi hai"<br/>
-              system_note: "[Owner typed AADHAAR in the secure box ✓]"<br/>
-              system_note: "[Owner typed PAN in the secure box ✓]"<br/>
-              vault_leak_check: 0 raw IDs sent
-            </div>
-            <div class="small-note">Owner can tap <strong>“What the AI sees”</strong> at any moment to inspect the exact redacted text sent to the LLM.</div>
-          </div>
-          <p class="small-note"><strong>Caption:</strong> Live transparency view proves that Aadhaar, PAN, and bank numbers stay inside <code>session.vault</code> and never leave as raw numbers to the AI.</p>
-        </div>
-
-        <!-- Placeholder 3 -->
-        <div class="mockup-frame">
-          <div class="mockup-screen">
-            <div class="mockup-topbar">
-              <span>[UI PLACEHOLDER 3 · LIVE MOCK PORTAL]</span>
-              <span>Tab: Portal</span>
-            </div>
-            <div style="font-size: 13px; display: flex; flex-direction: column; gap: 5px;">
-              <div><strong>Name:</strong> Sunita Devi <span style="color: var(--green);">[confirmed]</span></div>
-              <div><strong>Enterprise:</strong> Sunita Tiffin <span style="color: var(--green);">[confirmed]</span></div>
-              <div><strong>NIC:</strong> 56210 — Event catering <span style="color: var(--green);">[confirmed]</span></div>
-              <div><strong>Class:</strong> Micro (₹50k inv / ₹3L rev)</div>
-              <div style="border-top: 1px solid var(--border); padding-top: 6px; margin-top: 4px;">
-                <strong>Owner OTP:</strong> [ 1 2 3 4 5 6 ] &nbsp; <span style="background: var(--navy); color: #fff; padding: 2px 8px; border-radius: 4px; font-weight: 700;">Submit</span>
-              </div>
-            </div>
-          </div>
-          <p class="small-note"><strong>Caption:</strong> Confirmed fields fill the mock Udyam portal live via <code>postMessage</code>. Demo pauses so the owner types OTP and taps Submit.</p>
-        </div>
+      <div class="shot-row">
+        <figure class="shot">
+          <img src="../docs/screens/01-language-picker.png" alt="Language picker">
+          <figcaption>10 languages</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="../docs/screens/03-readback.png" alt="Read-back card">
+          <figcaption>One card, one tap</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="../docs/screens/04-secure-aadhaar.png" alt="Aadhaar secure box">
+          <figcaption>Secure box</figcaption>
+        </figure>
+        <figure class="shot shot-wide">
+          <img src="../docs/screens/06-demo-wide.png" alt="Chat and portal side by side during Demo">
+          <figcaption>Demo: chat and mock portal together. The first OTP is entered for you; the owner types the final OTP and taps Submit.</figcaption>
+        </figure>
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Replace placeholder wireframes with live app captures if needed; all key demo steps remain text-readable</span>
+      <span>Live captures from Demo mode (no API keys). IDs on screen are fake.</span>
       <span>Slide 7 / 12</span>
     </div>
   </section>
@@ -87,16 +51,16 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
           <div class="arch-item"><strong>Chat UI (<code>web/index.html</code>):</strong> Mic recording, text input, photo upload, audio playback.</div>
           <div class="arch-item"><strong>Secure Box:</strong> Direct Aadhaar, PAN &amp; bank input directly to vault.</div>
           <div class="arch-item"><strong>“What the AI sees” toggle:</strong> Renders live <code>ai_view</code> frames.</div>
-          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner enters OTP &amp; clicks Submit.</div>
+          <div class="arch-item"><strong>Mock Udyam Portal (<code>iframe</code>):</strong> Receives <code>postMessage</code> field fills; owner types the OTPs (Demo fills the first) &amp; clicks Submit.</div>
         </div>
 
         <div class="arch-arrow">⇄</div>
 
         <div class="arch-box mid">
           <h3>2. FastAPI Backend (<code>/ws</code>)</h3>
-          <div class="arch-item"><strong><code>redact.py</code>:</strong> Masks Aadhaar/PAN/bank numbers in every user transcript before AI sees it.</div>
+          <div class="arch-item"><strong><code>redact.py</code>:</strong> Holds back vault values (IDs read from photos) from any text sent to the AI.</div>
           <div class="arch-item"><strong><code>session.py</code> (In-Memory):</strong> Holds <code>history</code>, <code>facts</code> (pending vs. confirmed), and <code>vault</code> (no DB).</div>
-          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (40 activities), <code>classify</code>, <code>portal_action</code>.</div>
+          <div class="arch-item"><strong><code>agent.py</code> + <code>tools.py</code>:</strong> Tool loop (max 12 rounds): <code>ask_secure</code>, <code>save_field</code>, <code>read_back</code>, <code>confirm_fields</code>, <code>fill_portal</code>, <code>find_nic</code> (121 activities), <code>classify</code>, <code>portal_action</code>.</div>
           <div class="arch-item"><strong><code>demo.py</code>:</strong> Scripted Hindi run emitting identical WS events with zero keys.</div>
         </div>
 
@@ -187,7 +151,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="card-green">
           <div class="big-stat" style="color: var(--green);">₹0</div>
           <h3>Price to the applicant</h3>
-          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to human agents or cyber cafés.</p>
+          <p class="lead"><strong>Never charge the business owner.</strong> Compared against ₹800–2,500 paid today to middlemen or cyber cafés.</p>
         </div>
 
         <div class="card-navy">
@@ -255,11 +219,11 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
         <div class="grid-3" style="margin-top: 6px;">
           <div>
             <p class="lead"><strong>1. WhatsApp voice-note channel</strong></p>
-            <p class="small-note">Same FastAPI backend, redaction, and vault rules — meeting owners in the app already on their phone.</p>
+            <p class="small-note">Same FastAPI backend, secure-box, and vault rules — meeting owners in the app already on their phone.</p>
           </div>
           <div>
-            <p class="lead"><strong>2. More Indian languages</strong></p>
-            <p class="small-note">Expand to languages Sarvam already supports: Marathi, Tamil, Kannada, Bengali, and beyond.</p>
+            <p class="lead"><strong>2. Voice in all 10 languages</strong></p>
+            <p class="small-note">The picker already offers English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Next is live voice of the same quality in each.</p>
           </div>
           <div>
             <p class="lead"><strong>3. Real-portal browser automation</strong></p>
@@ -291,7 +255,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
             <li>Run the <strong>30-person Kalyan / Mumbai suburbs pilot</strong> (15 guided vs. 15 usual) and publish real completion, timing, and Sarvam + LLM cost numbers.</li>
             <li>Ship the <strong>WhatsApp voice-note interface</strong> on the same FastAPI + vault backend.</li>
             <li>Build <strong>real Udyam portal browser automation</strong> that preserves our core rule: always stop before OTP &amp; Submit.</li>
-            <li>Add <strong>Marathi, Tamil, Kannada, and Bengali</strong> voice flows using existing Sarvam language support.</li>
+            <li>Bring <strong>live voice</strong> up to the same quality in all <strong>10 languages</strong> the picker already offers.</li>
           </ul>
         </div>
 

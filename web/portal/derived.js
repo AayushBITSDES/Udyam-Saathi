@@ -29,7 +29,7 @@ function syncConsent() {
 function syncPanConsent() {
   const box = $("pan-consent");
   const chars = panChars();
-  if (chars.length >= 10) {
+  if (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(chars)) {
     box.checked = true;
     setTick("pan-consent", true);
   } else if (!chars) {
@@ -211,6 +211,9 @@ function bindPortalOnly() {
   });
   $("pan-consent").addEventListener("change", function () {
     setTick("pan-consent", $("pan-consent").checked);
+    if (!$("pan-consent").checked) clearPanVerified();
+    updateSubmit();
+    markSteps();
   });
   $("consent").addEventListener("change", function () {
     setTick("consent", $("consent").checked);

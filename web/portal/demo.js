@@ -5,6 +5,7 @@ function bindManual(name) {
   const kind = FIELD[name].kind;
   if (kind === "select") {
     el.addEventListener("change", function () {
+      if (el.value === (el.dataset.raw || "") && (name !== "activity" || el.value === lastActivityRaw)) return;
       if (name === "activity") lastActivityRaw = el.value;
       el.dataset.raw = el.value;
       setTick(name, false);
@@ -17,16 +18,20 @@ function bindManual(name) {
     if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
   });
   el.addEventListener("input", function () {
+    if (el.value === (el.dataset.raw || "")) return;
     el.dataset.raw = el.value;
     setTick(name, false);
     syncDerived(name);
     updateSubmit();
   });
   el.addEventListener("blur", function () {
-    normalize(name);
+    const prevRaw = el.dataset.raw || "";
+    const nextRaw = normalize(name);
     applyDisplay(name);
-    syncDerived(name);
-    updateSubmit();
+    if (nextRaw !== prevRaw) {
+      syncDerived(name);
+      updateSubmit();
+    }
   });
 }
 
@@ -56,7 +61,7 @@ function init() {
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
   $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
-  $("btn-validate-pan").addEventListener("click", function () { validatePan(); });
+  $("btn-validate-pan").addEventListener("click", function () { validatePan(false); });
   $("otp").addEventListener("keydown", function (event) {
     if (event.key === "Enter" && event.isTrusted) {
       event.preventDefault();
@@ -95,7 +100,7 @@ function init() {
       return;
     }
     if (data.type === "action" && data.action === "validate_pan") {
-      enqueue(function () { return validatePan(); });
+      enqueue(function () { return validatePan(true); });
       return;
     }
     if (data.type === "reset") resetAll();

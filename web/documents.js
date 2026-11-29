@@ -5,6 +5,7 @@
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+  let docEpoch = 0;
 
   function handleCameraClick() {
     if (!state.config.sarvam) {
@@ -29,16 +30,24 @@
     el.fileCamera.value = "";
   }
 
+  function cancelPending() {
+    docEpoch += 1;
+    closeDocSheet();
+  }
+
   async function submitDocument(kind) {
     const file = state.pendingDocFile;
     closeDocSheet();
     if (!file) return;
 
+    const epoch = docEpoch;
     try {
       const { b64, mime } = await prepareImagePayload(file);
-      U.ws.send({ type: "document", kind, b64, mime });
+      if (epoch !== docEpoch) return;
+      if (!U.ws.send({ type: "document", kind, b64, mime, id: U.ws.nextId() })) return;
       U.messages.appendSystemNote(`Sent ${kind.toUpperCase()} photo for reading / फ़ोटो भेजी गई`);
     } catch (_) {
+      if (epoch !== docEpoch) return;
       U.showToast("Failed to read photo / फ़ोटो पढ़ने में समस्या हुई");
     }
   }
@@ -91,5 +100,5 @@
     });
   }
 
-  U.docs = { handleCameraClick, handleFileSelected, closeDocSheet, submitDocument };
+  U.docs = { handleCameraClick, handleFileSelected, closeDocSheet, cancelPending, submitDocument };
 })();

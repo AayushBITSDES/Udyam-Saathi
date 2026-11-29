@@ -5,6 +5,31 @@
   const state = U.state;
   const el = U.el;
   let captureEpoch = 0;
+  // The newest recording. Each recording owns a token holding its start-time card id, transcript
+  // and media handles, so a late callback from an older recording can never read a newer one's.
+  let current = null;
+
+  function newRecording() {
+    return {
+      epoch: captureEpoch,
+      card: U.readback.activeId(), // the card showing when the owner started talking
+      sent: false,
+      finalText: "",
+      interimText: "",
+      chunks: [],
+      rec: null,
+      recorder: null,
+      stream: null,
+      ctx: null,
+      raf: null
+    };
+  }
+
+  // This recording's own card id, or null if the active card changed since it started
+  // (new card shown, or the old one confirmed/cancelled). Never another recording's id.
+  function spokenCard(tok) {
+    return tok.card === U.readback.activeId() ? tok.card : null;
+  }
 
   function toggleMic() {
     window.Udyam.speech.stop();
@@ -46,11 +71,12 @@
 
   async function startRecording() {
     window.Udyam.speech.stop();
-
+    const tok = newRecording();
+    current = tok;
     if (state.config.sarvam) {
-      await startMediaRecorder();
+      await startMediaRecorder(tok);
     } else {
-      startWebSpeech();
+      startWebSpeech(tok);
     }
   }
 
@@ -68,8 +94,7 @@
     return "";
   }
 
-  async function startMediaRecorder() {
-    const epoch = captureEpoch;
+  async function startMediaRecorder(tok) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
       U.showToast("Microphone recording not supported in this browser — please type below.");
       return;
@@ -79,52 +104,50 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (_) {
-      if (epoch !== captureEpoch) return;
+      if (tok.epoch !== captureEpoch || current !== tok) return;
       U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
       return;
     }
-    if (epoch !== captureEpoch) {
+    if (tok.epoch !== captureEpoch || current !== tok) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
 
-    state.mediaStream = stream;
-    state.audioChunks = [];
+    tok.stream = stream;
     const mime = pickAudioMime();
     let recorder;
     try {
       recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
     } catch (_) {
-      stream.getTracks().forEach((t) => t.stop());
-      state.mediaStream = null;
+      releaseMedia(tok);
       U.showToast("Unable to start microphone recorder.");
       return;
     }
 
-    state.mediaRecorder = recorder;
+    tok.recorder = recorder;
     const actualMime = recorder.mimeType || mime || "audio/webm";
 
     recorder.addEventListener("dataavailable", (e) => {
-      if (epoch !== captureEpoch) return;
+      if (tok.epoch !== captureEpoch) return;
       if (e.data && e.data.size > 0) {
-        state.audioChunks.push(e.data);
+        tok.chunks.push(e.data);
       }
     });
 
     recorder.addEventListener("stop", async () => {
-      if (epoch !== captureEpoch) return;
-      cleanupMediaResources();
-      const chunks = state.audioChunks;
-      state.audioChunks = [];
+      releaseMedia(tok);
+      if (tok.epoch !== captureEpoch) return;
+      const chunks = tok.chunks;
+      tok.chunks = [];
       if (!chunks.length) return;
       const blob = new Blob(chunks, { type: actualMime });
       if (blob.size < 256) return;
       try {
         const b64 = await U.blobToBase64(blob);
-        if (epoch !== captureEpoch) return;
-        U.ws.send({ type: "audio", b64, mime: actualMime });
+        if (tok.epoch !== captureEpoch) return;
+        U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card: spokenCard(tok) });
       } catch (_) {
-        if (epoch !== captureEpoch) return;
+        if (tok.epoch !== captureEpoch) return;
         U.showToast("Could not process audio recording.");
       }
     });
@@ -134,30 +157,30 @@
 
     // 30s hard cap
     state.recCapTimerId = setTimeout(() => {
-      if (epoch === captureEpoch && state.recording) stopRecording();
+      if (current === tok && state.recording) stopRecording();
     }, 30000);
 
     // 6s silence auto-stop via AnalyserNode
-    startSilenceMonitor(stream);
+    startSilenceMonitor(tok);
   }
 
-  function startSilenceMonitor(stream) {
+  function startSilenceMonitor(tok) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
     try {
       const ctx = new AudioCtx();
-      const source = ctx.createMediaStreamSource(stream);
+      const source = ctx.createMediaStreamSource(tok.stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
 
       const data = new Uint8Array(analyser.fftSize);
       let lastSoundAt = Date.now();
-      state.audioCtx = ctx;
+      tok.ctx = ctx;
 
       const check = () => {
-        if (!state.recording || state.audioCtx !== ctx) return;
+        if (current !== tok || !state.recording || tok.ctx !== ctx) return;
         analyser.getByteTimeDomainData(data);
         let sumSq = 0;
         for (let i = 0; i < data.length; i += 1) {
@@ -171,35 +194,34 @@
           stopRecording();
           return;
         }
-        state.silenceRafId = requestAnimationFrame(check);
+        tok.raf = requestAnimationFrame(check);
       };
 
-      state.silenceRafId = requestAnimationFrame(check);
+      tok.raf = requestAnimationFrame(check);
     } catch (_) {
       // Fall back to 30s cap only
     }
   }
 
-  function cleanupMediaResources() {
-    if (state.silenceRafId) {
-      cancelAnimationFrame(state.silenceRafId);
-      state.silenceRafId = null;
+  // Free this recording's own mic stream and analyser; never touches a newer recording's.
+  function releaseMedia(tok) {
+    if (tok.raf) {
+      cancelAnimationFrame(tok.raf);
+      tok.raf = null;
     }
-    if (state.audioCtx) {
+    if (tok.ctx) {
       try {
-        state.audioCtx.close();
+        tok.ctx.close();
       } catch (_) {}
-      state.audioCtx = null;
+      tok.ctx = null;
     }
-    if (state.mediaStream) {
-      state.mediaStream.getTracks().forEach((t) => t.stop());
-      state.mediaStream = null;
+    if (tok.stream) {
+      tok.stream.getTracks().forEach((t) => t.stop());
+      tok.stream = null;
     }
-    state.mediaRecorder = null;
   }
 
-  function startWebSpeech() {
-    const epoch = captureEpoch;
+  function startWebSpeech(tok) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       U.showToast("Voice recognition not supported here — please type below.");
@@ -207,25 +229,21 @@
     }
 
     const rec = new SR();
-    rec.lang = state.lang === "en" ? "en-IN" : "hi-IN";
+    rec.lang = U.i18n.bcp47(state.lang);
     rec.interimResults = true;
     rec.continuous = true;
-
-    state.speechRec = rec;
-    state.speechFinalText = "";
-    state.speechInterimText = "";
-    state.speechSent = false;
+    tok.rec = rec;
 
     let silenceTimer = null;
     const resetSilence = () => {
       if (silenceTimer) clearTimeout(silenceTimer);
       silenceTimer = setTimeout(() => {
-        if (epoch === captureEpoch && state.recording) stopRecording();
+        if (current === tok && state.recording) stopRecording();
       }, 6000);
     };
 
     rec.addEventListener("result", (event) => {
-      if (epoch !== captureEpoch) return;
+      if (tok.epoch !== captureEpoch) return;
       resetSilence();
       let finalStr = "";
       let interimStr = "";
@@ -238,26 +256,28 @@
           interimStr += piece;
         }
       }
-      state.speechFinalText = finalStr.trim();
-      state.speechInterimText = interimStr.trim();
-      el.recStatusText.textContent = "…";
+      tok.finalText = finalStr.trim();
+      tok.interimText = interimStr.trim();
+      if (current === tok) el.recStatusText.textContent = "…";
     });
 
     rec.addEventListener("error", (e) => {
-      if (epoch !== captureEpoch) return;
+      if (tok.epoch !== captureEpoch) return;
       if (silenceTimer) clearTimeout(silenceTimer);
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
-      } else if (e.error !== "aborted" && e.error !== "no-speech") {
-        U.showToast("Voice recognition error — please try again or type.");
+      if (current === tok) {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+        } else if (e.error !== "aborted" && e.error !== "no-speech") {
+          U.showToast("Voice recognition error — please try again or type.");
+        }
       }
-      finalizeWebSpeech(epoch);
+      finalizeWebSpeech(tok);
     });
 
     rec.addEventListener("end", () => {
-      if (epoch !== captureEpoch) return;
+      if (tok.epoch !== captureEpoch) return;
       if (silenceTimer) clearTimeout(silenceTimer);
-      finalizeWebSpeech(epoch);
+      finalizeWebSpeech(tok);
     });
 
     try {
@@ -265,66 +285,64 @@
       setRecordingUI(true, "बोलें... / Listening (Web Speech)...");
       resetSilence();
       state.recCapTimerId = setTimeout(() => {
-        if (epoch === captureEpoch && state.recording) stopRecording();
+        if (current === tok && state.recording) stopRecording();
       }, 30000);
     } catch (_) {
-      state.speechRec = null;
+      tok.rec = null;
       setRecordingUI(false);
       U.showToast("Could not start voice recognition.");
     }
   }
 
-  function finalizeWebSpeech(epoch) {
-    if (epoch !== captureEpoch) return;
-    if (state.speechSent) {
-      setRecordingUI(false);
-      state.speechRec = null;
-      return;
-    }
-    state.speechSent = true;
-    const spoken = `${state.speechFinalText} ${state.speechInterimText}`.trim();
-    state.speechFinalText = "";
-    state.speechInterimText = "";
-    state.speechRec = null;
-    setRecordingUI(false);
+  // Sends this recording's own transcript with its own card. If a newer recording has started,
+  // its UI and timers are left alone; the late text is still sent, never with the newer card.
+  function finalizeWebSpeech(tok) {
+    if (tok.epoch !== captureEpoch || tok.sent) return;
+    tok.sent = true;
+    tok.rec = null;
+    if (current === tok) setRecordingUI(false);
+    const spoken = `${tok.finalText} ${tok.interimText}`.trim();
     if (spoken) {
-      U.messages.sendUserText(spoken);
+      U.messages.sendUserText(spoken, spokenCard(tok));
     }
   }
 
   function stopRecording() {
+    const tok = current;
     setRecordingUI(false);
+    if (!tok) return;
 
-    if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
+    if (tok.recorder && tok.recorder.state !== "inactive") {
       try {
-        state.mediaRecorder.stop();
+        tok.recorder.stop();
       } catch (_) {
-        cleanupMediaResources();
+        releaseMedia(tok);
       }
       return;
     }
 
-    if (state.speechRec) {
+    if (tok.rec) {
       try {
-        state.speechRec.stop();
+        tok.rec.stop();
       } catch (_) {
-        finalizeWebSpeech(captureEpoch);
+        finalizeWebSpeech(tok);
       }
     }
   }
 
   function cancelRecording() {
     captureEpoch += 1;
-    const media = state.mediaRecorder;
-    const rec = state.speechRec;
-    state.mediaRecorder = null;
-    state.speechRec = null;
-    state.audioChunks = [];
-    state.speechFinalText = "";
-    state.speechInterimText = "";
-    state.speechSent = true;
+    const tok = current;
+    current = null;
     setRecordingUI(false);
-    cleanupMediaResources();
+    if (!tok) return;
+    tok.sent = true;
+    tok.chunks = [];
+    const media = tok.recorder;
+    const rec = tok.rec;
+    tok.recorder = null;
+    tok.rec = null;
+    releaseMedia(tok);
     if (media && media.state !== "inactive") {
       try { media.stop(); } catch (_) {}
     }

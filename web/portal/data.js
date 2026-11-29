@@ -113,9 +113,9 @@ const DEMO = [
   ["itr_filed", "No"],
   ["investment", "50000"],
   ["turnover", "300000"],
-  ["business_name", "Sunita Home Tiffin"],
+  ["business_name", "Sunita Catering"],
   ["mobile", "9876543210"],
-  ["email", "sunita.tiffin@example.com"],
+  ["email", "sunita.catering@example.com"],
   ["social_category", "OBC"],
   ["gender", "Female"],
   ["divyang", "No"],
@@ -143,6 +143,9 @@ let panVerified = false;
 let finalOtpSent = false;
 let generating = false;
 let validating = false;
+let validatingPan = false;
+let submitting = false;
+let certIssued = false;
 let lastActivityRaw = "";
 let running = false;
 const queue = [];

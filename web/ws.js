@@ -5,6 +5,12 @@
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+  let nextTurnId = 0;
+
+  function nextId() {
+    nextTurnId += 1;
+    return String(nextTurnId);
+  }
 
   async function fetchConfig() {
     try {
@@ -28,15 +34,16 @@
   }
 
   function setLang(lang, sendToServer) {
-    const normalized = lang === "en" ? "en" : "hi";
+    const normalized = U.i18n.normalize(lang);
     state.lang = normalized;
-    el.langLabel.textContent = normalized === "en" ? "English" : "हिंदी";
+    el.langLabel.textContent = U.i18n.langName(normalized);
     const alt = el.btnLang.querySelector(".lang-alt");
     if (alt) {
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
     }
     U.ui.applyLang(normalized);
-    if (sendToServer) {
+    if (U.progress) U.progress.updateProgressSummary();
+    if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
     }
   }
@@ -82,9 +89,8 @@
       state.wsConnected = true;
       state.reconnectAttempt = 0;
       setConnStatus("open");
-      if (state.hasConnectedOnce) {
-        U.messages.appendSystemNote("Reconnected — new session / पुनः कनेक्ट हुआ — नया सत्र");
-      }
+      wsSend({ type: "set_lang", lang: state.lang });
+      if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
     });
 
@@ -110,6 +116,15 @@
       if (state.ws !== ws) return;
       setConnStatus("closed");
     });
+  }
+
+  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  function restartedSession() {
+    U.session.clearSessionState();
+    U.session.clearTranscript();
+    U.portal.switchTab("chat");
+    U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
+    el.llmBanner.hidden = state.config.llm;
   }
 
   function scheduleReconnect() {
@@ -141,19 +156,34 @@
 
       case "assistant":
         U.messages.setThinking(false);
-        if (msg.lang === "hi" || msg.lang === "en") {
+        if (U.i18n.isSupported(msg.lang)) {
           setLang(msg.lang, false);
         }
         U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
-        window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        if (state.audioEnabled) {
+          window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        }
         break;
 
       case "transcript":
-        window.Udyam.chat.transcript(msg.text || "");
+        window.Udyam.chat.transcript(msg.text || "", msg.id);
         break;
 
       case "readback":
-        U.messages.appendReadback(msg.lang, msg.items);
+        if (U.readback) U.readback.append(msg);
+        else U.messages.appendReadback(msg.lang, msg.items);
+        break;
+
+      case "readback_confirmed":
+        if (U.readback) U.readback.confirm(msg.id);
+        break;
+
+      case "demo_tap_readback":
+        if (U.readback && U.readback.tap) U.readback.tap(msg.id);
+        break;
+
+      case "readback_cancelled":
+        if (U.readback) U.readback.cancel(msg.id);
         break;
 
       case "ai_view":
@@ -176,12 +206,10 @@
         break;
 
       case "portal_action":
-        if (msg.action === "generate_otp" && state.demo) state.awaitingDemoOtp = true;
-        U.portal.postToPortal({
-          type: "action",
-          action: msg.action,
-          demo: msg.action === "generate_otp" && state.demo === true
-        });
+        // Demo is per action: only the server's scripted Demo marks it, never remembered.
+        const demo = msg.action === "generate_otp" && msg.demo === true;
+        if (demo) state.awaitingDemoOtp = true;
+        U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
         break;
 
@@ -196,7 +224,7 @@
 
       case "error":
         U.messages.setThinking(false);
-        window.Udyam.chat.dropPlaceholder();
+        window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
 
@@ -205,6 +233,6 @@
     }
   }
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage };
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId };
   U.config = { fetchConfig, setLang };
 })();

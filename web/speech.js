@@ -58,7 +58,8 @@
 
   function enqueue(text, lang, audioB64) {
     if (!text && !audioB64) return;
-    state.queue.push({ text: text || "", lang: lang === "en" ? "en" : "hi", audioB64: audioB64 || null });
+    const norm = window.Udyam?.i18n ? window.Udyam.i18n.normalize(lang) : (lang === "en" ? "en" : "hi");
+    state.queue.push({ text: text || "", lang: norm, audioB64: audioB64 || null });
     drain();
   }
 
@@ -91,12 +92,13 @@
           return;
         }
         try {
-          const targetLang = item.lang === "en" ? "en-IN" : "hi-IN";
+          const i18n = window.Udyam?.i18n;
+          const prefix = i18n ? i18n.normalize(item.lang) : (item.lang === "en" ? "en" : "hi");
+          const targetLang = i18n ? i18n.bcp47(prefix) : `${prefix}-IN`;
           const utter = new SpeechSynthesisUtterance(item.text);
           utter.lang = targetLang;
           const voices = state.voices.length ? state.voices : window.speechSynthesis.getVoices();
           const exact = voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase());
-          const prefix = item.lang === "en" ? "en" : "hi";
           const fallback = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
           if (exact || fallback) utter.voice = exact || fallback;
           utter.onend = finish;

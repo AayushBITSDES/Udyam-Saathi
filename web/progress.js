@@ -176,11 +176,17 @@
       else if (st === "pending") pending += 1;
     });
     const total = ALL_FIELD_IDS.length;
+    if (el.progressCard) {
+      el.progressCard.hidden = confirmed === 0 && pending === 0;
+    }
     el.progressCount.textContent = pending > 0
-      ? `${confirmed} / ${total} (${pending} pending)`
+      ? U.i18n.t("progressPending", state.lang)
+        .replaceAll("{confirmed}", String(confirmed))
+        .replaceAll("{total}", String(total))
+        .replaceAll("{pending}", String(pending))
       : `${confirmed} / ${total}`;
     el.progressFill.style.width = `${Math.round((confirmed / total) * 100)}%`;
   }
 
-  U.progress = { resetFieldState, renderProgressCard, updateFieldUI, fieldLabel };
+  U.progress = { resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel };
 })();
