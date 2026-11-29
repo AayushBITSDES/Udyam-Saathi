@@ -37,12 +37,12 @@ def is_aadhaar(digits: str) -> bool:
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
 # Common OCR and typed separators, including invisible marks and a line wrap.
 NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]"
-# Between digit groups: up to 3 gap marks, dots, slashes, colons, underscores, or a comma not followed
-# by a space ("1,50,000" stays one number; "50000, 300000" stays two).
-GAP = rf"(?:{NUMBER_GAPS}|[./_:]|,(?!\s))"
+# Between digit groups: any run of spaces/invisible marks, or one . / _ : , directly followed by a digit
+# ("1,50,000" and "1234.5678.9012" stay one number; "50000, 300000" and "482913. Valid" split).
+GAP = rf"(?:{NUMBER_GAPS}++|[./_:,](?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
 NUMBERS_OR_PAN = re.compile(
-    rf"(?P<pan>(?ai:[A-Z]{{5}}{PAN_GAP}[0-9]{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}{{1,3}}\d++)*)"
+    rf"(?P<pan>(?ai:[A-Z]{{5}}{PAN_GAP}[0-9]{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}\d++)*)"
 )
 # Bizki's pattern looks at digit groups inside a run, including IDs wrapped by OCR.
 ID_RUN = re.compile(
@@ -96,9 +96,10 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
                 kind = "vid"
             elif length >= 9:
                 kind = "bank_account"
-            elif length == 6 and (
+            elif (length == 6 or any(len(decimal_digits(g)) == 6 for g in DIGIT_GROUP.findall(value))) and (
                 otp_expected or OTP_WORD.search(text[max(0, match.start() - 24):match.end() + 24])
             ):
+                # A 6-digit group next to the OTP word hides the whole run, even if it merged with other digits.
                 kind = "otp"
             else:
                 return value

@@ -295,3 +295,17 @@ def test_redact_catches_ids_with_other_separators(text, kind):
 @pytest.mark.parametrize("text", ["invest 50000, 300000", "turnover 1,50,000", "date 15/03/2024"])
 def test_redact_leaves_amounts_and_dates(text):
     assert redact(text) == (text, set())
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["OTP is 482913. Valid for 10 minutes", "otp 482913 10 min", "OTP: 482913, use it now"],
+)
+def test_redact_hides_otp_next_to_other_numbers(text):
+    masked, found = redact(text)
+    assert "otp" in found and "482913" not in masked
+
+
+def test_redact_joins_long_space_gaps():
+    masked, found = redact("acct 1234      5678      9012")
+    assert "bank_account" in found and not any(ch.isdigit() for ch in masked)
