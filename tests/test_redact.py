@@ -23,6 +23,7 @@ from app.session import Session
         ("12345 67/89/0123", False, "0123"),
         ("mera abcde 1234 f hai", False, "abcde"),
         ("idABCDE1234Fok", False, "ABCDE1234F"),
+        ("MARCH 1234 F", False, "MARCH"),
         ("1234 5678 /12/34/5678", False, "5678 /"),
         ("1234 5678 -12-34-5678", False, "-12-34"),
         ("1234 5678" + " " * 20 + "\u200b" * 5 + "12/34/5678", False, "12/34"),

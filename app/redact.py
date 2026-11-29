@@ -47,6 +47,7 @@ NUMBERS_OR_PAN = re.compile(
     # PAN written solid (even glued to letters), or spaced out as its own word in any case. A five-letter
     # month and a year ("March 2024 se", "April 2023 a") is not a PAN.
     rf"(?P<pan>(?i:[A-Z]{{5}}\d{{4}}[A-Z])"
+    rf"|(?<![A-Za-z])[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z](?![A-Za-z])"  # capitals: always a PAN
     rf"|(?<![A-Za-z])(?!(?i:march|april){PAN_GAP}\d)(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z])(?![A-Za-z]))"
     rf"|(?P<number>\d++(?:{GAP}\d++)*)"
 )
