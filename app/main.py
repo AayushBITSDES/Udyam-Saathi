@@ -24,7 +24,10 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
+    "interrupt",
 }
+# The owner talking (or pressing the mic, which sends interrupt) cuts off the reply being spoken.
+BARGE_IN = {"user_text", "audio", "interrupt"}
 def key(name: str) -> str:
     return os.getenv(name, "").strip()
 
@@ -95,6 +98,11 @@ async def run_messages(
             except (httpx.HTTPError, TimeoutError, ValueError, OSError):
                 LOG.info("sarvam_failed")
                 await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+            except WebSocketDisconnect:
+                raise
+            except Exception as exc:  # Anything unexpected ends this turn, never the socket's worker.
+                LOG.error("turn_crashed %s", type(exc).__name__)  # The type only: never message text.
+                await turn_send({"type": "error", "message": "Something went wrong. Please try again."})
             finally:
                 message.clear()
     finally:
@@ -133,6 +141,10 @@ async def ws(socket: WebSocket):
             event = message.get("type") if isinstance(message, dict) else None
             if not isinstance(event, str) or event not in CLIENT_EVENTS:
                 await send({"type": "error", "message": "Unrecognized message type."})
+                continue
+            if event in BARGE_IN and session.reply is not None:
+                session.reply.cancel()
+            if event == "interrupt":
                 continue
             if event == "reset":
                 task.cancel()

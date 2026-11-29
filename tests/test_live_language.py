@@ -134,7 +134,8 @@ def tts_call(lang, statuses=(200,)):
         status = statuses[min(len(payloads) - 1, len(statuses) - 1)]
         if status != 200:
             return httpx.Response(status, json={"error": "bad speaker"})
-        return httpx.Response(200, json={"audios": [base64.b64encode(b"mp3").decode()]})
+        assert request.url.path == "/text-to-speech/stream"
+        return httpx.Response(200, content=b"mp3")
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -168,34 +169,3 @@ def test_speaker_override_and_voice_gender_reach_the_prompt(monkeypatch):
     assert "दूँगी" in gender_note()
     monkeypatch.delenv("SARVAM_TTS_SPEAKER")
     assert "दूँगा" in gender_note()
-
-
-def test_reply_text_arrives_before_its_audio(ws_client):
-    class Voice(ScriptedSpeech):
-        async def tts(self, text, lang):
-            return b"mp3"
-
-    agent, _ = make_agent(say("बढ़िया! आप क्या काम करते हो?"))
-    with ws_client(agent, Voice()) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        events = send_turn(socket, "user_text", text="namaste ji, mera naam Ayush hai")
-    kinds = [event["type"] for event in events]
-    text = events[kinds.index("assistant")]
-    audio = events[kinds.index("assistant_audio")]
-    assert kinds.index("assistant") < kinds.index("assistant_audio")
-    assert text["audio"] == "pending" and text["audio_b64"] is None
-    assert audio == {"type": "assistant_audio", "id": text["id"], "b64": base64.b64encode(b"mp3").decode(),
-                     "mime": "audio/mpeg"}
-
-
-def test_failed_tts_still_answers_the_audio_promise(ws_client):
-    class Broken(ScriptedSpeech):
-        async def tts(self, text, lang):
-            raise httpx.ConnectError("down")
-
-    agent, _ = make_agent(say("Got it."))
-    with ws_client(agent, Broken()) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        events = send_turn(socket, "user_text", text="My name is Aayush")
-    audio = next(event for event in events if event["type"] == "assistant_audio")
-    assert audio["b64"] is None

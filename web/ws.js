@@ -6,6 +6,7 @@
   const state = U.state;
   const el = U.el;
   let nextTurnId = 0;
+  const finals = new Map(); // reply id -> final text, kept until its audio_end
 
   function nextId() {
     nextTurnId += 1;
@@ -154,22 +155,48 @@
         if (msg.config) applyConfig(msg.config);
         break;
 
+      case "assistant_start":
+        U.messages.setThinking(false);
+        U.audioQueue.begin(msg.id);
+        U.messages.startStream(msg.id, msg.lang || state.lang);
+        break;
+
+      case "assistant_delta":
+        U.messages.appendDelta(msg.id, msg.text || "");
+        break;
+
       case "assistant": {
         // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
-        const pendingId = msg.audio === "pending" && msg.id ? msg.id : null;
+        const text = msg.text || "";
+        const lang = msg.lang || state.lang;
         if (U.i18n.isSupported(msg.lang)) state.talkLang = msg.lang;
-        U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null, msg.id);
-        if (state.audioEnabled) {
-          window.Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null, pendingId);
+        if (!U.messages.finishStream(msg.id, text)) {
+          U.messages.appendAssistantBubble(text, lang, msg.audio_b64 || null, msg.id);
+        }
+        if (msg.audio === "stream") {
+          finals.set(msg.id, { text, lang });
+        } else if (state.audioEnabled) {
+          window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null);
         }
         break;
       }
 
-      case "assistant_audio":
-        U.messages.setBubbleAudio(msg.id, msg.b64 || null);
-        window.Udyam.speech.deliver(msg.id, msg.b64 || null);
+      case "audio_chunk":
+        U.messages.addBubbleAudio(msg.id, msg.b64);
+        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
         break;
+
+      case "audio_end": {
+        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
+        const played = U.audioQueue.end(msg.id);
+        const final = finals.get(msg.id);
+        finals.delete(msg.id);
+        if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
+          window.Udyam.speech.enqueue(final.text, final.lang, null);
+        }
+        break;
+      }
 
       case "transcript":
         window.Udyam.chat.transcript(msg.text || "", msg.id);

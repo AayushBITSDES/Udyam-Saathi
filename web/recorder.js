@@ -33,6 +33,7 @@
 
   function toggleMic() {
     window.Udyam.speech.stop();
+    U.audioQueue.unlock();
     if (state.recording) {
       stopRecording();
     } else {
@@ -69,8 +70,15 @@
     }
   }
 
-  async function startRecording() {
+  // Barge-in: pressing the mic silences the reply here and tells the server to stop making it.
+  function interruptReply() {
     window.Udyam.speech.stop();
+    U.audioQueue.unlock();
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) U.ws.send({ type: "interrupt" });
+  }
+
+  async function startRecording() {
+    interruptReply();
     const tok = newRecording();
     current = tok;
     if (state.config.sarvam) {

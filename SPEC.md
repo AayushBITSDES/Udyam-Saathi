@@ -29,7 +29,7 @@ app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
   handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
   documents.py   OCR fields → a safe note for the model
-  speech_out.py  reply text first, then its Sarvam audio
+  stream.py      streamed replies: deltas, sentence splitter, per-sentence TTS, barge-in
   language.py    owner language, explicit switches, reply language
   voices.py      Sarvam model + speaker per language, voice gender
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
@@ -63,6 +63,9 @@ SARVAM_STT_MODEL=saaras:v4      # mode=codemix, language_code=unknown, keyterms 
 SARVAM_TTS_MODEL=bulbul:v4-flash  # enable_preprocessing=true; ml (no v4 personas) and any rejected persona use bulbul:v3 "shubh"
 SARVAM_TTS_SPEAKER=    # Hindi/English/Hinglish voice, default shubh_enhi_ads
 SARVAM_TTS_GENDER=     # male|female override for the prompt's Hindi verb forms
+OPENAI_STREAM=1        # 0 turns off streaming (one assistant event per reply)
+OPENAI_PARALLEL_TOOLS=1  # 0 makes the model call one tool per round
+DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings only, never content)
 PORT=3000
 ```
 
@@ -143,13 +146,21 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
 
 **Language.** After the first message the reply follows the owner (`app/language.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
+- `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
 
 **Server → client**
 - `{"type":"hello","config":{...}}`
-- `{"type":"assistant","id"?:str,"text":str,"lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml","audio_b64":str|null,"audio"?:"pending"}`: sent as soon as the text is ready. With `audio:"pending"` the browser waits for `assistant_audio` with the same `id`; otherwise it plays `audio_b64` if present, or uses `speechSynthesis`.
-- `{"type":"assistant_audio","id":str,"b64":str|null,"mime":"audio/mpeg"}`: the Sarvam audio for that reply, always sent after a pending promise (`b64:null` if TTS failed: the browser speaks the text itself). It can follow a read-back card.
+- **A reply with the AI key streams** (`app/stream.py`), all events sharing one `id`:
+  - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
+  - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. While a secure value is in the vault the last 64 characters wait, so a value split across deltas is masked whole.
+  - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"}`: one complete MP3 per sentence (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
+  - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
+  - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed), the browser speaks the final text itself.
+  - A read-back card, if any, follows the final `assistant`.
+- **Barge-in:** a new `user_text` or `audio`, or `interrupt`, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
+- **Without the AI key, and in Demo mode,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
 - `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)

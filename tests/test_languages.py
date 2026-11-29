@@ -37,9 +37,9 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
         if request.url.path == "/speech-to-text":
             captured["stt"] = request.content
             return httpx.Response(200, json={"transcript": "ok", "language_code": expected})
-        if request.url.path == "/text-to-speech":
+        if request.url.path == "/text-to-speech/stream":
             captured["tts"] = json.loads(request.content)
-            return httpx.Response(200, json={"audios": [base64.b64encode(b"mp3").decode()]})
+            return httpx.Response(200, content=b"mp3")
         raise AssertionError(request.url.path)
 
     async def run():
@@ -73,9 +73,9 @@ def test_unknown_lang_falls_back_to_english(unknown):
         if request.url.path == "/speech-to-text":
             seen_stt_body.append(request.content)
             return httpx.Response(200, json={"transcript": "hello", "language_code": "en-IN"})
-        if request.url.path == "/text-to-speech":
+        if request.url.path == "/text-to-speech/stream":
             seen_tts.update(json.loads(request.content))
-            return httpx.Response(200, json={"audios": [base64.b64encode(b"mp3").decode()]})
+            return httpx.Response(200, content=b"mp3")
         raise AssertionError(request.url.path)
 
     async def run():

@@ -127,7 +127,9 @@ def test_queued_yes_cannot_approve_a_card_published_by_the_current_turn(ws_clien
         for event_type in ("thinking", "transcript", "ai_view", "field"):
             assert socket.receive_json()["type"] == event_type
         socket.send_json({"type": "user_text", "text": "Yes", "card": None, "id": "early-yes"})
-        assert socket.receive_json()["type"] == "assistant"
+        while (event := socket.receive_json())["type"] in ("assistant_start", "assistant_delta"):
+            pass
+        assert event["type"] == "assistant"
         assert socket.receive_json()["type"] == "readback"
         assert socket.receive_json() == {"type": "thinking", "on": False}
         events = []

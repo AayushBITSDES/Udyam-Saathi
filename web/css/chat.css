@@ -402,3 +402,15 @@
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
   animation: fade-up 0.2s ease both;
 }
+
+/* A reply still arriving: a soft caret after the last word. */
+.msg-row.assistant.is-streaming .bubble-text::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--primary);
+  animation: stream-caret 1s steps(2, start) infinite;
+}
+
+@keyframes stream-caret {
+  to { visibility: hidden; }
+}

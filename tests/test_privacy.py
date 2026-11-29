@@ -127,8 +127,8 @@ def test_photo_fields_are_screened_before_provider_requests(ws_client, separator
                 return httpx.Response(200, json={"status": "completed"})
             case "/doc-ai/v1/job/fixture/results":
                 return httpx.Response(200, text=next(results))
-            case "/text-to-speech":
-                return httpx.Response(200, json={"audios": []})
+            case "/text-to-speech/stream":
+                return httpx.Response(200, content=b"")
         raise AssertionError(request.url.path)
 
     agent, responses = make_agent(say("Check the details."), say("Got the details."))

@@ -4,14 +4,13 @@ import json
 import os
 import re
 import unicodedata
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, OpenAIError
 
 from .readback import cancel_card, confirm_card
-from .language import reply_lang
 from .session import Send, Session
+from .stream import Reply, Voice
 from .tools import TOOLS, ToolRunner
 from .voices import gender_note
 
@@ -119,16 +118,18 @@ def instructions() -> str:
 
 
 class Agent:
-    def __init__(self, client: AsyncOpenAI | None):
+    def __init__(self, client: AsyncOpenAI | None, *, stream: bool | None = None):
         self.client = client
         self.model = model_name()
         self.reasoning = os.getenv("OPENAI_REASONING", "").strip() or "low"
         self.instructions = instructions()
+        self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
+        self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        emit_reply: Callable[[str, str], Awaitable[None]] | None = None,
+        voice: Voice | None = None,
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
@@ -147,11 +148,58 @@ class Agent:
             else:
                 await cancel_card(session, send)
 
-        return await self._run(session, send, safe_text, confirmed_note, emit_reply)
+        voice = voice or Voice(send, session, None, live=True)
+
+        async def before_first_word() -> None:
+            await cancel_card(session, send)
+
+        voice.on_start = before_first_word
+        return await self._run(session, send, safe_text, confirmed_note, voice)
+
+    async def _create(self, inputs: list, reply: Reply):
+        """One model round. Streams speakable text into the reply; None if the owner cut it off."""
+        request = dict(
+            model=self.model,
+            reasoning={"effort": self.reasoning},
+            include=["reasoning.encrypted_content"],
+            store=False,
+            instructions=self.instructions,
+            input=inputs.copy(),
+            tools=TOOLS,
+            # Several calls in one round save model round trips; they still run one by one, in order.
+            parallel_tool_calls=self.parallel_tools,
+        )
+        if not self.stream:
+            return await self.client.responses.create(**request)
+        stream = await self.client.responses.create(**request, stream=True)
+        response, speaking = None, False
+        try:
+            async for event in stream:
+                kind = getattr(event, "type", "")
+                if kind == "response.output_item.added":
+                    item = event.item
+                    # Commentary between tool calls stays unspoken when the model marks it.
+                    speaking = item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")
+                    if speaking:
+                        reply.separate()
+                elif kind == "response.output_text.delta" and speaking:
+                    await reply.feed(event.delta)
+                    if reply.cancelled:
+                        return None
+                elif kind == "response.completed":
+                    response = event.response
+                elif kind in ("response.failed", "response.incomplete", "error"):
+                    break
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                await close()
+        if response is None:
+            raise OpenAIError("The response stream ended early.")
+        return response
 
     async def _run(
-        self, session: Session, send: Send, safe_text: str, confirmed_note: str,
-        emit_reply: Callable[[str, str], Awaitable[None]] | None,
+        self, session: Session, send: Send, safe_text: str, confirmed_note: str, voice: Voice,
     ) -> tuple[str, str]:
         runner = ToolRunner(session, send, defer_readback=True)
         state = session.turn_state() + confirmed_note
@@ -162,18 +210,15 @@ class Agent:
         ]
         inputs = [*history, {"role": "developer", "content": state}, user]
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
+        reply = voice.reply()
 
         for _ in range(MAX_ROUNDS):
-            response = await self.client.responses.create(
-                model=self.model,
-                reasoning={"effort": self.reasoning},
-                include=["reasoning.encrypted_content"],
-                store=False,
-                instructions=self.instructions,
-                input=inputs.copy(),
-                tools=TOOLS,
-                parallel_tool_calls=False,
-            )
+            response = await self._create(inputs, reply)
+            if response is None:  # The owner interrupted: keep what they heard, skip the card.
+                text, lang = await reply.finish()
+                if text:
+                    session.history.extend([user, {"role": "assistant", "content": text}])
+                return text, lang
             replay, outputs = [], []
             for item in response.output:
                 if item.type == "reasoning" and item.encrypted_content:
@@ -183,68 +228,69 @@ class Agent:
                     })
                 if item.type == "message":
                     # Keep commentary between tool calls so the stateless replay stays in order.
-                    said = "".join(
-                        getattr(part, "text", "") for part in getattr(item, "content", None) or []
-                        if getattr(part, "type", "") == "output_text"
-                    )
+                    said = message_text(item)
                     if said:
                         replay.append({"role": "assistant", "content": session.mask_vault(said)})
                 if item.type != "function_call":
                     continue
-                arguments = item.arguments
-                try:
-                    args = json.loads(arguments)
-                    arguments = json.dumps(args, ensure_ascii=False)
-                except (TypeError, ValueError):
-                    args = None
-                    arguments = "{}"
-                if session.mask_vault(arguments) != arguments:
-                    arguments = "{}"
-                    result = "refused: Use a secure field name without its value."
-                elif isinstance(args, dict):
-                    result = await runner.run(item.name, args)
-                else:
-                    result = "refused: Invalid tool arguments."
-                replay.append({
-                    "type": "function_call", "call_id": item.call_id,
-                    "name": item.name, "arguments": arguments,
-                })
-                outputs.append({
-                    "type": "function_call_output", "call_id": item.call_id,
-                    "output": session.mask_vault(result),
-                })
+                replay_call, output = await self._call(session, runner, item)
+                replay.append(replay_call)
+                outputs.append(output)
 
             if outputs:
                 inputs.extend([*replay, *outputs])
                 continue
             # Speak only the final answer when the model marks commentary with a phase.
             finals = [
-                "".join(getattr(part, "text", "") for part in getattr(item, "content", None) or []
-                        if getattr(part, "type", "") == "output_text")
-                for item in response.output
+                message_text(item) for item in response.output
                 if item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")
             ]
             phased = any(getattr(item, "phase", None) for item in response.output if item.type == "message")
-            reply = session.mask_vault("".join(finals) if phased else response.output_text).strip()
-            if not reply:
-                break
-            session.history.extend([user, {"role": "assistant", "content": reply}])
-            voice_lang = reply_lang(reply, session.lang)
-            await cancel_card(session, send)
-            if emit_reply is not None:
-                await emit_reply(reply, voice_lang)
+            final = session.mask_vault("".join(finals) if phased else response.output_text).strip()
+            if not reply.raw.strip():
+                if not final:
+                    break
+                await reply.feed(final)
+            text, lang = await reply.finish()
+            session.history.extend([user, {"role": "assistant", "content": text}])
             session.note_sent("assistant")
             card = runner.pending_card
             if card is not None and card.unchanged(session):
                 session.readback_card = card
                 session.note_sent(f"readback:{card.id}")
                 await send(card.event())
-            return reply, voice_lang
+            return text, lang
 
         runner.pending_card = None
         await cancel_card(session, send)
-        fallback_reply = NO_REPLY.get(session.lang, NO_REPLY["en"])
-        if emit_reply is not None:
-            await emit_reply(fallback_reply, session.lang)
+        reply.separate()
+        await reply.feed(NO_REPLY.get(session.lang, NO_REPLY["en"]))
+        text, lang = await reply.finish()
         session.note_sent("assistant")
-        return fallback_reply, session.lang
+        return text, lang
+
+    async def _call(self, session: Session, runner: ToolRunner, item) -> tuple[dict, dict]:
+        arguments = item.arguments
+        try:
+            args = json.loads(arguments)
+            arguments = json.dumps(args, ensure_ascii=False)
+        except (TypeError, ValueError):
+            args = None
+            arguments = "{}"
+        if session.mask_vault(arguments) != arguments:
+            arguments = "{}"
+            result = "refused: Use a secure field name without its value."
+        elif isinstance(args, dict):
+            result = await runner.run(item.name, args)
+        else:
+            result = "refused: Invalid tool arguments."
+        replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
+        output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
+        return replay, output
+
+
+def message_text(item) -> str:
+    return "".join(
+        getattr(part, "text", "") for part in getattr(item, "content", None) or []
+        if getattr(part, "type", "") == "output_text"
+    )

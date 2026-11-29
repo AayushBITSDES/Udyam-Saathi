@@ -37,7 +37,7 @@ After 2:13, on camera, tick both declaration boxes, press **Submit & Get Final O
 
 ## B. Live voice
 
-Needs `OPENAI_API_KEY` and `SARVAM_API_KEY`. Reload, pick **English** or **हिंदी**, and do not press Demo. Speak Hinglish naturally: the replies come back in Hinglish whatever you picked, and "Hindi mein bolo" or "English please" switches the language for good. The text appears first and the voice follows a moment later.
+Needs `OPENAI_API_KEY` and `SARVAM_API_KEY`. Reload, pick **English** or **हिंदी**, and do not press Demo. Speak Hinglish naturally: the replies come back in Hinglish whatever you picked, and "Hindi mein bolo" or "English please" switches the language for good. Replies stream in word by word and the voice starts after the first sentence. To show barge-in, tap the mic while it is talking: it stops at once and listens.
 
 Say one short answer at a time. When a **कृपया जाँचें** card is the last message, either tap **सही है ✓** or say a plain **हाँ**. Extra words count as a change, and nothing is confirmed.
 

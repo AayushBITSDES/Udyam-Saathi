@@ -285,15 +285,26 @@ class SarvamClient:
         }
 
     async def tts(self, text: str, lang: str) -> bytes:
+        """MP3 for one sentence or reply, via the HTTP streaming endpoint (bytes arrive as generated)."""
         payload = self.tts_payload(text, lang)
-        response = await self.client.post(f"{BASE}/text-to-speech", headers=self.headers, json=payload)
-        if response.status_code == 400 and payload["model"] != V3_MODEL:
+        audio = await self._tts_stream(payload)
+        if audio is None and payload["model"] != V3_MODEL:
             # A persona the v4 model rejects: retry once with the v3 voice. Log the language only.
             LOG.info("tts_v3_fallback lang=%s", payload["language_code"])
-            payload = {**payload, "model": V3_MODEL, "speaker": v3_speaker()}
-            response = await self.client.post(f"{BASE}/text-to-speech", headers=self.headers, json=payload)
-        response.raise_for_status()
-        return b"".join(base64.b64decode(audio) for audio in response.json().get("audios") or [])
+            audio = await self._tts_stream({**payload, "model": V3_MODEL, "speaker": v3_speaker()})
+        if audio is None:
+            raise SarvamError("Sarvam could not read this reply aloud.")
+        return audio
+
+    async def _tts_stream(self, payload: dict) -> bytes | None:
+        async with self.client.stream(
+            "POST", f"{BASE}/text-to-speech/stream", headers=self.headers, json=payload,
+        ) as response:
+            if response.status_code == 400:
+                await response.aread()
+                return None
+            response.raise_for_status()
+            return b"".join([chunk async for chunk in response.aiter_bytes()])
 
     async def ocr(self, image: bytes, mime: str, kind: str) -> dict:
         mime = mime.split(";", 1)[0].strip().lower()
