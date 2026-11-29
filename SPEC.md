@@ -12,8 +12,8 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 
 ## Hard rules (code enforces these, nothing more)
 
-1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into `session.vault`. The model only sees placeholders such as `[AADHAAR ✓]`. All user text (typed or transcribed) passes through `redact()` before the model sees it.
-2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `read_back` marks the fields the assistant is reading back in this reply. `confirm_fields` marks only those fields *confirmed*, and only when the owner's next message is a plain yes (yes/filler words only, so "Yes, Sunita Mehta" is a correction, not a yes). `fill_portal` refuses anything still pending, including a secure value read from a photo that the owner has not checked.
+1. **Secure entry keeps private values out of model requests.** The owner enters Aadhaar, PAN and bank account in the secure box and enters OTPs directly in the portal. The model receives placeholders such as `[AADHAAR ✓]` for secure-box values. `session.mask_vault()` masks known vault values in text sent to the model. Typed chat and speech transcripts otherwise reach the model as entered or transcribed, and the browser warns the owner against typing IDs or OTPs in chat. The server masks ID-shaped values from photos and withholds ambiguous OCR addresses.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and a server-side fingerprint of the values shown. A `readback_yes` tap confirms the active card if its id and draft fingerprint match. A typed or spoken `plain_yes` also requires the active card to be the server's last message and the same card the browser had rendered when the owner replied. A correction, other chat reply, or changed draft cancels the card while drafts stay pending. An intervening error makes a free-form yes ineligible, but the active card can still be tapped. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
 4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 
@@ -29,8 +29,9 @@ app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
   tools.py       tool schemas + implementations (operate on Session)
-  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
-  redact.py      redact(text) -> (masked_text, found_kinds)
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
+  readback.py    confirm_card / cancel_card: atomic confirmation against card id, last_sent, and fingerprint
+  redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
   sarvam.py      SarvamClient: stt(audio,mime)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
   demo.py        scripted Hindi run that emits the same WS events, no keys needed
   prompts/system.md
@@ -38,8 +39,8 @@ app/
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
 web/
   index.html  app.js  styles.css           chat UI (single page); app.js wires state, ws, messages,
-                                           progress, secure-sheet, recorder, speech, chat-bubbles,
-                                           documents, portal-bridge and ai-view (each its own <script>)
+                                           readback-card, progress, secure-sheet, recorder, speech,
+                                           chat-bubbles, documents, portal-bridge and ai-view (each its own <script>)
   portal/index.html  portal.css            mock Udyam portal, loaded in an iframe; scripts data.js,
                                            fields.js, fill.js, otp.js, demo.js
 tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
@@ -113,10 +114,10 @@ OTP is not a field. The owner types both OTPs straight into the portal (the mock
 |---|---|---|
 | `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
 | `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused |
-| `read_back` | names[] | records the pending fields being read back in this reply (photo secrets included) |
-| `confirm_fields` | names[] | pending → confirmed, only for fields read back in the previous reply and after the owner's yes |
+| `read_back` | names[] | sends ONE "Please check" / "कृपया जाँचें" card for the pending fields with a Correct button and server-side fingerprint |
+| `confirm_fields` | names[] | verifies that the fields from the read-back card have been confirmed; refuses any field still pending |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
-| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the mock then marks PAN verified |
+| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks them plus PAN consent and sends `pan_validated` |
 | `find_nic` | query | top 5 matches from data/nic.json |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
@@ -125,36 +126,40 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 ## WebSocket `/ws` (JSON messages)
 
 **Client → server**
-- `{"type":"user_text","text":str}`
-- `{"type":"audio","b64":str,"mime":str}` → server runs STT → redacts → echoes `transcript` → runs the turn
+- `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)
+- `{"type":"audio","b64":str,"mime":str,"id"?:str,"card"?:str|null}` → server runs STT → echoes `transcript` → runs the turn
+- For text and audio, `card` is the id of the newest still-active read-back card rendered in the chat when the owner sent the message. If `card` is missing, null, or stale, the reply goes through the normal chat turn without confirming a card.
 - `{"type":"secure_value","kind":str,"value":str}` → vault. The model is told `[Owner typed AADHAAR in the secure box ✓]` and a turn runs.
-- `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. ID numbers go to the vault; name, DOB, address and IFSC go to the model as text to read back.
-- `{"type":"portal_event","event":"otp_sent|otp_verified|submitted"}` → `otp_sent` only marks an OTP as due (no turn); for the others the model is told, and a turn runs
-- `{"type":"set_lang","lang":"hi|en"}`
+- `{"type":"document","kind":"aadhaar|pan|passbook","b64":str,"mime":str}` → Sarvam OCR. Secure fields go to the vault pending owner confirmation. The server forwards a name only if it contains letters, spaces, and periods, a DOB only if it parses as a date, and an IFSC only if it matches the IFSC format. In addresses, it masks identifiers, possible OTPs, and other long numbers. It can keep a clear house or plot number and one clear postal PIN near the end. For an ambiguous address it tells the model `[address from photo withheld — ask the owner]`. Aadhaar and PAN can use the pending vault path.
+- `{"type":"readback_yes","card":str}` → confirms and fills the exact values shown on the current read-back card if `card` matches and drafts are unchanged
+- `{"type":"portal_event","event":"otp_sent|otp_verified|pan_validated|submitted",...}` → `otp_sent` is a no-op. `pan_validated` includes `ok:bool` and optional `code` from the iframe contract below. The server maps failures to fixed messages and uses `other` for an unrecognized or missing code. `otp_verified` and `pan_validated` run a model turn. `submitted` ends any active read-back. The chat shows the certificate and next steps from the iframe event.
+- `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`. Ambiguous Latin-script turns use the owner's picker choice.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
 
 **Server → client**
 - `{"type":"hello","config":{...}}`
 - `{"type":"assistant","text":str,"lang":"hi|en","audio_b64":str|null}`: the browser plays the mp3 if present, otherwise uses `speechSynthesis`
-- `{"type":"transcript","text":str}`: the owner's words after redaction (shown as their bubble)
-- `{"type":"ai_view","text":str}`: the owner's latest message as the model received it, after redaction, plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
-- `{"type":"readback","lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; the chat shows these values as a "Please check" card so the owner sees exactly what a yes approves (secure values masked)
+- `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
+- `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
+- `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}]}`: sent by `read_back`; shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
+- `{"type":"readback_confirmed","id":str}`: marks that card confirmed (button disabled, "✓ सही है" / "✓ Correct")
+- `{"type":"readback_cancelled","id":str}`: marks an older or invalidated card inactive (button disabled)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
 - `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
 - `{"type":"portal_fill","name":str,"value":str}`
-- `{"type":"portal_action","action":"generate_otp"|"validate_pan"}`
+- `{"type":"portal_action","action":"generate_otp"|"validate_pan","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"thinking","on":bool}`
-- `{"type":"error","message":str}`
+- `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
-- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp","demo":bool}` (`demo:true` only in Demo mode, where the portal types the mock OTP itself), `{"type":"reset"}`
-- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"submitted","urn":str}`
+- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"|"validate_pan","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP.
+- portal → parent: `{"type":"otp_sent"}` (Generate/Resend pressed), `{"type":"otp_verified"}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
 
-The parent forwards these to the server as `portal_event`.
+The parent forwards the event types to the server as `portal_event`, with the result fields for `pan_validated`. The certificate fields stay in the browser and feed the chat's certificate and next-steps cards.
 
 ## Demo mode
 
-The demo plays a scripted Hindi tiffin-service run through the same events: owner bubbles, assistant bubbles, field ticks, secure box filled with fake masked values, the portal filling, the OTP typed `123456`, then a pause for the viewer to tap Submit. It needs no keys, and speaks through `speechSynthesis`. Test identity: Sunita Devi, home tiffin service, Kalyan, Maharashtra 421301, Proprietary, Services, NIC 56210 (event catering / outdoor food), 2 female workers, investment ₹50,000, turnover ₹3,00,000. All IDs are fake.
+The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering). The demo uses fake IDs and the mock OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit.

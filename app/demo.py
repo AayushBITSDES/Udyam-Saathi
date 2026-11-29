@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
+from .readback import confirm_card
 from .redact import LABELS
 from .session import Send, Session, assistant_event
 from .tools import ToolRunner
@@ -16,35 +17,43 @@ async def run_demo(
     session.facts.clear()
     session.vault.clear()
     session.vault_pending.clear()
-    session.read_back.clear()
+    session.readback_card = None
+    session.last_sent = ""
     session.filled.clear()
-    session.awaiting_otp = False
-    session.otp_verified = False
     session.demo_ready = False
     session.lang = "hi"
     session.demo = True
     await send({"type": "show_tab", "tab": "chat"})
-    runner = ToolRunner(session, send, {})
+    runner = ToolRunner(session, send)
 
     async def say(text: str) -> None:
+        session.note_sent("assistant")
         await send(assistant_event(text, "hi"))
         # Roughly how long the browser takes to speak it, so the screen never runs ahead of the voice.
-        await sleep(max(1.4, len(text) / 13 + 0.4))
+        await sleep(max(1.3, len(text) / 13.5 + 0.35))
 
     async def owner(text: str) -> None:
         await send({"type": "transcript", "text": text})
         await send({"type": "ai_view", "text": f"{session.turn_state()}\n\n{text}"})
-        await sleep(0.75)
+        await sleep(0.65)
 
-    async def draft(**fields: str) -> None:
+    async def check_step(prompt: str, reply: str = "", *, tap: bool = False, **fields: str) -> None:
         for name, value in fields.items():
             await runner.save_field(name, value)
+        await say(prompt)
         await runner.read_back(list(fields))
-
-    async def confirm(*fields: str) -> None:
-        runner.confirmable = dict(session.facts)
-        await runner.confirm_fields(list(fields))
-        await runner.fill_portal(list(fields))
+        if tap and session.readback_card is not None:
+            card_id = session.readback_card.id
+            await sleep(0.55)
+            await send({"type": "demo_tap_readback", "id": card_id})
+            await sleep(0.55)
+            # Headless tests have no browser to echo readback_yes back; confirm if still pending.
+            if session.readback_card is not None and session.readback_card.id == card_id:
+                await confirm_card(session, send, card_id=card_id, fill=True)
+            return
+        await sleep(0.45)
+        await owner(reply)
+        await confirm_card(session, send, require_last=True, fill=True)
 
     async def secure(kind: str, value: str, prompt: str, *, fill: bool = True) -> None:
         await runner.ask_secure(kind, prompt)
@@ -55,16 +64,13 @@ async def run_demo(
             await runner.fill_portal([kind])
 
     await say("नमस्ते! यह फ़्री उद्यम फ़ॉर्म है, किसी को पैसे मत दीजिए। आप क्या काम करती हैं?")
-    await owner("घर से टिफ़िन बनाकर भेजती हूँ, कल्याण में।")
+    await owner("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।")
     await say("बढ़िया! आधार, पैन और पासबुक पास रखिए। पहले आधार सुरक्षित बॉक्स में भरते हैं।")
     await secure("aadhaar", "000000000042", "डेमो का आधार नंबर सुरक्षित बॉक्स में भरा जा रहा है।", fill=False)
 
     await say("आधार पर आपका नाम क्या लिखा है?")
     await owner("सुनीता देवी।")
-    await draft(name="Sunita Devi")
-    await say("नाम सुनीता देवी, सही है?")
-    await owner("हाँ, सही है।")
-    await confirm("name")
+    await check_step("नाम सुनीता देवी, सही है?", tap=True, name="Sunita Devi")
     await runner.fill_portal(["aadhaar"])
     await runner.portal_action("generate_otp")
     await runner.portal_action("show_portal")
@@ -76,36 +82,39 @@ async def run_demo(
     await secure("pan", "DEMOX0042Z", "डेमो का पैन सुरक्षित बॉक्स में भरा जा रहा है।")
     await say("पैन पर नाम SUNITA DEVI ही है ना, और जन्म तारीख़?")
     await owner("हाँ, SUNITA DEVI और 12 अगस्त 1986।")
-    await draft(organisation_type="Proprietary", pan_name="SUNITA DEVI", pan_dob="12/08/1986")
-    await say("अकेले का काम, SUNITA DEVI, तारीख़ 12 अगस्त 1986। ठीक है?")
-    await owner("हाँ।")
-    await confirm("organisation_type", "pan_name", "pan_dob")
+    await check_step(
+        "अकेले का काम, SUNITA DEVI, तारीख़ 12 अगस्त 1986। ठीक है?",
+        tap=True,
+        organisation_type="Proprietary", pan_name="SUNITA DEVI", pan_dob="12/08/1986",
+    )
     await runner.portal_action("validate_pan")
 
     await say("पिछले वित्त वर्ष में आईटीआर भरा? मशीनों की मौजूदा क़ीमत (WDV) और कुल सेल कितनी थी?")
     await owner("आईटीआर नहीं। पचास हज़ार निवेश और तीन लाख की कुल सेल।")
-    await draft(itr_filed="No", investment="50000", turnover="300000")
-    await say("आईटीआर नहीं, पचास हज़ार निवेश, तीन लाख सेल — माइक्रो श्रेणी। सही है?")
-    await owner("जी, ठीक है।")
-    await confirm("itr_filed", "investment", "turnover")
+    await check_step(
+        "आईटीआर नहीं, पचास हज़ार निवेश, तीन लाख सेल — माइक्रो श्रेणी। सही है?",
+        "जी, ठीक है।",
+        itr_filed="No", investment="50000", turnover="300000",
+    )
 
-    await say("अब उद्यम का नाम, ईमेल, कैटेगरी, जेंडर और दिव्यांग की जानकारी बताइए — डेमो मोबाइल अपने आप भरेगा।")
-    await owner("सुनीता होम टिफ़िन, ईमेल sunita.tiffin@example.com, ओबीसी, महिला, दिव्यांग नहीं।")
-    await draft(
-        business_name="Sunita Home Tiffin",
+    await say("अब उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी, जेंडर और दिव्यांग की जानकारी बताइए।")
+    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं।")
+    await check_step(
+        "सुनीता कैटरिंग, 0000000042, sunita.catering@example.com, ओबीसी, महिला, दिव्यांग नहीं। सही है?",
+        "हाँ।",
+        business_name="Sunita Catering",
         mobile="0000000042",
-        email="sunita.tiffin@example.com",
+        email="sunita.catering@example.com",
         social_category="OBC",
         gender="Female",
         divyang="No",
     )
-    await say("सुनीता होम टिफ़िन, sunita.tiffin@example.com, ओबीसी, महिला, दिव्यांग नहीं। सही है?")
-    await owner("हाँ।")
-    await confirm("business_name", "mobile", "email", "social_category", "gender", "divyang")
 
     await say("काम का पूरा पता और पिन कोड बताइए।")
     await owner("12, स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, 421301।")
-    await draft(
+    await check_step(
+        "12 स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, पिन 421301। सही है?",
+        "जी।",
         address_flat="12",
         address_road="Station Road",
         address_village="Kalyan",
@@ -114,39 +123,40 @@ async def run_demo(
         state="Maharashtra",
         district="Thane",
     )
-    await say("12 स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, पिन 421301। सही है?")
-    await owner("जी।")
-    await confirm("address_flat", "address_road", "address_village", "address_city", "pin", "state", "district")
 
     await say("काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")
     await owner("15 मार्च 2024।")
-    await draft(incorporation_date="15/03/2024", start_date="15/03/2024")
-    await say("दोनों तारीख़ें 15 मार्च 2024। ठीक है?")
-    await owner("हाँ।")
-    await confirm("incorporation_date", "start_date")
+    await check_step(
+        "दोनों तारीख़ें 15 मार्च 2024। ठीक है?",
+        "हाँ।",
+        incorporation_date="15/03/2024", start_date="15/03/2024",
+    )
 
     await say("अब बैंक खाते के लिए सुरक्षित बॉक्स खोलती हूँ।")
     await secure("bank_account", "0000000000042", "डेमो का खाता नंबर सुरक्षित बॉक्स में भरा जा रहा है।")
     await say("बैंक का नाम और आईएफ़एससी कोड बताइए।")
     await owner("स्टेट बैंक ऑफ़ इंडिया, DEMO0504020।")
-    await draft(bank_name="State Bank of India", ifsc="DEMO0504020")
-    await say("State Bank of India, आईएफ़एससी DEMO0504020। सही है?")
-    await owner("हाँ।")
-    await confirm("bank_name", "ifsc")
+    await check_step(
+        "State Bank of India, आईएफ़एससी DEMO0504020। सही है?",
+        "हाँ।",
+        bank_name="State Bank of India", ifsc="DEMO0504020",
+    )
 
-    await draft(activity="Services", nic_code="56210 Event catering")
-    await say("Services में कैटरिंग कोड 56210 मिला। यही काम है?")
-    await owner("हाँ, सही है।")
-    await confirm("activity", "nic_code")
+    await check_step(
+        "शादियों और पार्टियों की कैटरिंग का कोड 56210 है। सही है?",
+        "हाँ, सही है।",
+        activity="Services", nic_code="56210 Event catering",
+    )
 
     await say("यहाँ कितनी महिलाएँ, पुरुष या बाकी लोग काम करते हैं?")
     await owner("दो महिलाएँ, बाकी शून्य।")
-    await draft(workers_male="0", workers_female="2", workers_other="0")
-    await say("दो महिलाएँ, शून्य पुरुष और शून्य बाकी। सही है?")
-    await owner("हाँ।")
-    await confirm("workers_male", "workers_female", "workers_other")
+    await check_step(
+        "दो महिलाएँ, शून्य पुरुष और शून्य बाकी। सही है?",
+        "हाँ।",
+        workers_male="0", workers_female="2", workers_other="0",
+    )
 
-    await say("देख लीजिए: सुनीता होम टिफ़िन, कल्याण, दो महिला कर्मचारी, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
+    await say("सुनीता कैटरिंग, कल्याण, दो महिला कर्मचारी, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
     await owner("हाँ, सब सही है।")
     session.demo_ready = True
     await say(

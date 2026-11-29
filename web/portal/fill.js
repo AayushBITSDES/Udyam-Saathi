@@ -39,6 +39,7 @@ async function fillField(name, value) {
   const token = epoch;
   const spec = FIELD[name];
   const el = fieldEl(name);
+  const prevRaw = el.dataset.raw || "";
   const row = $("row-" + name) || el;
   row.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
   await pause(180);
@@ -65,7 +66,7 @@ async function fillField(name, value) {
   }
   if (token !== epoch) return;
   flash(el);
-  syncDerived(name);
+  if ((el.dataset.raw || "") !== prevRaw) syncDerived(name);
   updateSubmit();
   await pause(320);
   if (token !== epoch) return;
