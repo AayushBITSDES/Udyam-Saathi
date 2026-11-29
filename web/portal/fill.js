@@ -46,7 +46,12 @@ async function fillField(name, value) {
 
   const text = String(value);
   if (spec.kind === "select") {
-    chooseOption(el, text);
+    let pick = text;
+    if (name === "activity") {
+      lastActivityRaw = text.trim();
+      if (lastActivityRaw.toLowerCase() === "trading") pick = "Services";
+    }
+    chooseOption(el, pick);
     el.dataset.raw = el.value;
   } else {
     const typed = spec.kind === "money"
@@ -60,9 +65,7 @@ async function fillField(name, value) {
   }
   if (token !== epoch) return;
   flash(el);
-  if (name === "aadhaar") syncConsent();
-  if (name === "investment" || name === "turnover") updateEnterprise();
-  if (name === "workers_male" || name === "workers_female") updateWorkers();
+  syncDerived(name);
   updateSubmit();
   await pause(320);
   if (token !== epoch) return;

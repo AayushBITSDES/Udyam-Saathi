@@ -5,8 +5,10 @@ function bindManual(name) {
   const kind = FIELD[name].kind;
   if (kind === "select") {
     el.addEventListener("change", function () {
+      if (name === "activity") lastActivityRaw = el.value;
       el.dataset.raw = el.value;
       setTick(name, false);
+      syncDerived(name);
       updateSubmit();
     });
     return;
@@ -17,17 +19,24 @@ function bindManual(name) {
   el.addEventListener("input", function () {
     el.dataset.raw = el.value;
     setTick(name, false);
-    if (name === "aadhaar") syncConsent();
-    if (name === "investment" || name === "turnover") updateEnterprise();
-    if (name === "workers_male" || name === "workers_female") updateWorkers();
+    syncDerived(name);
     updateSubmit();
   });
   el.addEventListener("blur", function () {
     normalize(name);
     applyDisplay(name);
-    if (name === "aadhaar") syncConsent();
-    if (name === "investment" || name === "turnover") updateEnterprise();
+    syncDerived(name);
     updateSubmit();
+  });
+}
+
+function bindSteps() {
+  const ids = ["sec-aadhaar", "sec-pan", "sec-basic", "sec-address", "sec-plant", "sec-other"];
+  document.querySelectorAll("#steps li").forEach(function (li, i) {
+    li.addEventListener("click", function () {
+      const sec = $(ids[i]);
+      if (sec) sec.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+    });
   });
 }
 
@@ -37,27 +46,39 @@ function init() {
     fieldEl(name).dataset.raw = "";
     bindManual(name);
   });
+  bindPortalOnly();
+  bindSteps();
   setLocked(true);
-  updateEnterprise();
-  updateWorkers();
+  resetPortalOnly();
   updateSubmit();
   markSteps();
 
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
   $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
+  $("btn-validate-pan").addEventListener("click", function () { validatePan(); });
   $("otp").addEventListener("keydown", function (event) {
     if (event.key === "Enter" && event.isTrusted) {
       event.preventDefault();
       validateOtp();
     }
   });
+  $("decl-child").addEventListener("change", updateSubmit);
   $("decl").addEventListener("change", updateSubmit);
   $("btn-submit").addEventListener("click", function (event) {
     if (!event.isTrusted) return;
-    if ($("btn-submit").disabled) return;
-    if (!otpVerified || !$("decl").checked || !allRequiredFilled()) return;
-    showCertificate();
+    if ($("btn-submit").disabled || !readyToSubmit()) return;
+    openFinalOtp();
+  });
+  $("btn-final-submit").addEventListener("click", function (event) {
+    if (!event.isTrusted) return;
+    submitFinalOtp();
+  });
+  $("final-otp").addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && event.isTrusted) {
+      event.preventDefault();
+      submitFinalOtp();
+    }
   });
 
   window.addEventListener("message", function (event) {
@@ -71,6 +92,10 @@ function init() {
     if (data.type === "action" && data.action === "generate_otp") {
       const demoFill = data.demo === true;
       enqueue(function () { return generateOtp(demoFill); });
+      return;
+    }
+    if (data.type === "action" && data.action === "validate_pan") {
+      enqueue(function () { return validatePan(); });
       return;
     }
     if (data.type === "reset") resetAll();

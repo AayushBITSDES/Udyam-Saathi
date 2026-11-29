@@ -62,7 +62,7 @@ def instructions() -> str:
     basics = (
         "Help the owner prepare their application on a mock Udyam portal in Hindi or English. "
         "Use the tools before writing your reply. Ask for Aadhaar, PAN and bank account "
-        "only in the secure box. Ask the owner to enter the OTP and their mobile number directly in the portal. "
+        "only in the secure box. Ask the owner to enter the OTP directly in the portal. "
         "After saving regular fields, read the values back and wait for the owner to agree "
         "before confirming or filling them. If a reply is unclear, ask them to say yes or हाँ. The owner presses Submit. "
         "Never say 'agent' or 'on your behalf' in user-facing copy. "

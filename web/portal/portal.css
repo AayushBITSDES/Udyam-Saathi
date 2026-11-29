@@ -50,7 +50,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
   padding: 6px 8px;
 }
 
-.wrap { max-width: 840px; margin: 0 auto; padding-bottom: 24px; }
+.wrap { max-width: 860px; margin: 0 auto; padding-bottom: 24px; }
 
 .steps {
   display: flex;
@@ -65,9 +65,10 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 .steps li {
   font-size: 11px;
   font-weight: 700;
-  padding: 3px 6px;
+  padding: 4px 7px;
   background: #eceff1;
   color: #546e7a;
+  cursor: pointer;
 }
 .steps li.on { background: #0c3c7c; color: #fff; }
 .steps li.done { background: #2e7d32; color: #fff; }
@@ -86,7 +87,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
   font-weight: 700;
   padding: 8px 10px;
 }
-.section .body { padding: 4px 10px 12px; }
+.section .body { padding: 6px 10px 12px; }
 .section.verified { background: #e8f5e9; border-color: #2e7d32; }
 .section.verified h2 { background: #1b5e20; }
 .lockable.locked { opacity: 0.72; }
@@ -107,8 +108,17 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
   padding: 8px 10px;
 }
 
-.row { margin: 10px 0; }
+.sub-h {
+  margin: 14px 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #cfd8dc;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0c3c7c;
+}
+.row { margin: 8px 0; min-width: 0; }
 .l { display: block; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.opt-tag { font-weight: 400; font-size: 11px; color: #546e7a; }
 .req { color: #c62828; }
 .tick { display: none; color: #1b5e20; font-weight: 800; margin-left: 4px; }
 .tick.on { display: inline; }
@@ -120,17 +130,40 @@ input[type="text"], select, textarea {
   background: #fff;
   color: #1a1a1a;
 }
-textarea { min-height: 58px; resize: vertical; }
+input[readonly], select.ro {
+  background: #e9eef2;
+  color: #37474f;
+  cursor: default;
+}
 input:focus, select:focus, textarea:focus {
   outline: 2px solid #0c3c7c;
   outline-offset: 1px;
 }
 input:disabled, select:disabled, textarea:disabled { color: #1a1a1a; }
 
+.grid2, .grid3 { display: grid; grid-template-columns: 1fr; gap: 0 10px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 8px 0; }
+.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 10px 0; }
 .chk input { margin-top: 2px; flex: 0 0 auto; }
+
+.radios { display: flex; flex-wrap: wrap; gap: 12px; padding: 6px 0; }
+.radios label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+.survey {
+  background: #fff;
+  border: 1px solid #cfd8dc;
+  padding: 8px 10px;
+  margin: 12px 0;
+}
+.survey-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid #eceff1;
+}
+.survey-item:last-child { border-bottom: none; }
+.survey-q { font-size: 13px; font-weight: 700; }
 
 .btn {
   display: block;
@@ -145,14 +178,20 @@ input:disabled, select:disabled, textarea:disabled { color: #1a1a1a; }
 }
 .btn small { display: block; font-weight: 600; font-size: 12px; margin-top: 2px; }
 .btn:disabled { background: #90a4ae; border-color: #78909c; cursor: not-allowed; }
-.btn-final { background: #0d47a1; font-size: 16px; padding: 14px 12px; }
+.btn-final { background: #0d47a1; font-size: 15px; padding: 12px; }
 
+.otp-panel {
+  margin-top: 10px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #90a4ae;
+}
 .note {
   background: #fff8e1;
   border: 1px solid #ffe082;
   padding: 8px;
   font-size: 13px;
-  margin: 8px 0;
+  margin: 0 0 8px;
 }
 .hint { font-size: 12px; color: #455a64; margin: 6px 0; }
 .err { color: #b71c1c; font-size: 13px; font-weight: 700; margin: 6px 0; }
@@ -241,6 +280,9 @@ input:disabled, select:disabled, textarea:disabled { color: #1a1a1a; }
 }
 
 @media (min-width: 700px) {
+  .grid2 { grid-template-columns: 1fr 1fr; }
+  .grid3 { grid-template-columns: repeat(3, 1fr); }
+  .survey-item { flex-direction: row; justify-content: space-between; align-items: center; }
   .btn { width: auto; min-width: 240px; }
   .btn-final { min-width: 320px; }
   .cert dl { display: grid; grid-template-columns: 220px 1fr; column-gap: 12px; }

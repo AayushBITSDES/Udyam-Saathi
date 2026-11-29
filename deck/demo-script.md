@@ -57,7 +57,7 @@
 **1:10–1:28 — Portal tab fills live, OTP typed by Sunita**
 **Say (assistant):** "बढ़िया, फ़ॉर्म भर रहा हूँ। OTP आ गया है — आप टाइप कर दीजिए।"
 **Romanized:** "Badhiya, form bhar raha hoon. OTP aa gaya hai — aap type kar dijiye."
-**Click:** tap **Portal** tab → watch fields fill (Sunita Devi, Kalyan 421301, Proprietary, Services, NIC 56210) → tap **OTP generate** → type `123456` into the portal OTP box yourself → OTP verified tick.
+**Click:** tap **Portal** tab → watch Aadhaar + name fill → tap **OTP generate** → type `123456` into the portal OTP box yourself → OTP verified tick → org type, PAN, PAN name & DOB fill → PAN validated.
 **Say (voiceover, pointedly):** "OTP मैंने नहीं, Sunita ने टाइप किया।"
 
 **1:28–1:44 — PAN via photo (or keypad) + NIC confirmation**
@@ -92,7 +92,7 @@
 **Click:** all pending marks flip to confirmed on the field card.
 
 **2:12–2:20 — Owner taps Submit, mock certificate, nothing saved**
-**Click:** tick the declaration box, then **Submit** in the portal (a real tap by Sunita) → mock certificate with URN slides in → reopen **"What the AI sees"** briefly to show placeholders only → hold on "Nothing saved".
+**Click:** tick both declaration boxes, press **Submit & Get Final OTP**, enter the final OTP, and press **Final Submit** in the portal (a real tap by Sunita) → mock certificate with URN slides in → reopen **"What the AI sees"** briefly to show placeholders only → hold on "Nothing saved".
 **Say (voiceover):** "Submit Sunita ने दबाया। और बंद करते ही सब खत्म — कुछ सहेजा नहीं गया।"
 **Romanized:** "Submit Sunita ne dabaya. Aur band karte hi sab khatm — kuchh saheja nahin gaya."
 
@@ -130,7 +130,7 @@ Browser ↔ WebSocket ↔ FastAPI turn loop
 Switch to **Demo mode** and keep the same timestamps:
 
 1. Restart with no keys (or a `.env` with both blank), reload the page, click **Reset**, then press **Demo**.
-2. Replace mic/photo beats with the scripted beats as they auto-play: greeting → Hinglish description → checklist → secure box `[AADHAAR ✓]` → portal fill → OTP `123456` → `[PAN ✓]` → NIC 56210 → ₹50,000 / ₹3,00,000 → Micro → bank `[BANK ACCOUNT ✓]` + IFSC → final read-back → tick the declaration and tap **Submit** yourself → mock certificate. Demo mode has no noise/retry beat; skip 1:54–2:04 and let the other beats run long. The "What the AI sees" panel in Demo mode shows the scripted turn, not a live model input.
+2. Replace mic/photo beats with the scripted beats as they auto-play: greeting → Hinglish description → secure box `[AADHAAR ✓]` + name → OTP `123456` → org type + `[PAN ✓]` + PAN name/DOB → `validate_pan` → ITR + ₹50,000 / ₹3,00,000 → Micro → basic details + enterprise name → address parts → dates + bank `[BANK ACCOUNT ✓]` + IFSC → Services + NIC 56210 + workers → final read-back → check the portal, tick both declarations, press **Submit & Get Final OTP**, type the OTP, and tap **Final Submit** yourself → mock certificate. Demo mode has no noise/retry beat; skip 1:54–2:04 and let the other beats run long. The "What the AI sees" panel in Demo mode shows the scripted turn, not a live model input.
 3. Add a small persistent caption **"Demo mode — no keys needed"** so nobody thinks the live model is running.
 4. Change the voiceover: drop the words "live" and "Sarvam"; say "ye scripted demo hai, bina kisi key ke chalta hai" ("this is a scripted demo, it runs without any key").
 5. Keep every privacy claim — Demo mode emits the same events and shows the same `[AADHAAR ✓]` placeholders in **"What the AI sees"**.

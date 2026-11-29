@@ -226,6 +226,23 @@ def clause_spans(text: str, otp_expected: bool):
             yield start + digits[0], start + digits[-1] + 1, "otp"
 
 
+# A mobile number is a form answer, not a secret: keep a 10-digit Indian mobile (6–9 first) visible
+# when its sentence says mobile/phone and names no ID.
+MOBILE_WORD = re.compile(r"mobile|phone|whatsapp|मोबाइल|फ़ोन|फोन", re.I)
+
+
+def is_mobile(text: str, start: int, value: str) -> bool:
+    digits = decimal_digits(value)
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] not in "6789":
+        return False
+    before = CLAUSE_END.split(text[max(0, start - 60):start])[-1]
+    return bool(MOBILE_WORD.search(before)) and not any(word.search(before) for word in ID_WORDS.values())
+
+
 def hidden(kind: str) -> str:
     destination = "the portal OTP box" if kind == "otp" else "the secure box"
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in {destination}]"
@@ -247,6 +264,8 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
                 9 <= length <= 11 and COMMA_AMOUNT.fullmatch(value)
                 and AMOUNT_CONTEXT.search(text[max(0, match.start() - 30):match.end() + 30])
             ):
+                return value
+            if is_mobile(text, match.start(), value):
                 return value
             if length == 16:
                 kind = "vid"

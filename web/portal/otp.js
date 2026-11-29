@@ -1,8 +1,8 @@
 "use strict";
 
-async function postbackWait() {
+async function postbackWait(target) {
   const bar = $("postback");
-  $("__EVENTTARGET").value = "btn-generate-otp";
+  $("__EVENTTARGET").value = target || "btn-generate-otp";
   bar.hidden = false;
   await pause(400);
   bar.hidden = true;
@@ -12,8 +12,7 @@ function delay(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-function revealOtp() {
-  const box = $("otp-box");
+function revealBox(box, inputEl) {
   const smooth = !reduced();
   const scroller = document.scrollingElement || document.documentElement;
   return new Promise(function (resolve) {
@@ -30,8 +29,11 @@ function revealOtp() {
         setTimeout(finish, 900);
       }
       box.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
-      if (smooth) $("otp").focus({ preventScroll: true });
-      else finish();
+      if (smooth) inputEl.focus({ preventScroll: true });
+      else {
+        inputEl.focus();
+        finish();
+      }
     });
   });
 }
@@ -52,14 +54,14 @@ async function generateOtp(demoFill) {
   err.hidden = true;
   const token = epoch;
   generating = true;
-  await postbackWait();
+  await postbackWait("btn-generate-otp");
   generating = false;
   if (token !== epoch || otpVerified) return;
   $("otp-box").hidden = false;
-  post({ type: "otp_sent" }); // Tells the server an OTP is due, so it stays hidden even if typed in chat.
+  post({ type: "otp_sent" });
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
-  await revealOtp();
+  await revealBox($("otp-box"), $("otp"));
   if (token !== epoch || otpVerified) return;
   if (demoFill) {
     await delay(1500);
@@ -84,7 +86,7 @@ async function validateOtp() {
   err.hidden = true;
   const token = epoch;
   validating = true;
-  await postbackWait();
+  await postbackWait("btn-validate-otp");
   validating = false;
   if (token !== epoch) return;
   otpVerified = true;
@@ -98,122 +100,59 @@ async function validateOtp() {
   post({ type: "otp_verified" });
 }
 
-function stateParts(name) {
-  const want = String(name || "").trim().toLowerCase();
-  const row = STATES.find(function (s) { return s[0].toLowerCase() === want; });
-  return row ? { code: row[1], gst: row[2] } : { code: "XX", gst: "00" };
-}
-
-function makeUrn() {
-  const parts = stateParts($("f-state").value);
-  let tail = "";
-  for (let i = 0; i < 5; i++) tail += Math.floor(Math.random() * 10);
-  return "UDYAM-" + parts.code + "-" + parts.gst + "-00" + tail;
-}
-
-function todayDMY() {
-  const d = new Date();
-  const p = function (n) { return String(n).padStart(2, "0"); };
-  return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear();
-}
-
-function drawQr(text) {
-  const n = 21;
-  const qr = $("cert-qr");
-  qr.textContent = "";
-  let seed = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
+async function validatePan() {
+  if (panVerified) return;
+  const err = $("pan-error");
+  const missing = [];
+  if (!isFilled("organisation_type")) missing.push("Type of Organisation");
+  if (!isFilled("pan")) missing.push("PAN");
+  if (!isFilled("pan_name")) missing.push("Name of PAN Holder");
+  if (!isFilled("pan_dob")) missing.push("DOB/DOI as per PAN");
+  if (missing.length) {
+    err.hidden = false;
+    err.textContent = "Fill " + missing.join(", ") + " before PAN validation. / पैन सत्यापन से पहले सभी आवश्यक पैन विवरण भरें।";
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    return;
   }
-  function rnd() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed;
-  }
-  function isFinder(r, c) {
-    const origins = [[0, 0], [0, n - 7], [n - 7, 0]];
-    for (let i = 0; i < origins.length; i++) {
-      const r0 = origins[i][0];
-      const c0 = origins[i][1];
-      if (r < r0 || c < c0 || r >= r0 + 7 || c >= c0 + 7) continue;
-      const lr = r - r0;
-      const lc = c - c0;
-      const edge = lr === 0 || lc === 0 || lr === 6 || lc === 6;
-      const core = lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4;
-      return edge || core;
-    }
-    return false;
-  }
-  function nearFinder(r, c) {
-    const zones = [[0, 0], [0, n - 8], [n - 8, 0]];
-    return zones.some(function (z) {
-      return r >= z[0] && r < z[0] + 8 && c >= z[1] && c < z[1] + 8;
-    });
-  }
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      const cell = document.createElement("i");
-      if (isFinder(r, c) || (!nearFinder(r, c) && (rnd() & 3) === 0)) cell.className = "on";
-      qr.appendChild(cell);
-    }
-  }
-}
-
-function showCertificate() {
-  const urn = makeUrn();
-  const shown = function (id) {
-    const el = $(id);
-    return (el.dataset.raw || el.value || "").trim();
-  };
-  $("cert-urn").textContent = urn;
-  $("cert-enterprise").textContent = shown("f-business_name");
-  $("cert-owner").textContent = shown("f-name");
-  $("cert-org").textContent = $("f-organisation_type").value;
-  $("cert-etype").textContent = $("etype-value").textContent;
-  $("cert-activity").textContent = $("f-activity").value;
-  $("cert-nic").textContent = shown("f-nic_code");
-  $("cert-date").textContent = todayDMY();
-  drawQr(urn);
-  $("form-body").hidden = true;
-  $("certificate").hidden = false;
-  post({ type: "submitted", urn: urn });
-  $("certificate").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
-}
-
-function resetAll() {
-  epoch++;
-  queue.length = 0;
-  otpVerified = false;
-  generating = false;
-  validating = false;
-  Object.keys(FIELD).forEach(function (name) {
-    const el = fieldEl(name);
-    el.value = "";
-    el.dataset.raw = "";
-    if (el.tagName === "SELECT") el.selectedIndex = 0;
-    el.classList.remove("flash");
-    setTick(name, false);
-  });
-  $("consent").checked = false;
-  setTick("consent", false);
-  $("decl").checked = false;
-  $("otp").value = "";
-  $("otp-box").hidden = true;
-  $("aadhaar-ok").hidden = true;
-  $("aadhaar-error").hidden = true;
-  $("otp-error").hidden = true;
-  $("postback").hidden = true;
-  $("sec-aadhaar").classList.remove("verified");
-  $("certificate").hidden = true;
-  ["cert-urn", "cert-enterprise", "cert-owner", "cert-org", "cert-etype", "cert-activity", "cert-nic", "cert-date"].forEach(function (id) {
-    $(id).textContent = "";
-  });
-  $("form-body").hidden = false;
-  $("locknote").hidden = false;
-  enableAadhaar(true);
-  setLocked(true);
-  updateEnterprise();
-  updateWorkers();
+  err.hidden = true;
+  const token = epoch;
+  await postbackWait("btn-validate-pan");
+  if (token !== epoch) return;
+  $("pan-consent").checked = true;
+  setTick("pan-consent", true);
+  panVerified = true;
+  $("pan-ok").hidden = false;
+  $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
   updateSubmit();
   markSteps();
-  $("cert-qr").textContent = "";
+}
+
+async function openFinalOtp() {
+  if (!readyToSubmit()) return;
+  const token = epoch;
+  await postbackWait("btn-submit");
+  if (token !== epoch || !readyToSubmit()) return;
+  finalOtpSent = true;
+  $("final-otp-error").hidden = true;
+  $("final-otp-box").hidden = false;
+  $("final-otp").disabled = false;
+  $("btn-final-submit").disabled = false;
+  post({ type: "otp_sent" });
+  await revealBox($("final-otp-box"), $("final-otp"));
+}
+
+async function submitFinalOtp() {
+  if (!readyToSubmit()) return;
+  const err = $("final-otp-error");
+  const val = $("final-otp").value.trim();
+  if (val !== "123456") {
+    err.hidden = false;
+    err.textContent = "Incorrect OTP / गलत OTP";
+    return;
+  }
+  err.hidden = true;
+  const token = epoch;
+  await postbackWait("btn-final-submit");
+  if (token !== epoch || !readyToSubmit()) return;
+  showCertificate();
 }

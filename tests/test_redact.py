@@ -90,3 +90,25 @@ def test_redact_is_fast_on_many_dates():
     began = time.perf_counter()
     redact(text)
     assert time.perf_counter() - began < 1
+
+
+@pytest.mark.parametrize("text", [
+    "mera mobile 9876543210 hai",
+    "mobile number 98765 43210",
+    "phone +91 98765 43210",
+    "मोबाइल 09876543210, email a@b.com",
+])
+def test_labelled_mobile_stays_visible(text):
+    out, found = redact(text)
+    assert "HIDDEN" not in out and not found
+
+
+@pytest.mark.parametrize("text", [
+    "mobile 1234567890",            # not a mobile shape
+    "mobile aur account 9876543210",
+    "account 9876543210",
+    "9876543210",                   # no mobile word: still masked
+])
+def test_unlabelled_or_account_ten_digits_masked(text):
+    out, found = redact(text)
+    assert "HIDDEN" in out

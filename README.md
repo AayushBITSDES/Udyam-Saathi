@@ -83,6 +83,8 @@ docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws
   agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
+  fields.py      field definitions, choices, and format validators
+  nic.py         NIC-2008 search and exclusion checks
   tools.py       tool schemas + implementations (operate on Session)
   session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, lang
   redact.py      redact(text) -> (masked_text, found_kinds)

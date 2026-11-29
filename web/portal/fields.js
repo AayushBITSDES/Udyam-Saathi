@@ -1,7 +1,7 @@
 "use strict";
 
-function initStates() {
-  const sel = $("f-state");
+function populateStateSelect(sel) {
+  if (!sel) return;
   STATES.forEach(function (row) {
     const opt = document.createElement("option");
     opt.value = row[0];
@@ -10,10 +10,16 @@ function initStates() {
   });
 }
 
+function initStates() {
+  populateStateSelect($("f-state"));
+  populateStateSelect($("p-plant-state"));
+}
+
 function setLocked(locked) {
   document.querySelectorAll(".lockable").forEach(function (sec) {
     sec.classList.toggle("locked", locked);
     sec.querySelectorAll("input, select, textarea, button").forEach(function (el) {
+      if (!locked && el.dataset.readonly === "1") return;
       el.disabled = locked;
     });
   });
@@ -25,12 +31,31 @@ function enableAadhaar(on) {
   });
 }
 
+function stepDone(i) {
+  if (!otpVerified) return false;
+  if (i === 0) return true;
+  if (i === 1) {
+    return panVerified && ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "investment", "turnover"].every(isFilled);
+  }
+  if (i === 2) {
+    return ["business_name", "mobile", "email", "social_category", "gender", "divyang"].every(isFilled);
+  }
+  if (i === 3) {
+    return ["address_flat", "address_village", "address_city", "pin", "state", "district"].every(isFilled);
+  }
+  if (i === 4) {
+    return isFilled("business_name") && isFilled("address_flat") && isFilled("pin") && isFilled("state");
+  }
+  return ["incorporation_date", "start_date", "bank_name", "ifsc", "bank_account", "activity", "nic_code", "workers_male", "workers_female"].every(isFilled);
+}
+
 function markSteps() {
   const items = document.querySelectorAll("#steps li");
   items.forEach(function (li, i) {
-    li.classList.toggle("done", otpVerified && i === 0);
-    li.classList.toggle("on", !otpVerified && i === 0);
-    li.classList.toggle("open", otpVerified && i > 0);
+    const done = stepDone(i);
+    li.classList.toggle("done", done);
+    li.classList.toggle("on", (!otpVerified && i === 0) || (otpVerified && !panVerified && i === 1));
+    li.classList.toggle("open", otpVerified && !done && i > 0);
   });
 }
 
@@ -133,35 +158,8 @@ function aadhaarDigits() {
   return ($("f-aadhaar").dataset.raw || "").replace(/\D/g, "");
 }
 
-function syncConsent() {
-  const box = $("consent");
-  const digits = aadhaarDigits();
-  if (digits.length >= 12) {
-    box.checked = true;
-    setTick("consent", true);
-  } else if (!digits) {
-    box.checked = false;
-    setTick("consent", false);
-  }
-}
-
-function updateEnterprise() {
-  const inv = parseAmount($("f-investment").dataset.raw || "");
-  const turn = parseAmount($("f-turnover").dataset.raw || "");
-  $("etype-value").textContent = (inv == null || turn == null) ? "—" : classify(inv, turn);
-}
-
-function parseCount(id) {
-  const raw = ($(id).dataset.raw || "").trim();
-  if (raw === "") return null;
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) ? n : null;
-}
-
-function updateWorkers() {
-  const m = parseCount("f-workers_male");
-  const f = parseCount("f-workers_female");
-  $("workers-total").textContent = (m == null && f == null) ? "—" : String((m || 0) + (f || 0));
+function panChars() {
+  return ($("f-pan").dataset.raw || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
 
 function isFilled(name) {
@@ -171,12 +169,17 @@ function isFilled(name) {
 }
 
 function allRequiredFilled() {
-  return Object.keys(FIELD).every(isFilled);
+  return Object.keys(FIELD).every(function (name) {
+    return FIELD[name].opt || isFilled(name);
+  });
+}
+
+function readyToSubmit() {
+  return otpVerified && panVerified && $("decl-child").checked && $("decl").checked && allRequiredFilled();
 }
 
 function updateSubmit() {
-  const ready = otpVerified && $("decl").checked && allRequiredFilled();
-  $("btn-submit").disabled = !ready;
+  $("btn-submit").disabled = !readyToSubmit();
 }
 
 function chooseOption(el, text) {

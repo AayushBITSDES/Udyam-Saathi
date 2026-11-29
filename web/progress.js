@@ -14,34 +14,61 @@
         { id: "aadhaar", label: "Aadhaar" },
         { id: "name", label: "Name" },
         { id: "mobile", label: "Mobile" },
-        { id: "pan", label: "PAN" }
+        { id: "email", label: "Email" },
+        { id: "social_category", label: "Social category" },
+        { id: "gender", label: "Gender" },
+        { id: "divyang", label: "Divyang" }
+      ]
+    },
+    {
+      id: "pan_money",
+      title: "PAN & money · पैन और धन",
+      fields: [
+        { id: "organisation_type", label: "Org type" },
+        { id: "pan", label: "PAN" },
+        { id: "pan_name", label: "PAN name" },
+        { id: "pan_dob", label: "PAN DOB" },
+        { id: "itr_filed", label: "ITR filed" },
+        { id: "investment", label: "Investment (₹)" },
+        { id: "turnover", label: "Turnover (₹)" }
       ]
     },
     {
       id: "business",
       title: "Business · व्यवसाय",
       fields: [
-        { id: "organisation_type", label: "Org type" },
         { id: "business_name", label: "Enterprise name" },
-        { id: "address", label: "Address" },
-        { id: "district", label: "District" },
-        { id: "state", label: "State" },
-        { id: "pin", label: "PIN code" },
+        { id: "incorporation_date", label: "Inc. date" },
         { id: "start_date", label: "Start date" },
         { id: "activity", label: "Major activity" },
         { id: "nic_code", label: "NIC code" },
         { id: "workers_male", label: "Male staff" },
-        { id: "workers_female", label: "Female staff" }
+        { id: "workers_female", label: "Female staff" },
+        { id: "workers_other", label: "Other staff" }
       ]
     },
     {
-      id: "money",
-      title: "Money & bank · धन और बैंक",
+      id: "address",
+      title: "Address · पता",
       fields: [
-        { id: "investment", label: "Investment (₹)" },
-        { id: "turnover", label: "Turnover (₹)" },
-        { id: "bank_account", label: "Bank account" },
-        { id: "ifsc", label: "IFSC" }
+        { id: "address_flat", label: "Flat / door" },
+        { id: "address_premises", label: "Premises" },
+        { id: "address_village", label: "Village / town" },
+        { id: "address_block", label: "Block" },
+        { id: "address_road", label: "Road / street" },
+        { id: "address_city", label: "City" },
+        { id: "pin", label: "PIN code" },
+        { id: "state", label: "State" },
+        { id: "district", label: "District" }
+      ]
+    },
+    {
+      id: "other",
+      title: "Other · बैंक व अन्य",
+      fields: [
+        { id: "bank_name", label: "Bank name" },
+        { id: "ifsc", label: "IFSC" },
+        { id: "bank_account", label: "Bank account" }
       ]
     }
   ];

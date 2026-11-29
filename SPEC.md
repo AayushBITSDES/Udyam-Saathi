@@ -62,31 +62,50 @@ PORT=3000
 
 ## Fields
 
-These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`.
+These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`. The portal mirrors the real form's six steps and numbering (source: the official sample form, udyamregistration.gov.in/docs/UdyamApplication.pdf). "opt" fields may stay empty; every other field is required before Submit.
 
-| id | label | kind |
-|---|---|---|
-| aadhaar | Aadhaar number | **vault** |
-| name | Name as per Aadhaar | text |
-| mobile | Mobile number | text |
-| organisation_type | Type of organisation | choice (real portal list): Proprietary, Hindu Undivided Family, Partnership, Co-Operative, Private Limited Company, Public Limited Company, Self Help Group, Limited Liability Partnership, Society, Trust, Others |
-| pan | PAN | **vault** |
-| business_name | Name of enterprise | text |
-| address | Office address (house, street, village/town) | text |
-| district | District | text |
-| state | State | text |
-| pin | PIN code | text (6 digits) |
-| start_date | Date of commencement | date DD/MM/YYYY |
-| activity | Major activity | choice: Manufacturing, Services, Trading |
-| nic_code | NIC code + description | text (from find_nic) |
-| workers_male | Employees (male) | int |
-| workers_female | Employees (female) | int |
-| investment | Investment in plant & machinery (₹) | int |
-| turnover | Turnover last year (₹) | int |
-| bank_account | Bank account number | **vault** |
-| ifsc | IFSC | text (ABCD0XXXXXX) |
+| step | id | real-form label | kind |
+|---|---|---|---|
+| 1 Aadhaar | aadhaar | 1. Aadhaar Number | **vault** |
+| 1 Aadhaar | name | 2. Name of Entrepreneur (as per Aadhaar) | text |
+| 2 PAN | organisation_type | 3. Type of Organisation | choice (real list): Proprietary, Hindu Undivided Family, Partnership, Co-Operative, Private Limited Company, Public Limited Company, Self Help Group, Limited Liability Partnership, Society, Trust, Others |
+| 2 PAN | pan | 4.1 PAN | **vault** |
+| 2 PAN | pan_name | 4.1.1 Name of PAN Holder | text |
+| 2 PAN | pan_dob | 4.1.2 DOB or DOI as per PAN | date DD/MM/YYYY |
+| 2 PAN | itr_filed | 4.2 Filed ITR for previous year? | choice: Yes, No |
+| 2 PAN | investment | 5(A) Written down value of plant & machinery (₹) | int |
+| 2 PAN | turnover | 6(A) Total turnover (₹) | int |
+| 3 Basic | mobile | 9. Mobile Number | text (10 digits) |
+| 3 Basic | email | 10. Email | text (email) |
+| 3 Basic | social_category | 11. Social Category | choice: General, SC, ST, OBC |
+| 3 Basic | gender | 12. Gender | choice: Male, Female, Others |
+| 3 Basic | divyang | 13. Specially Abled (Divyang) | choice: Yes, No |
+| 3 Basic | business_name | 8. Name of Enterprise | text |
+| 4 Address | address_flat | 14. Flat/Door/Block No. | text |
+| 4 Address | address_premises | 14. Name of Premises/Building | text, opt |
+| 4 Address | address_village | 14. Village/Town | text |
+| 4 Address | address_block | 14. Block | text, opt |
+| 4 Address | address_road | 14. Road/Street/Lane | text, opt |
+| 4 Address | address_city | 14. City | text |
+| 4 Address | pin | 14. Pin | text (6 digits) |
+| 4 Address | state | 14. State | choice (state list in tools.py) |
+| 4 Address | district | 14. District | text |
+| 6 Other | incorporation_date | 17a. Date of Incorporation/Registration | date DD/MM/YYYY |
+| 6 Other | start_date | 17. Date of commencement | date DD/MM/YYYY |
+| 6 Other | bank_name | 18. Bank Name | text |
+| 6 Other | ifsc | 18. IFS Code | text (ABCD0XXXXXX) |
+| 6 Other | bank_account | 18. Bank Account Number | **vault** |
+| 6 Other | activity | 19. Major Activity of Unit | choice: Manufacturing, Services (trading counts as Services) |
+| 6 Other | nic_code | 20. NIC 5-digit code + description | text (from find_nic) |
+| 6 Other | workers_male | 21. Persons employed: Male | int |
+| 6 Other | workers_female | 21. Persons employed: Female | int |
+| 6 Other | workers_other | 21. Persons employed: Others | int, opt (0 if empty) |
 
-OTP is not a field. The owner types it straight into the portal's OTP box (the mock OTP is `123456`).
+Portal-only (no field id, never filled by the assistant; the owner can change them on the portal): 4.1 PAN consent (ticks itself once PAN is in, like the Aadhaar consent), 5(B) pollution-control exclusion = 0 and 5 Net investment = A − B, 6(B) export turnover = 0 and 6 Net turnover = A − B, 7. Name as per PAN (copied from pan_name), 14. District Industries Centre (= "DIC <district>"), 15. Plant/Unit (unit name = business_name, address = the official address), 16. Previous EM-II/UAM = N/A, 17b. Business commenced = Yes once start_date is set, 20. NIC 2/4/5-digit selects derived from nic_code and the Manufacturing/Services/Trading radio from activity, 21. Total = sum, 22–27. Interested in GeM / TReDS / NCS / NSIC B2B / Skill India = No.
+
+The owner ticks two boxes before Submit: the child-labour declaration and the final declaration. **Submit & Get Final OTP** opens a final OTP box (mock OTP `123456`, sends `otp_sent` again so the code stays hidden); after the owner enters it and presses **Final Submit**, the portal shows the sample certificate and sends `submitted`.
+
+OTP is not a field. The owner types both OTPs straight into the portal (the mock OTP is `123456`).
 
 ## Model tools (`tools.py`)
 
@@ -97,7 +116,7 @@ OTP is not a field. The owner types it straight into the portal's OTP box (the m
 | `read_back` | names[] | records the pending fields being read back in this reply (photo secrets included) |
 | `confirm_fields` | names[] | pending → confirmed, only for fields read back in the previous reply and after the owner's yes |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
-| `portal_action` | action: generate_otp\|show_portal\|show_chat | sends `portal_action` / `show_tab` |
+| `portal_action` | action: generate_otp\|validate_pan\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the mock then marks PAN verified |
 | `find_nic` | query | top 5 matches from data/nic.json |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
@@ -124,7 +143,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
 - `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
 - `{"type":"portal_fill","name":str,"value":str}`
-- `{"type":"portal_action","action":"generate_otp"}`
+- `{"type":"portal_action","action":"generate_otp"|"validate_pan"}`
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str}`

@@ -9,8 +9,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agent import Agent
+from app.agent import Agent, plain_yes
 from app.demo import run_demo
+from app.fields import OPTIONAL_FIELDS
 from app.main import app, document_note
 from app.redact import redact
 from app.sarvam import SarvamClient
@@ -147,7 +148,9 @@ def test_tool_list_and_actions_leave_submit_and_otp_to_owner():
     }
     assert "otp" not in FIELDS
     actions = next(tool for tool in TOOLS if tool["name"] == "portal_action")
-    assert actions["parameters"]["properties"]["action"]["enum"] == ["generate_otp", "show_portal", "show_chat"]
+    assert actions["parameters"]["properties"]["action"]["enum"] == [
+        "generate_otp", "validate_pan", "show_portal", "show_chat"
+    ]
 
 
 def test_full_nic_search_and_exclusions():
@@ -162,7 +165,9 @@ def test_full_nic_search_and_exclusions():
         assert json.loads(await find_nic("knives manufacturing"))[0]["code"] == "25931"
         assert json.loads(await find_nic("01111"))[0]["note"] == "excluded: not covered by Udyam"
         assert "note" not in json.loads(await find_nic("01462"))[0]
-        assert json.loads(await find_nic("47110"))[0]["activity_hint"] == "Trading"
+        trade = json.loads(await find_nic("47110"))[0]
+        assert trade["activity_hint"] == "Services"
+        assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
         assert "pending" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
@@ -273,11 +278,23 @@ def test_demo_fills_confirmed_fixture_fields_and_waits_for_owner():
             filled[event["name"]] = event["value"]
         if event["type"] == "assistant":
             assert event["lang"] == "hi" and event["audio_b64"] is None
-    assert set(filled) == set(FIELDS)
+    expected_fields = (set(FIELDS) - OPTIONAL_FIELDS) | {"address_road", "workers_other"}
+    assert set(filled) == expected_fields
     assert filled["name"] == "Sunita Devi"
-    assert filled["nic_code"] == "56210 Event catering"
+    assert filled["pan_name"] == "SUNITA DEVI" and filled["pan_dob"] == "12/08/1986"
+    assert filled["itr_filed"] == "No"
+    assert filled["email"] == "sunita.tiffin@example.com"
+    assert filled["social_category"] == "OBC" and filled["gender"] == "Female" and filled["divyang"] == "No"
+    assert filled["address_flat"] == "12" and filled["address_road"] == "Station Road"
+    assert filled["address_village"] == "Kalyan" and filled["address_city"] == "Kalyan"
+    assert filled["incorporation_date"] == "15/03/2024" and filled["start_date"] == "15/03/2024"
+    assert filled["bank_name"] == "State Bank of India" and filled["ifsc"] == "DEMO0504020"
+    assert filled["nic_code"] == "56210 Event catering" and filled["activity"] == "Services"
+    assert filled["workers_male"] == "0" and filled["workers_female"] == "2" and filled["workers_other"] == "0"
     assert filled["investment"] == "50000" and filled["turnover"] == "300000"
-    assert [event["action"] for event in events if event["type"] == "portal_action"] == ["generate_otp"]
+    assert [event["action"] for event in events if event["type"] == "portal_action"] == [
+        "generate_otp", "validate_pan"
+    ]
     assert events[-1] == {"type": "show_tab", "tab": "portal"}
 
 
@@ -387,10 +404,10 @@ def test_common_yeses_confirm_after_read_back(yes):
 
 def test_yes_with_a_correction_does_not_confirm():
     replies = [
-        SimpleNamespace(output=[function_call("save_field", name="address", value="12 MG Road")], output_text=""),
-        SimpleNamespace(output=[function_call("read_back", names=["address"])], output_text=""),
+        SimpleNamespace(output=[function_call("save_field", name="address_road", value="12 MG Road")], output_text=""),
+        SimpleNamespace(output=[function_call("read_back", names=["address_road"])], output_text=""),
         SimpleNamespace(output=[], output_text="Is 12 MG Road right?"),
-        SimpleNamespace(output=[function_call("confirm_fields", names=["address"])], output_text=""),
+        SimpleNamespace(output=[function_call("confirm_fields", names=["address_road"])], output_text=""),
         SimpleNamespace(output=[], output_text="Tell me the new one."),
     ]
 
@@ -398,7 +415,7 @@ def test_yes_with_a_correction_does_not_confirm():
         pass
 
     session, _ = run_turns(replies, setup, "12 MG Road", "Yes, the address is different")
-    assert session.facts["address"].status == "pending"
+    assert session.facts["address_road"].status == "pending"
 
 
 def test_photo_secret_needs_read_back_and_yes_before_fill():

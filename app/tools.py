@@ -1,42 +1,29 @@
 """Form tools. Vault contents only leave this module in portal_fill events."""
 
-import json
-import math
-import re
-from collections import Counter
-from datetime import datetime
-from functools import cache
-from pathlib import Path
-
+from .fields import (
+    ACTIVITIES,
+    AMOUNTS,
+    CHOICES,
+    COUNTS,
+    DATES,
+    FIELDS,
+    OPTIONAL_FIELDS,
+    ORGANISATIONS,
+    STATES,
+    TEXT_FIELDS,
+    WORKERS,
+    Refused,
+    clean_field,
+)
+from .nic import NicError, find_nic
 from .redact import redact
 from .session import VAULT_KINDS, Fact, Send, Session
 
-DATA = Path(__file__).parent / "data"
-ORGANISATIONS = (
-    "Proprietary", "Hindu Undivided Family", "Partnership", "Co-Operative",
-    "Private Limited Company", "Public Limited Company", "Self Help Group",
-    "Limited Liability Partnership", "Society", "Trust", "Others",
-)
-ACTIVITIES = ("Manufacturing", "Services", "Trading")
-WORKERS = ("workers_male", "workers_female")
-AMOUNTS = ("investment", "turnover")
-COUNTS = (*WORKERS, *AMOUNTS)
-# Adapted from Bizki's skills/formats.py. These checks preserve the owner's string.
-PHONE = re.compile(r"\+?[0-9 -]+")
-AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
-# Must match the mock portal's state dropdown (web/portal/data.js STATES).
-STATES = (
-    "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
-    "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana",
-    "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep",
-    "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry",
-    "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
-    "West Bengal",
-)
-PIN = re.compile(r"[1-9][0-9]{5}")
-TEXT_FIELDS = ("name", "mobile", "business_name", "address", "district", "state", "pin",
-               "start_date", "nic_code", "ifsc")
-FIELDS = (*TEXT_FIELDS, "organisation_type", "activity", *COUNTS, *VAULT_KINDS)
+__all__ = [
+    "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
+    "ORGANISATIONS", "STATES", "TEXT_FIELDS", "TOOLS", "WORKERS", "Refused", "ToolRunner",
+    "clean_field", "classify", "find_nic",
+]
 
 
 def function(name: str, description: str, /, **properties: dict) -> dict:
@@ -57,7 +44,7 @@ TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
-             "Use digits for counts and rupee amounts, and a code from find_nic for nic_code.",
+             "Use digits for counts and rupee amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Mark the pending fields you are reading back in this reply. Only these can be "
@@ -67,53 +54,12 @@ TOOLS = [
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
-    function("portal_action", "Generate the mock OTP or switch tabs. The owner enters the OTP.",
-             action={**STRING, "enum": ["generate_otp", "show_portal", "show_chat"]}),
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, or switch tabs). The owner enters the OTP.",
+             action={**STRING, "enum": ["generate_otp", "validate_pan", "show_portal", "show_chat"]}),
     function("find_nic", "Find up to five NIC codes matching a business activity.", query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
              investment=INTEGER, turnover=INTEGER),
 ]
-
-
-class Refused(ValueError):
-    """A short, model-safe reason a tool could not run."""
-
-
-def clean_field(name: str, value: str) -> str:
-    if not isinstance(value, str) or not value.strip() or value != value.strip():
-        raise Refused("Provide a nonempty string without surrounding whitespace.")
-    if name in ("organisation_type", "activity"):
-        choices = ORGANISATIONS if name == "organisation_type" else ACTIVITIES
-        if value not in choices:
-            raise Refused("Use the exact spelling of an allowed option.")
-    if name in WORKERS and not (value.isascii() and value.isdigit()):
-        raise Refused("Use a whole number, like 0 or 3.")
-    if name in AMOUNTS and not AMOUNT.fullmatch(value):
-        raise Refused("Use whole rupees in digits, like 50000 or 50,000.")
-    if name == "state":
-        match = next((state for state in STATES if state.casefold() == value.casefold()), None)
-        if match is None:
-            raise Refused("Use the state's English name, like Maharashtra.")
-        value = match
-    if name == "start_date":
-        try:
-            if not re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", value):
-                raise ValueError
-            if not 1900 <= datetime.strptime(value, "%d/%m/%Y").year <= 2100:
-                raise ValueError
-        except ValueError:
-            raise Refused("Use a valid date in DD/MM/YYYY format.") from None
-    if name == "pin" and not PIN.fullmatch(value):
-        raise Refused("Use a six-digit PIN code, like 421301.")
-    if name == "mobile" and not (
-        PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
-    ):
-        raise Refused("Use a phone number with 10 to 13 digits.")
-    if name == "ifsc" and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", value):
-        raise Refused("Use an 11-character uppercase IFSC with zero in the fifth position.")
-    if name == "nic_code":
-        check_nic(value)
-    return value
 
 
 def field_event(name: str, fact: Fact) -> dict:
@@ -142,7 +88,7 @@ class ToolRunner:
             return "refused: Unknown tool."
         try:
             return await handlers[tool](**args)
-        except Refused as exc:
+        except (Refused, NicError) as exc:
             return f"refused: {exc}"
         except TypeError:
             return "refused: Invalid tool arguments."
@@ -164,6 +110,7 @@ class ToolRunner:
             raise Refused("A hidden value cannot be saved in a regular field.")
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
+        self.session.filled.discard(name)
         await self.send(field_event(name, fact))
         return f"{name} is pending. Read it back and wait for the owner to confirm."
 
@@ -233,6 +180,7 @@ class ToolRunner:
                 values[name] = fact.value
         for name, value in values.items():
             await self.send({"type": "portal_fill", "name": name, "value": value})
+            self.session.filled.add(name)
         return "Sent to the portal: " + ", ".join(values)
 
     async def portal_action(self, action: str) -> str:
@@ -241,138 +189,28 @@ class ToolRunner:
             self.session.awaiting_otp = True
             self.session.otp_verified = False
             return "OTP requested. The owner enters it in the portal."
+        if action == "validate_pan":
+            if "pan" not in self.session.vault:
+                raise Refused("Ask for PAN in the secure box before validating.")
+            if "pan" in self.session.vault_pending:
+                raise Refused("Confirm the PAN from the photo with read_back and confirm_fields first.")
+            for name in ("organisation_type", "pan_name", "pan_dob"):
+                fact = self.session.facts.get(name)
+                if fact is None or fact.status != "confirmed":
+                    raise Refused(f"Confirm {name} before validating PAN.")
+            missing = [
+                name for name in ("organisation_type", "pan", "pan_name", "pan_dob")
+                if name not in self.session.filled
+            ]
+            if missing:
+                raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
+            await self.send({"type": "portal_action", "action": action})
+            return "PAN validated on the portal."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")
             await self.send({"type": "show_tab", "tab": tab})
             return f"Opened the {tab} tab."
         raise Refused("Unknown portal action.")
-
-
-# Adapted from Bizki's NIC index. Titles stay official and codes keep their leading zeros.
-TOKEN = re.compile(r"[\w\u0900-\u097f]+(?:-[\w\u0900-\u097f]+)*")
-STOP = {"and", "the", "for", "with", "other", "etc", "service", "services"}
-TAGS = {
-    "excluded": "excluded: not covered by Udyam",
-    "trade": "trade: Udyam benefits limited to priority sector lending",
-}
-
-
-def tsv_rows(filename: str) -> list[list[str]]:
-    try:
-        lines = (DATA / "nic" / filename).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    return [line.split("\t") for line in lines if line and not line.startswith("#")][1:]
-
-
-@cache
-def nic_keywords() -> dict[str, dict]:
-    try:
-        entries = json.loads((DATA / "nic.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(entries, list):
-        return {}
-    return {str(entry["code"]): entry for entry in entries if isinstance(entry, dict) and "code" in entry}
-
-
-@cache
-def nic_titles() -> dict[str, str]:
-    titles = {row[0]: row[1] for row in tsv_rows("nic2008.tsv") if len(row) == 2}
-    return titles or {
-        "56210": "Event catering",
-        **{code: str(entry["title"]) for code, entry in nic_keywords().items() if "title" in entry},
-    }
-
-
-@cache
-def nic_rules() -> list[tuple[str, str]]:
-    rules = [(row[0], row[1]) for row in tsv_rows("udyam_excluded.tsv") if len(row) >= 2]
-    return sorted(rules, key=lambda rule: -len(rule[0]))
-
-
-def nic_rule(code: str) -> str:
-    return next((rule for prefix, rule in nic_rules() if code.startswith(prefix)), "")
-
-
-def check_nic(value: str) -> None:
-    match = re.fullmatch(r"([0-9]{5})(?: (?:[-–—] )?(.+))?", value)
-    if not match or (title := nic_titles().get(match[1])) is None:
-        raise Refused("Use a five-digit NIC-2008 code from find_nic.")
-    if nic_rule(match[1]) == "excluded":
-        raise Refused("This NIC code is excluded: not covered by Udyam.")
-    if match[2] and match[2].casefold() != title.casefold():
-        raise Refused("Use the five-digit code alone or include its official title from find_nic.")
-
-
-def stem(word: str) -> str:
-    for suffix, replacement in (("ies", "y"), ("ing", ""), ("ed", ""), ("es", ""), ("s", ""), ("e", "")):
-        if word.endswith(suffix) and len(word) - len(suffix) >= 3 and not (
-            suffix == "s" and word.endswith("ss")
-        ):
-            return word[:-len(suffix)] + replacement
-    return word
-
-
-def words(text: str) -> set[str]:
-    terms = set()
-    for word in TOKEN.findall(text.casefold()):
-        parts = {word.replace("-", ""), *word.split("-")}
-        for part in parts:
-            if len(part) > 2 and part not in STOP:
-                terms.add(stem(part))
-                if part.endswith("ves") and len(part) >= 6:
-                    terms.add(part[:-3] + "f")
-    return terms
-
-
-@cache
-def nic_index() -> tuple[dict[str, set[str]], dict[str, float]]:
-    terms = {code: words(title) for code, title in nic_titles().items()}
-    frequency = Counter(word for group in terms.values() for word in group)
-    weights = {word: math.log(len(terms) / count) for word, count in frequency.items()}
-    return terms, weights
-
-
-def nic_activity_hint(code: str) -> str:
-    activity = nic_keywords().get(code, {}).get("activity")
-    if activity in ACTIVITIES:
-        return activity
-    division = int(code[:2])
-    if 45 <= division <= 47:
-        return "Trading"
-    if 10 <= division <= 33:
-        return "Manufacturing"
-    return "Services"
-
-
-async def find_nic(query: str) -> str:
-    if not isinstance(query, str) or not query.strip():
-        raise Refused("Describe the business activity.")
-    query = query.strip()
-    titles = nic_titles()
-    if query.isascii() and query.isdigit():
-        hits = sorted(code for code in titles if code.startswith(query))
-    else:
-        terms, weights = nic_index()
-        wanted = words(query)
-        scores = {code: sum(weights[word] for word in sorted(wanted & group)) for code, group in terms.items()}
-        for code, entry in nic_keywords().items():
-            if code in scores:
-                aliases = [words(str(keyword)) for keyword in entry.get("keywords", [])]
-                scores[code] += max((len(wanted & alias) * 8 for alias in aliases), default=0)
-        best = max(scores.values(), default=0)
-        hits = sorted(
-            (code for code, score in scores.items() if score > 0 and score >= best / 3),
-            key=lambda code: (-scores[code], code),
-        )
-    matches = []
-    for code in hits[:5]:
-        match = {"code": code, "title": titles[code], "activity_hint": nic_activity_hint(code)}
-        if note := TAGS.get(nic_rule(code)):
-            match["note"] = note
-        matches.append(match)
-    return json.dumps(matches, ensure_ascii=False)
 
 
 async def classify(investment: int, turnover: int) -> str:

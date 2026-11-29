@@ -30,12 +30,14 @@ class Session:
     vault_pending: set[str] = field(default_factory=set)
     # Fields the assistant read back in its last reply; only these can be confirmed by the next yes.
     read_back: dict[str, Fact] = field(default_factory=dict)
+    filled: set[str] = field(default_factory=set)
     demo: bool = False
     demo_ready: bool = False
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
         self.vault[kind] = value
+        self.filled.discard(kind)
         if confirmed:
             self.vault_pending.discard(kind)
         else:
