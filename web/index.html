@@ -1,80 +1,75 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Udyam Saathi — मुफ़्त Udyam रजिस्ट्रेशन</title>
+  <title>Udyam Saathi — Free Udyam Registration</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700&family=Anek+Devanagari:wght@400;500;600;700&family=Anek+Gujarati:wght@400;600;700&family=Anek+Gurmukhi:wght@400;600;700&family=Anek+Kannada:wght@400;600;700&family=Anek+Latin:wght@400;500;600;700&family=Anek+Malayalam:wght@400;600;700&family=Anek+Tamil:wght@400;600;700&family=Anek+Telugu:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="stage">
-    <div class="phone">
-      <div class="phone-status" aria-hidden="true">
-        <span>10:30</span>
-        <span class="phone-notch"></span>
-        <span class="phone-icons">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="2" y="16" width="3" height="5" rx="1"/><rect x="8" y="12" width="3" height="9" rx="1"/><rect x="14" y="8" width="3" height="13" rx="1"/><rect x="20" y="4" width="3" height="17" rx="1"/></svg>
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14 0M8.5 16.4a6 6 0 0 1 7 0M2 8.8a16 16 0 0 1 20 0"/><circle cx="12" cy="20" r="1"/></svg>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/></svg>
-        </span>
-      </div>
+    <div id="phone" class="phone" data-screen="picker">
+      <header class="app-header">
+        <div class="brand">
+          <img class="brand-logo" src="assets/figma/logo-assignment-ind.svg" alt="" width="40" height="40">
+          <h1 data-i18n="appTitle" data-hi="उद्यम साथी" data-en="Udyam Saathi">Udyam Saathi</h1>
+          <span id="conn-badge" class="conn-badge conn-connecting" title="Connection status">
+            <span class="conn-dot" aria-hidden="true"></span>
+            <span id="conn-label">Reconnecting</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="tab-portal" class="portal-pill" aria-controls="pane-portal">
+            <span data-i18n="portal" data-hi="पोर्टल" data-en="Portal">Portal</span>
+            <span id="portal-badge" class="portal-badge" hidden></span>
+          </button>
+          <button type="button" id="btn-menu" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="side-menu">
+            <img src="assets/figma/icon-menu.svg" alt="" width="32" height="32">
+          </button>
+        </div>
+      </header>
+
+      <section id="pane-picker" class="pane pane-picker" aria-label="Select your language">
+        <h2 class="picker-title">Select your language</h2>
+        <p class="picker-sub">Choose your preferred language to continue.</p>
+        <div id="lang-grid" class="lang-grid" role="radiogroup" aria-label="Language options"></div>
+        <div class="picker-footer">
+          <button type="button" id="btn-lang-proceed" class="picker-proceed">Proceed in English</button>
+        </div>
+      </section>
 
       <section id="pane-chat" class="pane pane-chat active" aria-label="Chat">
-        <header class="app-header">
-          <div class="brand">
-            <div class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></svg>
-            </div>
-            <h1 data-hi="उद्यम साथी" data-en="Udyam Saathi">उद्यम साथी</h1>
-            <span id="conn-badge" class="conn-badge conn-connecting" title="Connection status">
-              <span class="conn-dot" aria-hidden="true"></span>
-              <span id="conn-label">Connecting</span>
-            </span>
-          </div>
-          <div class="header-actions">
-            <button type="button" id="tab-portal" class="portal-pill" aria-controls="pane-portal">
-              <span data-hi="पोर्टल" data-en="Portal">पोर्टल</span>
-              <span id="portal-badge" class="portal-badge" hidden></span>
-            </button>
-            <button type="button" id="btn-menu" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="side-menu">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-            </button>
-          </div>
-        </header>
-
-        <div id="progress-card" class="progress-card">
+        <div id="progress-card" class="progress-card" hidden>
           <button type="button" id="btn-progress-toggle" class="progress-toggle" aria-expanded="false" aria-controls="progress-body">
-            <span class="progress-title" data-hi="फ़ॉर्म" data-en="Form">फ़ॉर्म</span>
+            <span class="progress-title" data-i18n="form" data-hi="फ़ॉर्म" data-en="Form">Form</span>
             <span class="progress-track" aria-hidden="true"><span id="progress-fill" class="progress-fill" style="width: 0%"></span></span>
-            <span id="progress-count" class="progress-count">0 / 19</span>
+            <span id="progress-count" class="progress-count">0 / 33</span>
             <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div id="progress-body" class="progress-body" hidden></div>
         </div>
 
-        <div id="llm-banner" class="llm-banner" role="alert" hidden>
-          <span data-hi="AI कुंजी सेट नहीं है। देखने के लिए Demo दबाइए।" data-en="AI key not set. Press Demo to see it work.">AI कुंजी सेट नहीं है। देखने के लिए Demo दबाइए।</span>
-        </div>
-
         <section id="ai-view-panel" class="ai-view-panel" hidden>
           <div class="ai-view-head">
-            <span data-hi="AI को क्या दिखता है" data-en="What the AI sees">AI को क्या दिखता है</span>
+            <span data-i18n="aiView" data-hi="AI को क्या दिखता है" data-en="What the AI sees">What the AI sees</span>
             <button type="button" id="btn-ai-view-close" class="ai-view-close" aria-label="Close panel">✕</button>
           </div>
-          <pre id="ai-view-text" class="ai-view-text">No message sent to the AI yet. Aadhaar, PAN, and bank account numbers are always redacted before the AI sees anything.</pre>
+          <pre id="ai-view-text" class="ai-view-text">No message sent to the AI yet. Values entered in the secure box (Aadhaar, PAN, bank account) are masked. What you type or say in chat goes to the AI as is.</pre>
         </section>
 
         <main id="transcript" class="transcript" role="log" aria-live="polite" aria-relevant="additions">
           <div id="welcome-card" class="welcome-card">
-            <h2 class="welcome-hello" data-hi="नमस्ते!" data-en="Hello!">नमस्ते!</h2>
-            <p class="welcome-sub" data-hi="मैं आपका Udyam फ़ॉर्म भरने में मदद करूँगी। ये मुफ़्त है, किसी को पैसे मत दीजिए। बस माइक दबाइए और अपने काम के बारे में बताइए।" data-en="I'll help you fill your Udyam form. It's free, so never pay anyone for it. Just tap the mic and tell me about your work.">मैं आपका Udyam फ़ॉर्म भरने में मदद करूँगी। ये मुफ़्त है, किसी को पैसे मत दीजिए। बस माइक दबाइए और अपने काम के बारे में बताइए।</p>
-            <button type="button" id="btn-demo-hero" class="demo-pill">
+            <h2 class="welcome-hello" data-i18n="welcomeHello" data-hi="नमस्ते!" data-en="Namaste!">Namaste!</h2>
+            <p class="welcome-sub" data-i18n="welcomeSub" data-hi="उद्यम साथी में आपका स्वागत है!&#10;अपने व्यवसाय से जुड़े किसी भी सवाल के लिए मुझसे पूछिए।" data-en="Welcome to Udyam Saathi!&#10;Feel free to ask me about anything related to your business needs.">Welcome to Udyam Saathi!
+Feel free to ask me about anything related to your business needs.</p>
+            <button type="button" id="btn-demo-hero" class="demo-btn">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-              <span data-hi="Demo देखें" data-en="Watch the demo">Demo देखें</span>
+              <span data-i18n="watchDemo" data-hi="Demo देखें" data-en="Watch the demo">Watch the demo</span>
             </button>
+            <p id="llm-banner" class="llm-note" role="status" hidden data-i18n="llmBanner" data-hi="AI कुंजी सेट नहीं है। देखने के लिए Demo दबाइए।" data-en="AI key not set. Press Demo to see it work.">AI key not set. Press Demo to see it work.</p>
           </div>
         </main>
 
@@ -85,8 +80,8 @@
         <div id="toast-bar" class="toast-bar" role="status" aria-live="polite" hidden></div>
 
         <footer id="dock" class="dock" data-mode="voice">
-          <div class="dock-status" aria-live="polite">
-            <span id="dock-idle" class="dock-idle" data-hi="बोलने के लिए माइक दबाइए" data-en="Tap the mic to speak">बोलने के लिए माइक दबाइए</span>
+          <div class="dock-status voice-only" aria-live="polite">
+            <span id="dock-idle" class="dock-idle" data-i18n="pressMic" data-hi="बोलने के लिए माइक दबाएं" data-en="Press the microphone to speak">Press the microphone to speak</span>
             <span id="rec-bar" class="rec-bar" hidden>
               <span class="rec-pulse" aria-hidden="true"></span>
               <span id="rec-status-text">सुन रहे हैं...</span>
@@ -94,39 +89,45 @@
             </span>
           </div>
 
-          <div class="dock-row">
-            <div class="dock-side voice-only">
-              <button type="button" id="btn-type" class="round-btn" aria-label="Type instead">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8"/></svg>
-              </button>
-              <span class="round-label" data-hi="लिखें" data-en="Type">लिखें</span>
-            </div>
+          <div class="dock-side dock-side-left voice-only">
+            <button type="button" id="btn-type" class="dock-circle-btn" aria-label="Type instead">
+              <img class="circle-bg" src="assets/figma/circle-type.svg" alt="" width="72" height="72">
+              <img class="circle-icon" src="assets/figma/icon-keyboard.svg" alt="" width="32" height="32">
+            </button>
+            <span class="dock-circle-label" data-i18n="typeLabel" data-hi="लिखें" data-en="Type">Type</span>
+          </div>
 
-            <div class="text-pill text-only">
-              <button type="button" id="btn-camera-inline" class="pill-icon" aria-label="Upload document photo">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-              </button>
-              <input type="text" id="text-input" class="text-input" placeholder="यहाँ लिखिए..." data-ph-hi="यहाँ लिखिए..." data-ph-en="Type here..." autocomplete="off">
-              <button type="button" id="btn-send" class="send-btn" aria-label="Send message">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              </button>
-            </div>
+          <div class="mic-wrap voice-only">
+            <span class="mic-pulse" aria-hidden="true"></span>
+            <button type="button" id="btn-mic" class="mic-btn" aria-label="Start voice recording" aria-pressed="false">
+              <img class="mic-img-idle" src="assets/figma/mic-idle-blue.svg" alt="" width="104" height="104">
+              <img class="mic-img-rec" src="assets/figma/mic-recording-red.svg" alt="" width="104" height="104">
+            </button>
+          </div>
 
-            <div class="mic-wrap">
-              <span class="mic-pulse" aria-hidden="true"></span>
-              <button type="button" id="btn-mic" class="mic-btn" aria-label="Start voice recording" aria-pressed="false">
-                <svg class="mic-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-                <svg class="stop-icon" viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-              </button>
-            </div>
+          <div id="audio-side" class="dock-side dock-side-right voice-only">
+            <button type="button" id="btn-audio" class="dock-circle-btn" aria-label="Toggle spoken replies" aria-pressed="true">
+              <img class="circle-bg" src="assets/figma/circle-audio.svg" alt="" width="72" height="72">
+              <img class="circle-icon" src="assets/figma/icon-volume-up.svg" alt="" width="32" height="32">
+            </button>
+            <span class="dock-circle-label" data-i18n="audioLabel" data-hi="ऑडियो" data-en="Audio">Audio</span>
+          </div>
 
-            <div class="dock-side voice-only">
-              <button type="button" id="btn-camera" class="round-btn" aria-label="Upload document photo">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-              </button>
-              <span class="round-label" data-hi="फ़ोटो" data-en="Photo">फ़ोटो</span>
+          <div class="text-composer text-only">
+            <button type="button" id="btn-voice-back" class="voice-back-btn" aria-label="Back to voice">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <div class="text-field">
+              <div class="text-pill">
+                <input type="text" id="text-input" class="text-input" placeholder="Type here..." data-i18n-ph="typePlaceholder" data-ph-hi="यहाँ लिखिए..." data-ph-en="Type here..." autocomplete="off" aria-describedby="text-hint">
+                <button type="button" id="btn-send" class="send-btn" aria-label="Send message">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </div>
+              <p class="text-hint" id="text-hint" data-i18n="typeHint">Please don't type Aadhaar, PAN, bank account or OTP here.</p>
             </div>
           </div>
+
           <input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
         </footer>
       </section>
@@ -134,7 +135,7 @@
       <div id="menu-backdrop" class="menu-backdrop" hidden>
         <nav id="side-menu" class="side-menu" aria-label="Menu">
           <div class="menu-head">
-            <span class="menu-title" data-hi="उद्यम साथी" data-en="Udyam Saathi">उद्यम साथी</span>
+            <span class="menu-title" data-i18n="appTitle" data-hi="उद्यम साथी" data-en="Udyam Saathi">Udyam Saathi</span>
             <button type="button" id="btn-menu-close" class="icon-btn" aria-label="Close menu">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
@@ -142,73 +143,89 @@
           <div class="menu-items">
             <button type="button" id="btn-lang" class="menu-item">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
-              <span class="menu-label"><span id="lang-label">हिंदी</span> <span class="lang-alt">/ EN</span></span>
+              <span class="menu-label"><span id="lang-label">English</span> <span class="lang-alt">/ हिंदी</span></span>
+            </button>
+            <button type="button" id="btn-upload-doc" class="menu-item">
+              <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+              <span class="menu-label" data-i18n="uploadDoc" data-hi="दस्तावेज़ फ़ोटो अपलोड करें" data-en="Upload document photo">Upload document photo</span>
             </button>
             <button type="button" id="btn-demo" class="menu-item">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
-              <span class="menu-label" data-hi="Demo देखें" data-en="Watch the demo">Demo देखें</span>
+              <span class="menu-label" data-i18n="watchDemo" data-hi="Demo देखें" data-en="Watch the demo">Watch the demo</span>
             </button>
             <button type="button" id="btn-ai-view" class="menu-item" aria-expanded="false" aria-controls="ai-view-panel">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>
-              <span class="menu-label" data-hi="AI को क्या दिखता है" data-en="What the AI sees">AI को क्या दिखता है</span>
+              <span class="menu-label" data-i18n="aiView" data-hi="AI को क्या दिखता है" data-en="What the AI sees">What the AI sees</span>
             </button>
             <button type="button" id="btn-reset" class="menu-item">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></span>
-              <span class="menu-label" data-hi="नई बातचीत" data-en="New conversation">नई बातचीत</span>
+              <span class="menu-label" data-i18n="newChat" data-hi="नई बातचीत" data-en="New conversation">New conversation</span>
             </button>
           </div>
-          <p class="menu-foot" data-hi="मुफ़्त · open source · कुछ भी सेव नहीं होता" data-en="Free · open source · nothing is saved">मुफ़्त · open source · कुछ भी सेव नहीं होता</p>
+          <p class="menu-foot" data-i18n="menuFoot" data-hi="मुफ़्त · open source · कुछ भी सेव नहीं होता" data-en="Free · open source · nothing is saved">Free · open source · nothing is saved</p>
         </nav>
       </div>
 
       <div id="doc-sheet" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="doc-sheet-title" hidden>
         <div class="sheet-card">
           <div class="sheet-handle" aria-hidden="true"></div>
-          <h2 id="doc-sheet-title" class="sheet-title">यह कौन-सा दस्तावेज़ है? / Which document is this?</h2>
+          <h2 id="doc-sheet-title" class="sheet-title" data-i18n="docSheetTitle" data-hi="यह कौन-सा दस्तावेज़ है?" data-en="Which document is this?">Which document is this?</h2>
           <p id="doc-file-name" class="sheet-sub"></p>
           <div class="doc-kind-grid">
             <button type="button" class="doc-kind-btn" data-kind="aadhaar"><strong>Aadhaar Card</strong><span>आधार कार्ड</span></button>
             <button type="button" class="doc-kind-btn" data-kind="pan"><strong>PAN Card</strong><span>पैन कार्ड</span></button>
             <button type="button" class="doc-kind-btn" data-kind="passbook"><strong>Bank Passbook</strong><span>बैंक पासबुक</span></button>
           </div>
-          <button type="button" id="btn-doc-cancel" class="sheet-cancel">रद्द करें / Cancel</button>
+          <button type="button" id="btn-doc-cancel" class="sheet-cancel" data-i18n="cancel" data-hi="रद्द करें" data-en="Cancel">Cancel</button>
         </div>
       </div>
 
-      <div id="secure-sheet" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
-        <div class="sheet-card">
-          <div class="sheet-handle" aria-hidden="true"></div>
-          <div class="secure-head">
-            <span class="secure-lock" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            </span>
-            <h2 id="secure-title" class="sheet-title">Secure Input</h2>
-          </div>
-          <p id="secure-prompt" class="sheet-sub"></p>
-          <div class="secure-privacy-box">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>यह नंबर AI को नहीं भेजा जाता / This number is never sent to the AI</span>
-          </div>
-          <form id="secure-form" novalidate>
-            <input id="secure-input" class="secure-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" required>
-            <p id="secure-hint" class="secure-hint"></p>
-            <p id="secure-error" class="secure-error" role="alert" hidden></p>
-            <div class="secure-actions">
-              <button type="button" id="btn-secure-cancel" class="sheet-cancel">रद्द करें / Cancel</button>
-              <button type="submit" id="btn-secure-submit" class="secure-submit">सुरक्षित भेजें / Submit</button>
-            </div>
-          </form>
-        </div>
-      </div>
+      <div id="secure-sheet" class="secure-fullscreen" data-variant="number" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
+        <header class="secure-header">
+          <button type="button" id="btn-secure-cancel" class="secure-back-btn" aria-label="Back">
+            <img class="secure-back-img" src="assets/figma/icon-arrow-back.svg" alt="" width="24" height="24">
+          </button>
+        </header>
+        <form id="secure-form" class="secure-body" novalidate>
+          <p id="secure-otp-intro" class="secure-otp-intro" hidden>
+            <span id="secure-otp-label" data-i18n="secureOtpLabel" data-hi="हमने 6 अंकों का कोड भेजा है:-" data-en="We have sent a 6-digit verification code to:-">We have sent a 6-digit verification code to:-</span>
+            <strong id="secure-otp-target" class="secure-otp-target"></strong>
+          </p>
+          <h2 id="secure-title" class="secure-heading">Enter your Aadhaar number</h2>
 
-      <div class="phone-home" aria-hidden="true"></div>
+          <div id="secure-input-box" class="secure-input-box">
+            <span id="secure-prefix" class="secure-prefix" hidden></span>
+            <span id="secure-divider" class="secure-divider" hidden></span>
+            <input id="secure-input" class="secure-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+          </div>
+
+          <div id="secure-otp-wrap" class="secure-otp-wrap" hidden>
+            <div id="secure-otp-boxes" class="secure-otp-boxes"></div>
+            <button type="button" id="btn-secure-resend" class="secure-resend-btn" data-i18n="secureResend" data-hi="दोबारा OTP भेजें" data-en="Request OTP Again">Request OTP Again</button>
+          </div>
+
+          <div class="secure-trust">
+            <img src="assets/figma/icon-security.svg" alt="" width="15.907" height="16">
+            <span id="secure-trust-text" data-i18n="secureTrust" data-hi="सीधे फ़ॉर्म में जाएगा। AI इसे कभी नहीं देखता।" data-en="Goes straight to the form. The AI never sees it.">Goes straight to the form. The AI never sees it.</span>
+          </div>
+
+          <p id="secure-prompt" class="secure-prompt"></p>
+          <p id="secure-hint" class="secure-hint"></p>
+          <p id="secure-error" class="secure-error" role="alert" hidden></p>
+
+          <div class="secure-bottom">
+            <p class="secure-footer-note" data-i18n="secureFooter" data-hi="आपका नंबर सिर्फ़ इसी सत्र के लिए रहता है और कहीं सेव नहीं होता।" data-en="Nothing is stored. Only used for your form in this session.">Nothing is stored. Only used for your form in this session.</p>
+            <button type="submit" id="btn-secure-submit" class="secure-submit">Send</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <section id="pane-portal" class="pane pane-portal" aria-label="Udyam portal (mock)">
       <div class="browser-bar">
         <button type="button" id="tab-chat" class="back-btn" aria-controls="pane-chat">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-          <span data-hi="चैट" data-en="Chat">चैट</span>
+          <span data-i18n="chat" data-hi="चैट" data-en="Chat">Chat</span>
         </button>
         <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="browser-url">
@@ -220,6 +237,7 @@
     </section>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="speech.js"></script>
   <script src="chat-bubbles.js"></script>
   <script src="state.js"></script>
@@ -232,6 +250,7 @@
   <script src="recorder.js"></script>
   <script src="documents.js"></script>
   <script src="ui.js"></script>
+  <script src="lang-picker.js"></script>
   <script src="ws.js"></script>
   <script src="app.js"></script>
 </body>

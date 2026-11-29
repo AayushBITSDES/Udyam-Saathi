@@ -34,14 +34,15 @@
   }
 
   function setLang(lang, sendToServer) {
-    const normalized = lang === "en" ? "en" : "hi";
+    const normalized = U.i18n.normalize(lang);
     state.lang = normalized;
-    el.langLabel.textContent = normalized === "en" ? "English" : "हिंदी";
+    el.langLabel.textContent = U.i18n.langName(normalized);
     const alt = el.btnLang.querySelector(".lang-alt");
     if (alt) {
       alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
     }
     U.ui.applyLang(normalized);
+    if (U.progress) U.progress.updateProgressSummary();
     if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
     }
@@ -89,9 +90,7 @@
       state.reconnectAttempt = 0;
       setConnStatus("open");
       wsSend({ type: "set_lang", lang: state.lang });
-      if (state.hasConnectedOnce) {
-        U.messages.appendSystemNote("Reconnected — new session / पुनः कनेक्ट हुआ — नया सत्र");
-      }
+      if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
     });
 
@@ -117,6 +116,15 @@
       if (state.ws !== ws) return;
       setConnStatus("closed");
     });
+  }
+
+  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  function restartedSession() {
+    U.session.clearSessionState();
+    U.session.clearTranscript();
+    U.portal.switchTab("chat");
+    U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
+    el.llmBanner.hidden = state.config.llm;
   }
 
   function scheduleReconnect() {
@@ -148,7 +156,7 @@
 
       case "assistant":
         U.messages.setThinking(false);
-        if (msg.lang === "hi" || msg.lang === "en") {
+        if (U.i18n.isSupported(msg.lang)) {
           setLang(msg.lang, false);
         }
         U.messages.appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
@@ -168,6 +176,10 @@
 
       case "readback_confirmed":
         if (U.readback) U.readback.confirm(msg.id);
+        break;
+
+      case "demo_tap_readback":
+        if (U.readback && U.readback.tap) U.readback.tap(msg.id);
         break;
 
       case "readback_cancelled":
@@ -194,12 +206,10 @@
         break;
 
       case "portal_action":
-        if (msg.action === "generate_otp" && state.demo) state.awaitingDemoOtp = true;
-        U.portal.postToPortal({
-          type: "action",
-          action: msg.action,
-          demo: msg.action === "generate_otp" && state.demo === true
-        });
+        // Demo is per action: only the server's scripted Demo marks it, never remembered.
+        const demo = msg.action === "generate_otp" && msg.demo === true;
+        if (demo) state.awaitingDemoOtp = true;
+        U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
         break;
 

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -28,26 +29,68 @@ FILLER_WORDS = {
     "go", "ahead", "please", "thanks", "thank", "you", "hai", "he", "h", "sab", "ekdum", "aage", "badho",
     "है", "सब", "एकदम", "आगे", "बढ़ो", "धन्यवाद",
 }
+REGIONAL_YES = {
+    # Marathi
+    "हो", "होय", "बरोबर", "हो बरोबर", "ठीक आहे", "ho", "hoy", "barobar", "ho barobar", "thik aahe",
+    # Kannada
+    "ಹೌದು", "ಸರಿ", "ಹೌದು ಸರಿ", "haudu", "howdu", "sari", "haudu sari",
+    # Gujarati
+    "હા", "સાચું છે", "હા સાચું છે", "ha sachu che", "haa sachu chhe", "sachu che", "sachu chhe",
+    # Bengali
+    "হ্যাঁ", "হাঁ", "ঠিক আছে", "হ্যাঁ ঠিক আছে", "hya", "hyan", "hyã", "thik ache", "hya thik ache",
+    # Telugu
+    "అవును", "సరే", "అవును సరే", "avunu", "aunu", "sare", "avunu sare",
+    # Tamil
+    "ஆம்", "ஆமாம்", "ஆமா", "சரி", "ஆம் சரி", "aam", "aamaam", "aama", "aam sari",
+    # Punjabi
+    "ਹਾਂ", "ਹਾਂ ਜੀ", "ਸਹੀ ਹੈ", "ਹਾਂ ਸਹੀ ਹੈ", "haan ji", "haan sahi hai", "sahi hai",
+    # Malayalam
+    "അതെ", "ശരി", "അതെ ശരി", "athe", "shari", "athe shari", "athe sari",
+}
 NO_CHANGE = re.compile(
-    r"no (?:changes?|problem|issues?|corrections?)|nothing to change|"
-    r"koi (?:badlav|badlaav|galti|dikkat) nahi[n]?|कोई (?:बदलाव|गलती|दिक्कत) नहीं",
+    r"(?<!\w)(?:no (?:changes?|problem|issues?|corrections?)|nothing to change|"
+    r"koi (?:badlav|badlaav|galti|dikkat) nahi[n]?|कोई (?:बदलाव|गलती|दिक्कत) नहीं)(?!\w)",
     re.I,
 )
-WORD = re.compile(r"[\w\u0900-\u0963\u0966-\u097f'’]+")  # Devanagari minus the danda (।, ॥)
 
 
 def plain_yes(text: str) -> bool:
-    words = [word.replace("’", "'").lower() for word in WORD.findall(NO_CHANGE.sub(" ", text))]
-    return bool(words) and any(w in YES_WORDS for w in words) and all(w in YES_WORDS | FILLER_WORDS for w in words)
+    text = unicodedata.normalize("NFC", text.lower().replace("’", "'"))
+    # Keep combining marks with their letters in every supported script.
+    phrase = "".join(
+        char if char.isalnum() or char in "_'" or unicodedata.category(char).startswith("M") else " "
+        for char in text
+    )
+    phrase = " ".join(phrase.split())
+    if phrase in REGIONAL_YES:
+        return True
+    words = set(NO_CHANGE.sub(" ", phrase).split())
+    return bool(words & YES_WORDS) and words <= YES_WORDS | FILLER_WORDS
 
 
 NO_KEY = {
     "hi": "एआई कुंजी सेट नहीं है। फ़ॉर्म तैयार होते देखने के लिए डेमो मोड खोलें।",
     "en": "AI key not set. Try Demo mode to see how the form gets filled.",
+    "kn": "AI ಕೀ ಸೆಟ್ ಆಗಿಲ್ಲ. ಫಾರ್ಮ್ ಹೇಗೆ ತುಂಬುತ್ತದೆ ನೋಡಲು Demo ಒತ್ತಿ.",
+    "gu": "AI કી સેટ નથી. ફોર્મ કેવી રીતે ભરાય છે તે જોવા Demo ખોલો.",
+    "bn": "AI কী সেট করা নেই। ফর্ম কীভাবে পূরণ হয় দেখতে Demo খুলুন।",
+    "mr": "AI की सेट नाही. फॉर्म कसा भरला जातो हे पाहण्यासाठी Demo उघडा.",
+    "te": "AI కీ సెట్ చేయలేదు. ఫారమ్ ఎలా నింపబడుతుందో చూడటానికి Demo తెరవండి.",
+    "ta": "AI விசை அமைக்கப்படவில்லை. படிவம் எப்படி நிரப்பப்படுகிறது என்பதைப் பார்க்க Demo ஐத் திறக்கவும்.",
+    "pa": "AI ਕੁੰਜੀ ਸੈੱਟ ਨਹੀਂ ਹੈ। ਫਾਰਮ ਕਿਵੇਂ ਭਰਿਆ ਜਾਂਦਾ ਹੈ ਦੇਖਣ ਲਈ Demo ਖੋਲ੍ਹੋ।",
+    "ml": "AI കീ സജ്ജമാക്കിയിട്ടില്ല. ഫോം എങ്ങനെ പൂരിപ്പിക്കുന്നു എന്ന് കാണാൻ Demo തുറക്കുക.",
 }
 NO_REPLY = {
     "hi": "इस बार जवाब पूरा नहीं हुआ। फिर से बताइए।",
     "en": "I couldn't finish that reply. Please try again.",
+    "kn": "ಈ ಬಾರಿ ಉತ್ತರ ಪೂರ್ಣವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+    "gu": "આ વખતે જવાબ પૂરો થઈ શક્યો નહીં. કૃપા કરીને ફરી કહો.",
+    "bn": "এই বার উত্তর সম্পূর্ণ হয়নি। দয়া করে আবার বলুন।",
+    "mr": "या वेळी उत्तर पूर्ण झाले नाही. कृपया पुन्हा सांगा.",
+    "te": "ఈసారి సమాధానం పూర్తి కాలేదు. దయచేసి మళ్ళీ చెప్పండి.",
+    "ta": "இந்த முறை பதில் முழுமையடையவில்லை. தயவுசெய்து மீண்டும் சொல்லுங்கள்.",
+    "pa": "ਇਸ ਵਾਰ ਜਵਾਬ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਦੱਸੋ।",
+    "ml": "ഈ തവണ മറുപടി പൂർത്തിയായില്ല. ദയവായി വീണ്ടും പറയൂ.",
 }
 
 
@@ -61,7 +104,8 @@ def instructions() -> str:
     system = system_path.read_text(encoding="utf-8") if system_path.is_file() else ""
     skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
     basics = (
-        "Help the owner prepare their application on a mock Udyam portal in Hindi or English. "
+        "Help the owner prepare their application on a mock Udyam portal in their chosen language "
+        "(English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, or Malayalam). "
         "Use the tools before writing your reply. Ask for Aadhaar, PAN and bank account "
         "only in the secure box; ask the owner to enter the OTP directly in the portal. "
         "Mobile number is an ordinary field asked in chat and saved with save_field. "
@@ -83,21 +127,21 @@ class Agent:
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
-        owner_text: bool = False, language_code: str = "",
+        owner_text: bool = False, language_code: str = "", card_id: str | None = None,
         emit_reply: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> tuple[str, str]:
         if owner_text:
-            session.lang = detect_lang(text, language_code)
+            session.lang = detect_lang(text, language_code, current=session.lang, selected=session.selected_lang)
         safe_text = session.mask_vault(text)
         if owner_text:
             await send({"type": "transcript", "text": safe_text})
         if self.client is None:
-            return NO_KEY[session.lang], session.lang
+            return NO_KEY.get(session.lang, NO_KEY["en"]), session.lang
 
         confirmed_note = ""
-        if session.readback_card is not None:
-            if owner_text and plain_yes(safe_text):
-                confirmed = await confirm_card(session, send, require_last=True, fill=False)
+        if (card := session.readback_card) is not None:
+            if owner_text and card_id == card.id and plain_yes(safe_text):
+                confirmed = await confirm_card(session, send, card_id=card_id, require_last=True)
                 if confirmed:
                     confirmed_note = f"\n[Owner confirmed the read-back card: {', '.join(confirmed)}.]"
             else:
@@ -185,7 +229,7 @@ class Agent:
             if not reply:
                 break
             session.history.extend([user, {"role": "assistant", "content": reply}])
-            session.lang = detect_lang(reply)
+            session.lang = detect_lang(reply, current=session.lang, selected=session.selected_lang)
             await cancel_card(session, send)
             if emit_reply is not None:
                 await emit_reply(reply, session.lang)
@@ -199,7 +243,8 @@ class Agent:
 
         runner.pending_card = None
         await cancel_card(session, send)
+        fallback_reply = NO_REPLY.get(session.lang, NO_REPLY["en"])
         if emit_reply is not None:
-            await emit_reply(NO_REPLY[session.lang], session.lang)
+            await emit_reply(fallback_reply, session.lang)
         session.note_sent("assistant")
-        return NO_REPLY[session.lang], session.lang
+        return fallback_reply, session.lang

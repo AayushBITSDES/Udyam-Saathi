@@ -21,6 +21,13 @@
 
 .readback-yes-btn:hover:not(:disabled) { background: var(--primary-dark); }
 
+.readback-yes-btn:active:not(:disabled),
+.readback-yes-btn.is-pressed {
+  background: var(--primary-dark);
+  transform: scale(0.98);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
 .readback-card.is-confirmed .readback-yes-btn {
   background: var(--green-bg);
   color: var(--green);

@@ -13,10 +13,46 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from .redact import PAN
+from .postal import PIN, STATES
 
 BASE = "https://api.sarvam.ai"
-# Verhoeff tables for extracting an Aadhaar number from OCR text into the vault.
+SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
+SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
+# Valid bulbul:v3 speaker voices for each supported language.
+SARVAM_SPEAKERS = {
+    "en": "priya",
+    "hi": "priya",
+    "kn": "kavitha",
+    "gu": "ritu",
+    "bn": "ishita",
+    "mr": "ritu",
+    "te": "kavitha",
+    "ta": "kavitha",
+    "pa": "simran",
+    "ml": "suhani",
+}
+
+
+def normalize_lang(lang: str | None) -> str:
+    """Return a supported 2-letter language code, falling back to English."""
+    if isinstance(lang, str):
+        code = lang.strip().lower().split("-", 1)[0]
+        if code in SARVAM_LANGS:
+            return code
+    return "en"
+
+
+def sarvam_lang(lang: str | None) -> str:
+    """Map a session language code to its Sarvam BCP-47 code (default en-IN)."""
+    return SARVAM_LANGS[normalize_lang(lang)]
+
+
+def sarvam_speaker(lang: str | None) -> str:
+    """Return a valid bulbul:v3 speaker name for the language."""
+    return SARVAM_SPEAKERS[normalize_lang(lang)]
+
+
+# Verhoeff tables for recognising Aadhaar and VID in OCR text.
 _D = (
     (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
     (2, 3, 4, 0, 1, 7, 8, 9, 5, 6), (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
@@ -30,35 +66,152 @@ _P = (
     (9, 4, 5, 3, 1, 2, 6, 8, 7, 0), (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
     (2, 7, 9, 3, 8, 0, 6, 4, 1, 5), (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
 )
-_ID_RUN = re.compile(
-    r"\d++(?:(?:(?:[^\w\n]|_){1,3}"
-    r"|(?:[^\w\n]|_)*+\n(?:[^\w\n]|_)*+"
-    r"|(?:[^\w\r\n]|_)*+\r(?:[^\w\r\n]|_)*+)\d++)*"
-)
+# OCR can put punctuation or a Markdown line break between groups of an identifier.
+_PHOTO_SEPARATOR = r"(?:[^\w\r\n]|_)*+(?:(?:\r\n?|\n)(?:[^\w\r\n]|_)*+)?"
+_ID_RUN = re.compile(rf"\d++(?:{_PHOTO_SEPARATOR}\d++)*")
 _DIGIT_GROUP = re.compile(r"\d+")
 
 
-def _is_aadhaar(digits: str) -> bool:
-    if len(digits) != 12 or not digits.isascii() or not digits.isdecimal() or digits[0] in "01":
-        return False
+def _verhoeff(digits: str) -> bool:
     checksum = 0
     for i, digit in enumerate(reversed(digits)):
         checksum = _D[checksum][_P[i % 8][int(digit)]]
     return checksum == 0
 
 
-def _aadhaar_matches(text: str):
+_ID_LABEL = {
+    "aadhaar": "[AADHAAR ✓ from photo]",
+    "vid": "[VID ✓ from photo]",
+    "pan": "[PAN ✓ from photo]",
+}
+
+
+PAN_NUMBER = re.compile(
+    rf"[A-Za-z]{{5}}\d{{4}}[A-Za-z]|(?<![A-Za-z0-9])[A-Za-z](?:{_PHOTO_SEPARATOR}[A-Za-z]){{4}}"
+    rf"{_PHOTO_SEPARATOR}\d(?:{_PHOTO_SEPARATOR}\d){{3}}{_PHOTO_SEPARATOR}[A-Za-z](?![A-Za-z0-9])"
+)
+_SIX_DIGITS = re.compile(r"(?<!\d)\d{6}(?!\d)")
+_PIN_LABEL = re.compile(r"(?:\b(?:pin(?:\s*code)?|postal code)|पिन(?:\s*कोड)?)[\s:=-]*$", re.I)
+_STATE_NAMES = "|".join(map(re.escape, STATES))
+_PIN_TAIL = re.compile(
+    rf"[\s,.\-]*(?:(?:{_STATE_NAMES})[\s,.]*)?(?:India[\s,.]*)?(?:$|;\s*(?:aadhaar|vid|pan|a/c)\b)", re.I,
+)
+_ADDRESS_CONTEXT = re.compile(
+    rf"\b(?:house|flat|plot|door|unit|road|street|lane|sector|colony|nagar|village|{_STATE_NAMES})\b", re.I,
+)
+_HOUSE_LABEL = re.compile(r"\b(?:house|flat|plot|door|unit)(?:\s+(?:no\.?|number))?[\s:#=.-]*$", re.I)
+_OTP_CONTEXT = re.compile(
+    r"\b(?:o[-.\s]*t[-.\s]*p|one[\s-]*time|passcode|password|verification[\s-]+code)\b|ओटीपी|पासवर्ड|कोड",
+    re.I,
+)
+_PRIVATE_NUMBER_LABEL = re.compile(
+    r"\b(?:verification|security|atm|pass|account|a\s*/\s*c|aadhaar|vid|pan|"
+    r"ref(?:erence)?|mobile|phone|token|code)\b", re.I,
+)
+
+
+def _decimal_digits(text: str) -> str:
+    return "".join(str(unicodedata.decimal(char)) for char in text if char.isdecimal())
+
+
+def _pan_value(match: re.Match[str]) -> str:
+    letters = re.findall(r"[A-Za-z]", match[0].upper())
+    return "".join(letters[:5]) + _decimal_digits(match[0]) + letters[5]
+
+
+def _numeric_photo_ids(text: str):
     for run in _ID_RUN.finditer(text):
         groups = list(_DIGIT_GROUP.finditer(text, run.start(), run.end()))
-        for first in range(len(groups)):
+        normalized = [_decimal_digits(group[0]) for group in groups]
+        matches = []
+        for first, start in enumerate(groups):
             digits = ""
-            for index in range(first, len(groups)):
-                group = groups[index]
-                digits += "".join(str(unicodedata.decimal(c)) for c in group[0] if c.isdecimal())
-                if len(digits) >= 12:
-                    if _is_aadhaar(digits) and text[groups[first].start():group.end()].count("\n") <= 1:
-                        yield groups[first].start(), group.end(), digits
+            for group, part in zip(groups[first:first + 16], normalized[first:first + 16]):
+                digits += part
+                length = len(digits)
+                if length in (12, 16) and _verhoeff(digits) and text.count("\n", start.start(), group.end()) <= 1:
+                    matches.append((start.start(), group.end(), "vid" if length == 16 else "aadhaar", digits))
+                if length >= 16:
                     break
+
+        # A valid VID may contain a valid 12-digit prefix or suffix. Keep the whole VID.
+        covered_until = 0
+        vids = iter(hit for hit in matches if hit[2] == "vid")
+        vid = next(vids, None)
+        for hit in matches:
+            start, end, kind, _ = hit
+            while vid is not None and vid[1] <= start:
+                vid = next(vids, None)
+            if start < covered_until or (kind == "aadhaar" and vid is not None and vid[0] < end):
+                continue
+            yield hit
+            covered_until = end
+
+
+def _address_pin(text: str) -> tuple[int, int] | None:
+    runs = list(_SIX_DIGITS.finditer(text))
+    if not runs:
+        return None
+    last = runs[-1]
+    if not PIN.fullmatch(_decimal_digits(last[0])) or not _PIN_TAIL.match(text, last.end()):
+        return None
+
+    prefix = text[:last.start()]
+    label = _PIN_LABEL.search(prefix)
+    context = prefix[:label.start()] if label else prefix
+    # An OCR line can mix address text with a labelled private number.
+    context = context.replace(_ID_LABEL["pan"], "").rstrip(" \t\r\n,;:=-.")
+    preceding_words = re.split(r"[\d,;\n]", context)[-1]
+    if _PRIVATE_NUMBER_LABEL.search(preceding_words):
+        return None
+    if label or (prefix and not prefix[-1].isalnum()
+                 and not _HOUSE_LABEL.search(prefix) and _ADDRESS_CONTEXT.search(prefix)):
+        return last.span()
+    return None
+
+
+def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
+    """Mask IDs and withhold addresses with OTP context or ambiguous numbers."""
+    found = []
+    has_otp_context = bool(_OTP_CONTEXT.search(text))
+
+    def replace_pan(match: re.Match[str]) -> str:
+        found.append(("pan", _pan_value(match)))
+        return _ID_LABEL["pan"]
+
+    text = PAN_NUMBER.sub(replace_pan, text)
+    pin_span = _address_pin(text)
+    kept_pin = False
+    masked_short_number = False
+
+    def replace_number(match: re.Match[str]) -> str:
+        nonlocal kept_pin, masked_short_number
+        digits = _decimal_digits(match[0])
+        if len(digits) < 4:
+            return match[0]
+        if match.span() == pin_span:
+            kept_pin = True
+            return digits
+        if len(digits) < 9:
+            if (len(digits) <= 5 and match[0].isdecimal()
+                    and not text[match.end():match.end() + 1].isalnum()
+                    and _HOUSE_LABEL.search(text[:match.start()])):
+                return match[0]
+            masked_short_number = True
+            return "[NUMBER HIDDEN]"
+        ids = [(kind, value) for _, _, kind, value in _numeric_photo_ids(match[0])]
+        # A valid fragment inside a longer number can still be part of an account number.
+        if sum(len(value) for _, value in ids) < len(digits):
+            return "[BANK ACCOUNT HIDDEN]"
+        found.extend(ids)
+        return " ".join(_ID_LABEL[kind] for kind, _ in ids)
+
+    masked = _ID_RUN.sub(replace_number, text)
+    if has_otp_context or (not kept_pin and (masked_short_number or pin_span is not None)):
+        return None, found
+    return masked, found
+
+
 AUDIO_FILES = {
     "audio/webm": "audio.webm", "audio/ogg": "audio.ogg", "audio/mp4": "audio.m4a",
     "audio/mpeg": "audio.mp3", "audio/wav": "audio.wav", "audio/x-wav": "audio.wav",
@@ -68,8 +221,6 @@ AUDIO_FILES = {
 IMAGE_FILES = {"image/jpeg": "page.jpg", "image/png": "page.png", "image/jpg": "page.jpg"}
 DOCUMENT_KINDS = ("aadhaar", "pan", "passbook")
 MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
-PAN_NUMBER = re.compile(rf"(?ai:{PAN})")
-BANK_NUMBER = re.compile(r"(?<![0-9])[0-9](?:[ -]*[0-9]){8,17}(?![ -]*[0-9])")
 IFSC_CODE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I | re.ASCII)
 LABELS = {
     "name": r"(?:(?:full|cardholder(?:'s)?|account holder(?:'s)?) +)?name|नाम",
@@ -95,12 +246,13 @@ class SarvamClient:
         self.stt_model = os.getenv("SARVAM_STT_MODEL", "").strip() or "saaras:v3"
         self.tts_model = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v3"
 
-    async def stt(self, audio: bytes, mime: str) -> tuple[str, str]:
+    async def stt(self, audio: bytes, mime: str, lang: str | None = None) -> tuple[str, str]:
         mime = mime.split(";", 1)[0].strip().lower()
+        language_code = sarvam_lang(lang) if lang is not None else "unknown"
         response = await self.client.post(
             f"{BASE}/speech-to-text",
             headers=self.headers,
-            data={"model": self.stt_model, "mode": "transcribe", "language_code": "unknown"},
+            data={"model": self.stt_model, "mode": "transcribe", "language_code": language_code},
             files={"file": (AUDIO_FILES.get(mime, "audio.bin"), audio, mime)},
         )
         response.raise_for_status()
@@ -108,12 +260,16 @@ class SarvamClient:
         return body.get("transcript") or "", body.get("language_code") or ""
 
     async def tts(self, text: str, lang: str) -> bytes:
+        code = normalize_lang(lang)
         response = await self.client.post(
             f"{BASE}/text-to-speech",
             headers=self.headers,
             json={
-                "text": text[:1500], "language_code": f"{lang}-IN",
-                "model": self.tts_model, "output_audio_codec": "mp3",
+                "text": text[:1500],
+                "language_code": SARVAM_LANGS[code],
+                "speaker": SARVAM_SPEAKERS[code],
+                "model": self.tts_model,
+                "output_audio_codec": "mp3",
             },
         )
         response.raise_for_status()
@@ -207,16 +363,16 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
             fields[field] = value.strip()
 
     if kind == "aadhaar":
-        if match := next(_aadhaar_matches(text), None):
-            fields["aadhaar"] = match[2]
-    elif kind == "pan" and (match := PAN_NUMBER.search(
-        "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
-    )):
-        fields["pan"] = match[0].upper()
+        ids = _numeric_photo_ids(text)
+        if aadhaar := next((value for _, _, kind, value in ids if kind == "aadhaar"), None):
+            fields["aadhaar"] = aadhaar
+    elif kind == "pan" and (match := PAN_NUMBER.search(text)):
+        fields["pan"] = _pan_value(match)
     elif kind == "passbook":
-        account = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in fields.pop("bank_account", ""))
-        if match := BANK_NUMBER.search(account):
-            fields["bank_account"] = re.sub(r"[^0-9]", "", match[0])
-        if match := IFSC_CODE.search(text):
-            fields["ifsc"] = match[0].upper()
+        account = fields.pop("bank_account", "")
+        if _ID_RUN.fullmatch(account) and 9 <= len(digits := _decimal_digits(account)) <= 18:
+            fields["bank_account"] = digits
+        if "ifsc" not in fields:
+            if ifsc := next((line for line in lines if IFSC_CODE.fullmatch(line)), None):
+                fields["ifsc"] = ifsc
     return fields

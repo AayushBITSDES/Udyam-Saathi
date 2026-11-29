@@ -27,12 +27,19 @@
     });
   }
 
+  // Id of the newest card that is still active, or null. Sent with each owner message.
+  function activeId() {
+    if (!el.transcript) return null;
+    const open = el.transcript.querySelectorAll(".readback-card[data-card-id]:not(.is-confirmed):not(.is-cancelled)");
+    return open.length ? open[open.length - 1].dataset.cardId : null;
+  }
+
   function append(msg) {
     if (!msg || typeof msg !== "object" || !el.transcript) return;
     if (el.welcomeCard && !el.welcomeCard.hidden) el.welcomeCard.hidden = true;
     cancelOpenCards();
 
-    const english = msg.lang === "en";
+    const lang = U.i18n.normalize(msg.lang);
     const cardId = msg.id == null ? "" : String(msg.id);
 
     const row = document.createElement("div");
@@ -41,11 +48,11 @@
     const card = document.createElement("section");
     card.className = "readback-card";
     if (cardId) card.dataset.cardId = cardId;
-    card.dataset.lang = english ? "en" : "hi";
+    card.dataset.lang = lang;
 
     const title = document.createElement("h3");
     title.className = "readback-title";
-    title.textContent = english ? "Please check" : "कृपया जाँचें";
+    title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
 
     const list = document.createElement("dl");
@@ -72,7 +79,7 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "readback-yes-btn";
-    btn.textContent = english ? "Correct ✓" : "सही है ✓";
+    btn.textContent = U.i18n.t("correctBtn", lang);
     btn.disabled = !cardId;
     btn.addEventListener("click", () => {
       if (btn.disabled || !cardId) return;
@@ -98,8 +105,22 @@
     const btn = card.querySelector(".readback-yes-btn");
     if (btn) {
       btn.disabled = true;
-      btn.textContent = card.dataset.lang === "en" ? "✓ Correct" : "✓ सही है";
+      btn.textContent = U.i18n.t("confirmedBtn", card.dataset.lang);
     }
+  }
+
+  function tap(id) {
+    const card = findCard(id);
+    if (!card || card.classList.contains("is-confirmed") || card.classList.contains("is-cancelled")) return;
+    const btn = card.querySelector(".readback-yes-btn");
+    if (!btn || btn.disabled) return;
+    btn.classList.add("is-pressed");
+    setTimeout(() => {
+      btn.classList.remove("is-pressed");
+      if (!btn.disabled && !card.classList.contains("is-confirmed") && !card.classList.contains("is-cancelled")) {
+        btn.click();
+      }
+    }, 180);
   }
 
   function cancel(id) {
@@ -110,5 +131,5 @@
     if (btn) btn.disabled = true;
   }
 
-  U.readback = { append, confirm, cancel };
+  U.readback = { append, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
 })();

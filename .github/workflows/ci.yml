@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+      - name: Source files stay at 500 lines or fewer
+        run: |
+          long=$(git ls-files 'app/*.py' 'tests/*.py' 'web/*.js' 'web/*.css' 'web/*.html' 'deck/*.js' 'deck/*.css' 'deck/*.html' \
+            | xargs wc -l | awk '$2 != "total" && $1 > 500')
+          if [ -n "$long" ]; then echo "$long"; exit 1; fi
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start with no keys
+        run: docker compose up --build -d
+      - name: App answers on port 3000
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3000/api/config && curl -fsS -o /dev/null http://localhost:3000/ && exit 0
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - if: always()
+        run: docker compose down
