@@ -170,6 +170,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
 async def document_note(session: Session, send: Send, kind: str, fields: dict) -> str:
     vault_kind = DOC_VAULT_KIND[kind]
     note = [f"[Owner uploaded a {kind} photo. Read back the extracted details.]"]
+    field = None
     if value := fields.pop(vault_kind, None):
         try:
             field = session.store_vault(vault_kind, value, confirmed=False)
@@ -179,11 +180,15 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             await send(field)
             note.append(f"[{LABELS[vault_kind]} ✓ read from photo. The owner sees it masked on screen; "
                         "call read_back for it and ask them to check it before confirming.]")
-    if vault_kind not in session.vault:
+    if field is None:
+        if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
+            session.vault_pending.discard(vault_kind)
+            session.vault.pop(vault_kind, None)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
     for name in ("name", "dob", "address", "ifsc"):
         if value := fields.get(name):
-            note.append(f"{name}: {value}")
+            # OCR cells can carry an ID ("Address: 12 MG Road | PAN ..."), so redact before the model sees them.
+            note.append(f"{name}: {redact(session.mask_vault(value))[0]}")
     if len(note) == 1:
         raise BadMessage("No details were found. Try a clearer photo or use the secure box.")
     return "\n".join(note)

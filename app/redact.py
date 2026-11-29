@@ -35,6 +35,7 @@ def is_aadhaar(digits: str) -> bool:
 
 
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
+PAN_ANY_DIGITS = r"[A-Z]{5}\d{4}[A-Z]"
 # Common OCR and typed separators, including invisible marks and a line wrap.
 NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]"
 # Between digit groups: any run of spaces/invisible marks; one . / _ : with optional spaces around it, before
@@ -43,7 +44,7 @@ NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\
 GAP = rf"(?:{NUMBER_GAPS}*+[./_:]{NUMBER_GAPS}*+(?=\d)|{NUMBER_GAPS}++|,(?=\d))"
 PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
 NUMBERS_OR_PAN = re.compile(
-    rf"(?P<pan>(?ai:[A-Z]{{5}}{PAN_GAP}[0-9]{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}\d++)*)"
+    rf"(?P<pan>(?i:[A-Z]{{5}}{PAN_GAP}\d{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}\d++)*)"
 )
 # Bizki's pattern looks at digit groups inside a run, including IDs wrapped by OCR.
 ID_RUN = re.compile(
@@ -65,9 +66,12 @@ DIGIT_WORDS = {
     **dict.fromkeys(("nine", "nau", "नौ"), "9"),
 }
 _WORD = "|".join(sorted(map(re.escape, DIGIT_WORDS), key=len, reverse=True))
-_LETTER = r"[\w\u0900-\u097f]"
+_LETTER = r"[\w\u0900-\u0963\u0966-\u097f]"  # Devanagari minus the danda
 _TOKEN = rf"(?:(?<!{_LETTER})(?:(?:double|triple|डबल|ट्रिपल)\s+)?(?:{_WORD})(?!{_LETTER})|\d+)"
-SPOKEN_RUN = re.compile(rf"{_TOKEN}(?:[\s,.-]+{_TOKEN}){{2,}}", re.I)
+_FILLER = r"(?:then|phir|fir|aur|and|फिर|और)"
+_SEP = rf"(?:[\s,.-]+(?:{_FILLER}[\s,.-]+)?)"
+SPOKEN_RUN = re.compile(rf"{_TOKEN}(?:{_SEP}{_TOKEN}){{2,}}", re.I)
+FILLER_WORD = re.compile(rf"(?<!{_LETTER}){_FILLER}(?!{_LETTER})", re.I)
 SPOKEN_TOKEN = re.compile(_TOKEN, re.I)
 # Rupee amounts written with Indian or Western commas ("10,00,00,000", "1,500,000") are not IDs.
 # Only up to 11 digits (₹1,000 crore) and only next to a money word, so comma-typed IDs stay masked.
@@ -81,7 +85,7 @@ AMOUNT_CONTEXT = re.compile(
 def spoken_digits(text: str) -> str:
     def convert(run: re.Match) -> str:
         tokens = SPOKEN_TOKEN.findall(run[0])
-        if all(token.isdecimal() for token in tokens):
+        if all(token.isdecimal() for token in tokens) and not FILLER_WORD.search(run[0]):
             return run[0]
         out = []
         for token in tokens:
@@ -97,6 +101,16 @@ def spoken_digits(text: str) -> str:
 
 
 OTP_WORD = re.compile(r"(?<![A-Za-z])otp(?![A-Za-z])|ओटीपी|ओ\s*टी\s*पी", re.I)
+# A sentence that names an ID hides every number after the name, however it is spaced or spelled.
+ID_WORDS = {
+    "bank_account": re.compile(r"(?<![A-Za-z])(?:account|acct|a/c|khata|khaata)(?![A-Za-z])|खाता|अकाउंट", re.I),
+    "aadhaar": re.compile(r"(?<![A-Za-z])aadh?aa?r(?![A-Za-z])|आधार", re.I),
+    "vid": re.compile(r"(?<![A-Za-z])vid(?![A-Za-z])|virtual id", re.I),
+    "pan": re.compile(r"(?<![A-Za-z])pan(?![A-Za-z])|पैन", re.I),
+    "otp": OTP_WORD,
+}
+CLAUSE_END = re.compile(r"[!?।;\n]|\.(?=\s|$)")
+DATE = re.compile(r"(?<!\d)\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?!\d)")
 
 
 def decimal_digits(text: str) -> str:
@@ -117,6 +131,42 @@ def aadhaar_matches(text: str):
                     break
 
 
+def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
+    """Find pattern in text with separators removed; yield (start, end) spans of the original text."""
+    keep = [(i, str(unicodedata.decimal(c)) if c.isdecimal() else c.upper())
+            for i, c in enumerate(text) if i >= start and (c.isdecimal() or (letters and c.isascii() and c.isalpha()))]
+    joined = "".join(c for _, c in keep)
+    for match in re.finditer(pattern, joined):
+        yield keep[match.start()][0], keep[match.end() - 1][0] + 1
+
+
+def clause_spans(text: str, otp_expected: bool):
+    """Spans to hide because the sentence names an ID or OTP, or an OTP is due."""
+    start = 0
+    for end in [m.end() for m in CLAUSE_END.finditer(text)] + [len(text)]:
+        clause = text[start:end]
+        digits = [i for i, c in enumerate(clause) if c.isdecimal()]
+        for kind, word in ID_WORDS.items():
+            label = word.search(clause)
+            if not label:
+                continue
+            if kind == "pan":
+                for a, b in compact_find(clause, PAN_ANY_DIGITS, letters=True, start=label.end()):
+                    yield start + a, start + b, kind
+                continue
+            after = [i for i in digits if i >= label.end()]
+            need = 4 if kind == "otp" else 6
+            if len(after) < need and kind == "otp":
+                after = digits  # "८३१०६४ मेरा ओटीपी है": the OTP can come before the word.
+            if len(after) >= need:
+                yield start + after[0], start + after[-1] + 1, kind
+        if otp_expected and 4 <= len(digits) <= 8 and not DATE.search(clause):
+            number = clause[digits[0]:digits[-1] + 1]
+            if not (COMMA_AMOUNT.fullmatch(number) or AMOUNT_CONTEXT.search(clause)):
+                yield start + digits[0], start + digits[-1] + 1, "otp"
+        start = end
+
+
 def hidden(kind: str) -> str:
     destination = "the portal OTP box" if kind == "otp" else "the secure box"
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in {destination}]"
@@ -125,12 +175,8 @@ def hidden(kind: str) -> str:
 def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
     found: set[str] = set()
     text = spoken_digits(text)
-    aadhaar_spans: list[tuple[int, int]] = []
-    for start, end, _ in aadhaar_matches(text):
-        if aadhaar_spans and start <= aadhaar_spans[-1][1]:
-            aadhaar_spans[-1] = (aadhaar_spans[-1][0], max(end, aadhaar_spans[-1][1]))
-        else:
-            aadhaar_spans.append((start, end))
+    spans = [(start, end, "aadhaar") for start, end, _ in aadhaar_matches(text)]
+    spans += list(clause_spans(text, otp_expected))
 
     def replace(match: re.Match) -> str:
         value = match.group()
@@ -147,23 +193,32 @@ def redact(text: str, *, otp_expected: bool = False) -> tuple[str, set[str]]:
                 kind = "vid"
             elif length >= 9:
                 kind = "bank_account"
-            elif (length == 6 or any(len(decimal_digits(g)) == 6 for g in DIGIT_GROUP.findall(value))) and (
-                otp_expected or OTP_WORD.search(text[max(0, match.start() - 24):match.end() + 24])
+            elif length == 6 and otp_expected and not COMMA_AMOUNT.fullmatch(value) and not AMOUNT_CONTEXT.search(
+                text[max(0, match.start() - 30):match.end() + 30]
             ):
-                # A 6-digit group next to the OTP word hides the whole run, even if it merged with other digits.
+                # While an OTP is due, a bare 6-digit number is treated as one. Sentences naming the OTP are
+                # handled by clause_spans.
                 kind = "otp"
             else:
                 return value
         found.add(kind)
         return hidden(kind)
 
-    # Mask whole Aadhaar spans first so punctuation and adjacent digits cannot expose a fragment.
-    if aadhaar_spans:
-        found.add("aadhaar")
-        pieces = []
-        previous = 0
-        for start, end in aadhaar_spans:
-            pieces.extend([text[previous:start], hidden("aadhaar")])
-            previous = end
-        text = "".join([*pieces, text[previous:]])
-    return NUMBERS_OR_PAN.sub(replace, text), found
+    # Mask Aadhaar and labelled spans first so punctuation and adjacent digits cannot expose a fragment.
+    merged: list[list] = []
+    for start, end, kind in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+        else:
+            merged.append([start, end, kind])
+    pieces, previous = [], 0
+    for start, end, kind in merged:
+        found.add(kind)
+        pieces.extend([text[previous:start], hidden(kind)])
+        previous = end
+    text = "".join([*pieces, text[previous:]])
+    # Keep dates whole so "15/03/2024. 2 women" is not joined into one long number.
+    dates = DATE.findall(text)
+    text = DATE.sub("\x00", text)
+    text = NUMBERS_OR_PAN.sub(replace, text)
+    return re.sub("\x00", lambda _: dates.pop(0), text), found

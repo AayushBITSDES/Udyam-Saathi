@@ -166,7 +166,9 @@ def extract_fields(text: str, kind: str) -> dict[str, str]:
     if kind == "aadhaar":
         if match := next(aadhaar_matches(text), None):
             fields["aadhaar"] = match[2]
-    elif kind == "pan" and (match := PAN_NUMBER.search(text)):
+    elif kind == "pan" and (match := PAN_NUMBER.search(
+        "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
+    )):
         fields["pan"] = match[0].upper()
     elif kind == "passbook":
         account = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in fields.pop("bank_account", ""))

@@ -4,7 +4,7 @@ This spec is the contract that every builder works to. Keep it short, and change
 
 ## What it is
 
-Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. Nothing is stored. Registration is free.
+Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **mock** Udyam portal. The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
 
 Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 - `docker compose up` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
@@ -13,7 +13,7 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 ## Hard rules (code enforces these, nothing more)
 
 1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into `session.vault`. The model only sees placeholders such as `[AADHAAR ✓]`. All user text (typed or transcribed) passes through `redact()` before the model sees it.
-2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `read_back` marks the fields the assistant is reading back in this reply. `confirm_fields` marks only those fields *confirmed*, and only when the owner's next message is a yes without a correction. `fill_portal` refuses anything still pending, including a secure value read from a photo that the owner has not checked.
+2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending*. `read_back` marks the fields the assistant is reading back in this reply. `confirm_fields` marks only those fields *confirmed*, and only when the owner's next message is a plain yes (yes/filler words only, so "Yes, Sunita Mehta" is a correction, not a yes). `fill_portal` refuses anything still pending, including a secure value read from a photo that the owner has not checked.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
 4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 

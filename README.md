@@ -1,6 +1,6 @@
 # Udyam Saathi
 
-**Udyam registration by voice — free, in Hindi or English, nothing stored.**
+**Udyam registration by voice — free, in Hindi or English, nothing stored by the app.**
 
 Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTP themselves, and press Submit themselves. Registration is free.
 
@@ -49,11 +49,11 @@ Either key can be added on its own. With neither, nothing breaks: the app says w
 Four hard rules. These are not promises in a policy — code enforces them:
 
 1. **The model never sees Aadhaar, PAN, bank account or OTP.** The owner types them into a secure box, or they come from a document photo, and they go into a session vault. Every word the owner says — typed or spoken — passes through redaction before the model sees it. The model only gets placeholders such as `[AADHAAR ✓]`.
-2. **Only confirmed values reach the portal.** A value is stored as *pending* first. It becomes *confirmed* only after the owner hears a read-back and says yes. The portal fill refuses anything still pending.
+2. **Only confirmed values reach the portal.** A spoken or typed answer is stored as *pending* first. It becomes *confirmed* only when the assistant read it back in its last reply and the owner answered with a plain yes (no extra words, no correction). An ID read from a photo also stays pending until the owner checks it. An ID the owner types into the secure box counts as confirmed, because they typed it themselves. The portal fill refuses anything still pending.
 3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
 4. **Nothing is stored by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
 
-**"What the AI sees" toggle:** open it in the chat to see exactly what the model received on the last turn. Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
+**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, after redaction, plus the form state sent with it. (The model also gets its instructions, the earlier redacted chat and its own tool results.) Expect placeholders, not ID numbers. If a number ever appears there, that is a bug — please file an issue.
 
 ## How it works
 

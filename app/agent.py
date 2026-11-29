@@ -15,25 +15,31 @@ ROOT = Path(__file__).parent
 MAX_ROUNDS = 12
 DEFAULT_MODEL = "gpt-6.2-sol"
 
-# The model decides what the owner agreed to. Require an affirmative reply to the previous turn.
-AFFIRMATIVE = re.compile(
-    r"^(?:(?:that|it|this)(?:'s|’s| is) |all |absolutely |of course )?"
-    r"(?:yes|yeah|yep|correct|right|confirmed|ok(?:ay)?|sure|fine|good|absolutely|of course|"
-    r"haan|han|ha|ji|jee|sahi|theek|thik|bilkul|accha|acha|achha|done|perfect|go ahead|aage|"
-    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|ओके|अच्छा|आगे)(?:\s*(?:ji|jee|जी))?(?=$|[\s,.!?।])",
-    re.I,
-)
-# Phrases that contain a "no" but mean "nothing to change".
+# A confirmation must be a plain yes: every word is a yes word or filler, so "Yes, Sunita Mehta" is not one.
+YES_WORDS = {
+    "yes", "yeah", "yep", "yup", "correct", "right", "confirmed", "confirm", "ok", "okay", "sure", "fine",
+    "perfect", "done", "absolutely", "haan", "han", "ha", "haa", "haanji", "hanji", "ji", "jee", "sahi",
+    "theek", "thik", "bilkul", "accha", "acha", "achha", "हाँ", "हां", "हा", "हाँजी", "हांजी", "जी", "सही",
+    "ठीक", "बिल्कुल", "बिलकुल", "ओके", "अच्छा",
+}
+FILLER_WORDS = {
+    "is", "it", "it's", "its", "that", "that's", "thats", "this", "all", "everything", "good", "of", "course",
+    "go", "ahead", "please", "thanks", "thank", "you", "hai", "he", "h", "sab", "ekdum", "aage", "badho",
+    "है", "सब", "एकदम", "आगे", "बढ़ो", "धन्यवाद",
+}
 NO_CHANGE = re.compile(
     r"no (?:changes?|problem|issues?|corrections?)|nothing to change|"
     r"koi (?:badlav|badlaav|galti|dikkat) nahi[n]?|कोई (?:बदलाव|गलती|दिक्कत) नहीं",
     re.I,
 )
-CORRECTION = re.compile(
-    r"(?<!\w)(?:no|not|wrong|incorrect|but|different|change|actually|wait|instead|"
-    r"nahin?|galat|lekin|alag|badal\w*|ruko|नहीं|नही|गलत|लेकिन|परंतु|अलग|बदल\w*|रुको)(?!\w)",
-    re.I,
-)
+WORD = re.compile(r"[\w\u0900-\u0963\u0966-\u097f'’]+")  # Devanagari minus the danda (।, ॥)
+
+
+def plain_yes(text: str) -> bool:
+    words = [word.replace("’", "'").lower() for word in WORD.findall(NO_CHANGE.sub(" ", text))]
+    return bool(words) and any(w in YES_WORDS for w in words) and all(w in YES_WORDS | FILLER_WORDS for w in words)
+
+
 NO_KEY = {
     "hi": "एआई कुंजी सेट नहीं है। फ़ॉर्म तैयार होते देखने के लिए डेमो मोड खोलें।",
     "en": "AI key not set. Try Demo mode to see how the form gets filled.",
@@ -86,12 +92,16 @@ class Agent:
             return NO_KEY[session.lang], session.lang
 
         # Only the exact values read back in the previous reply can be confirmed by this yes.
-        owner_agreed = (
-            owner_text and AFFIRMATIVE.match(safe_text.strip())
-            and not CORRECTION.search(NO_CHANGE.sub(" ", safe_text))
-        )
+        owner_agreed = owner_text and plain_yes(safe_text)
         confirmable = dict(session.read_back) if owner_agreed and session.history else {}
         session.read_back = {}
+        try:
+            return await self._run(session, send, safe_text, confirmable)
+        except BaseException:
+            session.read_back = {}  # The owner never heard this reply, so nothing it read back can be approved.
+            raise
+
+    async def _run(self, session: Session, send: Send, safe_text: str, confirmable: dict) -> tuple[str, str]:
         runner = ToolRunner(session, send, confirmable)
         state = session.turn_state()
         user = {"role": "user", "content": safe_text}
@@ -156,10 +166,19 @@ class Agent:
             if outputs:
                 inputs.extend([*replay, *outputs])
                 continue
-            reply = session.mask_vault(response.output_text).strip()
+            # Speak only the final answer when the model marks commentary with a phase.
+            finals = [
+                "".join(getattr(part, "text", "") for part in getattr(item, "content", None) or []
+                        if getattr(part, "type", "") == "output_text")
+                for item in response.output
+                if item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")
+            ]
+            phased = any(getattr(item, "phase", None) for item in response.output if item.type == "message")
+            reply = session.mask_vault("".join(finals) if phased else response.output_text).strip()
             if not reply:
                 break
             session.history.extend([user, {"role": "assistant", "content": reply}])
             session.lang = detect_lang(reply)
             return reply, session.lang
+        session.read_back = {}
         return NO_REPLY[session.lang], session.lang

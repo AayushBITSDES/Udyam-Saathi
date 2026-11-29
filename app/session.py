@@ -5,7 +5,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .redact import LABELS, NUMBER_GAPS, PAN, hidden
+from .redact import LABELS, PAN, compact_find, hidden
 
 Send = Callable[[dict], Awaitable[None]]
 VAULT_KINDS = ("aadhaar", "pan", "bank_account")
@@ -46,9 +46,11 @@ class Session:
         }
 
     def mask_vault(self, text: str) -> str:
+        # Match the stored value however it is spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
         for kind, value in self.vault.items():
-            pattern = f"{NUMBER_GAPS}*".join(map(re.escape, value))
-            text = re.sub(pattern, lambda _: hidden(kind), text, flags=re.I)
+            spans = list(compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()))
+            for start, end in reversed(spans):
+                text = text[:start] + hidden(kind) + text[end:]
         return text
 
     @property
