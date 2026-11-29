@@ -55,7 +55,7 @@
         <section id="ai-view-panel" class="ai-view-panel" hidden>
           <div class="ai-view-head">
             <span data-i18n="aiView" data-hi="AI को क्या दिखता है" data-en="What the AI sees">What the AI sees</span>
-            <button type="button" id="btn-ai-view-close" class="ai-view-close" aria-label="Close panel">✕</button>
+            <button type="button" id="btn-ai-view-close" class="ai-view-close" aria-label="Close panel" data-i18n-aria="closePanel">✕</button>
           </div>
           <pre id="ai-view-text" class="ai-view-text">No message sent to the AI yet. Values entered in the secure box (Aadhaar, PAN, bank account) are masked. What you type or say in chat goes to the AI as is.</pre>
         </section>
@@ -190,10 +190,6 @@ Feel free to ask me about anything related to your business needs.</p>
           </button>
         </header>
         <form id="secure-form" class="secure-body" novalidate>
-          <p id="secure-otp-intro" class="secure-otp-intro" hidden>
-            <span id="secure-otp-label" data-i18n="secureOtpLabel" data-hi="हमने 6 अंकों का कोड भेजा है:-" data-en="We have sent a 6-digit verification code to:-">We have sent a 6-digit verification code to:-</span>
-            <strong id="secure-otp-target" class="secure-otp-target"></strong>
-          </p>
           <h2 id="secure-title" class="secure-heading">Enter your Aadhaar number</h2>
 
           <div id="secure-input-box" class="secure-input-box">
@@ -202,10 +198,6 @@ Feel free to ask me about anything related to your business needs.</p>
             <input id="secure-input" class="secure-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
           </div>
 
-          <div id="secure-otp-wrap" class="secure-otp-wrap" hidden>
-            <div id="secure-otp-boxes" class="secure-otp-boxes"></div>
-            <button type="button" id="btn-secure-resend" class="secure-resend-btn" data-i18n="secureResend" data-hi="दोबारा OTP भेजें" data-en="Request OTP Again">Request OTP Again</button>
-          </div>
 
           <div class="secure-trust">
             <img src="assets/figma/icon-security.svg" alt="" width="15.907" height="16">
@@ -243,6 +235,7 @@ Feel free to ask me about anything related to your business needs.</p>
   <script src="i18n-north.js"></script>
   <script src="i18n-south.js"></script>
   <script src="i18n-inputs.js"></script>
+  <script src="i18n-panel.js"></script>
   <script src="i18n-live.js"></script>
   <script src="i18n.js"></script>
   <script src="audio-queue.js"></script>

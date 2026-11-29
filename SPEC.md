@@ -53,7 +53,7 @@ web/
                                            readback-card, progress, secure-sheet, recorder, speech,
                                            chat-bubbles, documents, portal-bridge, ai-view, input-sheet and
                                            choices (each its own <script>); strings in i18n-north.js,
-                                           i18n-south.js and i18n-inputs.js
+                                           i18n-south.js, i18n-inputs.js and i18n-panel.js
   portal/index.html  portal.css            practice Udyam portal, loaded in an iframe; markup in
                                            index.html, form-details.js, form-other.js; logic in data.js,
                                            fields.js, derived.js, places.js, nic.js, plant.js, fill.js,
@@ -184,6 +184,9 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize",...}` → browser mode only: the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
 
 **Server → client**
+
+Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`, `mr`, `te`, `ta`, `pa`, `ml`).
+
 - `{"type":"hello","config":{...}}`
 - **A reply with the AI key streams** (`app/stream.py`), all events sharing one `id`:
   - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
@@ -203,7 +206,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"input_closed","id":str}`: a new reply started, so the box is gone (speaking or typing the answer still works)
 - `{"type":"input_error","id":str,"message":str}`: the server refused the value; the box opens again with the field's own message
 - `{"type":"demo_tap_input","id":str,"value":str}`: Demo mode only, animates the scripted tap
-- `{"type":"readback","id":str,"lang":"hi|en","items":[{"name":str,"display":str}],"sections":["owner"|"business"|"address"|"money"]}`: sent by `read_back`; the sections title one grouped card ("Business details · Address"); shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
+- `{"type":"readback","id":str,"lang":str,"items":[{"name":str,"display":str}],"sections":["owner"|"business"|"address"|"money"]}`: sent by `read_back`; the sections title one grouped card ("Business details · Address"); shows one "Please check" / "कृपया जाँचें" card with a "Correct ✓" / "सही है ✓" button so the owner sees exactly what a yes approves (secure values masked)
 - `{"type":"readback_confirmed","id":str}`: marks that card confirmed (button disabled, "✓ सही है" / "✓ Correct")
 - `{"type":"readback_cancelled","id":str}`: marks an older or invalidated card inactive (button disabled)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
@@ -231,8 +234,8 @@ Off by default. One Chromium per server process (Playwright), started by the fir
 - `generate_otp` clicks Validate & Generate OTP; `validate_pan` and `add_plant` use the page's own action
 - the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
 
-The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (Chromium makes the image several hundred MB larger).
+The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (the browser image is about 1.4 GB).
 
 ## Demo mode
 
-The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering), GSTIN No (a tap), and her official address added as Unit 1 with `add_plant`. The demo uses fake IDs and the practice OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit, OK twice and the final OTP.
+The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering), GSTIN No (a tap), and her official address added as Unit 1 with `add_plant`. The demo uses fake IDs and the practice OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit, OK twice and the final OTP. While it runs the mic does not record: the browser shows a notice, and `audio` or `document` sent anyway gets an `error` ("Demo mode plays a script and does not listen…"). Typed text gets a short reply asking for a reset.

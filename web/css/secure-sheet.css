@@ -1,4 +1,4 @@
-/* Document picker bottom sheet + full-screen Secure Entry (05-secure-number.png & 06-secure-otp.png). */
+/* Document picker bottom sheet + full-screen Secure Entry (05-secure-number.png). */
 .sheet-backdrop {
   position: absolute;
   inset: 0;
@@ -126,22 +126,6 @@
   color: #000000;
 }
 
-.secure-fullscreen[data-variant="otp"] .secure-heading {
-  margin-bottom: 18px;
-}
-
-.secure-otp-intro {
-  margin: 0 0 26px;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 22px;
-  color: #000000;
-}
-
-.secure-otp-target {
-  display: block;
-  font-weight: 700;
-}
 
 .secure-input-box {
   width: 100%;
@@ -187,42 +171,6 @@
 .secure-input.uppercase { text-transform: uppercase; }
 .secure-input::placeholder { color: #848282; font-weight: 500; }
 
-/* OTP 6-digit boxes */
-.secure-otp-wrap { margin-bottom: 8px; }
-
-.secure-otp-boxes {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.secure-otp-digit {
-  width: 100%;
-  height: 64px;
-  padding: 0;
-  border: 2px solid #000000;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: #000000;
-  font-size: 40px;
-  font-weight: 500;
-  line-height: 1;
-  text-align: center;
-}
-
-.secure-otp-digit:focus { outline: 0; border-color: #000000; }
-.secure-otp-digit::placeholder { color: #848282; }
-
-.secure-resend-btn {
-  display: block;
-  margin: 14px 0 0 auto;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  font-size: 16px;
-  font-weight: 400;
-  color: #000000;
-}
 
 .secure-trust {
   display: flex;

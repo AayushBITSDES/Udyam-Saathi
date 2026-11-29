@@ -108,6 +108,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             text = required_text(message, "text")
             await send({"type": "transcript", "text": text})
             await send(assistant_event("नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।", "hi"))
+        elif event in ("audio", "document"):  # Never dropped silently: the demo is a script and does not listen.
+            raise BadMessage("Demo mode plays a script and does not listen. Tap New conversation to talk.")
         return
     if event in ("audio", "document") and sarvam is None:
         await send({"type": "error", "message": "Sarvam key not set"})

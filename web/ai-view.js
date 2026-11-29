@@ -1,18 +1,27 @@
-/* "What the AI sees" panel. */
+/* "What the AI sees" panel. Its copy is in i18n-panel.js and follows the owner's language. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const el = U.el;
+  let text = null; // null: nothing sent yet, so the explanation shows.
 
-  const EMPTY = "No message sent to the AI yet. Values entered in the secure box (Aadhaar, PAN, bank account) are masked. What you type or say in chat goes to the AI as is.";
-
-  function reset() {
-    el.aiViewText.textContent = EMPTY;
+  function t(key) {
+    return U.i18n.t(key, U.state.lang);
   }
 
-  function setText(text) {
-    el.aiViewText.textContent = text || "(empty)";
+  function render() {
+    el.aiViewText.textContent = text === null ? t("aiViewEmpty") : (text || t("aiViewBlank"));
+  }
+
+  function reset() {
+    text = null;
+    render();
+  }
+
+  function setText(value) {
+    text = typeof value === "string" ? value : "";
+    render();
   }
 
   function toggle() {
@@ -26,5 +35,5 @@
     el.btnAiView.setAttribute("aria-expanded", "false");
   }
 
-  U.aiView = { setText, reset, toggle, close };
+  U.aiView = { setText, reset, toggle, close, render };
 })();

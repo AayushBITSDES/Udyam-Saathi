@@ -251,7 +251,7 @@
         break;
 
       case "ai_view":
-        U.aiView.setText(msg.text || "(empty)");
+        U.aiView.setText(msg.text || "");
         break;
 
       case "field":
