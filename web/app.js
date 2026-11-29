@@ -87,7 +87,8 @@
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
-    pendingUserBubble: null,
+    demo: false,
+    awaitingDemoOtp: false,
     portalReady: false,
     portalQueue: [],
     currentSecureKind: null,
@@ -105,9 +106,6 @@
     speechFinalText: "",
     speechInterimText: "",
     speechSent: false,
-    activeAudio: null,
-    activeAudioUrl: null,
-    voices: [],
     toastTimerId: null
   };
 
@@ -163,7 +161,6 @@
   function init() {
     resetFieldState();
     renderProgressCard();
-    initVoices();
     bindEvents();
     fetchConfig();
     connectWebSocket();
@@ -402,21 +399,15 @@
 
       case "assistant":
         setThinking(false);
-        state.pendingUserBubble = null;
         if (msg.lang === "hi" || msg.lang === "en") {
           setLang(msg.lang, false);
         }
         appendAssistantBubble(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
-        playAssistantAudio(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
+        Udyam.speech.enqueue(msg.text || "", msg.lang || state.lang, msg.audio_b64 || null);
         break;
 
       case "transcript":
-        if (state.pendingUserBubble) {
-          state.pendingUserBubble.textContent = msg.text || "";
-          state.pendingUserBubble = null;
-        } else {
-          appendOwnerBubble(msg.text || "");
-        }
+        Udyam.chat.transcript(msg.text || "");
         break;
 
       case "ai_view":
@@ -439,11 +430,17 @@
         break;
 
       case "portal_action":
-        postToPortal({ type: "action", action: msg.action });
+        if (msg.action === "generate_otp" && state.demo) state.awaitingDemoOtp = true;
+        postToPortal({
+          type: "action",
+          action: msg.action,
+          demo: msg.action === "generate_otp" && state.demo === true
+        });
         markPortalUpdated();
         break;
 
       case "show_tab":
+        if (state.awaitingDemoOtp && msg.tab !== "portal") break;
         switchTab(msg.tab === "portal" ? "portal" : "chat");
         break;
 
@@ -472,21 +469,6 @@
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
-  function appendOwnerBubble(text) {
-    hideWelcome();
-    const row = document.createElement("div");
-    row.className = "msg-row owner";
-
-    const bubble = document.createElement("div");
-    bubble.className = "bubble bubble-owner";
-    bubble.textContent = text;
-
-    row.appendChild(bubble);
-    el.transcript.appendChild(row);
-    scrollTranscript();
-    return bubble;
-  }
-
   function appendAssistantBubble(text, lang, audioB64) {
     hideWelcome();
     const row = document.createElement("div");
@@ -504,7 +486,7 @@
     replayBtn.className = "replay-btn";
     replayBtn.innerHTML = "<span>🔊</span><span>Listen / सुनें</span>";
     replayBtn.addEventListener("click", () => {
-      playAssistantAudio(text, lang, audioB64);
+      Udyam.speech.playNow(text, lang, audioB64);
     });
 
     footer.appendChild(replayBtn);
@@ -538,11 +520,7 @@
 
   function setThinking(on) {
     el.typingIndicator.hidden = !on;
-    if (on) {
-      scrollTranscript();
-    } else {
-      state.pendingUserBubble = null;
-    }
+    if (on) scrollTranscript();
   }
 
   function showToast(text, durationMs = 3800) {
@@ -617,95 +595,18 @@
 
     if (data.type === "otp_verified") {
       wsSend({ type: "portal_event", event: "otp_verified" });
+      if (state.awaitingDemoOtp) {
+        state.awaitingDemoOtp = false;
+        switchTab("chat");
+      }
     } else if (data.type === "submitted") {
       wsSend({ type: "portal_event", event: "submitted" });
     }
   }
 
-  // --- Audio Output (MP3 + speechSynthesis fallback) ---
-  function initVoices() {
-    if (!("speechSynthesis" in window)) return;
-    const load = () => {
-      state.voices = window.speechSynthesis.getVoices() || [];
-    };
-    load();
-    window.speechSynthesis.addEventListener("voiceschanged", load);
-  }
-
-  function stopPlayback() {
-    if (state.activeAudio) {
-      try {
-        state.activeAudio.pause();
-        state.activeAudio.currentTime = 0;
-      } catch (_) {}
-      state.activeAudio = null;
-    }
-    if (state.activeAudioUrl) {
-      URL.revokeObjectURL(state.activeAudioUrl);
-      state.activeAudioUrl = null;
-    }
-    if ("speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
-    }
-  }
-
-  function playAssistantAudio(text, lang, audioB64) {
-    stopPlayback();
-
-    if (audioB64) {
-      try {
-        const bytes = base64ToUint8Array(audioB64);
-        const blob = new Blob([bytes], { type: "audio/mpeg" });
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        state.activeAudio = audio;
-        state.activeAudioUrl = url;
-
-        const cleanup = () => {
-          if (state.activeAudio === audio) {
-            state.activeAudio = null;
-          }
-          if (state.activeAudioUrl === url) {
-            URL.revokeObjectURL(url);
-            state.activeAudioUrl = null;
-          }
-        };
-
-        audio.addEventListener("ended", cleanup);
-        audio.addEventListener("error", cleanup);
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === "function") {
-          playPromise.catch(() => {
-            // Autoplay blocked; user can tap "Listen / सुनें" on the bubble
-            cleanup();
-          });
-        }
-        return;
-      } catch (_) {
-        // Fall through to speechSynthesis
-      }
-    }
-
-    if (!text || !("speechSynthesis" in window)) return;
-    try {
-      const targetLang = lang === "en" ? "en-IN" : "hi-IN";
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = targetLang;
-      const voices = state.voices.length ? state.voices : window.speechSynthesis.getVoices();
-      const exactVoice = voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase());
-      const prefix = lang === "en" ? "en" : "hi";
-      const fallbackVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
-      if (exactVoice || fallbackVoice) {
-        utter.voice = exactVoice || fallbackVoice;
-      }
-      window.speechSynthesis.speak(utter);
-    } catch (_) {}
-  }
-
   // --- Voice Input (MediaRecorder when Sarvam is on; Web Speech API when off) ---
   function toggleMic() {
+    Udyam.speech.stop();
     if (state.recording) {
       stopRecording();
     } else {
@@ -743,7 +644,7 @@
   }
 
   async function startRecording() {
-    stopPlayback();
+    Udyam.speech.stop();
 
     if (state.config.sarvam) {
       await startMediaRecorder();
@@ -926,10 +827,7 @@
       }
       state.speechFinalText = finalStr.trim();
       state.speechInterimText = interimStr.trim();
-      const preview = `${state.speechFinalText} ${state.speechInterimText}`.trim();
-      if (preview) {
-        el.recStatusText.textContent = preview;
-      }
+      el.recStatusText.textContent = "…";
     });
 
     rec.addEventListener("error", (e) => {
@@ -1004,7 +902,7 @@
     const text = (rawText || "").trim();
     if (!text) return;
     if (!wsSend({ type: "user_text", text })) return;
-    state.pendingUserBubble = appendOwnerBubble(text);
+    Udyam.chat.placeholder();
   }
 
   function handleSendClick() {
@@ -1167,14 +1065,16 @@
 
   // --- Reset ---
   function handleReset() {
-    stopPlayback();
+    Udyam.speech.stop();
     if (state.recording) stopRecording();
     closeSecureSheet();
     closeDocSheet();
 
     resetFieldState();
     renderProgressCard();
-    state.pendingUserBubble = null;
+    state.demo = false;
+    state.awaitingDemoOtp = false;
+    Udyam.chat.discard();
     setThinking(false);
 
     // Clear chat messages except welcome card
@@ -1206,16 +1106,6 @@
     });
   }
 
-  function base64ToUint8Array(b64) {
-    const bin = atob(b64);
-    const len = bin.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i += 1) {
-      bytes[i] = bin.charCodeAt(i);
-    }
-    return bytes;
-  }
-
   // --- Event Bindings ---
   function bindEvents() {
     el.btnLang.addEventListener("click", () => {
@@ -1223,9 +1113,9 @@
     });
 
     el.btnDemo.addEventListener("click", () => {
-      stopPlayback();
-      state.pendingUserBubble = null;
-      wsSend({ type: "demo" });
+      Udyam.speech.stop();
+      Udyam.chat.discard();
+      if (wsSend({ type: "demo" })) state.demo = true;
     });
 
     el.btnReset.addEventListener("click", handleReset);

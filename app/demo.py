@@ -62,9 +62,8 @@ async def run_demo(
     await runner.fill_portal(["aadhaar"])
     await runner.portal_action("generate_otp")
     await runner.portal_action("show_portal")
-    await say("पोर्टल का ओटीपी एक, दो, तीन, चार, पाँच, छह है। उसे पोर्टल में डालिए।")
-    await sleep(2.5)
-    await runner.portal_action("show_chat")
+    await say("आपके मोबाइल पर ओटीपी आया है। उसे पोर्टल के बॉक्स में खुद डालिए, मुझे मत बताइए।")
+    # Chat returns when the portal posts otp_verified. A timer switches away while the OTP box is still on screen.
 
     await say("अब पैन के लिए सुरक्षित बॉक्स खोलती हूँ।")
     await secure("pan", "DEMOX0042Z", "डेमो का पैन सुरक्षित बॉक्स में भरा जा रहा है।")

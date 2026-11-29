@@ -1,6 +1,7 @@
 /* Mock Udyam portal.
    Accepted messages: fill, action generate_otp, reset.
-   Nothing in a message can submit the form. */
+   generate_otp waits until fills already in the queue finish.
+   demo:true types 123456 and verifies it. Nothing in a message can submit the form. */
 (function () {
   "use strict";
 
@@ -123,6 +124,10 @@
       catch (err) { console.error(err); }
     }
     running = false;
+    if (queue.length) {
+      running = true;
+      await pump();
+    }
   }
 
   function initStates() {
@@ -369,7 +374,7 @@
     bar.hidden = true;
   }
 
-  async function generateOtp() {
+  async function generateOtp(demoFill) {
     if (generating || otpVerified) return;
     const err = $("aadhaar-error");
     if (aadhaarDigits().length !== 12) {
@@ -392,6 +397,11 @@
     $("otp").disabled = false;
     $("btn-validate-otp").disabled = false;
     if (!reduced()) $("otp").focus();
+    if (demoFill) {
+      await typeValue($("otp"), "123456", token);
+      if (token !== epoch || otpVerified) return;
+      await validateOtp();
+    }
   }
 
   async function validateOtp() {
@@ -526,6 +536,9 @@
     $("postback").hidden = true;
     $("sec-aadhaar").classList.remove("verified");
     $("certificate").hidden = true;
+    ["cert-urn", "cert-enterprise", "cert-owner", "cert-org", "cert-etype", "cert-activity", "cert-nic", "cert-date"].forEach(function (id) {
+      $(id).textContent = "";
+    });
     $("form-body").hidden = false;
     $("locknote").hidden = false;
     enableAadhaar(true);
@@ -606,7 +619,8 @@
         return;
       }
       if (data.type === "action" && data.action === "generate_otp") {
-        enqueue(function () { return generateOtp(); });
+        const demoFill = data.demo === true;
+        enqueue(function () { return generateOtp(demoFill); });
         return;
       }
       if (data.type === "reset") resetAll();
