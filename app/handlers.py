@@ -112,12 +112,15 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         await send({"type": "error", "message": "Sarvam key not set"})
         return
 
-    owner_text = event in ("user_text", "audio")
+    owner_text = event in ("user_text", "audio", "live_text")
     language_code = ""
     await send({"type": "thinking", "on": True})
     try:
         if event == "user_text":
             text = required_text(message, "text")
+        elif event == "live_text":  # A finished hands-free utterance (app/live.py), already transcribed.
+            text = required_text(message, "text")
+            language_code = str(message.get("language_code") or "")
         elif event == "audio":
             audio, mime = media(message)
             text, language_code = await sarvam.stt(
@@ -130,6 +133,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             kind = required_text(message, "kind")
             value = required_text(message, "value")
             message.pop("value")
+            session.secure_open = False
             await cancel_card(session, send)
             try:
                 await send(session.store_vault(kind, value))

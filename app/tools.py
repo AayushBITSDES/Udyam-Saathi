@@ -112,6 +112,7 @@ class ToolRunner:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
         prompt = self.session.mask_vault(prompt)
+        self.session.secure_open = True
         await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
         return "Secure box opened. Wait for the owner to enter the value."
 

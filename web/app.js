@@ -45,6 +45,9 @@
     U.ws.send({ type: "reset" });
     // The server starts a fresh session; keep the language picked on the start screen.
     U.ws.send({ type: "set_lang", lang: state.lang });
+    state.demo = false;
+    U.live.configured();
+    U.live.resume();
     U.portal.switchTab("chat");
   }
 
@@ -60,6 +63,7 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
+      U.live.pauseForDemo();
       if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
     });
 
@@ -79,7 +83,9 @@
 
     el.btnMic.addEventListener("click", () => {
       U.ui.setMode("voice");
-      U.recorder.toggleMic();
+      // Hands-free on: the mic pauses and resumes listening. Off: press to talk, as before.
+      if (U.live.isOn()) U.live.toggleMute();
+      else U.recorder.toggleMic();
     });
     el.btnSend.addEventListener("click", U.messages.handleSendClick);
     el.textInput.addEventListener("keydown", (e) => {
@@ -123,6 +129,7 @@
   }
 
   function init() {
+    U.live.init();
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
     U.picker.init();

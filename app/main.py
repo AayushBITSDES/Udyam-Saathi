@@ -15,6 +15,7 @@ from .agent import Agent, model_name
 from .demo import run_demo
 from .documents import document_note
 from .handlers import BadMessage, handle, message_id, with_message_id
+from .live import Listener, live_enabled
 from .sarvam import SarvamClient, SarvamError
 from .session import Send, Session
 
@@ -24,8 +25,10 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
-    "interrupt", "input_value",
+    "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_cancel",
 }
+# Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
+LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_cancel"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 def key(name: str) -> str:
@@ -63,7 +66,11 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/api/config")
 def config() -> dict:
-    return {"llm": bool(key("OPENAI_API_KEY")), "sarvam": bool(key("SARVAM_API_KEY")), "model": model_name()}
+    sarvam = bool(key("SARVAM_API_KEY"))
+    return {
+        "llm": bool(key("OPENAI_API_KEY")), "sarvam": sarvam, "live": sarvam and live_enabled(),
+        "model": model_name(),
+    }
 
 
 async def run_messages(
@@ -131,6 +138,18 @@ async def ws(socket: WebSocket):
         )
 
     queue, task = worker()
+
+    async def submit(message: dict) -> None:
+        """A finished hands-free utterance joins the queue like a typed message."""
+        try:
+            queue.put_nowait(message)
+        except asyncio.QueueFull:
+            await send({"type": "error", "message": "Wait for the current reply and try again.", "id": message["id"]})
+
+    def listener_for(current: Session) -> Listener:
+        return Listener(current, send, submit, socket.app.state.sarvam)
+
+    listener = listener_for(session)
     try:
         while True:
             try:
@@ -146,7 +165,18 @@ async def ws(socket: WebSocket):
                 session.reply.cancel()
             if event == "interrupt":
                 continue
+            if event in LIVE_EVENTS:
+                if event == "live_audio":
+                    await listener.audio(message.get("b64"))
+                elif event == "live_start":
+                    await listener.start()
+                elif event == "live_stop":
+                    await listener.stop()
+                else:  # The owner closed the secure box without entering a value.
+                    session.secure_open = False
+                continue
             if event == "reset":
+                await listener.stop(notify=False)
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -155,6 +185,7 @@ async def ws(socket: WebSocket):
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker()
+                listener = listener_for(session)
             else:
                 try:
                     queue.put_nowait(message)
@@ -166,6 +197,8 @@ async def ws(socket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
+        with suppress(Exception):
+            await listener.stop(notify=False)
         task.cancel()
         with suppress(asyncio.CancelledError, WebSocketDisconnect, OSError, RuntimeError):
             await task

@@ -29,6 +29,7 @@ app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
   handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
   documents.py   OCR fields → a safe note for the model
+  live.py        hands-free mode: relays browser PCM to Sarvam realtime STT (VAD, partials, barge-in)
   inputs.py      input boxes and tap options (ask_input): build, validate, save + fill the answer
   pin.py         find_pin over data/pincodes.json.gz; a PIN's state and district
   stream.py      streamed replies: deltas, sentence splitter, per-sentence TTS, barge-in
@@ -72,10 +73,12 @@ SARVAM_TTS_GENDER=     # male|female override for the prompt's Hindi verb forms
 OPENAI_STREAM=1        # 0 turns off streaming (one assistant event per reply)
 OPENAI_PARALLEL_TOOLS=1  # 0 makes the model call one tool per round
 DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings only, never content)
+LIVE_MODE=1            # 0 turns off hands-free mode
+LIVE_SILENCE_MS=800    # silence that ends a hands-free turn (Sarvam VAD silence_duration_ms)
 PORT=3000
 ```
 
-`GET /api/config` returns `{"llm": bool, "sarvam": bool, "model": str}`.
+`GET /api/config` returns `{"llm": bool, "sarvam": bool, "live": bool, "model": str}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0.
 
 ## Fields
 
@@ -155,6 +158,12 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
 
 **Language.** After the first message the reply follows the owner (`app/language.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
+**Hands-free mode** (`app/live.py`). On by default when both keys are set; the hands-free toggle above the mic turns it off, and press-to-talk works as before. The browser opens the mic with echo cancellation and noise suppression and streams 16 kHz mono 16-bit PCM. The server relays it to Sarvam realtime speech-to-text (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `saaras:v4`, `mode=codemix`, `stream_type=fast`, `language_code=auto` or the language the owner asked for, keyterms from names they gave, server VAD). These messages are handled as they arrive, never queued behind a turn:
+- `{"type":"live_start"}` → opens the speech-to-text socket; answered with `live_state`
+- `{"type":"live_audio","b64":str}` → about 100 ms of PCM (at most 500 ms per frame). Dropped while the secure box is open (from `ask_secure` until `secure_value` or `secure_cancel`); the browser also stops sending while the secure box is open, the portal is in front, or the tab is hidden.
+- `{"type":"live_stop"}` → closes it
+- `{"type":"secure_cancel"}` → the owner closed the secure box without entering a value
+- A final transcript becomes an owner turn exactly like a typed one (language hints from Sarvam's detected language), with its `transcript` echoing the utterance id. The first partial transcript cuts off the reply being spoken (barge-in). Neither audio nor transcripts are logged.
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
@@ -168,10 +177,13 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
   - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed), the browser speaks the final text itself.
   - A read-back card or an input box, if any, follows the final `assistant` (never both in one turn).
-- **Barge-in:** a new `user_text`, `audio` or `input_value`, or `interrupt`, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
+- **Barge-in:** a new `user_text`, `audio` or `input_value`, `interrupt`, or a hands-free partial transcript, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
 - **Without the AI key, and in Demo mode,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
+- `{"type":"live_state","on":bool,"reason"?:"off"|"unavailable"|"ended"|"stopped"|"demo"}`: hands-free listening is on or off. `ended` means Sarvam closed the socket (the browser retries once); otherwise the browser falls back to press-to-talk.
+- `{"type":"live_speech","on":bool}`: Sarvam heard speech start or stop (the mic ring brightens)
+- `{"type":"live_partial","id":str,"text":str,"done"?:true}`: the owner's words so far (secure values masked), shown in their bubble and stopping playback; `done` with empty text drops a bubble that came to nothing
 - `{"type":"input_box","id":str,"name":str,"kind":"mobile|email|pin|ifsc|choice","prompt":str,"options":[{"value":str,"label":str}],"lang":str}`: sent by `ask_input`. `mobile`, `email` and `pin` open the checked box at once (mobile shows +91 and enables Send only at 10 digits starting 6 to 9) with a chip under the question to reopen it; `ifsc` shows [📷 Passbook photo] (the passbook OCR flow without the kind picker) and [⌨ Type IFSC]; `choice` shows reply buttons for up to 3 options and a "Choose ▾" list sheet with radios and Send for more. The box says its value goes to the AI and the form, unlike the secure box.
 - `{"type":"input_closed","id":str}`: a new reply started, so the box is gone (speaking or typing the answer still works)
 - `{"type":"input_error","id":str,"message":str}`: the server refused the value; the box opens again with the field's own message

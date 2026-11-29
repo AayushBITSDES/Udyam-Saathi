@@ -88,6 +88,8 @@ class Session:
     reply: object | None = field(default=None, repr=False)
     # The input box or tap options under the last reply (inputs.InputBox), until answered or replaced.
     input_box: object | None = None
+    # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
+    secure_open: bool = False
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
