@@ -5,6 +5,12 @@
   const U = window.Udyam;
   const el = U.el;
 
+  const EMPTY = "No message sent to the AI yet. Values entered in the secure box (Aadhaar, PAN, bank account) are masked. What you type or say in chat goes to the AI as is.";
+
+  function reset() {
+    el.aiViewText.textContent = EMPTY;
+  }
+
   function setText(text) {
     el.aiViewText.textContent = text || "(empty)";
   }
@@ -20,5 +26,5 @@
     el.btnAiView.setAttribute("aria-expanded", "false");
   }
 
-  U.aiView = { setText, toggle, close };
+  U.aiView = { setText, reset, toggle, close };
 })();

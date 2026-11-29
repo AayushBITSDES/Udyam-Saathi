@@ -91,6 +91,70 @@
     scrollTranscript();
   }
 
+  function tile(list, label, value, wide) {
+    const wrap = document.createElement("div");
+    wrap.className = wide ? "readback-item span-2" : "readback-item";
+    const dt = document.createElement("dt");
+    dt.className = "readback-label";
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.className = "readback-value";
+    dd.textContent = value == null ? "" : String(value);
+    wrap.appendChild(dt);
+    wrap.appendChild(dd);
+    list.appendChild(wrap);
+  }
+
+  function cardRow(title, build) {
+    hideWelcome();
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+    const card = document.createElement("section");
+    card.className = "readback-card";
+    const heading = document.createElement("h3");
+    heading.className = "readback-title";
+    heading.textContent = title;
+    card.setAttribute("aria-label", title);
+    card.appendChild(heading);
+    build(card);
+    row.appendChild(card);
+    el.transcript.appendChild(row);
+  }
+
+  function showSubmitted(data) {
+    const lang = U.state.lang;
+    const t = (key) => U.i18n.t(key, lang);
+    const info = data && typeof data === "object" ? data : {};
+    cardRow(t("certTitle"), (card) => {
+      const sample = document.createElement("p");
+      sample.className = "cert-kicker";
+      sample.textContent = t("certSample");
+      card.appendChild(sample);
+      const list = document.createElement("dl");
+      list.className = "readback-list";
+      tile(list, t("certUrn"), info.urn, true);
+      tile(list, t("certEnterprise"), info.enterprise);
+      tile(list, t("certOwner"), info.owner);
+      tile(list, t("certOrg"), info.org);
+      tile(list, t("certType"), info.etype);
+      tile(list, t("certActivity"), info.activity);
+      tile(list, t("certNic"), info.nic);
+      tile(list, t("certDate"), info.date);
+      card.appendChild(list);
+    });
+    cardRow(t("nextTitle"), (card) => {
+      const list = document.createElement("ol");
+      list.className = "next-steps";
+      ["nextKeep", "nextUpdate", "nextItr", "nextLoans"].forEach((key) => {
+        const item = document.createElement("li");
+        item.textContent = t(key);
+        list.appendChild(item);
+      });
+      card.appendChild(list);
+    });
+    scrollTranscript();
+  }
+
   function appendSystemNote(text) {
     hideWelcome();
     const row = document.createElement("div");
@@ -120,11 +184,13 @@
     if (on) scrollTranscript();
   }
 
-  function sendUserText(rawText) {
+  // card: id of the active read-back card when the owner sent it; omit to read it now.
+  function sendUserText(rawText, card) {
     const text = (rawText || "").trim();
     if (!text) return;
     const id = U.ws.nextId();
-    if (!U.ws.send({ type: "user_text", text, id })) return;
+    const cardId = card === undefined ? U.readback.activeId() : card;
+    if (!U.ws.send({ type: "user_text", text, id, card: cardId })) return;
     window.Udyam.chat.placeholder(id);
   }
 
@@ -138,6 +204,7 @@
   U.messages = {
     appendAssistantBubble,
     appendReadback,
+    showSubmitted,
     appendSystemNote,
     appendErrorBubble,
     setThinking,

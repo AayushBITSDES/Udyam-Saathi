@@ -99,6 +99,54 @@
   line-height: 1.42;
 }
 
+/* Product captures */
+.shot-row {
+  display: grid;
+  grid-template-columns: 148px 148px 148px 1fr;
+  gap: 16px;
+  align-items: start;
+  height: 100%;
+}
+
+.shot {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shot img {
+  width: 148px;
+  height: 322px;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: #f4f6fb;
+  box-shadow: 0 10px 24px rgba(19, 40, 99, 0.12);
+}
+
+.shot figcaption {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--navy);
+  text-align: center;
+}
+
+.shot-wide img {
+  width: 100%;
+  height: 322px;
+  object-fit: cover;
+  object-position: left center;
+  border-radius: 12px;
+}
+
+.shot-wide figcaption {
+  text-align: left;
+}
+
 /* Wireframe / Demo placeholder boxes */
 .mockup-frame {
   border: 2px dashed #8da2d4;
