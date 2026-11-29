@@ -37,7 +37,13 @@ def is_aadhaar(digits: str) -> bool:
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
 # Common OCR and typed separators, including invisible marks and a line wrap.
 NUMBER_GAPS = r"[\s\-\u00ad\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]"
-NUMBERS_OR_PAN = re.compile(rf"(?P<pan>(?ai:{PAN}))|(?P<number>\d++(?:{NUMBER_GAPS}++\d++)*)")
+# Between digit groups: up to 3 gap marks, dots, slashes, colons, underscores, or a comma not followed
+# by a space ("1,50,000" stays one number; "50000, 300000" stays two).
+GAP = rf"(?:{NUMBER_GAPS}|[./_:]|,(?!\s))"
+PAN_GAP = rf"(?:{NUMBER_GAPS}|[./_:]){{0,3}}"
+NUMBERS_OR_PAN = re.compile(
+    rf"(?P<pan>(?ai:[A-Z]{{5}}{PAN_GAP}[0-9]{{4}}{PAN_GAP}[A-Z]))|(?P<number>\d++(?:{GAP}{{1,3}}\d++)*)"
+)
 # Bizki's pattern looks at digit groups inside a run, including IDs wrapped by OCR.
 ID_RUN = re.compile(
     r"\d++(?:(?:(?:[^\w\n]|_){1,3}"

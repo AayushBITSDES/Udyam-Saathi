@@ -275,3 +275,23 @@ def test_demo_fills_confirmed_fixture_fields_and_waits_for_owner():
     assert filled["investment"] == "50000" and filled["turnover"] == "300000"
     assert [event["action"] for event in events if event["type"] == "portal_action"] == ["generate_otp"]
     assert events[-1] == {"type": "show_tab", "tab": "portal"}
+
+
+@pytest.mark.parametrize(
+    "text, kind",
+    [
+        ("acct 1234.5678.9012", "bank_account"),
+        ("acct 1234/5678/9012", "bank_account"),
+        ("pan ABCDE 1234 F", "pan"),
+        ("pan abcde-1234-f", "pan"),
+    ],
+)
+def test_redact_catches_ids_with_other_separators(text, kind):
+    masked, found = redact(text)
+    assert kind in found
+    assert not any(ch.isdigit() for ch in masked)
+
+
+@pytest.mark.parametrize("text", ["invest 50000, 300000", "turnover 1,50,000", "date 15/03/2024"])
+def test_redact_leaves_amounts_and_dates(text):
+    assert redact(text) == (text, set())
