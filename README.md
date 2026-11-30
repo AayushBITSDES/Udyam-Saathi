@@ -113,7 +113,7 @@ It is built to be light on a phone connection:
 - The page can only reach its own server, and Chromium runs with background features off.
 - `PORTAL_MAX_SESSIONS` (default 4) caps pages per server; further sessions use the iframe.
 
-To show the form in its own window instead, for a demo on one screen, run outside Docker with `PORTAL_MODE=browser PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window.
+To show the form in its own window instead, for a demo on one screen, run outside Docker with `PORTAL_MODE=browser PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window. In a window at least 420px wide the app sits in an Android phone frame.
 
 ```bash
 pip install -r requirements-browser.txt && playwright install chromium
