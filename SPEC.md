@@ -58,7 +58,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
                    table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
                    (OTPs, certificate, startup)
 tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
-deck/            pitch deck source + Udyam-Saathi-deck.pdf
+deck/            Udyam-Saathi-deck.pdf (exported from the Figma deck) + an earlier HTML version
 ```
 
 ## Env (`.env.example`, every variable optional)
