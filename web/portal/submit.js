@@ -79,7 +79,7 @@ async function validateOtp() {
   if (validating || otpVerified) return;
   const err = $("otp-error");
   const val = $("otp").value.trim();
-  if (val !== "123456") {
+  if (!/^\d{6}$/.test(val)) {
     err.hidden = false;
     err.textContent = "Invalid OTP. Please enter the correct OTP.";
     return;
@@ -208,7 +208,7 @@ async function submitFinalOtp() {
   if (submitting || certIssued || !readyToSubmit()) return;
   const err = $("final-otp-error");
   const val = $("final-otp").value.trim();
-  if (val !== "123456") {
+  if (!/^\d{6}$/.test(val)) {
     err.hidden = false;
     err.textContent = "Invalid OTP. Please enter the correct OTP.";
     return;

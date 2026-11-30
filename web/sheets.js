@@ -294,8 +294,9 @@
 })();
 
 /* Answers under the assistant's question (input_box): WhatsApp-style reply buttons for up to three
-   options, a "Choose" list sheet for more, IFSC as passbook photo or typed, a document photo button,
-   and a chip that reopens the mobile/PIN/email box. A tap is the owner's answer and confirmation. */
+   options, an inline vertical list card for four or more (with a filter box for long lists), IFSC as
+   passbook photo or typed, a document photo button, and a chip that reopens the mobile/PIN/email box.
+   A tap is the owner's answer and confirmation. */
 (function () {
   "use strict";
 
@@ -303,8 +304,37 @@
   const state = U.state;
   const el = U.el;
   const MAX_BUTTONS = 3;
+  const FILTER_AFTER = 12;
   const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
-  let list = null; // { backdrop, box } while the list sheet is open
+  const FILTER_TEXT = {
+    en: "Type to filter…",
+    hi: "खोजने के लिए लिखें…",
+    gu: "શોધવા માટે લખો…",
+    bn: "খুঁজতে লিখুন…",
+    mr: "शोधण्यासाठी लिहा…",
+    pa: "ਲੱਭਣ ਲਈ ਲਿਖੋ…",
+    kn: "ಹುಡುಕಲು ಟೈಪ್ ಮಾಡಿ…",
+    te: "వెతకడానికి టైప్ చేయండి…",
+    ta: "தேட தட்டச்சு செய்யவும்…",
+    ml: "തിരയാൻ ടൈപ്പ് ചെയ്യുക…"
+  };
+  const NO_MATCH_TEXT = {
+    en: "No matching options",
+    hi: "कोई विकल्प नहीं मिला",
+    gu: "કોઈ વિકલ્પ મળ્યો નથી",
+    bn: "কোনো বিকল্প মেলেনি",
+    mr: "कोणताही पर्याय सापडला नाही",
+    pa: "ਕੋਈ ਵਿਕਲਪ ਨਹੀਂ ਮਿਲਿਆ",
+    kn: "ಯಾವುದೇ ಆಯ್ಕೆ ಕಂಡುಬಂದಿಲ್ಲ",
+    te: "సరిపోయే ఎంపిక లేదు",
+    ta: "பொருந்தும் விருப்பம் இல்லை",
+    ml: "പൊരുത്തപ്പെടുന്ന ഓപ്ഷനുകളൊന്നുമില്ല"
+  };
+
+  function localStr(table, lang) {
+    const code = U.i18n ? U.i18n.normalize(lang || state.lang) : "en";
+    return table[code] || table.en;
+  }
 
   function tr(key) {
     return U.i18n.t(key, state.lang);
@@ -329,6 +359,59 @@
     return btn;
   }
 
+  function buildChoiceList(box, options, wrap) {
+    wrap.classList.add("is-list");
+    const card = document.createElement("div");
+    card.className = "choice-card";
+
+    const items = [];
+    let emptyNote = null;
+
+    if (options.length > FILTER_AFTER) {
+      const filterWrap = document.createElement("div");
+      filterWrap.className = "choice-filter-wrap";
+      const search = document.createElement("input");
+      search.type = "search";
+      search.className = "choice-filter";
+      search.autocomplete = "off";
+      search.spellcheck = false;
+      const placeholder = localStr(FILTER_TEXT, box.lang);
+      search.placeholder = placeholder;
+      search.setAttribute("aria-label", placeholder);
+      filterWrap.appendChild(search);
+      card.appendChild(filterWrap);
+
+      emptyNote = document.createElement("p");
+      emptyNote.className = "choice-empty";
+      emptyNote.textContent = localStr(NO_MATCH_TEXT, box.lang);
+      emptyNote.hidden = true;
+
+      search.addEventListener("input", () => {
+        const q = search.value.trim().toLowerCase();
+        let visible = 0;
+        items.forEach(({ btn, label, value }) => {
+          const match = !q || label.toLowerCase().includes(q) || value.toLowerCase().includes(q);
+          btn.hidden = !match;
+          if (match) visible += 1;
+        });
+        emptyNote.hidden = visible > 0;
+      });
+    }
+
+    const stack = document.createElement("div");
+    stack.className = "choice-stack";
+    options.forEach((option) => {
+      const label = optionLabel(option, box.lang);
+      const btn = button(label, "choice-btn choice-item", () => answer(box, option.value, btn));
+      btn.dataset.value = option.value;
+      items.push({ btn, label, value: String(option.value || "") });
+      stack.appendChild(btn);
+    });
+    card.appendChild(stack);
+    if (emptyNote) card.appendChild(emptyNote);
+    wrap.appendChild(card);
+  }
+
   function show(box) {
     if (!box || !box.id || !el.transcript) return;
     closeAll();
@@ -349,7 +432,7 @@
         wrap.appendChild(btn);
       });
     } else if (box.kind === "choice") {
-      wrap.appendChild(button(`${tr("choose")} ▾`, "choice-btn choice-open", () => openList(box)));
+      buildChoiceList(box, options, wrap);
     } else if (box.kind === "photo") {
       // The model asked for a photo of one document (ask_photo); the server reads it.
       row.classList.add("has-capture");
@@ -363,7 +446,13 @@
     }
     row.appendChild(wrap);
     el.transcript.appendChild(row);
-    el.transcript.scrollTop = el.transcript.scrollHeight;
+    const prev = row.previousElementSibling;
+    if (box.kind === "choice" && options.length > MAX_BUTTONS && prev &&
+        row.offsetHeight + prev.offsetHeight > el.transcript.clientHeight - 24) {
+      el.transcript.scrollTop = Math.max(0, prev.offsetTop - el.transcript.offsetTop - 12);
+    } else {
+      el.transcript.scrollTop = el.transcript.scrollHeight;
+    }
     // The +91, PIN and email boxes open straight away, like the secure box.
     if (U.inputSheet.kinds[box.kind] && box.kind !== "ifsc") U.inputSheet.open(box);
   }
@@ -382,83 +471,27 @@
     const row = widget(id);
     if (row) {
       row.classList.add("is-answered");
-      row.querySelectorAll("button").forEach((btn) => {
-        btn.disabled = true;
-        if (value != null && btn.dataset.value === value) btn.classList.add("is-chosen");
+      row.querySelectorAll("button, input").forEach((node) => {
+        node.disabled = true;
+        if (node.tagName === "BUTTON" && value != null && node.dataset.value === value) {
+          node.classList.add("is-chosen");
+        }
       });
     }
-    closeList();
-  }
-
-  function openList(box) {
-    closeList();
-    const backdrop = document.createElement("div");
-    backdrop.className = "sheet-backdrop choice-sheet";
-    backdrop.setAttribute("role", "dialog");
-    backdrop.setAttribute("aria-modal", "true");
-    const card = document.createElement("form");
-    card.className = "sheet-card";
-    const title = document.createElement("h2");
-    title.className = "sheet-title";
-    title.textContent = box.prompt || tr("choose");
-    card.appendChild(title);
-    const group = document.createElement("div");
-    group.className = "choice-list";
-    const send = button(tr("send"), "secure-submit choice-send", () => {});
-    send.type = "submit";
-    send.disabled = true;
-    box.options.forEach((option, index) => {
-      const label = document.createElement("label");
-      label.className = "choice-radio";
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = `choice-${box.id}`;
-      input.value = option.value;
-      input.id = `choice-${box.id}-${index}`;
-      input.addEventListener("change", () => { send.disabled = false; });
-      const text = document.createElement("span");
-      text.textContent = optionLabel(option, box.lang);
-      label.appendChild(input);
-      label.appendChild(text);
-      group.appendChild(label);
-    });
-    card.appendChild(group);
-    card.appendChild(send);
-    card.appendChild(button(tr("cancel"), "sheet-cancel", closeList));
-    card.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const picked = card.querySelector("input[type=radio]:checked");
-      if (picked) answer(box, picked.value, null);
-    });
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) closeList();
-    });
-    backdrop.appendChild(card);
-    (el.secureSheet.parentElement || document.body).appendChild(backdrop);
-    list = { backdrop, box };
-    const first = group.querySelector("input");
-    if (first) setTimeout(() => first.focus(), 50);
-  }
-
-  function closeList() {
-    if (list && list.backdrop.parentElement) list.backdrop.remove();
-    list = null;
   }
 
   function close(id) {
     const row = widget(id);
     if (row && !row.classList.contains("is-answered")) {
       row.classList.add("is-closed");
-      row.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
+      row.querySelectorAll("button, input").forEach((node) => { node.disabled = true; });
     }
-    if (list && list.box.id === id) closeList();
     if (U.inputSheet.isOpenFor(id)) U.secure.closeSecureSheet();
     if (state.inputBox && state.inputBox.id === id) state.inputBox = null;
   }
 
   function closeAll() {
     if (state.inputBox) close(state.inputBox.id);
-    closeList();
   }
 
   // input_error: unlock the widget so the owner can try again.
@@ -468,9 +501,9 @@
     if (!box || box.id !== id) return;
     if (row) {
       row.classList.remove("is-answered");
-      row.querySelectorAll("button").forEach((btn) => {
-        btn.disabled = false;
-        btn.classList.remove("is-chosen");
+      row.querySelectorAll("button, input").forEach((node) => {
+        node.disabled = false;
+        node.classList.remove("is-chosen");
       });
     }
     if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box);
@@ -493,5 +526,5 @@
     state.inputBox = null;
   }
 
-  U.choices = { show, close, closeAll, closeList, answered, refused, demoTap, reset };
+  U.choices = { show, close, closeAll, answered, refused, demoTap, reset };
 })();

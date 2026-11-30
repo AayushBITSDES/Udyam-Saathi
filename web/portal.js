@@ -272,7 +272,7 @@
     if (!clock || clockTimer) return;
     const tick = () => {
       const now = new Date();
-      clock.textContent = `${now.getHours() % 12 || 12}:${String(now.getMinutes()).padStart(2, "0")}`;
+      clock.textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     };
     tick();
     clockTimer = setInterval(tick, 15000);

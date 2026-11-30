@@ -1,6 +1,6 @@
 /* Tap answers under a question, the hands-free switch, and the hidden rule that wins over components. */
 
-/* Reply buttons and the list sheet under a question (WhatsApp-style), and grouped card titles. */
+/* Reply buttons and inline interactive-list card under a question (WhatsApp-style), and grouped card titles. */
 .choice-row { margin-top: -4px; }
 
 .choice-wrap {
@@ -41,30 +41,67 @@
 .choice-btn:disabled { cursor: default; opacity: 0.5; }
 .choice-row.is-answered .choice-btn:not(.is-chosen) { opacity: 0.4; }
 
-.choice-list {
-  display: grid;
-  gap: 6px;
-  margin: 14px 0 16px;
-  max-height: 50vh;
-  overflow-y: auto;
+.choice-wrap.is-list {
+  display: block;
+  width: 100%;
+  max-width: 338px;
 }
 
-.choice-radio {
+.choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  box-shadow: var(--card-shadow);
+}
+
+.choice-filter-wrap { width: 100%; }
+
+.choice-filter {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--primary-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.choice-filter::placeholder { color: var(--charcoal-60); }
+.choice-filter:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.choice-filter:disabled { opacity: 0.55; cursor: default; }
+
+.choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.choice-btn.choice-item {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  text-align: left;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 15px;
-  cursor: pointer;
+  justify-content: flex-start;
+  line-height: 1.3;
 }
 
-.choice-radio:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
-.choice-radio input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0; }
-.choice-send { width: 100%; }
-.choice-send:disabled { opacity: 0.5; }
+.choice-empty {
+  margin: 4px 4px 2px;
+  font-size: 13px;
+  color: var(--charcoal-60);
+  text-align: center;
+}
 
 /* The input box variant of the secure sheet: these values reach the AI, so no lock styling. */
 .secure-fullscreen.is-open-input .secure-trust img { display: none; }

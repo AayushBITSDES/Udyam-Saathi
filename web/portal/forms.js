@@ -165,7 +165,7 @@
     '<div id="final-otp-box" class="otp-panel" hidden>' +
     '<label class="l" for="final-otp">Enter One Time Password (OTP) Code</label>' +
     '<input id="final-otp" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false" placeholder="OTP code">' +
-    '<p class="note">Final OTP sent to your mobile. Practice OTP: 123456</p>' +
+    '<p class="note">Final OTP sent to your mobile. Practice form: any 6 digits work.</p>' +
     '<p class="err" id="final-otp-error" hidden></p>' +
     '<button type="button" class="btn" id="btn-final-submit">Final Submit</button></div>' +
     "</section>";

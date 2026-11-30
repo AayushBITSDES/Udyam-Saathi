@@ -189,3 +189,84 @@ def test_language_picker_updates_whole_ui_immediately_and_after_proceed(server):
     assert len(titles) == 10
     assert errors == []
 
+
+def test_choice_options_render_inline_and_filter_long_lists(server):
+    def choice_box(box_id, count):
+        opts = [{"value": f"Option {i}", "label": f"Option {i}"} for i in range(1, count + 1)]
+        return {"type": "input_box", "id": box_id, "name": "organisation_type", "kind": "choice",
+                "prompt": "Choose one", "options": opts, "lang": "en"}
+
+    async def run():
+        async with phone(server) as page:
+            # <=3 options render as pill buttons without a list card or filter.
+            await page.evaluate("(box) => window.Udyam.ws.emit(box)", choice_box("b3", 3))
+            pills = await page.locator(".choice-row[data-box='b3'] .choice-btn").count()
+            pill_card = await page.locator(".choice-row[data-box='b3'] .choice-card").count()
+
+            # 4..12 options render directly inside .choice-card with no "Choose ▾" chip or filter.
+            await page.evaluate("(box) => window.Udyam.ws.emit(box)", choice_box("b5", 5))
+            mid_items = await page.locator(".choice-row[data-box='b5'] .choice-item").count()
+            mid_filter = await page.locator(".choice-row[data-box='b5'] .choice-filter").count()
+            mid_choose = await page.locator(".choice-row[data-box='b5'] .choice-open").count()
+            await page.click(".choice-row[data-box='b5'] .choice-item:nth-child(2)")
+            chosen_cls = await page.locator(".choice-row[data-box='b5'] .choice-item:nth-child(2)").get_attribute("class")
+            other_disabled = await page.locator(".choice-row[data-box='b5'] .choice-item:nth-child(1)").is_disabled()
+
+            # >12 options render inside .choice-card with a filter box on top.
+            await page.evaluate("(box) => window.Udyam.ws.emit(box)", choice_box("b30", 30))
+            long_items = await page.locator(".choice-row[data-box='b30'] .choice-item").count()
+            await page.fill(".choice-row[data-box='b30'] .choice-filter", "Option 29")
+            visible_after = await page.locator(".choice-row[data-box='b30'] .choice-item:visible").count()
+            await page.click(".choice-row[data-box='b30'] .choice-item:visible")
+            filter_disabled = await page.locator(".choice-row[data-box='b30'] .choice-filter").is_disabled()
+            return (pills, pill_card, mid_items, mid_filter, mid_choose, chosen_cls, other_disabled,
+                    long_items, visible_after, filter_disabled, page.errors)
+
+    res = asyncio.run(run())
+    assert res[:5] == (3, 0, 5, 0, 0)
+    assert "is-chosen" in res[5] and res[6] is True
+    assert res[7:10] == (30, 1, True)
+    assert res[10] == []
+
+
+def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
+    clock_stub = """
+    const OrigDate = Date;
+    window.__fakeHour = 18;
+    window.__fakeMinute = 17;
+    window.Date = class extends OrigDate {
+      getHours() { return window.__fakeHour; }
+      getMinutes() { return window.__fakeMinute; }
+    };
+    """
+
+    async def run():
+        async with phone(server, clock_stub) as page:
+            await page.click("#tab-portal")
+            frame = page.frame_locator("#portal-frame")
+            await frame.locator("#f-aadhaar").fill("234567890124")
+            await frame.locator("#f-aadhaar").blur()
+            await frame.locator("#f-name").fill("Sunita Devi")
+            await frame.locator("#btn-generate-otp").click()
+            await frame.locator("#otp-box").wait_for(state="visible")
+            hint_text = await frame.locator("#otp-box .note").inner_text()
+            await frame.locator("#otp").fill("12345")
+            await frame.locator("#btn-validate-otp").click()
+            short_err = await frame.locator("#otp-error").inner_text()
+            await frame.locator("#otp").fill("12ab56")
+            await frame.locator("#btn-validate-otp").click()
+            alpha_err = await frame.locator("#otp-error").inner_text()
+            await frame.locator("#otp").fill("654321")
+            await frame.locator("#btn-validate-otp").click()
+            await frame.locator("#sec-pan").wait_for(state="visible")
+
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', window: true })")
+            clock_1817 = await page.locator("#phone-clock").inner_text()
+            return clock_1817, hint_text, short_err, alpha_err, page.errors
+
+    clock_1817, hint_text, short_err, alpha_err, errors = asyncio.run(run())
+    assert clock_1817 == "18:17"
+    assert "any 6 digits work" in hint_text
+    assert short_err == "Invalid OTP. Please enter the correct OTP."
+    assert alpha_err == "Invalid OTP. Please enter the correct OTP."
+    assert errors == []

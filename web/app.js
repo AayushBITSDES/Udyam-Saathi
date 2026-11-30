@@ -439,7 +439,6 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
-        U.choices.closeList();
       }
     });
 
