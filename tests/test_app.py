@@ -343,13 +343,11 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
             function_call("read_back", names=["organisation_type", "pan_name", "pan_dob"]),  # Not named by the owner.
         ),
         say("Check the PAN details."),
-        calls(function_call("fill_portal", names=list(regular)), validate_pan()),
+        calls(validate_pan()),
         say("The photo PAN still needs checking."),
         calls(function_call("read_back", names=["pan"])),
         say("Check the PAN."),
         calls(validate_pan()),
-        say("I'll fill the PAN now."),
-        calls(function_call("fill_portal", names=["pan"]), validate_pan()),
         say("Waiting for the portal."),
         calls(function_call("save_field", name="pan_name", value="SUNITA K DEVI"), validate_pan()),
         say("Check the updated name."),
@@ -365,15 +363,13 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         pending = send_turn(socket, "user_text", text="Yes", card=details_card)
         photo_pan = send_turn(socket, "user_text", text="Show the photo PAN")
         pan_card = next(event["id"] for event in photo_pan if event["type"] == "readback")
-        unfilled = send_turn(socket, "user_text", text="Yes, no changes", card=pan_card)
-        complete = send_turn(socket, "user_text", text="Fill the approved PAN")
+        complete = send_turn(socket, "user_text", text="Yes, no changes", card=pan_card)
         edited = send_turn(socket, "user_text", text="Name is Sunita K Devi")
 
-        assert not portal_actions(empty + pending + unfilled + edited)
+        assert not portal_actions(empty + pending + edited)
         assert portal_actions(complete) == ["validate_pan"]
         assert {event["name"]: event["value"] for event in details + pending if event["type"] == "portal_fill"} == regular
         assert {"type": "portal_fill", "name": "pan", "value": PAN} in complete
-        assert not any(event["type"] == "portal_fill" for event in unfilled)
 
         send_turn(socket, "portal_event", event="pan_validated", ok=True)
         send_turn(socket, "portal_event", event="pan_validated", ok=False, code="no_consent")

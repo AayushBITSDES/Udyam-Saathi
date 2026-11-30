@@ -276,19 +276,21 @@ def test_tap_approves_only_the_shown_batch(ws_client):
 
 @pytest.mark.parametrize("reply", ["typed", "spoken", "late", "tap-after-error", "no", "missing", "null", "wrong"])
 def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
-    fill = calls(function_call("confirm_fields", names=["name"]), function_call("fill_portal", names=["name"]))
+    approved = reply in ("typed", "spoken", "tap-after-error")
     agent, responses = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("read_back", names=["name"])),
+              function_call("save_field", name="business_name", value="Sunita Catering"),
+              function_call("save_field", name="investment", value="20000"),
+              function_call("read_back", names=["name", "business_name", "investment"])),
         say("Please check."),
-        *([] if reply == "tap-after-error" else [fill]),
+        *([] if approved else [calls(function_call("fill_portal", names=["name"]))]),
         say("Understood."),
     )
     # Use keyless audio for the intervening error. Spoken approval uses a fake STT provider.
     speech = ScriptedSpeech("haan sahi hai") if reply == "spoken" else None
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        initial = send_turn(socket, "user_text", text="Sunita Devi")
+        initial = send_turn(socket, "user_text", text="Sunita Devi, Sunita Catering, investment 20000")
         card, = effects(initial, "readback")
         assert not effects(initial, "portal_fill")
         if reply in ("late", "tap-after-error"):
@@ -304,9 +306,14 @@ def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
             card_field = {} if reply == "missing" else {"card": {"null": None, "wrong": "stale"}.get(reply, card["id"])}
             result = send_turn(socket, "user_text", text="नहीं" if reply == "no" else "हाँ, सही है।", **card_field)
 
-    if reply in ("typed", "spoken", "tap-after-error"):
+    if approved:
         assert effects(result, "readback_confirmed") == [{"type": "readback_confirmed", "id": card["id"]}]
-        assert effects(result, "portal_fill") == [{"type": "portal_fill", "name": "name", "value": "Sunita Devi"}]
+        assert effects(result, "portal_fill") == [
+            {"type": "portal_fill", "name": "name", "value": "Sunita Devi"},
+            {"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"},
+            {"type": "portal_fill", "name": "investment", "value": "20000"},
+        ]
+        assert "filled" in str(responses.calls[-1]["input"][-2:]).lower()
     else:
         assert not effects(result, "readback_confirmed") and not effects(result, "portal_fill")
         assert results_from(responses)[-1].startswith("refused:")

@@ -362,6 +362,7 @@ class Session:
         )
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
+            f"Fields already sent to the form: {', '.join(sorted(self.filled)) or 'none'}.\n"
             f"Secure fields entered: {vault or 'none'}.\n"
             f"{language}\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
