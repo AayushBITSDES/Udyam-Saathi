@@ -368,6 +368,9 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
     def validate_pan():
         return function_call("portal_action", action="validate_pan")
 
+    def ask_itr():
+        return function_call("ask_input", name="itr_filed", prompt="Did you file ITR for 2024–25?", options=[])
+
     agent, responses = make_agent(
         calls(validate_pan()),
         say("Please enter PAN details."),
@@ -380,11 +383,12 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         say("The photo PAN still needs checking."),
         calls(function_call("read_back", names=["pan"])),
         say("Check the PAN."),
-        calls(validate_pan()),
+        calls(ask_itr(), validate_pan(), ask_itr()),
         say("Waiting for the portal."),
         calls(function_call("save_field", name="pan_name", value="SUNITA K DEVI"), validate_pan()),
         say("Check the updated name."),
-        say("PAN verified on the portal."),
+        calls(ask_itr()),
+        say("Did you file ITR for 2024–25?"),
         say("Please tick PAN consent."),
     )
     with ws_client(agent, ScriptedSpeech(fields={"pan": PAN})) as client, client.websocket_connect("/ws") as socket:
@@ -401,12 +405,14 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
 
         assert not portal_actions(empty + pending + edited)
         assert portal_actions(complete) == ["validate_pan"]
+        assert not any(event["type"] == "input_box" for event in complete)
         assert {event["name"]: event["value"] for event in details + pending if event["type"] == "portal_fill"} == regular
         assert {"type": "portal_fill", "name": "pan", "value": PAN} in complete
 
-        send_turn(socket, "portal_event", event="pan_validated", ok=True)
+        validated = send_turn(socket, "portal_event", event="pan_validated", ok=True)
+        assert [event["name"] for event in validated if event["type"] == "input_box"] == ["itr_filed"]
         send_turn(socket, "portal_event", event="pan_validated", ok=False, code="no_consent")
-        assert "validated" in responses.calls[-2]["input"][-1]["content"]
+        assert "validated" in responses.calls[-3]["input"][-1]["content"]
         assert "The owner needs to give PAN consent on the portal." in responses.calls[-1]["input"][-1]["content"]
 
         before = len(responses.calls)

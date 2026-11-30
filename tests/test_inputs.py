@@ -80,12 +80,13 @@ def test_tap_on_male_saves_gender_with_no_card(ws_client):
 
 
 def test_a_spoken_no_on_a_yes_no_field_is_saved(ws_client):
-    # A clear no on a yes/no field is the answer. A question still waits for a tap.
-    agent, _ = make_agent(
+    # A clear no saves the answer. Saving it again must leave that confirmation intact.
+    agent, responses = make_agent(
         calls(function_call("save_field", name="divyang", value="No")),
         say("ठीक है।"),
-        calls(function_call("save_field", name="divyang", value="No")),
-        say("Tap No."),
+        calls(function_call("save_field", name="divyang", value="No"),
+              function_call("fill_portal", names=["divyang"])),
+        say("That's already filled."),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -93,8 +94,31 @@ def test_a_spoken_no_on_a_yes_no_field_is_saved(ws_client):
         asked = send_turn(socket, "user_text", text="Should I say no?")
     assert {"type": "portal_fill", "name": "divyang", "value": "No"} in spoken
     assert not of(spoken, "readback")
-    assert not of(asked, "portal_fill")
-    assert {"type": "field", "name": "divyang", "status": "pending", "display": "No"} in asked
+    assert not of(asked, "field")
+    assert of(asked, "portal_fill") == [{"type": "portal_fill", "name": "divyang", "value": "No"}]
+    assert "already confirmed and filled" in results_from(responses)[0]
+
+
+def test_confirmed_input_box_reopens_only_for_an_owner_correction(ws_client):
+    agent, responses = make_agent(
+        ask("pin"), say("What's the PIN code?"),
+        ask("pin"), say("Got it. What's the rest of the address?"),
+        ask("pin"), say("What street is that on?"),
+        ask("pin"), say("What's the updated PIN code?"),
+        say("Got it."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        box, _ = open_box(socket, "pin")
+        accepted = send_turn(socket, "input_value", box=box["id"], value="421301")
+        unrelated = send_turn(socket, "user_text", text="[Owner typed change my PIN] Station Road")
+        correction = send_turn(socket, "user_text", text="I need to change my PIN.")
+        changed, = of(correction, "input_box")
+        updated = send_turn(socket, "input_value", box=changed["id"], value="421103")
+    assert not of(accepted + unrelated, "input_box")
+    assert all("already confirmed" in responses.calls[index]["input"][-1]["output"] for index in (3, 5))
+    assert changed["name"] == "pin"
+    assert {"type": "portal_fill", "name": "pin", "value": "421103"} in updated
 
 
 def test_spoken_business_name_and_address_make_one_grouped_card(ws_client):

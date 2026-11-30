@@ -49,6 +49,24 @@ SECURE_WORDS = {
     "pan": r"\bpan\b|पैन",
     "bank_account": r"\bbank\b|account|khata|खाता|बैंक",
 }
+BRACKETED_NOTE = re.compile(r"\[[^\]]*\]")
+INPUT_FIELD_WORDS = {
+    "mobile": r"mobile|phone|मोबाइल|फ़ोन|फोन",
+    "email": r"email|e-mail|ईमेल",
+    "pin": r"pin(?: ?code)?|postal code|पिन",
+    "ifsc": r"ifsc|आईएफएससी|आई एफ एस सी",
+    "organisation_type": r"organi[sz]ation(?: type)?|business type|proprietorship|partnership|संगठन",
+    "itr_filed": r"itr|tax return|आईटीआर|आयकर",
+    "gstin": r"gstin?|जीएसटी",
+    "social_category": r"(?:social )?category|श्रेणी|वर्ग",
+    "gender": r"gender|लिंग",
+    "divyang": r"divyang|disability|दिव्यांग",
+    "activity": r"(?:major )?activity|गतिविधि",
+}
+CHANGE_WORDS = re.compile(
+    r"\b(?:chang(?:e|ed|ing)|correct(?:ion)?|updat(?:e|ed|ing)|replace|wrong|new|instead|meant|"
+    r"galat|badal(?:na|na hai)?|गलत|बदल\w*|सुधार)\b", re.I,
+)
 
 __all__ = [
     "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
@@ -141,10 +159,11 @@ class ToolRunner:
     def __init__(self, session: Session, send: Send, *, defer_readback: bool = False, heard: str = ""):
         self.session = session
         self.send = send
-        self.heard = heard  # The owner's message this turn, to check that a choice came from them.
+        self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only this turn's owner words can endorse a choice.
         self.defer_readback = defer_readback
         self.pending_card: ReadbackCard | None = None
         self.pending_input: InputBox | None = None
+        self.pan_validation_requested = False
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
@@ -167,7 +186,7 @@ class ToolRunner:
             raise Refused("Provide a secure field kind and a prompt.")
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
-                SECURE_WORDS[kind], re.sub(r"\[[^\]]*\]", " ", self.heard or ""), re.I):
+                SECURE_WORDS[kind], self.heard, re.I):
             raise Refused(f"{LABELS[kind]} is already entered. Do not ask for it again; go on.")
         prompt = self.session.mask_vault(prompt)
         self.session.secure_open = True
@@ -182,6 +201,9 @@ class ToolRunner:
         value = clean_field(name, value)
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
             raise Refused("A hidden value cannot be saved in a regular field.")
+        if self.session.facts.get(name) == Fact(value, "confirmed"):
+            filled = " and filled on the portal" if name in self.session.filled else ""
+            return f"{name} is already confirmed{filled}. No card needed."
         self.pending_card = None
         await cancel_card(self.session, self.send)
         aadhaar = self.session.facts.get("name")
@@ -209,9 +231,16 @@ class ToolRunner:
         return f"{name} is pending. Call read_back when ready to check with the owner."
 
     async def ask_input(self, name: str, prompt: str, options: list[str]) -> str:
+        if self.pan_validation_requested:
+            raise Refused("Wait for the pan_validated event before asking the next question.")
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
         box = build_box(self.session, name, prompt, options)
+        fact = self.session.facts.get(name)
+        if fact is not None and fact.status == "confirmed":
+            field_mentioned = re.search(rf"\b(?:{INPUT_FIELD_WORDS[name]})\b", self.heard, re.I)
+            if not field_mentioned or not CHANGE_WORDS.search(self.heard):
+                raise Refused(f"{name} is already confirmed. Reopen it only when the owner asks to change it.")
         await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
@@ -232,6 +261,8 @@ class ToolRunner:
 
     async def offer(self, box: InputBox) -> None:
         if self.defer_readback:
+            if self.pending_input is not None:
+                raise Refused("A box is already waiting this turn. Ask the question for that box.")
             self.pending_input = box
         else:
             await self.send_input(box)
@@ -338,10 +369,12 @@ class ToolRunner:
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
             await self.send(event)
+            self.pan_validation_requested = True
+            self.pending_input = None
             if official:
-                return ("Ask the owner to tick the PAN declaration and press PAN Validate on the portal. Wait for the "
-                        "portal's confirmation event before announcing success.")
-            return "PAN validation requested on the portal. Wait for the portal's confirmation event before announcing success."
+                return ("Ask the owner to tick the PAN declaration and press PAN Validate on the portal. "
+                        "Wait for the pan_validated event before asking the next question.")
+            return "PAN validation requested. Wait for the pan_validated event before asking the next question."
         if action == "add_plant":
             missing = [name for name in PLANT_NEEDS if name not in self.session.filled]
             if missing:

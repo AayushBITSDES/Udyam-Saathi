@@ -252,7 +252,8 @@ class Agent:
             await close_input(session, send)
 
         voice.on_start = before_first_word
-        return await self._run(session, send, safe_text, confirmed_note, voice)
+        heard = safe_text if owner_text else ""
+        return await self._run(session, send, safe_text, confirmed_note, voice, heard=heard)
 
     def _request(self, inputs: list) -> dict:
         return dict(
@@ -317,8 +318,9 @@ class Agent:
 
     async def _run(
         self, session: Session, send: Send, safe_text: str, confirmed_note: str, voice: Voice,
+        *, heard: str,
     ) -> tuple[str, str]:
-        runner = ToolRunner(session, send, defer_readback=True, heard=safe_text)
+        runner = ToolRunner(session, send, defer_readback=True, heard=heard)
         state = session.turn_state() + confirmed_note
         user = {"role": "user", "content": safe_text}
         history = [
