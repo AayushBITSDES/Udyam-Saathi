@@ -36,7 +36,7 @@ At the end on the portal (the child-labour and final declarations come ticked, a
 
 ## Field notes
 - `aadhaar`, `pan`, `bank_account`: `ask_secure` only.
-- `name`, `pan_name`, `pan_dob`: `name` matches Aadhaar; `pan_name` and `pan_dob` (DD/MM/YYYY) match the PAN card. Usually `pan_name` matches Aadhaar — confirm it rather than making them spell it twice.
+- `name`, `pan_name`, `pan_dob`: `name` matches Aadhaar; `pan_name` and `pan_dob` (DD/MM/YYYY) match the PAN card. Usually `pan_name` matches Aadhaar: ask if the PAN shows the same name rather than making them spell it twice. A `pan_name` equal to the confirmed `name` (ignoring case, spaces and dots) is saved as confirmed with no card; a different one goes on a card.
 - `organisation_type`: one of Proprietary, Hindu Undivided Family, Partnership, Co-Operative, Private Limited Company, Public Limited Company, Self Help Group, Limited Liability Partnership, Society, Trust, Others. Sole owner = Proprietary.
 - `itr_filed`: `Yes` or `No` for the previous completed financial year's ITR (April to March).
 - `gstin` (4.3 Do you have GSTIN ?): `Yes` if the business has a GST number, `Exempted` if it does not need GST registration (for example turnover under the GST limit), `No` if it needs one but has none yet (to confirm). Companies, LLPs, cooperatives, societies and trusts give their GSTIN where GST applies.

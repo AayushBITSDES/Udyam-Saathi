@@ -9,7 +9,7 @@ import pytest
 
 from app.fields import CHOICES, FIELDS, Refused
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
-from app.session import VAULT_KINDS, Session
+from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
@@ -408,3 +408,30 @@ def test_cards_are_only_for_names_address_and_numbers():
              "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
     assert NO_CARD == {*CHOICES, "state", "district", "bank_name"}
     assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)
+
+
+@pytest.mark.parametrize(("aadhaar", "status", "pan_name", "card"), [
+    ("Sunita Devi", "confirmed", "SUNITA DEVI", False),
+    ("Sunita Devi", "confirmed", "sunita  devi.", False),
+    ("Sunita Devi", "confirmed", "SUNITA K DEVI", True),
+    ("Sunita Devi", "pending", "SUNITA DEVI", True),
+    (None, None, "SUNITA DEVI", True),
+])
+def test_pan_name_needs_a_card_only_when_it_differs_from_the_confirmed_aadhaar_name(aadhaar, status, pan_name, card):
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        session = Session()
+        if aadhaar:
+            session.facts["name"] = Fact(aadhaar, status)
+        result = await ToolRunner(session, send).run("save_field", {"name": "pan_name", "value": pan_name})
+        filled = [event for event in events if event["type"] == "portal_fill"]
+        assert session.facts["pan_name"].status == ("pending" if card else "confirmed")
+        assert bool(filled) is not card
+        if card and aadhaar:
+            assert "differs from the Aadhaar name" in result
+
+    asyncio.run(go())
