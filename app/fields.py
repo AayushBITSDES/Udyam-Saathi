@@ -80,11 +80,17 @@ FILLER = (
     "हूं", "hai", "hain", "है", "हैं", "se", "से", "ka", "ki", "ke", "का", "की", "के", "wala", "wali", "वाला", "वाली",
 )
 MAX_ANSWER_WORDS = 8
+# A reply that opens like a question is not an answer, even when speech-to-text drops the question mark.
+QUESTION_STARTS = frozenset({
+    "is", "are", "am", "do", "does", "did", "should", "shall", "can", "could", "will", "would", "which", "what",
+    "kya", "क्या", "kaunsa", "kaunsi", "कौनसा", "कौन",
+})
 
 
 def words_of(text: str) -> list[str]:
     # Indic vowel signs are not \w in Python, so the Indic blocks are listed to keep words like महिला whole.
-    return re.findall(r"[\w\u0900-\u0DFF]+", text.casefold())
+    # The danda (।, ॥) is a full stop, not part of a word.
+    return re.findall(r"[\w\u0900-\u0963\u0966-\u0DFF]+", text.casefold())
 
 
 FILLER_WORDS = frozenset(word for phrase in FILLER for word in words_of(phrase))
@@ -106,7 +112,7 @@ def owner_named(heard: str, value: str) -> bool:
     if value in YES_NO or "?" in heard:
         return False
     words = words_of(heard)
-    if not words or len(words) > MAX_ANSWER_WORDS:
+    if not words or len(words) > MAX_ANSWER_WORDS or words[0] in QUESTION_STARTS:
         return False
     mine = named_at(words, value)
     rivals = [
