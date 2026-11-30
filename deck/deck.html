@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Udyam Saathi — Pitch Deck</title>
+  <title>Udyam Saathi Pitch Deck</title>
   <link rel="stylesheet" href="deck.css">
   <link rel="stylesheet" href="deck-slides.css">
 </head>
@@ -12,7 +12,7 @@
   <!-- SLIDE 1: TITLE -->
   <section class="slide title-slide">
     <div>
-      <span class="tag saffron">Scaler × Wispr Flow “India Runs on Voice” — Round 2</span>
+      <span class="tag saffron">Scaler × Wispr Flow “India Runs on Voice”, Round 2</span>
       <span class="tag" style="margin-left: 8px;">Theme: Livelihoods &amp; Small Business</span>
     </div>
 
@@ -20,18 +20,18 @@
       <h1>Udyam Saathi</h1>
       <div class="accent-line" style="width: 96px; height: 5px; margin-bottom: 20px;"></div>
       <p class="title-tagline">“Udyam registration by voice, free, in your language”</p>
-      <p class="title-hindi">उद्यम रजिस्ट्रेशन — आवाज़ से, मुफ़्त, आपकी भाषा में</p>
+      <p class="title-hindi">उद्यम रजिस्ट्रेशन: आवाज़ से, मुफ़्त, आपकी भाषा में</p>
 
       <div class="title-pills">
-        <span class="pill accent">Open-source on GitHub</span>
+        <span class="pill accent">Voice-first: hands-free or press to talk</span>
         <span class="pill">Mobile-first web app</span>
         <span class="pill">10 Indian languages</span>
-        <span class="pill">Demo mode runs with zero API keys</span>
+        <span class="pill">Open source, runs with zero API keys</span>
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Open-source hackathon v1 · Self-hosted with <code>docker compose up</code></span>
+      <span>Working prototype · github.com/AayushBITSDES/Udyam-Saathi · <code>docker compose up</code></span>
       <span>Slide 1 / 12</span>
     </div>
   </section>
@@ -40,7 +40,7 @@
   <section class="slide">
     <div class="slide-header">
       <div class="eyebrow">01 · The Problem</div>
-      <h2>Udyam registration is free — yet owners pay ₹800–2,500 to get it done</h2>
+      <h2>Udyam registration is free, yet owners pay ₹800 to 2,500 to get it done</h2>
       <div class="accent-line"></div>
     </div>
 
@@ -49,39 +49,40 @@
         <div class="card-navy">
           <h3>The access tax on small businesses</h3>
           <ul class="clean">
-            <li><strong>Free on paper, paid in practice:</strong> Udyam registration is free on the government portal, yet owners pay middlemen or cyber cafés roughly <strong>₹800–2,500</strong> to fill it (team’s research notes).</li>
-            <li><strong>Digital barrier:</strong> A rural Assam study found <strong>57%</strong> of citizens cannot use digital government platforms unaided.</li>
-            <li><strong>Why owners drop off:</strong> Complex multi-section forms, English-heavy business taxonomy, and fear of making an irreversible mistake.</li>
+            <li><strong>Free on paper, paid in practice:</strong> the government portal charges nothing, yet owners pay middlemen or cyber cafés roughly <strong>₹800 to 2,500</strong> to fill it (team’s field notes).</li>
+            <li><strong>Digital barrier:</strong> a rural Assam study found <strong>57%</strong> of citizens cannot use digital government platforms unaided.</li>
+            <li><strong>Why owners drop off:</strong> a long multi-step form, English business categories, and fear of an irreversible mistake.</li>
+            <li><strong>Why voice:</strong> these owners talk all day for work. Many type slowly, few read English forms with confidence.</li>
           </ul>
         </div>
 
         <div class="card">
           <h3>Four common failure points on the portal</h3>
           <ul class="clean">
-            <li><strong>OTP goes to an old number:</strong> Aadhaar-linked mobile mismatch stalls the flow before step two.</li>
-            <li><strong>Name mismatch:</strong> Small spelling differences between Aadhaar and PAN fail validation.</li>
-            <li><strong>Wrong NIC code:</strong> Owners know what they do (“शादी-पार्टी का खाना बनाती हूँ”), not 5-digit NIC classification codes.</li>
-            <li><strong>Micro vs. Small confusion:</strong> Owners cannot tell which investment and turnover slab applies to them.</li>
+            <li><strong>OTP goes to an old number:</strong> the Aadhaar-linked mobile is not the owner’s current phone.</li>
+            <li><strong>Name mismatch:</strong> small spelling differences between Aadhaar and PAN fail validation.</li>
+            <li><strong>Wrong NIC code:</strong> owners know what they do (“शादी-पार्टी का खाना बनाती हूँ”), not 5-digit NIC codes.</li>
+            <li><strong>Micro vs. Small confusion:</strong> owners cannot tell which investment and turnover limit applies.</li>
           </ul>
         </div>
       </div>
 
       <div class="banner-note">
-        <strong>Why voice Q&amp;A alone isn’t enough:</strong> From June 2026, government MSME portals offer 22 languages and AI voice for grievances. “Speaks your language” alone is no longer the edge — <strong>the edge is finishing the form end to end, with the owner in control.</strong>
+        <strong>Why voice Q&amp;A alone isn’t enough:</strong> government MSME portals now offer many languages and voice help for grievances. Speaking the owner’s language is no longer the edge. <strong>The edge is finishing the form end to end, by voice, with the owner in control.</strong>
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Sources: Team research notes; rural Assam digital governance study; Ministry of MSME portal updates</span>
+      <span>Sources: team field notes; rural Assam digital governance study; Ministry of MSME portal updates</span>
       <span>Slide 2 / 12</span>
     </div>
   </section>
 
-  <!-- SLIDE 3: WHO IT'S FOR + MARKET SIZE -->
+  <!-- SLIDE 3: WHO IT'S FOR + ADDRESSABLE MARKET -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">02 · Who It’s For &amp; Market Size</div>
-      <h2>Built for first-time micro owners — a 6.3+ crore MSME market</h2>
+      <div class="eyebrow">02 · Who It’s For &amp; Addressable Market</div>
+      <h2>First-time micro owners, out of about 6.3 crore MSMEs in India</h2>
       <div class="accent-line"></div>
     </div>
 
@@ -89,46 +90,46 @@
       <div class="grid-2">
         <div class="card">
           <span class="tag saffron">Illustrative persona 1 · Peri-urban micro</span>
-          <h3 style="margin-top: 10px;">Sunita — Wedding and party catering, Kalyan</h3>
+          <h3 style="margin-top: 10px;">Sunita, wedding and party catering, Kalyan</h3>
           <ul class="clean">
-            <li>Speaks Hindi &amp; Marathi; runs a proprietary catering business (2 female workers, ₹50,000 investment, ₹3,00,000 turnover).</li>
+            <li>Speaks Hindi and Marathi; proprietary catering business (2 workers, ₹50,000 investment, ₹3,00,000 turnover).</li>
             <li>Does not know NIC code <strong>56210</strong> (event catering) or that she qualifies as <strong>Micro</strong>.</li>
-            <li>Refuses to hand her Aadhaar, PAN, and bank details to a cyber café operator.</li>
+            <li>Will not hand her Aadhaar, PAN and bank details to a cyber café operator.</li>
           </ul>
         </div>
 
         <div class="card">
           <span class="tag">Illustrative persona 2 · Small-town services</span>
-          <h3 style="margin-top: 10px;">Ravi — Mobile repair shop, Mirzapur</h3>
+          <h3 style="margin-top: 10px;">Ravi, mobile repair shop, Mirzapur</h3>
           <ul class="clean">
             <li>Speaks Hindi; wants Udyam registration to apply for formal working-capital credit.</li>
-            <li>Got stuck previously on Aadhaar vs. PAN spelling checks and picking the right NIC activity code.</li>
-            <li>Uses a basic Android smartphone; prefers talking over typing long forms.</li>
+            <li>Got stuck before on the Aadhaar vs. PAN name check and on the NIC activity code.</li>
+            <li>Uses a basic Android phone; would rather talk than type a long form.</li>
           </ul>
         </div>
       </div>
 
       <div class="grid-3">
         <div class="card-navy">
+          <span class="tag">Total market</span>
+          <div class="big-stat" style="margin-top: 6px;">~6.3 cr</div>
+          <p class="lead"><strong>MSMEs in India</strong>, almost all micro (NSS 73rd round, 2015-16).</p>
+        </div>
+        <div class="card-navy">
+          <span class="tag">Already registered</span>
           <div class="big-stat">7.83 cr</div>
-          <p class="lead"><strong>Udyam + Udyam Assist registrations</strong> (as of 28 Feb 2026), employing <strong>34.50 cr</strong> people; <strong>~95%</strong> are micro.</p>
-          <p class="small-note" style="margin-top: 4px;">Source: Ministry of MSME figures</p>
+          <p class="lead"><strong>Udyam + Udyam Assist registrations</strong> (28 Feb 2026), about <strong>95% micro</strong>. <strong>1.5 cr</strong> came through Udyam Assist agencies, so help is the bottleneck, not eligibility.</p>
         </div>
         <div class="card-navy">
-          <div class="big-stat">1.5 cr</div>
-          <p class="lead"><strong>Informal enterprises</strong> registered via Udyam Assist since Jan 2023 — <em>all through designated agencies</em>.</p>
-          <p class="small-note" style="margin-top: 4px;">Evidence the gap is access, not eligibility.</p>
-        </div>
-        <div class="card-navy">
-          <div class="big-stat saffron">14–16%</div>
-          <p class="lead">Of India’s <strong>~6.3 cr MSMEs</strong> access formal credit; Udyam is the gateway to MSME schemes &amp; priority-sector credit.</p>
-          <p class="small-note" style="margin-top: 4px;">Apr 2025 slabs: Micro ≤ ₹2.5 cr inv / ₹10 cr turnover; Small ≤ ₹25 cr / ₹100 cr; Medium ≤ ₹125 cr / ₹500 cr.</p>
+          <span class="tag saffron">Who we serve first</span>
+          <div class="big-stat saffron">14 to 16%</div>
+          <p class="lead">of MSMEs reach formal credit. Udyam is the entry to MSME schemes and priority-sector loans, so <strong>every first-time and re-registering micro owner</strong> is a user.</p>
         </div>
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Sources: Ministry of MSME (28 Feb 2026); Apr 2025 MSME classification; credit access estimates</span>
+      <span>Sources: NSS 73rd round; Ministry of MSME (28 Feb 2026); Apr 2025 MSME limits (Micro ≤ ₹2.5 cr investment, ≤ ₹10 cr turnover)</span>
       <span>Slide 3 / 12</span>
     </div>
   </section>
@@ -137,7 +138,7 @@
   <section class="slide">
     <div class="slide-header">
       <div class="eyebrow">03 · What We Found</div>
-      <h2>Small-business owners want to register — they just can’t navigate it solo</h2>
+      <h2>Small-business owners want to register; they just can’t do it alone</h2>
       <div class="accent-line"></div>
     </div>
 
@@ -153,7 +154,7 @@
           <div class="bar-track"><div class="bar-fill saffron" style="width: 80%;"></div></div>
           <div class="bar-val" style="color: var(--saffron);">80%</div>
         </div>
-        <div class="small-note" style="margin: -6px 0 14px 344px;">Breakdown of help: Family <strong>45%</strong> · Cyber café / CSC <strong>20%</strong> · Paid middlemen <strong>15%</strong></div>
+        <div class="small-note" style="margin: -6px 0 14px 344px;">Who helped: family <strong>45%</strong> · cyber café / CSC <strong>20%</strong> · paid middlemen <strong>15%</strong></div>
 
         <div class="bar-row">
           <div class="bar-label">Said they could not do it alone</div>
@@ -182,16 +183,16 @@
 
       <div class="grid-2">
         <div class="banner-navy">
-          <strong>Corroborated externally:</strong> Rural Assam study found <strong>57%</strong> cannot use digital government platforms unaided.
+          <strong>Corroborated externally:</strong> a rural Assam study found <strong>57%</strong> cannot use digital government platforms unaided.
         </div>
         <div class="banner-note">
-          <strong>Design takeaway:</strong> Ask one plain question at a time, explain documents upfront, map activity &amp; category automatically, and let the owner stay in charge.
+          <strong>Design takeaway:</strong> ask one plain question at a time, out loud; explain documents upfront; work out the activity code and category; let the owner stay in charge.
         </div>
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Directional finding from 20-person user survey + rural Assam digital platform study</span>
+      <span>Directional finding from a 20-person user survey and a rural Assam digital platform study</span>
       <span>Slide 4 / 12</span>
     </div>
   </section>
@@ -200,51 +201,51 @@
   <section class="slide">
     <div class="slide-header">
       <div class="eyebrow">04 · The Solution</div>
-      <h2>One voice flow — from “I cook for weddings” to a ready-to-submit form</h2>
+      <h2>One spoken conversation, from “I cook for weddings” to a form ready to submit</h2>
       <div class="accent-line"></div>
-      <p class="subtitle">Mobile-first web app in 10 Indian languages. Runs locally via <code>docker compose up</code> with no-key Demo mode.</p>
+      <p class="subtitle">Voice is the main input. Hands-free mode listens, hears when the owner stops, and answers out loud; the owner can interrupt at any time. Typing is a fallback.</p>
     </div>
 
     <div class="slide-body">
       <div class="grid-5">
         <div class="step-card">
           <div class="step-num">Step 1</div>
-          <div class="step-title">Speak in your own words</div>
-          <div class="step-desc">Owner says <em>“I cook for weddings”</em> in any of <strong>10 Indian languages</strong>. The app asks <strong>one question at a time</strong>.</div>
+          <div class="step-title">Just talk</div>
+          <div class="step-desc">Owner says <em>“मैं शादियों का खाना बनाती हूँ”</em> in Hindi, English or Hinglish. The app asks <strong>one question at a time</strong>, out loud.</div>
         </div>
 
         <div class="step-card">
           <div class="step-num">Step 2</div>
-          <div class="step-title">Map NIC &amp; MSME class</div>
-          <div class="step-desc">Maps plain speech to NIC code (e.g., <strong>56210</strong>) and classifies <strong>Micro / Small / Medium</strong> using Apr 2025 limits.</div>
+          <div class="step-title">Code &amp; category</div>
+          <div class="step-desc">Maps plain speech to an NIC code (e.g. <strong>56210</strong>) and works out <strong>Micro / Small / Medium</strong> from the Apr 2025 limits.</div>
         </div>
 
         <div class="step-card highlight">
           <div class="step-num">Step 3</div>
-          <div class="step-title">Enter sensitive IDs safely</div>
-          <div class="step-desc">Aadhaar, PAN and bank account go in the <strong>secure box</strong>; OTPs are typed into the portal. None reach the AI. Ask owners not to type them in chat.</div>
+          <div class="step-title">IDs stay private</div>
+          <div class="step-desc">Aadhaar, PAN and bank account go in a <strong>secure box</strong> (typed or from a photo). OTPs go into the portal. None reach the AI.</div>
         </div>
 
         <div class="step-card">
           <div class="step-num">Step 4</div>
-          <div class="step-title">One card, one tap</div>
-          <div class="step-desc">A <strong>कृपया जाँचें</strong> card lists the values. One tap on <strong>सही है ✓</strong> confirms them and fills the <strong>mock portal</strong>. A plain “हाँ” works too.</div>
+          <div class="step-title">Hear it back, say yes</div>
+          <div class="step-desc">The app reads the values back on a <strong>कृपया जाँचें</strong> card. A spoken “हाँ” or one tap confirms, and only then does the form fill.</div>
         </div>
 
         <div class="step-card highlight">
           <div class="step-num">Step 5</div>
-          <div class="step-title">Owner enters OTP &amp; Submits</div>
-          <div class="step-desc">The owner types the OTPs into the portal and taps <strong>Submit</strong>. In the scripted Demo the first OTP is entered automatically. The assistant never submits.</div>
+          <div class="step-title">Owner submits</div>
+          <div class="step-desc">The owner types the OTPs and presses <strong>Submit</strong>. The app has no way to submit.</div>
         </div>
       </div>
 
       <div class="banner-navy">
-        <strong>What exists in v1 today:</strong> Full working voice chat + tool-calling assistant, 35 Udyam fields mapped and validated (31 required), a practice Udyam portal in an iframe or a server-side Chromium, “What the AI sees” transparency toggle, and a scripted Hindi Demo mode requiring zero API keys.
+        <strong>Built and working today:</strong> hands-free and press-to-talk voice with streamed replies, 35 Udyam fields validated (31 required), 123 NIC activities, a practice Udyam portal filled live (in the page or in a server-side browser), an opt-in mode that fills the <strong>official udyamregistration.gov.in form</strong> while the owner presses every button, “What the AI sees” view, and a Demo that runs with no keys.
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Helps owners prepare their own registration. Only the owner taps Submit.</span>
+      <span>Helps owners prepare their own registration. Only the owner presses Submit.</span>
       <span>Slide 5 / 12</span>
     </div>
   </section>
@@ -253,51 +254,51 @@
   <section class="slide">
     <div class="slide-header">
       <div class="eyebrow">05 · Trust &amp; Privacy</div>
-      <h2>Three code-enforced rules — not just prompt promises</h2>
+      <h2>Three rules enforced in code, not just promised in a prompt</h2>
       <div class="accent-line"></div>
-      <p class="subtitle" style="font-size: 15px;">Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.</p>
+      <p class="subtitle" style="font-size: 15px;">Aadhaar, PAN and bank account go in the secure box, and OTPs are typed into the portal; none of them reach the AI. Owners are told not to say them in chat, because chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved.</p>
     </div>
 
     <div class="slide-body">
       <div class="grid-3">
         <div class="card-green">
-          <span class="tag green">Rule 1 · Secure Box + Vault</span>
-          <h3 style="margin-top: 12px;">The AI never sees secure-box IDs or OTPs</h3>
+          <span class="tag green">Rule 1 · Secure box</span>
+          <h3 style="margin-top: 12px;">The AI never sees IDs or OTPs</h3>
           <ul class="clean" style="margin-top: 8px;">
-            <li>Aadhaar, PAN and bank account go in the owner’s <strong>secure box</strong>. The owner types the OTPs into the portal (in the scripted Demo the first OTP is entered automatically). None of them reach the AI. Please don’t say or type them in chat: chat goes to the AI.</li>
-            <li>ID numbers read from document photos are held back from the AI (<code>session.vault</code>). Chat text goes to the AI, with earlier chat as history.</li>
-            <li>The model only sees tokens like <code>[AADHAAR ✓]</code>. Owners can verify this live via the <strong>“What the AI sees”</strong> toggle.</li>
+            <li>Aadhaar, PAN and bank account are typed into the <strong>secure box</strong> or read from a photo, and kept in <code>session.vault</code>.</li>
+            <li>The model only sees tokens like <code>[AADHAAR ✓]</code>. Owners can check this live with the <strong>“What the AI sees”</strong> view.</li>
+            <li>OTPs are typed into the portal itself.</li>
           </ul>
         </div>
 
         <div class="card-navy">
-          <span class="tag">Rule 2 · Explicit Read-Back</span>
-          <h3 style="margin-top: 12px;">Only owner-confirmed values reach the portal</h3>
+          <span class="tag">Rule 2 · Read back first</span>
+          <h3 style="margin-top: 12px;">Only confirmed values reach the portal</h3>
           <ul class="clean" style="margin-top: 8px;">
-            <li><code>save_field</code> records extracted values only as <strong>pending</strong>.</li>
-            <li>One <strong>कृपया जाँचें</strong> card, one tap on <strong>सही है ✓</strong>, confirms them. A plain “हाँ” confirms too, when that card is the last message.</li>
-            <li><code>fill_portal</code> refuses any value that is still pending.</li>
+            <li><code>save_field</code> records what the owner said as <strong>pending</strong>.</li>
+            <li>A <strong>कृपया जाँचें</strong> card is read aloud; a spoken yes or a tap confirms it. A yes that began before the card appeared does not count.</li>
+            <li><code>fill_portal</code> refuses any value still pending.</li>
           </ul>
         </div>
 
         <div class="card-saffron">
-          <span class="tag saffron">Rule 3 · Owner Control &amp; Zero Storage</span>
-          <h3 style="margin-top: 12px;">Only the owner presses Submit — the app saves nothing</h3>
+          <span class="tag saffron">Rule 3 · Owner control, no storage</span>
+          <h3 style="margin-top: 12px;">Only the owner presses Submit</h3>
           <ul class="clean" style="margin-top: 8px;">
-            <li><strong>No submit tool exists</strong> in the backend. The owner types the OTPs into the portal and clicks Submit themselves.</li>
-            <li><strong>Zero database:</strong> everything lives in memory per WebSocket session and disappears on reset/close.</li>
-            <li>Logs record event names only — never user text or values; document photos are dropped immediately after OCR.</li>
+            <li><strong>No submit tool exists.</strong> On the official site the app never clicks; it only fills boxes and points to the next button.</li>
+            <li><strong>No database:</strong> each session lives in memory and is gone on reset or close.</li>
+            <li>Logs hold event names only, never text or values. Photos are dropped right after reading.</li>
           </ul>
         </div>
       </div>
 
       <div class="banner-navy">
-        <strong>Verified by automated tests:</strong> Unit tests verify <code>session.vault</code> values never appear in model inputs, confirm <code>fill_portal</code> rejects pending fields, and assert no submit tool exists.
+        <strong>Checked by 416 automated tests:</strong> vault values never appear in model input, <code>fill_portal</code> rejects pending fields, no submit tool exists, and the official-site driver refuses to click.
       </div>
     </div>
 
     <div class="slide-footer">
-      <span>Architecture enforces privacy in Python code (app/session.py, app/tools.py, app/main.py)</span>
+      <span>Enforced in app/session.py, app/tools.py, app/main.py and app/official_portal.py</span>
       <span>Slide 6 / 12</span>
     </div>
   </section>

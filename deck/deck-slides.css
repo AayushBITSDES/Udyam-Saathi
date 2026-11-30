@@ -317,3 +317,16 @@ table.clean-table tr:nth-child(even) td {
   color: var(--ink);
   font-weight: 500;
 }
+
+table.clean-table.dense {
+  font-size: 13.5px;
+}
+
+table.clean-table.dense th,
+table.clean-table.dense td {
+  padding: 8px 12px;
+}
+
+.shot-row.short .shot img {
+  height: 270px;
+}
