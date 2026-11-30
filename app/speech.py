@@ -326,6 +326,7 @@ class Listener:
         # utterance began: a spoken yes confirms only that card.
         self.frame_card: str | None = None
         self.card: str | None = None
+        self.heard_from = False  # The card above was taken when this utterance began (it may be None).
 
     @property
     def on(self) -> bool:
@@ -411,7 +412,7 @@ class Listener:
     async def _event(self, event: dict) -> None:
         kind = event.get("event")
         if kind == "vad.speech_start":
-            self.card = self.frame_card
+            self.card, self.heard_from = self.frame_card, True
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
             await self.send({"type": "live_speech", "on": False})
@@ -421,7 +422,8 @@ class Listener:
                 return
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
-                self.card = self.card or self.frame_card
+                if not self.heard_from:
+                    self.card, self.heard_from = self.frame_card, True
             # The owner is talking: stop the reply still being spoken (barge-in).
             if self.session.reply is not None:
                 self.session.reply.cancel()
@@ -429,7 +431,9 @@ class Listener:
         elif kind == "transcript.final":
             text = str(event.get("text") or "").strip()
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
-            card, self.card = self.card or self.frame_card, None
+            # A card that showed up after the owner began talking was not what their "yes" answered.
+            card = self.card if self.heard_from else self.frame_card
+            self.card, self.heard_from = None, False
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})

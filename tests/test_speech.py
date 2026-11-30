@@ -505,6 +505,28 @@ def test_a_failed_stream_stops_its_audio_and_frees_the_reply(ws_client, monkeypa
     assert sessions[0].reply is None
 
 
+def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+    from tests.conftest import calls, function_call
+
+    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+        say("सही है?"),
+        say("किस बारे में?"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})  # The owner starts talking: no card on screen.
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})  # Their "yes" ends after it appears.
+        events = until(socket, turn_done)
+    assert "readback_confirmed" not in kinds(events)
+    assert {"type": "readback_cancelled", "id": card} in events
+
+
 def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
     from tests.conftest import calls, function_call
 
