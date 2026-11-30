@@ -211,9 +211,11 @@
     render();
   }
 
-  // Off by default: the mic is press-to-talk, so the owner decides when it listens. The Hands-free
-  // switch in the menu turns listening on; the mic then opens on the next tap, as browsers require.
+  // On by default when both keys are set (config arrives after boot): the owner just talks and sees their
+  // words appear as they speak. The mic itself opens on the first tap anywhere, because browsers allow
+  // audio and mic only after one. The Hands-free switch in the menu turns it off (press-to-talk).
   function configured() {
+    if (available() && !live.touched && !state.demo) live.wanted = true;
     render();
   }
 

@@ -81,7 +81,10 @@ FILLER = (
     "uh", "um", "hmm", "oh", "yeah", "yep", "so", "think", "guess", "let's", "lets", "let", "go", "for",
     "with", "choose", "pick", "select", "would", "say", "be", "just", "mostly", "probably",
 )
-MAX_ANSWER_WORDS = 16
+MAX_ANSWER_WORDS = 24
+NEGATIONS = frozenset({"no", "not", "never", "nahi", "nahin", "na", "mat", "नहीं", "नही", "मत"})
+LEADING_NO = frozenset({"no", "nahi", "nahin", "नहीं", "नही"})
+UNSURE = frozenset({"maybe", "perhaps", "unsure", "shayad", "शायद", "pata"})
 # Yes/No speech. Exactly one family may be present. "not sure" is uncertainty, not a No.
 YES_FAMILY = frozenset({
     "yes", "yeah", "yep", "yup", "haan", "han", "ha", "haa", "हाँ", "हां", "हा",
@@ -153,10 +156,9 @@ def yes_no_named(words: list[str], value: str) -> bool:
 
 
 def owner_named(heard: str, value: str) -> bool:
-    """True when the owner's reply is a clear spoken answer: this value (or an everyday word for it)
-    and nothing but filler around it, or a single Yes/No family for a yes/no field. A question, a negation,
-    a reason, or another option ("Should I select Proprietary?", "I am not in any way proprietary") is
-    left for the choice buttons."""
+    """True when the owner's reply names this value (or an everyday word for it), or a single Yes/No family
+    for a yes/no field. A question, doubt, a negation next to the value, or another option ("Should I select
+    Proprietary?", "I am not in any way proprietary", "proprietary or partnership") is left for the buttons."""
     if "?" in heard:
         return False
     words = answer_words(heard)
@@ -174,8 +176,16 @@ def owner_named(heard: str, value: str) -> bool:
     rivals = [span for span in rivals if not inside(span, mine)]
     if not mine or rivals:
         return False
-    named = {i for start, end in mine for i in range(start, end)}
-    return all(i in named or word in FILLER_WORDS for i, word in enumerate(words))
+    # Free words around the answer are fine ("yes, it is services", "we deliver food, so it's a service").
+    # Not fine: doubt anywhere, or a negation next to the answer ("not proprietary", "महिला नहीं").
+    # A leading "no" answers the question before it ("No, it's services"), so it does not negate.
+    if any(word in UNSURE for word in words):
+        return False
+    for start, end in mine:
+        near = [i for i in range(max(0, start - 4), min(len(words), end + 2)) if not start <= i < end]
+        if any(words[i] in NEGATIONS and not (i == 0 and words[i] in LEADING_NO) for i in near):
+            return False
+    return True
 
 
 class Refused(ValueError):
