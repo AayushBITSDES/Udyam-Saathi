@@ -390,8 +390,8 @@ async def run_demo(
 
     async def hear(**fields: str) -> None:
         """Save what the owner just said. Choices are confirmed and filled at once; the rest wait for a card."""
-        runner.heard = " ".join(fields.values())
         for name, value in fields.items():
+            runner.heard = value  # Each scripted answer is said on its own.
             await runner.save_field(name, value)
 
     async def check_step(prompt: str, reply: str = "", *, tap: bool = False, earlier: tuple = (), **fields: str) -> None:

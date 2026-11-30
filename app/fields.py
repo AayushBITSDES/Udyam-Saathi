@@ -70,14 +70,24 @@ SAID = {
 }
 
 
-# A word like these within three words of the option ("not proprietary", "mahila nahi") means it was not chosen.
-NEGATIONS = ("not", "no", "never", "isn", "aren", "don", "doesn", "nahi", "nahin", "nai", "नहीं", "नही", "na", "न",
-             "mat", "मत")
-NEAR = 3
+# Words that can sit around a standalone answer ("it's proprietary", "main mahila hoon", "GST se chhoot hai").
+# Anything else in the reply (a question, "not", "in any way", a reason) makes it more than the answer.
+FILLER = (
+    "i", "i'm", "am", "we", "we're", "are", "it", "it's", "is", "my", "our", "a", "an", "the", "of", "in", "ok",
+    "okay", "sir", "madam", "ji", "please", "business", "firm", "shop", "type", "category", "gender", "activity",
+    "organisation", "organization", "gst", "gstin", "state", "district", "bank", "main", "mai", "मैं", "mein", "me",
+    "में", "hum", "हम", "mera", "meri", "मेरा", "मेरी", "hamara", "hamari", "हमारा", "हमारी", "hoon", "hu", "hun", "हूँ",
+    "हूं", "hai", "hain", "है", "हैं", "se", "से", "ka", "ki", "ke", "का", "की", "के", "wala", "wali", "वाला", "वाली",
+)
+MAX_ANSWER_WORDS = 8
 
 
 def words_of(text: str) -> list[str]:
-    return re.findall(r"\w+", text.casefold())
+    # Indic vowel signs are not \w in Python, so the Indic blocks are listed to keep words like महिला whole.
+    return re.findall(r"[\w\u0900-\u0DFF]+", text.casefold())
+
+
+FILLER_WORDS = frozenset(word for phrase in FILLER for word in words_of(phrase))
 
 
 def spans(words: list[str], phrase: str) -> list[tuple[int, int]]:
@@ -90,11 +100,14 @@ def named_at(words: list[str], value: str) -> list[tuple[int, int]]:
 
 
 def owner_named(heard: str, value: str) -> bool:
-    """True only when the owner's words plainly pick this value: it (or an everyday word for it) is named, not
-    negated nearby, and no other option of the same question is named too. Anything less waits for a tap."""
-    if value in YES_NO:
+    """True only when the owner's reply is a clear standalone answer: this value (or an everyday word for it)
+    and nothing but filler around it. A question, a negation, a reason, another option or a long sentence
+    ("Should I select Proprietary?", "I am not in any way proprietary") is left for the choice buttons."""
+    if value in YES_NO or "?" in heard:
         return False
     words = words_of(heard)
+    if not words or len(words) > MAX_ANSWER_WORDS:
+        return False
     mine = named_at(words, value)
     rivals = [
         span for options in CHOICES.values() if value in options for other in options if other != value
@@ -103,14 +116,10 @@ def owner_named(heard: str, value: str) -> bool:
     inside = lambda span, spans: any(a <= span[0] and span[1] <= b and (a, b) != span for a, b in spans)  # noqa: E731
     # "Partnership" inside "Limited Liability Partnership" is one answer, not two.
     rivals = [span for span in rivals if not inside(span, mine)]
-    mine = [span for span in mine if not inside(span, rivals)]
     if not mine or rivals:
         return False
-    for start, end in mine:
-        near = words[max(0, start - NEAR):start] + words[end:end + NEAR]
-        if any(spans(near, word) for word in NEGATIONS):
-            return False
-    return True
+    named = {i for start, end in mine for i in range(start, end)}
+    return all(i in named or word in FILLER_WORDS for i, word in enumerate(words))
 
 
 class Refused(ValueError):
