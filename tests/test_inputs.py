@@ -121,6 +121,32 @@ def test_confirmed_input_box_reopens_only_for_an_owner_correction(ws_client):
     assert {"type": "portal_fill", "name": "pin", "value": "421103"} in updated
 
 
+def test_the_secure_box_and_readback_are_offered_on_separate_turns(ws_client):
+    check_name = function_call("read_back", names=["name"])
+    generate = function_call("portal_action", action="generate_otp")
+    agent, responses = make_agent(
+        calls(function_call("ask_secure", kind="aadhaar", prompt="Enter Aadhaar"),
+              function_call("save_field", name="name", value="Sunita Devi"), check_name, generate),
+        say("Enter Aadhaar in the secure box."),
+        calls(check_name),
+        say("Does the name look right?"),
+        calls(function_call("fill_portal", names=["aadhaar"]), generate),
+        say("Enter the OTP."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        opened = send_turn(socket, "user_text", text="My name is Sunita Devi.")
+        received = send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        card, = of(received, "readback")
+        ready = send_turn(socket, "user_text", text="Yes, that's right.", card=card["id"])
+    assert of(opened, "secure_box") and not of(opened, "readback")
+    assert not of(opened, "portal_action") and not of(opened, "show_tab")
+    assert all(item["output"].startswith("refused:") for item in responses.calls[1]["input"][-2:])
+    assert of(received, "readback") and not of(received, "secure_box")
+    assert [event["name"] for event in of(ready, "portal_fill")] == ["name", "aadhaar"]
+    assert of(ready, "portal_action") == [{"type": "portal_action", "action": "generate_otp"}]
+
+
 def test_spoken_business_name_and_address_make_one_grouped_card(ws_client):
     fields = {"business_name": "Sunita Catering", "address_flat": "12", "address_road": "Station Road",
               "address_city": "Kalyan"}

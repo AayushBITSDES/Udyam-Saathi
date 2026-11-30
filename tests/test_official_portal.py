@@ -48,6 +48,7 @@ def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
     async def go():
         session = Session(official=True)
         runner = ToolRunner(session, send)
+        session.filled.update({"aadhaar", "name"})
         otp = await runner.portal_action("generate_otp")
         session.vault["pan"] = "ABCDE1234F"
         for name in ("organisation_type", "pan_name", "pan_dob"):

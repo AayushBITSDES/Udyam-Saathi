@@ -325,7 +325,7 @@ def test_only_owner_can_complete_submission(ws_client):
             function_call("save_field", name="name", value="Sunita Devi"),
             function_call("read_back", names=["name"]),
         ),
-        say("Enter the OTP on the portal."),
+        say("Please check the name."),
         calls(function_call("read_back", names=["name"])),
         say("Check the name."),
         say("I can still answer questions."),
@@ -334,11 +334,10 @@ def test_only_owner_can_complete_submission(ws_client):
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         actions = send_turn(socket, "user_text", text="Send the OTP")
-        assert portal_actions(actions) == ["generate_otp"]
-        assert {"type": "portal_action", "action": "generate_otp"} in actions
+        assert not portal_actions(actions)
         assert not any(event["type"] == "portal_fill" for event in actions)
         refused = [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
-        assert all(output.startswith("refused:") for output in refused[:5])
+        assert all(output.startswith("refused:") for output in refused[:6])
 
         socket.send_json({"type": "portal_event", "event": "otp_sent"})
         verified = send_turn(socket, "portal_event", event="otp_verified", otp="654321")

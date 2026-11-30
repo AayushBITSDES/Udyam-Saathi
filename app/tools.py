@@ -121,9 +121,9 @@ TOOLS = [
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.
-    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). generate_otp also "
-             "brings the form into view; the owner enters the OTP. add_plant adds the official address as the "
-             "first plant/unit, on screen.",
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). For generate_otp, "
+             "first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
+             "add_plant adds the official address as the first plant/unit.",
              action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
     function("ask_input", "Show a box or tap options under your reply for the owner to answer with. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
@@ -185,6 +185,8 @@ class ToolRunner:
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
+        if self.pending_card is not None or self.pending_input is not None:
+            raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
                 SECURE_WORDS[kind], self.heard, re.I):
@@ -192,7 +194,7 @@ class ToolRunner:
         prompt = self.session.mask_vault(prompt)
         self.session.secure_open = True
         await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
-        return "Secure box opened. Wait for the owner to enter the value."
+        return "Secure box opened. Ask only for this value, then wait for the owner's entry."
 
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
@@ -245,7 +247,7 @@ class ToolRunner:
         await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
-        return f"{what} Ask in one short line and wait; the owner can also say or type the answer."
+        return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer."
 
     async def ask_photo(self, document: str, prompt: str) -> str:
         if not self.session.photos:
@@ -262,6 +264,8 @@ class ToolRunner:
 
     async def offer(self, box: InputBox) -> None:
         if self.defer_readback:
+            if self.session.secure_open:
+                raise Refused("Wait for the owner to finish with the secure box first.")
             if self.pending_input is not None:
                 raise Refused("A box is already waiting this turn. Ask the question for that box.")
             self.pending_input = box
@@ -274,6 +278,8 @@ class ToolRunner:
         await self.send(box.event())
 
     async def read_back(self, names: list[str]) -> str:
+        if self.defer_readback and self.session.secure_open:
+            raise Refused("Wait for the owner to finish with the secure box before showing a check card.")
         if self.pending_input is not None:
             raise Refused("An input box is already waiting this turn. Read back after the owner answers it.")
         snapshot: list[tuple[str, str]] = []
@@ -350,6 +356,9 @@ class ToolRunner:
         if action == "generate_otp":
             if self.session.otp_verified:
                 return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
+            missing = [name for name in ("aadhaar", "name") if name not in self.session.filled]
+            if missing:
+                raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
             await self.send(event)
             if not self.session.demo:  # The scripted demo shows the form itself.
                 await self.send({"type": "show_tab", "tab": "portal"})
