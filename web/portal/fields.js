@@ -1,3 +1,4 @@
+/* Practice portal: field behaviour, derived fields, fill messages from the app, and the final confirm dialog. */
 "use strict";
 
 function populateStateSelect(sel) {
@@ -198,4 +199,253 @@ function chooseOption(el, text, add) {
   }
   el.value = opt ? opt.value : "";
   return el.value;
+}
+
+/* Portal-only values worked out from the filled fields (never in FIELD), plus reset and bindings. */
+function syncPanConsent() {
+  const box = $("pan-consent");
+  const chars = panChars();
+  if (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(chars)) {
+    box.checked = true;
+    setTick("pan-consent", true);
+  } else if (!chars) {
+    box.checked = false;
+    setTick("pan-consent", false);
+  }
+}
+
+function clearPanVerified() {
+  if (!panVerified) return;
+  panVerified = false;
+  $("pan-ok").hidden = true;
+  $("sec-pan").classList.remove("verified");
+  lockPan(false);
+}
+
+function netAmounts() {
+  const invA = parseAmount($("f-investment").dataset.raw || "");
+  const invB = parseAmount($("p-inv-exclusion").value) || 0;
+  const turnA = parseAmount($("f-turnover").dataset.raw || "");
+  const turnB = parseAmount($("p-export-turnover").value) || 0;
+  return {
+    investment: invA == null ? null : Math.max(0, invA - invB),
+    turnover: turnA == null ? null : Math.max(0, turnA - turnB)
+  };
+}
+
+function enterpriseType() {
+  const net = netAmounts();
+  return net.investment == null || net.turnover == null ? "" : classify(net.investment, net.turnover);
+}
+
+function updateEnterprise() {
+  const net = netAmounts();
+  $("p-net-investment").value = formatAmount(net.investment);
+  $("p-net-turnover").value = formatAmount(net.turnover);
+}
+
+function updateNameAsPan() {
+  $("p-name-as-pan").value = ($("f-pan_name").dataset.raw || "").trim();
+}
+
+function parseCount(id) {
+  const raw = ($(id).dataset.raw || "").trim();
+  if (raw === "") return null;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+function updateWorkers() {
+  const m = parseCount("f-workers_male");
+  const f = parseCount("f-workers_female");
+  const o = parseCount("f-workers_other");
+  $("workers-total").value = (m == null && f == null && o == null) ? "" : String((m || 0) + (f || 0) + (o || 0));
+}
+
+function syncDerived(name) {
+  if (name === "pan") syncPanConsent();
+  if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
+    clearPanVerified();
+  }
+  if (name === "pan_name") updateNameAsPan();
+  if (name === "investment" || name === "turnover") updateEnterprise();
+  if (name === "state") updateDistricts();
+  if (name === "district") updateDic();
+  if (name === "activity" || name === "nic_code") updateNicType();
+  if (name === "workers_male" || name === "workers_female" || name === "workers_other") updateWorkers();
+}
+
+function checkRadio(group, value) {
+  document.querySelectorAll('input[name="' + group + '"]').forEach(function (r) {
+    r.checked = value != null && r.value === value;
+  });
+}
+
+// The real form's defaults: consent and both declarations ticked, business commenced, NSIC B2B yes.
+function resetPortalOnly() {
+  $("consent").checked = true;
+  $("pan-consent").checked = false;
+  setTick("pan-consent", false);
+  $("p-inv-exclusion").value = "";
+  $("p-export-turnover").value = "0";
+  $("p-name-as-pan").value = "";
+  checkRadio("p_prev_reg", "N/A");
+  checkRadio("p_commenced", "Yes");
+  ["p_gem", "p_treds", "p_ncs", "p_skill"].forEach(function (g) { checkRadio(g, null); });
+  checkRadio("p_nsic", "Yes");
+  $("decl-child").checked = true;
+  $("decl").checked = true;
+  resetPlaces();
+  resetNic();
+  resetPlants();
+  updateEnterprise();
+  updateWorkers();
+}
+
+function bindPortalOnly() {
+  $("p-inv-exclusion").addEventListener("input", updateEnterprise);
+  $("p-inv-exclusion").addEventListener("blur", function () {
+    const n = parseAmount($("p-inv-exclusion").value);
+    $("p-inv-exclusion").value = n == null ? "" : formatAmount(n);
+    updateEnterprise();
+  });
+  $("pan-consent").addEventListener("change", function () {
+    setTick("pan-consent", $("pan-consent").checked);
+    if (!$("pan-consent").checked) clearPanVerified();
+    updateSubmit();
+  });
+  ["decl-child", "decl", "consent"].forEach(function (id) { $(id).addEventListener("change", updateSubmit); });
+  $("p-dic").addEventListener("change", updateSubmit);
+  bindPlaces();
+  bindNic();
+  bindPlants();
+}
+
+function enqueue(fn) {
+  queue.push(fn);
+  if (running) return;
+  running = true;
+  pump();
+}
+
+async function pump() {
+  while (queue.length) {
+    const fn = queue.shift();
+    try { await fn(); }
+    catch (err) { console.error(err); }
+  }
+  running = false;
+  if (queue.length) {
+    running = true;
+    await pump();
+  }
+}
+
+// Fields in a step the real site has not shown yet get their value without the typing animation.
+function onScreen(el) {
+  return !el.closest("[hidden]");
+}
+
+async function typeValue(el, text, token) {
+  el.value = "";
+  if (reduced() || !text || !onScreen(el)) {
+    el.value = text;
+    return;
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (token !== epoch) return;
+    el.value += text.charAt(i);
+    await pause(25);
+  }
+}
+
+// A visible press for buttons the assistant uses (Add Unit, Add Plant, Add Activity). Never Submit.
+async function pressButton(btn) {
+  if (btn.id === "btn-submit" || btn.id === "btn-final-submit") return;
+  btn.classList.add("pressing");
+  await pause(260);
+  btn.classList.remove("pressing");
+}
+
+async function fillField(name, value) {
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
+  if (typeof value !== "string" && typeof value !== "number") value = "";
+  const token = epoch;
+  const spec = FIELD[name];
+  const el = fieldEl(name);
+  const prevRaw = el.dataset.raw || "";
+  const row = $("row-" + name) || el;
+  const visible = onScreen(row);
+  if (visible) row.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+  await pause(visible ? 180 : 0);
+  if (token !== epoch) return;
+
+  const text = String(value).trim();
+  if (spec.kind === "select") {
+    el.dataset.raw = chooseOption(el, text, name === "district");
+  } else if (spec.kind === "radio") {
+    el.dataset.raw = setRadio(name, text);
+  } else if (spec.kind === "nic") {
+    await fillNic(text, token);
+  } else {
+    const typed = spec.kind === "money"
+      ? (parseAmount(text) == null ? "" : String(parseAmount(text)))
+      : text;
+    await typeValue(el, typed, token);
+    if (token !== epoch) return;
+    el.dataset.raw = typed;
+    normalize(name);
+    applyDisplay(name);
+  }
+  if (token !== epoch) return;
+  if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
+  if ((el.dataset.raw || "") !== prevRaw) syncDerived(name);
+  updateSubmit();
+  await pause(visible ? 320 : 0);
+  if (token !== epoch) return;
+  setTick(name, isFilled(name));
+}
+
+/* The two confirms the real site shows after "Submit & Get Final OTP". Only the owner's own clicks
+   (trusted events) answer them; a script cannot press OK, so it cannot reach Final Submit either. */
+const CONFIRMS = [
+  "Are you sure that you have entered correct data? Click OK to continue, or Cancel to check the form again.",
+  "Once you get the final OTP, the application is submitted. Do you want to continue?"
+];
+let confirmAnswer = null;
+
+function askConfirm(text) {
+  return new Promise(function (resolve) {
+    confirmAnswer = resolve;
+    $("confirm-text").textContent = text;
+    $("confirm").hidden = false;
+    $("confirm-ok").focus();
+  });
+}
+
+function answerConfirm(yes) {
+  const resolve = confirmAnswer;
+  confirmAnswer = null;
+  $("confirm").hidden = true;
+  if (resolve) resolve(yes);
+}
+
+async function confirmThenSubmit() {
+  if (confirmAnswer || !readyToSubmit()) return;
+  const token = epoch;
+  for (const text of CONFIRMS) {
+    const yes = await askConfirm(text);
+    if (!yes || token !== epoch || !readyToSubmit()) return;
+  }
+  openFinalOtp();
+}
+
+function bindConfirm() {
+  $("confirm-ok").addEventListener("click", function (event) {
+    if (event.isTrusted) answerConfirm(true);
+  });
+  $("confirm-cancel").addEventListener("click", function () { answerConfirm(false); });
+  $("confirm").addEventListener("keydown", function (event) {
+    if (event.key === "Escape") answerConfirm(false);
+  });
 }

@@ -1,3 +1,321 @@
+/* The socket and server message dispatch, then the wiring and startup for the page. */
+
+/* Socket, reconnect, config, language, and server message dispatch. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+  let nextTurnId = 0;
+  const finals = new Map(); // reply id -> final text, kept until its audio_end
+
+  function nextId() {
+    nextTurnId += 1;
+    return String(nextTurnId);
+  }
+
+  async function fetchConfig() {
+    try {
+      const res = await fetch("/api/config", { cache: "no-store" });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      applyConfig(cfg);
+    } catch (_) {
+      // Ignore offline/static test failure; WS hello or defaults will handle
+    }
+  }
+
+  function applyConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    state.config = {
+      llm: cfg.llm !== false,
+      sarvam: cfg.sarvam !== false,
+      live: cfg.live === true,
+      model: cfg.model || ""
+    };
+    el.llmBanner.hidden = state.config.llm;
+    if (U.live) U.live.configured();
+  }
+
+  function setLang(lang, sendToServer) {
+    const normalized = U.i18n.normalize(lang);
+    state.lang = normalized;
+    el.langLabel.textContent = U.i18n.langName(normalized);
+    const alt = el.btnLang.querySelector(".lang-alt");
+    if (alt) {
+      alt.textContent = normalized === "en" ? "/ हिं" : "/ EN";
+    }
+    U.ui.applyLang(normalized);
+    if (U.progress) U.progress.updateProgressSummary();
+    if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
+      wsSend({ type: "set_lang", lang: normalized });
+    }
+  }
+
+  function getWsUrl() {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}/ws`;
+  }
+
+  function setConnStatus(status) {
+    el.connBadge.classList.remove("conn-open", "conn-connecting", "conn-closed");
+    if (status === "open") {
+      el.connBadge.classList.add("conn-open");
+      el.connLabel.textContent = "Live";
+    } else if (status === "closed") {
+      el.connBadge.classList.add("conn-closed");
+      el.connLabel.textContent = "Reconnecting";
+    } else {
+      el.connBadge.classList.add("conn-connecting");
+      el.connLabel.textContent = "Connecting";
+    }
+  }
+
+  function connectWebSocket() {
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+
+    setConnStatus("connecting");
+    let ws;
+    try {
+      ws = new WebSocket(getWsUrl());
+      ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
+    } catch (_) {
+      scheduleReconnect();
+      return;
+    }
+
+    state.ws = ws;
+
+    ws.addEventListener("open", () => {
+      if (state.ws !== ws) return;
+      state.wsConnected = true;
+      state.reconnectAttempt = 0;
+      setConnStatus("open");
+      wsSend({ type: "set_lang", lang: state.lang });
+      if (state.hasConnectedOnce) restartedSession();
+      state.hasConnectedOnce = true;
+      if (U.live) U.live.resume();
+    });
+
+    ws.addEventListener("message", (event) => {
+      if (state.ws !== ws) return;
+      if (typeof event.data !== "string") {
+        if (U.portalView) U.portalView.frame(event.data);
+        return;
+      }
+      try {
+        const msg = JSON.parse(event.data);
+        handleServerMessage(msg);
+      } catch (_) {
+        // Ignore malformed server payload
+      }
+    });
+
+    ws.addEventListener("close", () => {
+      if (state.ws !== ws) return;
+      state.wsConnected = false;
+      U.messages.setThinking(false);
+      setConnStatus("closed");
+      scheduleReconnect();
+    });
+
+    ws.addEventListener("error", () => {
+      if (state.ws !== ws) return;
+      setConnStatus("closed");
+    });
+  }
+
+  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  function restartedSession() {
+    U.session.clearSessionState();
+    U.session.clearTranscript();
+    U.portal.switchTab("chat");
+    U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
+    el.llmBanner.hidden = state.config.llm;
+  }
+
+  function scheduleReconnect() {
+    if (state.reconnectTimer) return;
+    const delay = Math.min(15000, 1000 * Math.pow(2, state.reconnectAttempt));
+    state.reconnectAttempt += 1;
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      connectWebSocket();
+    }, delay);
+  }
+
+  function wsSend(payload) {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
+      return false;
+    }
+    state.ws.send(JSON.stringify(payload));
+    return true;
+  }
+
+  function handleServerMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+
+    switch (msg.type) {
+      case "hello":
+        if (msg.config) applyConfig(msg.config);
+        break;
+
+      case "assistant_start":
+        U.messages.setThinking(false);
+        U.audioQueue.begin(msg.id);
+        U.messages.startStream(msg.id, msg.lang || state.lang);
+        break;
+
+      case "assistant_delta":
+        U.messages.appendDelta(msg.id, msg.text || "");
+        break;
+
+      case "assistant": {
+        // The reply's language picks its voice only; the screen stays in the language the owner picked.
+        U.messages.setThinking(false);
+        const text = msg.text || "";
+        const lang = msg.lang || state.lang;
+        if (U.i18n.isSupported(msg.lang)) state.talkLang = msg.lang;
+        if (!U.messages.finishStream(msg.id, text)) {
+          U.messages.appendAssistantBubble(text, lang, msg.audio_b64 || null, msg.id);
+        }
+        if (msg.audio === "stream") {
+          finals.set(msg.id, { text, lang });
+        } else if (state.audioEnabled) {
+          window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null);
+        }
+        break;
+      }
+
+      case "audio_chunk":
+        U.messages.addBubbleAudio(msg.id, msg.b64);
+        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
+        break;
+
+      case "audio_end": {
+        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
+        const played = U.audioQueue.end(msg.id);
+        const final = finals.get(msg.id);
+        finals.delete(msg.id);
+        if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
+          window.Udyam.speech.enqueue(final.text, final.lang, null);
+        }
+        break;
+      }
+
+      case "transcript":
+        window.Udyam.chat.transcript(msg.text || "", msg.id);
+        break;
+
+      case "readback":
+        if (U.readback) U.readback.append(msg);
+        else U.messages.appendReadback(msg.lang, msg.items);
+        break;
+
+      case "live_state":
+        U.live.onState(msg);
+        break;
+
+      case "live_speech":
+        U.live.onSpeech(msg.on);
+        break;
+
+      case "live_partial":
+        U.live.onPartial(msg);
+        break;
+
+      case "input_box":
+        U.choices.show(msg);
+        break;
+
+      case "input_closed":
+        U.choices.close(msg.id);
+        break;
+
+      case "input_error":
+        U.choices.refused(msg.id);
+        break;
+
+      case "demo_tap_input":
+        U.choices.demoTap(msg.id, msg.value);
+        break;
+
+      case "readback_confirmed":
+        if (U.readback) U.readback.confirm(msg.id);
+        break;
+
+      case "demo_tap_readback":
+        if (U.readback && U.readback.tap) U.readback.tap(msg.id);
+        break;
+
+      case "readback_cancelled":
+        if (U.readback) U.readback.cancel(msg.id);
+        break;
+
+      case "ai_view":
+        U.aiView.setText(msg.text || "");
+        break;
+
+      case "field":
+        U.progress.updateFieldUI(msg.name, msg.status, msg.display);
+        // Demo mode fills vault fields itself; close the keypad once that field is confirmed.
+        if (msg.status === "confirmed" && state.currentSecureKind === msg.name) U.secure.closeSecureSheet();
+        break;
+
+      case "secure_box":
+        U.secure.openSecureSheet(msg.kind, msg.prompt);
+        break;
+
+      case "portal_fill":
+        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value });
+        U.portal.markPortalUpdated();
+        break;
+
+      case "portal_action":
+        // Demo is per action: only the server's scripted Demo marks it, never remembered.
+        const demo = msg.action === "generate_otp" && msg.demo === true;
+        if (demo) state.awaitingDemoOtp = true;
+        U.portal.postToPortal({ type: "action", action: msg.action, demo });
+        U.portal.markPortalUpdated();
+        break;
+
+      case "portal_mode":
+        if (U.portalView) U.portalView.setMode(msg.mode);
+        break;
+
+      case "portal_relay":
+        if (state.portalMode === "browser") U.portal.relay(msg.data);
+        break;
+
+      case "show_tab":
+        if (state.awaitingDemoOtp && msg.tab !== "portal") break;
+        U.portal.switchTab(msg.tab === "portal" ? "portal" : "chat");
+        break;
+
+      case "thinking":
+        U.messages.setThinking(Boolean(msg.on));
+        break;
+
+      case "error":
+        U.messages.setThinking(false);
+        window.Udyam.chat.dropPlaceholder(msg.id);
+        U.messages.appendErrorBubble(msg.message || "Something went wrong");
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId };
+  U.config = { fetchConfig, setLang };
+})();
+
 /* Wires the page: buttons, sheets, and startup. */
 (function () {
   "use strict";

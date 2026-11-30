@@ -1,0 +1,412 @@
+/* What every other script uses: feature strings (input boxes, the AI panel, hands-free), t(key), and the shared session state and DOM refs. */
+
+/* UI strings for input boxes, tap options and grouped cards (Phase C), all 10 languages. */
+(function () {
+  "use strict";
+
+  const S = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
+  const ADD = {
+    en: {
+      inputTrust: "Goes to the AI and your form. Nothing is stored.",
+      mobileTitle: "Enter your mobile number", mobileHint: "10 digits, starting with 6, 7, 8 or 9",
+      mobileErr: "Enter 10 digits starting with 6, 7, 8 or 9",
+      pinTitle: "Enter your PIN code", pinHint: "6 digits, like 421301", pinErr: "Enter a 6-digit PIN code",
+      emailTitle: "Enter your email", emailHint: "Like name@gmail.com", emailErr: "Check the email, like name@gmail.com",
+      ifscTitle: "Enter the IFSC", ifscHint: "11 characters on your passbook or cheque, like SBIN0001624",
+      ifscErr: "4 letters, a zero, then 6 letters or digits",
+      choose: "Choose", send: "Send", passbookPhoto: "Passbook photo", typeIfsc: "Type IFSC", typeIt: "Type it",
+      optYes: "Yes", optNo: "No", optMale: "Male", optFemale: "Female", optOthers: "Others", optExempted: "Exempted",
+      secOwner: "About you", secBusiness: "Business details", secAddress: "Address", secMoney: "Money and bank"
+    },
+    hi: {
+      inputTrust: "AI और आपके फ़ॉर्म तक जाएगा। कुछ भी सेव नहीं होता।",
+      mobileTitle: "अपना मोबाइल नंबर डालें", mobileHint: "10 अंक, 6, 7, 8 या 9 से शुरू",
+      mobileErr: "6, 7, 8 या 9 से शुरू होने वाले 10 अंक डालें",
+      pinTitle: "अपना पिन कोड डालें", pinHint: "6 अंक, जैसे 421301", pinErr: "6 अंकों का पिन कोड डालें",
+      emailTitle: "अपना ईमेल डालें", emailHint: "जैसे name@gmail.com", emailErr: "ईमेल जाँचें, जैसे name@gmail.com",
+      ifscTitle: "IFSC डालें", ifscHint: "पासबुक या चेक पर 11 अक्षर, जैसे SBIN0001624",
+      ifscErr: "4 अक्षर, फिर शून्य, फिर 6 अक्षर या अंक",
+      choose: "चुनें", send: "भेजें", passbookPhoto: "पासबुक फ़ोटो", typeIfsc: "IFSC लिखें", typeIt: "लिखें",
+      optYes: "हाँ", optNo: "नहीं", optMale: "पुरुष", optFemale: "महिला", optOthers: "अन्य", optExempted: "छूट है",
+      secOwner: "आपकी जानकारी", secBusiness: "काम की जानकारी", secAddress: "पता", secMoney: "पैसा और बैंक"
+    },
+    gu: {
+      inputTrust: "AI અને તમારા ફોર્મમાં જશે. કંઈ સાચવાતું નથી.",
+      mobileTitle: "તમારો મોબાઇલ નંબર લખો", mobileHint: "10 અંક, 6, 7, 8 કે 9 થી શરૂ",
+      mobileErr: "6, 7, 8 કે 9 થી શરૂ થતા 10 અંક લખો",
+      pinTitle: "તમારો પિન કોડ લખો", pinHint: "6 અંક, જેમ કે 421301", pinErr: "6 અંકનો પિન કોડ લખો",
+      emailTitle: "તમારું ઇમેઇલ લખો", emailHint: "જેમ કે name@gmail.com", emailErr: "ઇમેઇલ તપાસો, જેમ કે name@gmail.com",
+      ifscTitle: "IFSC લખો", ifscHint: "પાસબુક કે ચેક પર 11 અક્ષર, જેમ કે SBIN0001624",
+      ifscErr: "4 અક્ષર, શૂન્ય, પછી 6 અક્ષર કે અંક",
+      choose: "પસંદ કરો", send: "મોકલો", passbookPhoto: "પાસબુક ફોટો", typeIfsc: "IFSC લખો", typeIt: "લખો",
+      optYes: "હા", optNo: "ના", optMale: "પુરુષ", optFemale: "સ્ત્રી", optOthers: "અન્ય", optExempted: "મુક્તિ છે",
+      secOwner: "તમારી માહિતી", secBusiness: "વ્યવસાયની માહિતી", secAddress: "સરનામું", secMoney: "પૈસા અને બેંક"
+    },
+    bn: {
+      inputTrust: "AI আর আপনার ফর্মে যাবে। কিছুই সংরক্ষণ হয় না।",
+      mobileTitle: "আপনার মোবাইল নম্বর লিখুন", mobileHint: "10 সংখ্যা, 6, 7, 8 বা 9 দিয়ে শুরু",
+      mobileErr: "6, 7, 8 বা 9 দিয়ে শুরু 10 সংখ্যা লিখুন",
+      pinTitle: "আপনার পিন কোড লিখুন", pinHint: "6 সংখ্যা, যেমন 421301", pinErr: "6 সংখ্যার পিন কোড লিখুন",
+      emailTitle: "আপনার ইমেল লিখুন", emailHint: "যেমন name@gmail.com", emailErr: "ইমেল দেখুন, যেমন name@gmail.com",
+      ifscTitle: "IFSC লিখুন", ifscHint: "পাসবই বা চেকে 11 অক্ষর, যেমন SBIN0001624",
+      ifscErr: "4 অক্ষর, শূন্য, তারপর 6 অক্ষর বা সংখ্যা",
+      choose: "বেছে নিন", send: "পাঠান", passbookPhoto: "পাসবইয়ের ছবি", typeIfsc: "IFSC লিখুন", typeIt: "লিখুন",
+      optYes: "হ্যাঁ", optNo: "না", optMale: "পুরুষ", optFemale: "মহিলা", optOthers: "অন্যান্য", optExempted: "ছাড় আছে",
+      secOwner: "আপনার তথ্য", secBusiness: "ব্যবসার তথ্য", secAddress: "ঠিকানা", secMoney: "টাকা ও ব্যাংক"
+    },
+    mr: {
+      inputTrust: "AI आणि तुमच्या फॉर्मपर्यंत जाईल. काहीही सेव होत नाही.",
+      mobileTitle: "तुमचा मोबाइल नंबर टाका", mobileHint: "10 अंक, 6, 7, 8 किंवा 9 ने सुरू",
+      mobileErr: "6, 7, 8 किंवा 9 ने सुरू होणारे 10 अंक टाका",
+      pinTitle: "तुमचा पिन कोड टाका", pinHint: "6 अंक, उदा. 421301", pinErr: "6 अंकी पिन कोड टाका",
+      emailTitle: "तुमचा ईमेल टाका", emailHint: "उदा. name@gmail.com", emailErr: "ईमेल तपासा, उदा. name@gmail.com",
+      ifscTitle: "IFSC टाका", ifscHint: "पासबुक किंवा चेकवरील 11 अक्षरे, उदा. SBIN0001624",
+      ifscErr: "4 अक्षरे, शून्य, मग 6 अक्षरे किंवा अंक",
+      choose: "निवडा", send: "पाठवा", passbookPhoto: "पासबुक फोटो", typeIfsc: "IFSC लिहा", typeIt: "लिहा",
+      optYes: "हो", optNo: "नाही", optMale: "पुरुष", optFemale: "स्त्री", optOthers: "इतर", optExempted: "सूट आहे",
+      secOwner: "तुमची माहिती", secBusiness: "व्यवसायाची माहिती", secAddress: "पत्ता", secMoney: "पैसे आणि बँक"
+    },
+    pa: {
+      inputTrust: "AI ਅਤੇ ਤੁਹਾਡੇ ਫਾਰਮ ਤੱਕ ਜਾਵੇਗਾ। ਕੁਝ ਵੀ ਸੇਵ ਨਹੀਂ ਹੁੰਦਾ।",
+      mobileTitle: "ਆਪਣਾ ਮੋਬਾਈਲ ਨੰਬਰ ਪਾਓ", mobileHint: "10 ਅੰਕ, 6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ",
+      mobileErr: "6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲੇ 10 ਅੰਕ ਪਾਓ",
+      pinTitle: "ਆਪਣਾ ਪਿੰਨ ਕੋਡ ਪਾਓ", pinHint: "6 ਅੰਕ, ਜਿਵੇਂ 421301", pinErr: "6 ਅੰਕਾਂ ਦਾ ਪਿੰਨ ਕੋਡ ਪਾਓ",
+      emailTitle: "ਆਪਣੀ ਈਮੇਲ ਪਾਓ", emailHint: "ਜਿਵੇਂ name@gmail.com", emailErr: "ਈਮੇਲ ਜਾਂਚੋ, ਜਿਵੇਂ name@gmail.com",
+      ifscTitle: "IFSC ਪਾਓ", ifscHint: "ਪਾਸਬੁੱਕ ਜਾਂ ਚੈੱਕ 'ਤੇ 11 ਅੱਖਰ, ਜਿਵੇਂ SBIN0001624",
+      ifscErr: "4 ਅੱਖਰ, ਸਿਫ਼ਰ, ਫਿਰ 6 ਅੱਖਰ ਜਾਂ ਅੰਕ",
+      choose: "ਚੁਣੋ", send: "ਭੇਜੋ", passbookPhoto: "ਪਾਸਬੁੱਕ ਫੋਟੋ", typeIfsc: "IFSC ਲਿਖੋ", typeIt: "ਲਿਖੋ",
+      optYes: "ਹਾਂ", optNo: "ਨਹੀਂ", optMale: "ਪੁਰਸ਼", optFemale: "ਔਰਤ", optOthers: "ਹੋਰ", optExempted: "ਛੋਟ ਹੈ",
+      secOwner: "ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ", secBusiness: "ਕਾਰੋਬਾਰ ਦੀ ਜਾਣਕਾਰੀ", secAddress: "ਪਤਾ", secMoney: "ਪੈਸਾ ਅਤੇ ਬੈਂਕ"
+    },
+    kn: {
+      inputTrust: "AI ಮತ್ತು ನಿಮ್ಮ ಫಾರ್ಮ್‌ಗೆ ಹೋಗುತ್ತದೆ. ಏನೂ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.",
+      mobileTitle: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ", mobileHint: "10 ಅಂಕೆಗಳು, 6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭ",
+      mobileErr: "6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭವಾಗುವ 10 ಅಂಕೆಗಳು",
+      pinTitle: "ನಿಮ್ಮ ಪಿನ್ ಕೋಡ್ ನಮೂದಿಸಿ", pinHint: "6 ಅಂಕೆಗಳು, ಉದಾ. 421301", pinErr: "6 ಅಂಕೆಯ ಪಿನ್ ಕೋಡ್ ನಮೂದಿಸಿ",
+      emailTitle: "ನಿಮ್ಮ ಇಮೇಲ್ ನಮೂದಿಸಿ", emailHint: "ಉದಾ. name@gmail.com", emailErr: "ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ, ಉದಾ. name@gmail.com",
+      ifscTitle: "IFSC ನಮೂದಿಸಿ", ifscHint: "ಪಾಸ್‌ಬುಕ್ ಅಥವಾ ಚೆಕ್‌ನಲ್ಲಿರುವ 11 ಅಕ್ಷರಗಳು, ಉದಾ. SBIN0001624",
+      ifscErr: "4 ಅಕ್ಷರ, ಸೊನ್ನೆ, ನಂತರ 6 ಅಕ್ಷರ ಅಥವಾ ಅಂಕೆ",
+      choose: "ಆಯ್ಕೆಮಾಡಿ", send: "ಕಳುಹಿಸಿ", passbookPhoto: "ಪಾಸ್‌ಬುಕ್ ಫೋಟೋ", typeIfsc: "IFSC ಬರೆಯಿರಿ", typeIt: "ಬರೆಯಿರಿ",
+      optYes: "ಹೌದು", optNo: "ಇಲ್ಲ", optMale: "ಪುರುಷ", optFemale: "ಮಹಿಳೆ", optOthers: "ಇತರೆ", optExempted: "ವಿನಾಯಿತಿ ಇದೆ",
+      secOwner: "ನಿಮ್ಮ ಮಾಹಿತಿ", secBusiness: "ವ್ಯಾಪಾರದ ಮಾಹಿತಿ", secAddress: "ವಿಳಾಸ", secMoney: "ಹಣ ಮತ್ತು ಬ್ಯಾಂಕ್"
+    },
+    te: {
+      inputTrust: "AI కి మరియు మీ ఫారమ్‌కి వెళ్తుంది. ఏదీ సేవ్ కాదు.",
+      mobileTitle: "మీ మొబైల్ నంబర్ ఇవ్వండి", mobileHint: "10 అంకెలు, 6, 7, 8 లేదా 9 తో మొదలు",
+      mobileErr: "6, 7, 8 లేదా 9 తో మొదలయ్యే 10 అంకెలు ఇవ్వండి",
+      pinTitle: "మీ పిన్ కోడ్ ఇవ్వండి", pinHint: "6 అంకెలు, ఉదా. 421301", pinErr: "6 అంకెల పిన్ కోడ్ ఇవ్వండి",
+      emailTitle: "మీ ఈమెయిల్ ఇవ్వండి", emailHint: "ఉదా. name@gmail.com", emailErr: "ఈమెయిల్ చూడండి, ఉదా. name@gmail.com",
+      ifscTitle: "IFSC ఇవ్వండి", ifscHint: "పాస్‌బుక్ లేదా చెక్ పై 11 అక్షరాలు, ఉదా. SBIN0001624",
+      ifscErr: "4 అక్షరాలు, సున్నా, తర్వాత 6 అక్షరాలు లేదా అంకెలు",
+      choose: "ఎంచుకోండి", send: "పంపండి", passbookPhoto: "పాస్‌బుక్ ఫోటో", typeIfsc: "IFSC రాయండి", typeIt: "రాయండి",
+      optYes: "అవును", optNo: "కాదు", optMale: "పురుషుడు", optFemale: "స్త్రీ", optOthers: "ఇతరులు", optExempted: "మినహాయింపు ఉంది",
+      secOwner: "మీ వివరాలు", secBusiness: "వ్యాపార వివరాలు", secAddress: "చిరునామా", secMoney: "డబ్బు మరియు బ్యాంక్"
+    },
+    ta: {
+      inputTrust: "AI க்கும் உங்கள் படிவத்துக்கும் செல்லும். எதுவும் சேமிக்கப்படாது.",
+      mobileTitle: "உங்கள் மொபைல் எண்ணை உள்ளிடுங்கள்", mobileHint: "10 இலக்கங்கள், 6, 7, 8 அல்லது 9 இல் தொடக்கம்",
+      mobileErr: "6, 7, 8 அல்லது 9 இல் தொடங்கும் 10 இலக்கங்கள்",
+      pinTitle: "உங்கள் பின் கோடை உள்ளிடுங்கள்", pinHint: "6 இலக்கங்கள், உதா. 421301", pinErr: "6 இலக்க பின் கோடு",
+      emailTitle: "உங்கள் மின்னஞ்சல்", emailHint: "உதா. name@gmail.com", emailErr: "மின்னஞ்சலைச் சரிபாருங்கள், உதா. name@gmail.com",
+      ifscTitle: "IFSC உள்ளிடுங்கள்", ifscHint: "பாஸ்புக் அல்லது காசோலையில் 11 எழுத்துகள், உதா. SBIN0001624",
+      ifscErr: "4 எழுத்துகள், பூஜ்யம், பிறகு 6 எழுத்துகள் அல்லது இலக்கங்கள்",
+      choose: "தேர்ந்தெடுங்கள்", send: "அனுப்பு", passbookPhoto: "பாஸ்புக் புகைப்படம்", typeIfsc: "IFSC எழுதுங்கள்",
+      typeIt: "எழுதுங்கள்", optYes: "ஆம்", optNo: "இல்லை", optMale: "ஆண்", optFemale: "பெண்", optOthers: "மற்றவை", optExempted: "விலக்கு உண்டு",
+      secOwner: "உங்கள் விவரங்கள்", secBusiness: "தொழில் விவரங்கள்", secAddress: "முகவரி", secMoney: "பணம் மற்றும் வங்கி"
+    },
+    ml: {
+      inputTrust: "AI യിലേക്കും നിങ്ങളുടെ ഫോമിലേക്കും പോകും. ഒന്നും സേവ് ചെയ്യില്ല.",
+      mobileTitle: "നിങ്ങളുടെ മൊബൈൽ നമ്പർ നൽകുക", mobileHint: "10 അക്കം, 6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്നു",
+      mobileErr: "6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്ന 10 അക്കം നൽകുക",
+      pinTitle: "നിങ്ങളുടെ പിൻ കോഡ് നൽകുക", pinHint: "6 അക്കം, ഉദാ. 421301", pinErr: "6 അക്ക പിൻ കോഡ് നൽകുക",
+      emailTitle: "നിങ്ങളുടെ ഇമെയിൽ നൽകുക", emailHint: "ഉദാ. name@gmail.com", emailErr: "ഇമെയിൽ പരിശോധിക്കുക, ഉദാ. name@gmail.com",
+      ifscTitle: "IFSC നൽകുക", ifscHint: "പാസ്ബുക്കിലോ ചെക്കിലോ ഉള്ള 11 അക്ഷരം, ഉദാ. SBIN0001624",
+      ifscErr: "4 അക്ഷരം, പൂജ്യം, പിന്നെ 6 അക്ഷരം അല്ലെങ്കിൽ അക്കം",
+      choose: "തിരഞ്ഞെടുക്കുക", send: "അയയ്ക്കുക", passbookPhoto: "പാസ്ബുക്ക് ഫോട്ടോ", typeIfsc: "IFSC എഴുതുക",
+      typeIt: "എഴുതുക", optYes: "അതെ", optNo: "ഇല്ല", optMale: "പുരുഷൻ", optFemale: "സ്ത്രീ", optOthers: "മറ്റുള്ളവർ", optExempted: "ഇളവുണ്ട്",
+      secOwner: "നിങ്ങളുടെ വിവരങ്ങൾ", secBusiness: "ബിസിനസ് വിവരങ്ങൾ", secAddress: "വിലാസം", secMoney: "പണവും ബാങ്കും"
+    }
+  };
+  Object.keys(ADD).forEach((code) => {
+    S[code] = Object.assign(S[code] || {}, ADD[code]);
+  });
+})();
+
+/* UI strings for the "What the AI sees" panel and the mic notices, all 10 languages. */
+(function () {
+  "use strict";
+
+  const S = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
+  const ADD = {
+    en: {
+      aiViewEmpty: "No message sent to the AI yet. Values entered in the secure box (Aadhaar, PAN, bank account) are masked. What you type or say in chat goes to the AI as is.",
+      aiViewBlank: "(empty)", closePanel: "Close panel",
+      micDemo: "Demo mode plays a script and does not listen. Tap New conversation to talk.",
+      micShort: "That was too short to hear. Please speak again."
+    },
+    hi: {
+      aiViewEmpty: "AI तक अभी कोई संदेश नहीं गया। सुरक्षित बॉक्स में डाले नंबर (आधार, पैन, बैंक खाता) छिपे रहते हैं। चैट में आप जो लिखते या बोलते हैं, वह वैसे ही AI तक जाता है।",
+      aiViewBlank: "(खाली)", closePanel: "पैनल बंद करें",
+      micDemo: "डेमो में स्क्रिप्ट चलती है, माइक नहीं सुनता। बात करने के लिए नई बातचीत दबाइए।",
+      micShort: "आवाज़ बहुत छोटी थी, सुनाई नहीं दी। कृपया फिर से बोलिए।"
+    },
+    gu: {
+      aiViewEmpty: "AI ને હજી કોઈ સંદેશ ગયો નથી. સુરક્ષિત બોક્સમાં નાખેલા નંબર (આધાર, પાન, બેંક ખાતું) છુપાયેલા રહે છે. ચેટમાં તમે જે લખો કે બોલો તે એમ જ AI સુધી જાય છે.",
+      aiViewBlank: "(ખાલી)", closePanel: "પેનલ બંધ કરો",
+      micDemo: "ડેમોમાં સ્ક્રિપ્ટ ચાલે છે, માઇક સાંભળતું નથી. વાત કરવા નવી વાતચીત દબાવો.",
+      micShort: "અવાજ બહુ ટૂંકો હતો. કૃપા કરીને ફરી બોલો."
+    },
+    bn: {
+      aiViewEmpty: "AI-এর কাছে এখনও কোনো বার্তা যায়নি। সুরক্ষিত বাক্সে দেওয়া নম্বর (আধার, প্যান, ব্যাংক অ্যাকাউন্ট) লুকানো থাকে। চ্যাটে আপনি যা লেখেন বা বলেন, তা যেমন আছে তেমনই AI-এর কাছে যায়।",
+      aiViewBlank: "(খালি)", closePanel: "প্যানেল বন্ধ করুন",
+      micDemo: "ডেমোতে স্ক্রিপ্ট চলে, মাইক শোনে না। কথা বলতে নতুন কথোপকথন চাপুন।",
+      micShort: "আওয়াজটা খুব ছোট ছিল। আবার বলুন।"
+    },
+    mr: {
+      aiViewEmpty: "AI कडे अजून कोणताही संदेश गेलेला नाही. सुरक्षित बॉक्समध्ये टाकलेले नंबर (आधार, पॅन, बँक खाते) लपवलेले राहतात. चॅटमध्ये तुम्ही जे लिहिता किंवा बोलता ते जसेच्या तसे AI कडे जाते.",
+      aiViewBlank: "(रिकामे)", closePanel: "पॅनल बंद करा",
+      micDemo: "डेमोमध्ये स्क्रिप्ट चालते, माइक ऐकत नाही. बोलण्यासाठी नवीन संवाद दाबा.",
+      micShort: "आवाज खूप छोटा होता. कृपया पुन्हा बोला."
+    },
+    pa: {
+      aiViewEmpty: "AI ਤੱਕ ਹਾਲੇ ਕੋਈ ਸੁਨੇਹਾ ਨਹੀਂ ਗਿਆ। ਸੁਰੱਖਿਅਤ ਬਾਕਸ ਵਿੱਚ ਪਾਏ ਨੰਬਰ (ਆਧਾਰ, ਪੈਨ, ਬੈਂਕ ਖਾਤਾ) ਲੁਕੇ ਰਹਿੰਦੇ ਹਨ। ਚੈਟ ਵਿੱਚ ਤੁਸੀਂ ਜੋ ਲਿਖਦੇ ਜਾਂ ਬੋਲਦੇ ਹੋ, ਉਹ ਉਵੇਂ ਹੀ AI ਤੱਕ ਜਾਂਦਾ ਹੈ।",
+      aiViewBlank: "(ਖਾਲੀ)", closePanel: "ਪੈਨਲ ਬੰਦ ਕਰੋ",
+      micDemo: "ਡੈਮੋ ਵਿੱਚ ਸਕ੍ਰਿਪਟ ਚੱਲਦੀ ਹੈ, ਮਾਈਕ ਨਹੀਂ ਸੁਣਦਾ। ਗੱਲ ਕਰਨ ਲਈ ਨਵੀਂ ਗੱਲਬਾਤ ਦਬਾਓ।",
+      micShort: "ਆਵਾਜ਼ ਬਹੁਤ ਛੋਟੀ ਸੀ। ਕਿਰਪਾ ਕਰਕੇ ਫਿਰ ਬੋਲੋ।"
+    },
+    kn: {
+      aiViewEmpty: "AI ಗೆ ಇನ್ನೂ ಯಾವುದೇ ಸಂದೇಶ ಹೋಗಿಲ್ಲ. ಸುರಕ್ಷಿತ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ಹಾಕಿದ ಸಂಖ್ಯೆಗಳು (ಆಧಾರ್, PAN, ಬ್ಯಾಂಕ್ ಖಾತೆ) ಮರೆಯಾಗಿರುತ್ತವೆ. ಚಾಟ್‌ನಲ್ಲಿ ನೀವು ಬರೆಯುವುದು ಅಥವಾ ಹೇಳುವುದು ಹಾಗೆಯೇ AI ಗೆ ಹೋಗುತ್ತದೆ.",
+      aiViewBlank: "(ಖಾಲಿ)", closePanel: "ಪ್ಯಾನೆಲ್ ಮುಚ್ಚಿ",
+      micDemo: "ಡೆಮೊದಲ್ಲಿ ಸ್ಕ್ರಿಪ್ಟ್ ನಡೆಯುತ್ತದೆ, ಮೈಕ್ ಕೇಳುವುದಿಲ್ಲ. ಮಾತನಾಡಲು ಹೊಸ ಮಾತುಕತೆ ಒತ್ತಿ.",
+      micShort: "ಧ್ವನಿ ತುಂಬಾ ಚಿಕ್ಕದಾಗಿತ್ತು. ದಯವಿಟ್ಟು ಮತ್ತೆ ಮಾತನಾಡಿ."
+    },
+    te: {
+      aiViewEmpty: "AI కి ఇంకా ఏ సందేశమూ వెళ్ళలేదు. సురక్షిత బాక్స్‌లో వేసిన నంబర్లు (ఆధార్, PAN, బ్యాంకు ఖాతా) దాచి ఉంటాయి. చాట్‌లో మీరు టైప్ చేసేది లేదా చెప్పేది అలాగే AI కి వెళ్తుంది.",
+      aiViewBlank: "(ఖాళీ)", closePanel: "ప్యానెల్ మూసివేయండి",
+      micDemo: "డెమోలో స్క్రిప్ట్ నడుస్తుంది, మైక్ వినదు. మాట్లాడటానికి కొత్త సంభాషణ నొక్కండి.",
+      micShort: "మాట చాలా చిన్నగా ఉంది. దయచేసి మళ్ళీ చెప్పండి."
+    },
+    ta: {
+      aiViewEmpty: "AI க்கு இன்னும் எந்தச் செய்தியும் போகவில்லை. பாதுகாப்புப் பெட்டியில் இட்ட எண்கள் (ஆதார், PAN, வங்கிக் கணக்கு) மறைக்கப்படும். அரட்டையில் நீங்கள் தட்டச்சு செய்வதும் சொல்வதும் அப்படியே AI க்குப் போகும்.",
+      aiViewBlank: "(காலி)", closePanel: "பேனலை மூடு",
+      micDemo: "டெமோவில் ஸ்கிரிப்ட் ஓடும், மைக் கேட்காது. பேச புதிய உரையாடல் அழுத்துங்கள்.",
+      micShort: "குரல் மிகவும் குறுகியதாக இருந்தது. மீண்டும் பேசுங்கள்."
+    },
+    ml: {
+      aiViewEmpty: "AI-യിലേക്ക് ഇതുവരെ സന്ദേശമൊന്നും പോയിട്ടില്ല. സുരക്ഷിത ബോക്സിൽ നൽകിയ നമ്പറുകൾ (ആധാർ, PAN, ബാങ്ക് അക്കൗണ്ട്) മറച്ചിരിക്കും. ചാറ്റിൽ നിങ്ങൾ ടൈപ്പ് ചെയ്യുന്നതും പറയുന്നതും അതേപടി AI-യിലേക്ക് പോകും.",
+      aiViewBlank: "(ശൂന്യം)", closePanel: "പാനൽ അടയ്ക്കുക",
+      micDemo: "ഡെമോയിൽ സ്ക്രിപ്റ്റ് ഓടുന്നു, മൈക്ക് കേൾക്കില്ല. സംസാരിക്കാൻ പുതിയ സംഭാഷണം അമർത്തുക.",
+      micShort: "ശബ്ദം വളരെ ചെറുതായിരുന്നു. ദയവായി വീണ്ടും പറയൂ."
+    }
+  };
+  Object.keys(ADD).forEach((code) => {
+    S[code] = Object.assign(S[code] || {}, ADD[code]);
+  });
+})();
+
+/* UI strings for hands-free mode (Phase D), all 10 languages. */
+(function () {
+  "use strict";
+
+  const S = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
+  const ADD = {
+    en: { liveToggle: "Hands-free", liveListening: "Listening. Just talk.", livePaused: "Paused. Tap the mic to listen.",
+      liveHearing: "Hearing you…", liveUnavailable: "Hands-free isn't available. Press the mic to talk.",
+      livePrivate: "Mic paused while you type a private number." },
+    hi: { liveToggle: "बिना हाथ लगाए", liveListening: "सुन रही हूँ, बस बोलिए।", livePaused: "रुका है। सुनने के लिए माइक दबाइए।",
+      liveHearing: "सुन रही हूँ…", liveUnavailable: "हैंड्स-फ़्री अभी नहीं चल रहा। बोलने के लिए माइक दबाइए।",
+      livePrivate: "निजी नंबर डालते समय माइक रुका है।" },
+    gu: { liveToggle: "હેન્ડ્સ-ફ્રી", liveListening: "સાંભળું છું, બસ બોલો.", livePaused: "થોભાવ્યું છે. સાંભળવા માટે માઇક દબાવો.",
+      liveHearing: "સાંભળું છું…", liveUnavailable: "હેન્ડ્સ-ફ્રી ઉપલબ્ધ નથી. બોલવા માટે માઇક દબાવો.",
+      livePrivate: "ખાનગી નંબર લખતી વખતે માઇક બંધ છે." },
+    bn: { liveToggle: "হ্যান্ডস-ফ্রি", liveListening: "শুনছি, শুধু বলুন।", livePaused: "থামানো আছে। শুনতে মাইক চাপুন।",
+      liveHearing: "শুনছি…", liveUnavailable: "হ্যান্ডস-ফ্রি চালু নেই। বলতে মাইক চাপুন।",
+      livePrivate: "গোপন নম্বর লেখার সময় মাইক থামানো।" },
+    mr: { liveToggle: "हँड्स-फ्री", liveListening: "ऐकते आहे, फक्त बोला.", livePaused: "थांबवले आहे. ऐकण्यासाठी माइक दाबा.",
+      liveHearing: "ऐकते आहे…", liveUnavailable: "हँड्स-फ्री उपलब्ध नाही. बोलण्यासाठी माइक दाबा.",
+      livePrivate: "खाजगी नंबर टाकताना माइक थांबला आहे." },
+    pa: { liveToggle: "ਹੈਂਡਸ-ਫ੍ਰੀ", liveListening: "ਸੁਣ ਰਹੀ ਹਾਂ, ਬੱਸ ਬੋਲੋ।", livePaused: "ਰੁਕਿਆ ਹੈ। ਸੁਣਨ ਲਈ ਮਾਈਕ ਦੱਬੋ।",
+      liveHearing: "ਸੁਣ ਰਹੀ ਹਾਂ…", liveUnavailable: "ਹੈਂਡਸ-ਫ੍ਰੀ ਉਪਲਬਧ ਨਹੀਂ। ਬੋਲਣ ਲਈ ਮਾਈਕ ਦੱਬੋ।",
+      livePrivate: "ਨਿੱਜੀ ਨੰਬਰ ਲਿਖਦੇ ਸਮੇਂ ਮਾਈਕ ਰੁਕਿਆ ਹੈ।" },
+    kn: { liveToggle: "ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ", liveListening: "ಕೇಳುತ್ತಿದ್ದೇನೆ, ಮಾತನಾಡಿ.", livePaused: "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಕೇಳಲು ಮೈಕ್ ಒತ್ತಿ.",
+      liveHearing: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", liveUnavailable: "ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಲಭ್ಯವಿಲ್ಲ. ಮಾತನಾಡಲು ಮೈಕ್ ಒತ್ತಿ.",
+      livePrivate: "ಖಾಸಗಿ ಸಂಖ್ಯೆ ಬರೆಯುವಾಗ ಮೈಕ್ ನಿಂತಿದೆ." },
+    te: { liveToggle: "హ్యాండ్స్-ఫ్రీ", liveListening: "వింటున్నాను, మాట్లాడండి.", livePaused: "ఆపబడింది. వినడానికి మైక్ నొక్కండి.",
+      liveHearing: "వింటున్నాను…", liveUnavailable: "హ్యాండ్స్-ఫ్రీ అందుబాటులో లేదు. మాట్లాడటానికి మైక్ నొక్కండి.",
+      livePrivate: "ప్రైవేట్ నంబర్ రాసేటప్పుడు మైక్ ఆగింది." },
+    ta: { liveToggle: "ஹேண்ட்ஸ்-ஃப்ரீ", liveListening: "கேட்கிறேன், பேசுங்கள்.", livePaused: "நிறுத்தப்பட்டது. கேட்க மைக்கை அழுத்துங்கள்.",
+      liveHearing: "கேட்கிறேன்…", liveUnavailable: "ஹேண்ட்ஸ்-ஃப்ரீ கிடைக்கவில்லை. பேச மைக்கை அழுத்துங்கள்.",
+      livePrivate: "தனிப்பட்ட எண்ணை எழுதும்போது மைக் நிறுத்தப்பட்டுள்ளது." },
+    ml: { liveToggle: "ഹാൻഡ്സ്-ഫ്രീ", liveListening: "കേൾക്കുന്നു, സംസാരിക്കൂ.", livePaused: "നിർത്തി. കേൾക്കാൻ മൈക്ക് അമർത്തുക.",
+      liveHearing: "കേൾക്കുന്നു…", liveUnavailable: "ഹാൻഡ്സ്-ഫ്രീ ലഭ്യമല്ല. സംസാരിക്കാൻ മൈക്ക് അമർത്തുക.",
+      livePrivate: "സ്വകാര്യ നമ്പർ എഴുതുമ്പോൾ മൈക്ക് നിർത്തിയിരിക്കുന്നു." }
+  };
+  Object.keys(ADD).forEach((code) => {
+    S[code] = Object.assign(S[code] || {}, ADD[code]);
+  });
+})();
+
+/* Languages, codes and t(key): strings live in i18n-strings.js and the blocks above. */
+(function () {
+  "use strict";
+
+  const LANG_NAMES = {
+    en: "English", hi: "हिंदी", kn: "ಕನ್ನಡ", gu: "ગુજરાતી", bn: "বাংলা",
+    mr: "मराठी", te: "తెలుగు", ta: "தமிழ்", pa: "ਪੰਜਾਬੀ", ml: "മലയാളം"
+  };
+
+  const PROCEED = {
+    en: "Proceed in English", hi: "हिंदी में आगे बढ़ें", kn: "ಕನ್ನಡದಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ",
+    gu: "ગુજરાતીમાં આગળ વધો", bn: "বাংলায় এগিয়ে যান", mr: "मराठीत पुढे जा",
+    te: "తెలుగులో కొనసాగండి", ta: "தமிழில் தொடரவும்", pa: "ਪੰਜਾਬੀ ਵਿੱਚ ਅੱਗੇ ਵਧੋ",
+    ml: "മലയാളത്തിൽ തുടരുക"
+  };
+
+  const STRINGS = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
+
+  function isSupported(code) {
+    return typeof code === "string" && Object.prototype.hasOwnProperty.call(LANG_NAMES, code);
+  }
+
+  function normalize(code) {
+    if (typeof code === "string") {
+      const base = code.trim().toLowerCase().split("-")[0];
+      if (isSupported(base)) return base;
+    }
+    return "en";
+  }
+
+  function bcp47(code) { return `${normalize(code)}-IN`; }
+  function langName(code) { return LANG_NAMES[normalize(code)]; }
+  function proceedText(code) { return PROCEED[normalize(code)] || PROCEED.en; }
+
+  function t(key, code) {
+    const table = STRINGS[normalize(code)] || STRINGS.en;
+    return (Object.prototype.hasOwnProperty.call(table, key) && table[key]) ? table[key] : (STRINGS.en[key] || "");
+  }
+
+  window.Udyam = window.Udyam || {};
+  window.Udyam.i18n = { LANGS: Object.keys(LANG_NAMES), isSupported, normalize, bcp47, langName, proceedText, t };
+})();
+
+/* Shared session state, DOM refs, and helpers used by the other scripts. */
+(function () {
+  "use strict";
+
+  const state = {
+    lang: "en",
+    audioEnabled: true,
+    config: { llm: true, sarvam: true, model: "" },
+    activeTab: "chat",
+    ws: null,
+    wsConnected: false,
+    hasConnectedOnce: false,
+    reconnectAttempt: 0,
+    reconnectTimer: null,
+    fields: {},
+    awaitingDemoOtp: false,
+    portalReady: false,
+    portalQueue: [],
+    portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)
+    currentSecureKind: null,
+    pendingDocFile: null,
+    docPreset: null, // "passbook" when the IFSC buttons asked for the photo
+    inputBox: null, // the input_box under the last reply, until answered or closed
+    currentInput: null, // the input_box shown in the sheet
+    demo: false, // the scripted Demo is running (no hands-free listening)
+    recording: false,
+    recStartAt: 0,
+    recTimerId: null,
+    recCapTimerId: null,
+    toastTimerId: null
+  };
+
+  const el = {
+    phone: document.getElementById("phone"),
+    connBadge: document.getElementById("conn-badge"),
+    connLabel: document.getElementById("conn-label"),
+    langGrid: document.getElementById("lang-grid"),
+    btnLangProceed: document.getElementById("btn-lang-proceed"),
+    btnReset: document.getElementById("btn-reset"),
+    btnLang: document.getElementById("btn-lang"),
+    langLabel: document.getElementById("lang-label"),
+    btnUploadDoc: document.getElementById("btn-upload-doc"),
+    btnDemo: document.getElementById("btn-demo"),
+    btnAiView: document.getElementById("btn-ai-view"),
+    btnAiViewClose: document.getElementById("btn-ai-view-close"),
+    aiViewPanel: document.getElementById("ai-view-panel"),
+    aiViewText: document.getElementById("ai-view-text"),
+    llmBanner: document.getElementById("llm-banner"),
+    tabChat: document.getElementById("tab-chat"),
+    tabPortal: document.getElementById("tab-portal"),
+    portalBadge: document.getElementById("portal-badge"),
+    paneChat: document.getElementById("pane-chat"),
+    panePortal: document.getElementById("pane-portal"),
+    portalFrame: document.getElementById("portal-frame"),
+    progressCard: document.getElementById("progress-card"),
+    btnProgressToggle: document.getElementById("btn-progress-toggle"),
+    progressBody: document.getElementById("progress-body"),
+    progressCount: document.getElementById("progress-count"),
+    progressFill: document.getElementById("progress-fill"),
+    transcript: document.getElementById("transcript"),
+    welcomeCard: document.getElementById("welcome-card"),
+    typingIndicator: document.getElementById("typing-indicator"),
+    toastBar: document.getElementById("toast-bar"),
+    recBar: document.getElementById("rec-bar"),
+    recStatusText: document.getElementById("rec-status-text"),
+    recTimer: document.getElementById("rec-timer"),
+    btnAudio: document.getElementById("btn-audio"),
+    audioSide: document.getElementById("audio-side"),
+    btnVoiceBack: document.getElementById("btn-voice-back"),
+    fileCamera: document.getElementById("file-camera"),
+    textInput: document.getElementById("text-input"),
+    btnSend: document.getElementById("btn-send"),
+    btnMic: document.getElementById("btn-mic"),
+    docSheet: document.getElementById("doc-sheet"),
+    docFileName: document.getElementById("doc-file-name"),
+    btnDocCancel: document.getElementById("btn-doc-cancel"),
+    secureSheet: document.getElementById("secure-sheet"),
+    secureTitle: document.getElementById("secure-title"),
+    securePrompt: document.getElementById("secure-prompt"),
+    secureForm: document.getElementById("secure-form"),
+    secureInputBox: document.getElementById("secure-input-box"),
+    secureInput: document.getElementById("secure-input"),
+    securePrefix: document.getElementById("secure-prefix"),
+    secureDivider: document.getElementById("secure-divider"),
+    secureHint: document.getElementById("secure-hint"),
+    secureError: document.getElementById("secure-error"),
+    btnSecureCancel: document.getElementById("btn-secure-cancel"),
+    btnSecureSubmit: document.getElementById("btn-secure-submit")
+  };
+
+  function showToast(text, durationMs = 3800) {
+    if (state.toastTimerId) {
+      clearTimeout(state.toastTimerId);
+    }
+    el.toastBar.textContent = text;
+    el.toastBar.hidden = false;
+    state.toastTimerId = setTimeout(() => {
+      el.toastBar.hidden = true;
+      state.toastTimerId = null;
+    }, durationMs);
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const commaIdx = result.indexOf(",");
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  window.Udyam = window.Udyam || {};
+  window.Udyam.state = state;
+  window.Udyam.el = el;
+  window.Udyam.showToast = showToast;
+  window.Udyam.blobToBase64 = blobToBase64;
+})();

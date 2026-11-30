@@ -16,7 +16,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: pytest -q
-      - name: Source files stay at 500 lines or fewer
+      - name: Source files stay at 500 lines or fewer (aim for 400 to 500)
         run: |
           long=$(git ls-files 'app/*.py' 'tests/*.py' 'web/*.js' 'web/*.css' 'web/*.html' 'deck/*.js' 'deck/*.css' 'deck/*.html' \
             | xargs wc -l | awk '$2 != "total" && $1 > 500')

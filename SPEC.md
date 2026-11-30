@@ -26,41 +26,37 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ```
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
-  browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, screencast + owner input
-  handlers.py    one client message → one turn (STT, secure values, documents, read-back taps, portal events)
-  documents.py   OCR fields → a safe note for the model
-  live.py        hands-free mode: relays browser PCM to Sarvam realtime STT (VAD, partials, barge-in)
-  inputs.py      input boxes and tap options (ask_input): build, validate, save + fill the answer
-  pin.py         find_pin over data/pincodes.json.gz; a PIN's state and district
-  stream.py      streamed replies: deltas, sentence splitter, per-sentence TTS, barge-in
-  language.py    owner language, explicit switches, reply language
-  voices.py      Sarvam model + speaker per language, voice gender
-  agent.py       turn loop: Responses API + tools; stops when the model replies with text
-  llm.py         which model: OpenAI, or GLM / DeepSeek on Sarvam Token Factory (same Responses API)
-  tools.py       tool schemas + implementations (operate on Session)
-  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
-  readback.py    confirm_card / cancel_card: atomic confirmation against card id, last_sent, and fingerprint
-  redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
-  sarvam.py      SarvamClient: stt(audio,mime,lang,keyterms)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
-  demo.py        scripted Hindi run that emits the same WS events, no keys needed
+  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker), and handle():
+                 one client message → one turn (STT, secure values, documents, read-back taps, portal events)
+  agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
+                 Responses API + tools; stops when the model replies with text
+  tools.py       tool schemas + implementations (operate on Session); the scripted Hindi Demo (no keys needed)
+  fields.py      field rules and validators; confirm_card / cancel_card (atomic read-back confirmation);
+                 input boxes and tap options (ask_input); OCR fields → a safe note for the model
+  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang;
+                 compact_find() and hidden() for exact-value masking; owner language and reply language
+  speech.py      streamed replies (deltas, sentence splitter, per-sentence TTS, barge-in) and hands-free mode
+                 (relays browser PCM to Sarvam realtime STT: VAD, partials, barge-in)
+  sarvam.py      SarvamClient: stt, tts, ocr; Sarvam model + speaker per language, voice gender
+  lookup.py      states, find_pin over data/pincodes.json.gz, NIC search, the portal's lookup data
+  browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
   data/pincodes.json.gz  India Post offices by PIN (GeoNames, CC BY 4.0), built by scripts/build_pincodes.py
   data/banks.json   IFSC bank code → bank name (razorpay/ifsc, MIT)
-web/
-  index.html  app.js  styles.css           chat UI (single page); app.js wires state, ws, messages,
-                                           readback-card, progress, secure-sheet, recorder, speech,
-                                           chat-bubbles, documents, portal-bridge, ai-view, input-sheet and
-                                           choices (each its own <script>); strings in i18n-north.js,
-                                           i18n-south.js, i18n-inputs.js and i18n-panel.js
-  portal/index.html  portal.css            practice Udyam portal, loaded in an iframe; markup in
-                                           index.html, form-details.js, form-other.js; logic in data.js,
-                                           fields.js, derived.js, places.js, nic.js, plant.js, fill.js,
-                                           otp.js, confirm.js, cert.js, demo.js
-  portal-view.js                           browser mode: shows the streamed portal, sends the owner's input
-tests/           pytest: redact, vault never in model input, fill refuses pending, no submit tool
+web/             chat UI (single page, no build step), scripts loaded in this order:
+  i18n-strings.js  UI strings per language        base.js     feature strings, t(), shared state
+  speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
+  cards.js         progress, read-back card, AI panel   portal.js   portal tab: iframe bridge or browser-mode frames
+  sheets.js        secure sheet, input boxes, tap answers   recorder.js  press-to-talk
+  live.js          hands-free mic stream          screens.js  document sheet, menu, language picker
+  app.js           socket, server message dispatch, startup
+  css/             base.css, chat.css, sheets.css, controls.css
+  portal/          practice Udyam portal, loaded in an iframe: index.html, portal.css, forms.js (markup, field
+                   table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
+                   (OTPs, certificate, startup)
+tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
 deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ```
 
@@ -177,8 +173,8 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"portal_event","event":"otp_sent|otp_verified|pan_validated|submitted",...}` → `otp_sent` is a no-op. `pan_validated` includes `ok:bool` and optional `code` from the iframe contract below. The server maps failures to fixed messages and uses `other` for an unrecognized or missing code. `otp_verified` and `pan_validated` run a model turn. `submitted` ends any active read-back. The chat shows the certificate and next steps from the iframe event.
 - `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
 
-**Language.** After the first message the reply follows the owner (`app/language.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
-**Hands-free mode** (`app/live.py`). On by default when Sarvam speech and a model are available (one Sarvam key is enough); the Hands-free switch in the menu turns it off, and press-to-talk works as before. The browser opens the mic with echo cancellation and noise suppression and streams 16 kHz mono 16-bit PCM. The server relays it to Sarvam realtime speech-to-text (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `saaras:v4`, `mode=codemix`, `stream_type=fast`, `language_code=auto` or the language the owner asked for, keyterms from names they gave, server VAD). These messages are handled as they arrive, never queued behind a turn:
+**Language.** After the first message the reply follows the owner (`app/session.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
+**Hands-free mode** (`app/speech.py`). On by default when Sarvam speech and a model are available (one Sarvam key is enough); the Hands-free switch in the menu turns it off, and press-to-talk works as before. The browser opens the mic with echo cancellation and noise suppression and streams 16 kHz mono 16-bit PCM. The server relays it to Sarvam realtime speech-to-text (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `saaras:v4`, `mode=codemix`, `stream_type=fast`, `language_code=auto` or the language the owner asked for, keyterms from names they gave, server VAD). These messages are handled as they arrive, never queued behind a turn:
 - `{"type":"live_start"}` → opens the speech-to-text socket; answered with `live_state`
 - `{"type":"live_audio","b64":str}` → about 100 ms of PCM (at most 500 ms per frame). Dropped while the secure box is open (from `ask_secure` until `secure_value` or `secure_cancel`); the browser also stops sending while the secure box is open, the portal is in front, or the tab is hidden.
 - `{"type":"live_stop"}` → closes it
@@ -194,7 +190,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`, `mr`, `te`, `ta`, `pa`, `ml`).
 
 - `{"type":"hello","config":{...}}`
-- **A reply with the AI key streams** (`app/stream.py`), all events sharing one `id`:
+- **A reply with the AI key streams** (`app/speech.py`), all events sharing one `id`:
   - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
   - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. While a secure value is in the vault the last 64 characters wait, so a value split across deltas is masked whole.
   - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"}`: one complete MP3 per sentence (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
