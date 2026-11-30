@@ -4,9 +4,6 @@ and a Chromium are installed) the same flow against a real browser."""
 import asyncio
 import base64
 import os
-import socket
-import threading
-import time
 
 import pytest
 
@@ -340,27 +337,6 @@ REST = [
     ("bank_name", "State Bank of India"), ("ifsc", "SBIN0001624"), ("bank_account", "123456789012"),
     ("activity", "Services"), ("nic_code", "56210 Event catering"), ("workers_male", "0"), ("workers_female", "2"),
 ]
-
-
-@pytest.fixture(scope="module")
-def live_server():
-    pytest.importorskip("playwright.async_api")
-    import uvicorn
-
-    from app.main import app
-
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    srv = uvicorn.Server(config)
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    while not srv.started:
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    srv.should_exit = True
-    thread.join(5)
 
 
 async def centre(page, selector):

@@ -1,0 +1,87 @@
+"""The phone UI in a real Chromium: races and inputs that only a browser shows. Skipped unless Python
+Playwright and a Chromium are installed (not in CI). Locally: pip install -r requirements-browser.txt &&
+playwright install chromium (or set PORTAL_CHROMIUM)."""
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+
+import pytest
+
+# getUserMedia that waits for the test to grant it, like a permission prompt left open.
+SLOW_MIC = """
+window.__grant = null;
+navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
+  window.__grant = () => {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const out = ctx.createMediaStreamDestination();
+    osc.connect(out);
+    osc.start();
+    window.__track = out.stream.getAudioTracks()[0];
+    resolve(out.stream);
+  };
+});
+"""
+
+
+@asynccontextmanager
+async def phone(server, init_script=""):
+    playwright = pytest.importorskip("playwright.async_api")
+    async with playwright.async_playwright() as p:
+        try:
+            browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+        except Exception as exc:
+            pytest.skip(f"No Chromium: {type(exc).__name__}")
+        page = await (await browser.new_context(viewport={"width": 390, "height": 844})).new_page()
+        page.sent, page.errors = [], []
+        page.on("pageerror", lambda exc: page.errors.append(str(exc)))
+        page.on("websocket", lambda ws: ws.on("framesent", lambda payload: page.sent.append(payload)))
+        if init_script:
+            await page.add_init_script(init_script)
+        await page.goto(server)
+        await page.wait_for_function("() => window.Udyam && window.Udyam.state.ws && window.Udyam.state.ws.readyState === 1")
+        if await page.locator("#btn-lang-proceed").is_visible():
+            await page.click("#btn-lang-proceed")
+        try:
+            yield page
+        finally:
+            await browser.close()
+
+
+def sent_types(page):
+    return [message.split('"type":"', 1)[1].split('"', 1)[0] for message in page.sent if '"type":"' in message]
+
+
+@pytest.fixture
+def server(live_server, monkeypatch):
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    return live_server
+
+
+def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(server):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            await page.evaluate("Object.assign(window.Udyam.state.config, { live: true, llm: true })")
+            await page.evaluate("void window.Udyam.live.start()")
+            await page.evaluate("window.Udyam.live.stop()")
+            await page.evaluate("window.__grant()")
+            await asyncio.sleep(0.6)
+            stale_track = await page.evaluate("window.__track.readyState")
+            # The server starting listening late is answered with a stop.
+            await page.evaluate("window.Udyam.live.onState({ on: true })")
+            await asyncio.sleep(0.2)
+            after_off = sent_types(page)
+            # Turning it on again still asks the server to listen.
+            await page.evaluate("void window.Udyam.live.start()")
+            await page.evaluate("window.__grant()")
+            await asyncio.sleep(0.4)
+            return stale_track, after_off, sent_types(page), page.errors
+
+    stale_track, after_off, sent, errors = asyncio.run(run())
+    assert stale_track == "ended"
+    assert "live_start" not in after_off and "live_audio" not in after_off
+    assert after_off[-1] == "live_stop"
+    assert "live_start" in sent[len(after_off):]
+    assert errors == []

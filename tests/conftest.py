@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import socket
+import threading
+import time
 from contextlib import contextmanager
 from itertools import count
 from types import SimpleNamespace
@@ -123,3 +126,24 @@ def send_turn(socket, message_type, **message):
         events.append(reply)
         if reply == {"type": "thinking", "on": False}:
             return events
+
+
+@pytest.fixture(scope="session")
+def live_server():
+    pytest.importorskip("playwright.async_api")
+    import uvicorn
+
+    from app.main import app
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    srv = uvicorn.Server(config)
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    while not srv.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    thread.join(5)

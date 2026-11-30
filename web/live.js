@@ -7,12 +7,14 @@
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+  const STALE = new Error("stale");
   const live = {
     wanted: false, // the toggle
     running: false, // the server has a speech-to-text socket open
     muted: false, // the owner tapped the mic to pause
     stream: null, ctx: null, node: null, source: null,
     retried: false,
+    gen: 0, // bumped by every start and stop, so a mic that opens late knows it is no longer wanted
     touched: false // the owner used the toggle, so the default no longer applies
   };
 
@@ -35,7 +37,7 @@
 
   // Why audio may not go out right now, or "" when it may.
   function blocked() {
-    if (!live.running || live.muted || state.demo) return "off";
+    if (!live.wanted || !live.running || live.muted || state.demo) return "off";
     if (!el.secureSheet.hidden && state.currentSecureKind) return "private";
     if (portalFocused()) return "private";
     if (document.visibilityState === "hidden") return "off";
@@ -51,25 +53,36 @@
     return btoa(bin);
   }
 
-  async function openMic() {
-    if (live.stream) return true;
+  // Opens the mic for start number `gen`. "ok", "failed", or "stale" when a stop or a newer start came
+  // first (the permission prompt can take seconds); a stale open stops its own tracks.
+  async function openMic(gen) {
+    if (live.stream) return "ok";
+    let stream = null;
+    let ctx = null;
     try {
-      live.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
       });
+      if (gen !== live.gen) throw STALE;
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      live.ctx = new Ctx();
-      await live.ctx.audioWorklet.addModule("pcm-worklet.js");
-      live.source = live.ctx.createMediaStreamSource(live.stream);
-      live.node = new AudioWorkletNode(live.ctx, "pcm-16k");
-      live.node.port.onmessage = (e) => onFrame(e.data);
-      live.source.connect(live.node);
-      if (live.ctx.state === "suspended") await live.ctx.resume();
-      return true;
-    } catch (_) {
-      closeMic();
-      U.showToast(tr("liveUnavailable"));
-      return false;
+      ctx = new Ctx();
+      await ctx.audioWorklet.addModule("pcm-worklet.js");
+      if (gen !== live.gen) throw STALE;
+      const source = ctx.createMediaStreamSource(stream);
+      const node = new AudioWorkletNode(ctx, "pcm-16k");
+      node.port.onmessage = (e) => onFrame(e.data);
+      source.connect(node);
+      Object.assign(live, { stream, ctx, source, node });
+      if (ctx.state === "suspended") await ctx.resume();
+      return "ok";
+    } catch (err) {
+      if (live.stream !== stream) {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        try { if (ctx) ctx.close(); } catch (_) {}
+      } else {
+        closeMic();
+      }
+      return err === STALE ? "stale" : "failed";
     }
   }
 
@@ -98,7 +111,11 @@
     live.wanted = true;
     render();
     if (!available()) return;
-    if (!(await openMic())) {
+    const gen = ++live.gen;
+    const opened = await openMic(gen);
+    if (gen !== live.gen || !live.wanted || opened === "stale") return;
+    if (opened === "failed") {
+      U.showToast(tr("liveUnavailable"));
       setWanted(false);
       return;
     }
@@ -108,6 +125,7 @@
   }
 
   function stop() {
+    live.gen += 1;
     live.wanted = false;
     live.running = false;
     if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify({ type: "live_stop" }));
@@ -124,7 +142,11 @@
   // live_state from the server.
   function onState(msg) {
     live.running = Boolean(msg.on);
-    if (live.running) {
+    if (live.running && !live.wanted) {
+      // Listening started after the owner turned it off: close it again.
+      live.running = false;
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify({ type: "live_stop" }));
+    } else if (live.running) {
       live.retried = false;
     } else if (live.wanted && msg.reason === "ended" && !live.retried) {
       live.retried = true; // Sarvam closed the socket: try once more before falling back.
