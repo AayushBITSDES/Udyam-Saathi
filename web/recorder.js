@@ -44,12 +44,13 @@
     state.recording = active;
     el.btnMic.classList.toggle("recording", active);
     el.btnMic.setAttribute("aria-pressed", String(active));
-    el.btnMic.setAttribute("aria-label", active ? "Stop voice recording" : "Start voice recording");
+    el.btnMic.dataset.i18nAria = active ? "stopMic" : "startMic";
+    el.btnMic.setAttribute("aria-label", U.i18n.t(el.btnMic.dataset.i18nAria, state.lang));
     el.recBar.hidden = !active;
     el.btnMic.closest(".dock").classList.toggle("is-recording", active);
 
     if (active) {
-      el.recStatusText.textContent = statusText || "सुन रहे हैं... / Listening...";
+      el.recStatusText.textContent = statusText || U.i18n.t("listening", state.lang);
       state.recStartAt = Date.now();
       el.recTimer.textContent = "0:00";
       state.recTimerId = setInterval(() => {
@@ -168,7 +169,7 @@
     });
 
     recorder.start(250);
-    setRecordingUI(true, "बोलें, सुन रहे हैं... / Recording...");
+    setRecordingUI(true, U.i18n.t("recording", state.lang));
 
     // 30s hard cap
     state.recCapTimerId = setTimeout(() => {
@@ -297,7 +298,7 @@
 
     try {
       rec.start();
-      setRecordingUI(true, "बोलें... / Listening (Web Speech)...");
+      setRecordingUI(true, U.i18n.t("listening", state.lang));
       resetSilence();
       state.recCapTimerId = setTimeout(() => {
         if (current === tok && state.recording) stopRecording();

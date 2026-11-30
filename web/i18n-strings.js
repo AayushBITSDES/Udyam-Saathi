@@ -39,7 +39,15 @@
       nextLoans: "Udyam registration can help with bank loans and government buyers.",
       typeHint: "Please don't type Aadhaar, PAN, bank account or OTP here.",
       sessionRestarted: "The session restarted. Earlier answers are cleared. Please start again.",
-      progressPending: "{confirmed} / {total} ({pending} pending)"
+      progressPending: "{confirmed} / {total} ({pending} pending)",
+      pickerTitle: "Select your language", pickerSub: "Choose your preferred language to continue.",
+      langOptions: "Language options", menuLabel: "Menu", closeMenu: "Close menu",
+      connStatus: "Connection status", connLive: "Live", connReconnecting: "Reconnecting", connConnecting: "Connecting",
+      assistantTyping: "Assistant is typing", listening: "Listening...", recording: "Recording...",
+      typeInstead: "Type instead", startMic: "Start voice recording", stopMic: "Stop voice recording",
+      toggleAudio: "Toggle spoken replies", backToVoice: "Back to voice", sendMessage: "Send message",
+      backLabel: "Back", practicePortalAria: "Udyam practice portal",
+      portalHeading: "Udyam Registration", portalPractice: "· practice form"
     },
     hi: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चैट", form: "फ़ॉर्म",
@@ -72,7 +80,15 @@
       nextLoans: "उद्यम रजिस्ट्रेशन बैंक लोन और सरकारी खरीदारों के काम आ सकता है।",
       typeHint: "आधार, पैन, बैंक खाता या OTP यहाँ मत लिखिए।",
       sessionRestarted: "सत्र दोबारा शुरू हुआ। पहले की जानकारी हट गई है। कृपया फिर से शुरू करें।",
-      progressPending: "{confirmed} / {total} ({pending} बाकी)"
+      progressPending: "{confirmed} / {total} ({pending} बाकी)",
+      pickerTitle: "अपनी भाषा चुनें", pickerSub: "आगे बढ़ने के लिए अपनी पसंद की भाषा चुनें।",
+      langOptions: "भाषा के विकल्प", menuLabel: "मेनू", closeMenu: "मेनू बंद करें",
+      connStatus: "कनेक्शन की स्थिति", connLive: "लाइव", connReconnecting: "फिर से जुड़ रहा है", connConnecting: "जुड़ रहा है",
+      assistantTyping: "सहायक लिख रहा है", listening: "सुन रहे हैं...", recording: "बोलें, सुन रहे हैं...",
+      typeInstead: "लिखकर बताएं", startMic: "आवाज़ रिकॉर्ड करना शुरू करें", stopMic: "आवाज़ रिकॉर्ड करना बंद करें",
+      toggleAudio: "बोलकर जवाब चालू या बंद करें", backToVoice: "वापस बोलने पर आएं", sendMessage: "संदेश भेजें",
+      backLabel: "वापस", practicePortalAria: "उद्यम अभ्यास पोर्टल",
+      portalHeading: "उद्यम रजिस्ट्रेशन", portalPractice: "· अभ्यास फ़ॉर्म"
     },
     gu: {
       appTitle: "ઉદ્યમ સાથી", portal: "પોર્ટલ", chat: "ચેટ", form: "ફોર્મ",
@@ -106,7 +122,15 @@
       nextLoans: "ઉદ્યમ નોંધણી બેંક લોન અને સરકારી ખરીદદારોમાં મદદ કરી શકે છે.",
       typeHint: "આધાર, પાન, બેંક ખાતું કે OTP અહીં લખશો નહીં.",
       sessionRestarted: "સત્ર ફરી શરૂ થયું. અગાઉની માહિતી હટાવી દીધી છે. કૃપા કરીને ફરી શરૂ કરો.",
-      progressPending: "{confirmed} / {total} ({pending} બાકી)"
+      progressPending: "{confirmed} / {total} ({pending} બાકી)",
+      pickerTitle: "તમારી ભાષા પસંદ કરો", pickerSub: "આગળ વધવા માટે તમારી પસંદની ભાષા પસંદ કરો.",
+      langOptions: "ભાષાના વિકલ્પો", menuLabel: "મેનુ", closeMenu: "મેનુ બંધ કરો",
+      connStatus: "કનેક્શનની સ્થિતિ", connLive: "લાઇવ", connReconnecting: "ફરી જોડાઈ રહ્યું છે", connConnecting: "જોડાઈ રહ્યું છે",
+      assistantTyping: "સહાયક લખી રહ્યો છે", listening: "સાંભળીએ છીએ...", recording: "બોલો, સાંભળીએ છીએ...",
+      typeInstead: "લખીને જણાવો", startMic: "અવાજ રેકોર્ડ કરવાનું શરૂ કરો", stopMic: "અવાજ રેકોર્ડ કરવાનું બંધ કરો",
+      toggleAudio: "બોલીને જવાબ ચાલુ કે બંધ કરો", backToVoice: "પાછા બોલવા પર આવો", sendMessage: "સંદેશ મોકલો",
+      backLabel: "પાછા", practicePortalAria: "ઉદ્યમ પ્રેક્ટિસ પોર્ટલ",
+      portalHeading: "ઉદ્યમ રજિસ્ટ્રેશન", portalPractice: "· પ્રેક્ટિસ ફોર્મ"
     },
     bn: {
       appTitle: "উদ্যম সাথী", portal: "পোর্টাল", chat: "চ্যাট", form: "ফর্ম",
@@ -140,7 +164,15 @@
       nextLoans: "উদ্যম নিবন্ধন ব্যাংক ঋণ ও সরকারি ক্রেতাদের কাজে লাগতে পারে।",
       typeHint: "আধার, প্যান, ব্যাংক অ্যাকাউন্ট বা OTP এখানে লিখবেন না।",
       sessionRestarted: "সেশন আবার শুরু হয়েছে। আগের তথ্য মুছে গেছে। অনুগ্রহ করে আবার শুরু করুন।",
-      progressPending: "{confirmed} / {total} ({pending} বাকি)"
+      progressPending: "{confirmed} / {total} ({pending} বাকি)",
+      pickerTitle: "আপনার ভাষা বেছে নিন", pickerSub: "এগিয়ে যেতে আপনার পছন্দের ভাষা বেছে নিন।",
+      langOptions: "ভাষার বিকল্প", menuLabel: "মেনু", closeMenu: "মেনু বন্ধ করুন",
+      connStatus: "সংযোগের অবস্থা", connLive: "লাইভ", connReconnecting: "আবার যুক্ত হচ্ছে", connConnecting: "যুক্ত হচ্ছে",
+      assistantTyping: "সহায়ক লিখছে", listening: "শুনছি...", recording: "বলুন, শুনছি...",
+      typeInstead: "লিখে জানান", startMic: "ভয়েস রেকর্ডিং শুরু করুন", stopMic: "ভয়েস রেকর্ডিং বন্ধ করুন",
+      toggleAudio: "বলে উত্তর চালু বা বন্ধ করুন", backToVoice: "আবার কথা বলায় ফিরুন", sendMessage: "বার্তা পাঠান",
+      backLabel: "পিছনে", practicePortalAria: "উদ্যম অনুশীলন পোর্টাল",
+      portalHeading: "উদ্যম নিবন্ধন", portalPractice: "· অনুশীলন ফর্ম"
     },
     mr: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चॅट", form: "फॉर्म",
@@ -174,7 +206,15 @@
       nextLoans: "उद्यम नोंदणी बँक कर्जासाठी आणि सरकारी खरेदीसाठी उपयोगी पडू शकते.",
       typeHint: "आधार, पॅन, बँक खाते किंवा OTP इथे लिहू नका.",
       sessionRestarted: "सत्र पुन्हा सुरू झाले. आधीची माहिती काढली आहे. कृपया पुन्हा सुरू करा.",
-      progressPending: "{confirmed} / {total} ({pending} बाकी)"
+      progressPending: "{confirmed} / {total} ({pending} बाकी)",
+      pickerTitle: "तुमची भाषा निवडा", pickerSub: "पुढे जाण्यासाठी तुमची आवडती भाषा निवडा.",
+      langOptions: "भाषेचे पर्याय", menuLabel: "मेनू", closeMenu: "मेनू बंद करा",
+      connStatus: "कनेक्शनची स्थिती", connLive: "लाइव्ह", connReconnecting: "पुन्हा जोडत आहे", connConnecting: "जोडत आहे",
+      assistantTyping: "सहायक लिहीत आहे", listening: "ऐकत आहोत...", recording: "बोला, ऐकत आहोत...",
+      typeInstead: "लिहून सांगा", startMic: "आवाज रेकॉर्डिंग सुरू करा", stopMic: "आवाज रेकॉर्डिंग थांबवा",
+      toggleAudio: "बोलून उत्तर चालू किंवा बंद करा", backToVoice: "पुन्हा बोलण्याकडे जा", sendMessage: "संदेश पाठवा",
+      backLabel: "मागे", practicePortalAria: "उद्यम सराव पोर्टल",
+      portalHeading: "उद्यम नोंदणी", portalPractice: "· सराव फॉर्म"
     },
     pa: {
       appTitle: "ਉਦਯਮ ਸਾਥੀ", portal: "ਪੋਰਟਲ", chat: "ਚੈਟ", form: "ਫਾਰਮ",
@@ -208,7 +248,15 @@
       nextLoans: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਬੈਂਕ ਲੋਨ ਅਤੇ ਸਰਕਾਰੀ ਖਰੀਦਦਾਰਾਂ ਲਈ ਮਦਦਗਾਰ ਹੋ ਸਕਦੀ ਹੈ।",
       typeHint: "ਆਧਾਰ, ਪੈਨ, ਬੈਂਕ ਖਾਤਾ ਜਾਂ OTP ਇੱਥੇ ਨਾ ਲਿਖੋ।",
       sessionRestarted: "ਸੈਸ਼ਨ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਹੋਇਆ। ਪਹਿਲਾਂ ਦੀ ਜਾਣਕਾਰੀ ਹਟਾ ਦਿੱਤੀ ਗਈ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕਰੋ।",
-      progressPending: "{confirmed} / {total} ({pending} ਬਾਕੀ)"
+      progressPending: "{confirmed} / {total} ({pending} ਬਾਕੀ)",
+      pickerTitle: "ਆਪਣੀ ਭਾਸ਼ਾ ਚੁਣੋ", pickerSub: "ਅੱਗੇ ਵਧਣ ਲਈ ਆਪਣੀ ਪਸੰਦ ਦੀ ਭਾਸ਼ਾ ਚੁਣੋ।",
+      langOptions: "ਭਾਸ਼ਾ ਦੇ ਵਿਕਲਪ", menuLabel: "ਮੇਨੂ", closeMenu: "ਮੇਨੂ ਬੰਦ ਕਰੋ",
+      connStatus: "ਕਨੈਕਸ਼ਨ ਦੀ ਸਥਿਤੀ", connLive: "ਲਾਈਵ", connReconnecting: "ਦੁਬਾਰਾ ਜੁੜ ਰਿਹਾ ਹੈ", connConnecting: "ਜੁੜ ਰਿਹਾ ਹੈ",
+      assistantTyping: "ਸਹਾਇਕ ਲਿਖ ਰਿਹਾ ਹੈ", listening: "ਸੁਣ ਰਹੇ ਹਾਂ...", recording: "ਬੋਲੋ, ਸੁਣ ਰਹੇ ਹਾਂ...",
+      typeInstead: "ਲਿਖ ਕੇ ਦੱਸੋ", startMic: "ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰਨਾ ਸ਼ੁਰੂ ਕਰੋ", stopMic: "ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰਨਾ ਬੰਦ ਕਰੋ",
+      toggleAudio: "ਬੋਲ ਕੇ ਜਵਾਬ ਚਾਲੂ ਜਾਂ ਬੰਦ ਕਰੋ", backToVoice: "ਵਾਪਸ ਬੋਲਣ 'ਤੇ ਆਓ", sendMessage: "ਸੁਨੇਹਾ ਭੇਜੋ",
+      backLabel: "ਪਿੱਛੇ", practicePortalAria: "ਉਦਯਮ ਅਭਿਆਸ ਪੋਰਟਲ",
+      portalHeading: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ", portalPractice: "· ਅਭਿਆਸ ਫਾਰਮ"
     }
   });
 })();
@@ -252,7 +300,15 @@
       nextLoans: "ಉದ್ಯಮ್ ನೋಂದಣಿ ಬ್ಯಾಂಕ್ ಸಾಲ ಮತ್ತು ಸರ್ಕಾರಿ ಖರೀದಿದಾರರಿಗೆ ಸಹಾಯ ಮಾಡಬಹುದು.",
       typeHint: "ಆಧಾರ್, PAN, ಬ್ಯಾಂಕ್ ಖಾತೆ ಅಥವಾ OTP ಅನ್ನು ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಬೇಡಿ.",
       sessionRestarted: "ಸೆಷನ್ ಮತ್ತೆ ಶುರುವಾಯಿತು. ಹಿಂದಿನ ವಿವರಗಳು ಅಳಿಸಲಾಗಿವೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಶುರು ಮಾಡಿ.",
-      progressPending: "{confirmed} / {total} ({pending} ಬಾಕಿ)"
+      progressPending: "{confirmed} / {total} ({pending} ಬಾಕಿ)",
+      pickerTitle: "ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ", pickerSub: "ಮುಂದುವರಿಯಲು ನಿಮಗೆ ಬೇಕಾದ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+      langOptions: "ಭಾಷೆಯ ಆಯ್ಕೆಗಳು", menuLabel: "ಮೆನು", closeMenu: "ಮೆನು ಮುಚ್ಚಿ",
+      connStatus: "ಸಂಪರ್ಕದ ಸ್ಥಿತಿ", connLive: "ಲೈವ್", connReconnecting: "ಮತ್ತೆ ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ", connConnecting: "ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ",
+      assistantTyping: "ಸಹಾಯಕ ಟೈಪ್ ಮಾಡುತ್ತಿದೆ", listening: "ಕೇಳುತ್ತಿದ್ದೇವೆ...", recording: "ಮಾತನಾಡಿ, ಕೇಳುತ್ತಿದ್ದೇವೆ...",
+      typeInstead: "ಬದಲಿಗೆ ಟೈಪ್ ಮಾಡಿ", startMic: "ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ಪ್ರಾರಂಭಿಸಿ", stopMic: "ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲಿಸಿ",
+      toggleAudio: "ಧ್ವನಿ ಉತ್ತರಗಳನ್ನು ಆನ್ ಅಥವಾ ಆಫ್ ಮಾಡಿ", backToVoice: "ಮತ್ತೆ ಧ್ವನಿಗೆ ಹಿಂತಿರುಗಿ", sendMessage: "ಸಂದೇಶ ಕಳುಹಿಸಿ",
+      backLabel: "ಹಿಂದೆ", practicePortalAria: "ಉದ್ಯಮ್ ಅಭ್ಯಾಸ ಪೋರ್ಟಲ್",
+      portalHeading: "ಉದ್ಯಮ್ ನೋಂದಣಿ", portalPractice: "· ಅಭ್ಯಾಸ ಫಾರ್ಮ್"
     },
     te: {
       appTitle: "ఉద్యమ్ సాథి", portal: "పోర్టల్", chat: "చాట్", form: "ఫారమ్",
@@ -286,7 +342,15 @@
       nextLoans: "ఉద్యమ్ నమోదు బ్యాంకు రుణాలకు మరియు ప్రభుత్వ కొనుగోలుదారులకు ఉపయోగపడవచ్చు.",
       typeHint: "ఆధార్, PAN, బ్యాంకు ఖాతా లేదా OTP ఇక్కడ టైప్ చేయకండి.",
       sessionRestarted: "సెషన్ మళ్లీ మొదలైంది. ముందటి వివరాలు తొలగించబడ్డాయి. దయచేసి మళ్లీ మొదలుపెట్టండి.",
-      progressPending: "{confirmed} / {total} ({pending} బాకీ)"
+      progressPending: "{confirmed} / {total} ({pending} బాకీ)",
+      pickerTitle: "మీ భాషను ఎంచుకోండి", pickerSub: "ముందుకు వెళ్ళడానికి మీకు నచ్చిన భాషను ఎంచుకోండి.",
+      langOptions: "భాష ఎంపికలు", menuLabel: "మెను", closeMenu: "మెను మూసివేయండి",
+      connStatus: "కనెక్షన్ స్థితి", connLive: "లైవ్", connReconnecting: "మళ్ళీ కనెక్ట్ అవుతోంది", connConnecting: "కనెక్ట్ అవుతోంది",
+      assistantTyping: "సహాయకుడు టైప్ చేస్తున్నారు", listening: "వింటున్నాము...", recording: "చెప్పండి, వింటున్నాము...",
+      typeInstead: "టైప్ చేయండి", startMic: "వాయిస్ రికార్డింగ్ ప్రారంభించండి", stopMic: "వాయిస్ రికార్డింగ్ ఆపండి",
+      toggleAudio: "మాటలతో సమాధానాలు ఆన్ లేదా ఆఫ్ చేయండి", backToVoice: "తిరిగి మాట్లాడటానికి వెళ్ళండి", sendMessage: "సందేశం పంపండి",
+      backLabel: "వెనుకకు", practicePortalAria: "ఉద్యమ్ ప్రాక్టీస్ పోర్టల్",
+      portalHeading: "ఉద్యమ్ నమోదు", portalPractice: "· ప్రాక్టీస్ ఫారమ్"
     },
     ta: {
       appTitle: "உத்யம் சாத்தி", portal: "போர்டல்", chat: "அரட்டை", form: "படிவம்",
@@ -320,7 +384,15 @@
       nextLoans: "உத்யம் பதிவு வங்கிக் கடன்களுக்கும் அரசு வாங்குபவர்களுக்கும் உதவலாம்.",
       typeHint: "ஆதார், PAN, வங்கிக் கணக்கு அல்லது OTP-ஐ இங்கே தட்டச்சு செய்ய வேண்டாம்.",
       sessionRestarted: "அமர்வு மீண்டும் தொடங்கியது. முந்தைய விவரங்கள் அழிக்கப்பட்டன. மீண்டும் தொடங்குங்கள்.",
-      progressPending: "{confirmed} / {total} ({pending} நிலுவை)"
+      progressPending: "{confirmed} / {total} ({pending} நிலுவை)",
+      pickerTitle: "உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்", pickerSub: "தொடர உங்கள் விருப்பமான மொழியைத் தேர்ந்தெடுக்கவும்.",
+      langOptions: "மொழி விருப்பங்கள்", menuLabel: "மெனு", closeMenu: "மெனுவை மூடு",
+      connStatus: "இணைப்பு நிலை", connLive: "நேரலை", connReconnecting: "மீண்டும் இணைகிறது", connConnecting: "இணைகிறது",
+      assistantTyping: "உதவியாளர் தட்டச்சு செய்கிறார்", listening: "கேட்கிறோம்...", recording: "பேசுங்கள், கேட்கிறோம்...",
+      typeInstead: "தட்டச்சு செய்யவும்", startMic: "குரல் பதிவைத் தொடங்கு", stopMic: "குரல் பதிவை நிறுத்து",
+      toggleAudio: "பேசும் பதில்களை மாற்று", backToVoice: "மீண்டும் குரலுக்குச் செல்", sendMessage: "செய்தி அனுப்பு",
+      backLabel: "பின்செல்", practicePortalAria: "உத்யம் பயிற்சி போர்டல்",
+      portalHeading: "உத்யம் பதிவு", portalPractice: "· பயிற்சிப் படிவம்"
     },
     ml: {
       appTitle: "ഉദ്യം സാഥി", portal: "പോർട്ടൽ", chat: "ചാറ്റ്", form: "ഫോം",
@@ -354,7 +426,15 @@
       nextLoans: "ഉദ്യം രജിസ്ട്രേഷൻ ബാങ്ക് വായ്പകൾക്കും സർക്കാർ വാങ്ങുന്നവർക്കും സഹായിച്ചേക്കാം.",
       typeHint: "ആധാർ, PAN, ബാങ്ക് അക്കൗണ്ട് അല്ലെങ്കിൽ OTP ഇവിടെ ടൈപ്പ് ചെയ്യരുത്.",
       sessionRestarted: "സെഷൻ വീണ്ടും തുടങ്ങി. മുമ്പത്തെ വിവരങ്ങൾ മായ്ച്ചു. ദയവായി വീണ്ടും തുടങ്ങുക.",
-      progressPending: "{confirmed} / {total} ({pending} ബാക്കി)"
+      progressPending: "{confirmed} / {total} ({pending} ബാക്കി)",
+      pickerTitle: "നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കുക", pickerSub: "തുടരാൻ നിങ്ങൾക്ക് ഇഷ്ടമുള്ള ഭാഷ തിരഞ്ഞെടുക്കുക.",
+      langOptions: "ഭാഷാ തിരഞ്ഞെടുപ്പുകൾ", menuLabel: "മെനു", closeMenu: "മെനു അടയ്ക്കുക",
+      connStatus: "കണക്ഷൻ നില", connLive: "ലൈവ്", connReconnecting: "വീണ്ടും ബന്ധിപ്പിക്കുന്നു", connConnecting: "ബന്ധിപ്പിക്കുന്നു",
+      assistantTyping: "സഹായി ടൈപ്പ് ചെയ്യുന്നു", listening: "കേൾക്കുന്നു...", recording: "പറയൂ, കേൾക്കുന്നു...",
+      typeInstead: "പകരം ടൈപ്പ് ചെയ്യുക", startMic: "വോയ്സ് റെക്കോർഡിംഗ് തുടങ്ങുക", stopMic: "വോയ്സ് റെക്കോർഡിംഗ് നിർത്തുക",
+      toggleAudio: "ശബ്ദ മറുപടികൾ ഓൺ/ഓഫ് ചെയ്യുക", backToVoice: "വീണ്ടും ശബ്ദത്തിലേക്ക് മടങ്ങുക", sendMessage: "സന്ദേശം അയയ്ക്കുക",
+      backLabel: "പിന്നിലേക്ക്", practicePortalAria: "ഉദ്യം പരിശീലന പോർട്ടൽ",
+      portalHeading: "ഉദ്യം രജിസ്ട്രേഷൻ", portalPractice: "· പരിശീലന ഫോം"
     }
   });
 })();

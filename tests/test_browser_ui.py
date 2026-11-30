@@ -148,3 +148,44 @@ def test_a_photo_shows_read_only_for_its_own_upload_and_offers_a_retry(server):
     assert "is-done" not in waiting and "is-failed" not in waiting and "is-done" in read
     assert '"mime":"image/jpeg"' in sent  # WebP was redrawn as JPEG before upload.
     assert "Couldn't read the photo" in failed and "Try again" in failed
+
+
+def test_language_picker_updates_whole_ui_immediately_and_after_proceed(server):
+    async def run():
+        playwright = pytest.importorskip("playwright.async_api")
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await (await browser.new_context(viewport={"width": 390, "height": 844})).new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            await page.goto(server)
+            await page.wait_for_selector("#lang-grid .lang-card")
+            strings = await page.evaluate("() => window.Udyam.strings")
+            langs = await page.evaluate("() => window.Udyam.i18n.LANGS")
+            titles = set()
+            for code in langs:
+                if await page.locator("#phone").get_attribute("data-screen") != "picker":
+                    await page.click("#btn-menu")
+                    await page.click("#btn-lang")
+                await page.click(f'#lang-grid .lang-card[data-code="{code}"]')
+                picker_title = (await page.locator(".picker-title").inner_text()).strip()
+                picker_sub = (await page.locator(".picker-sub").inner_text()).strip()
+                assert picker_title == strings[code]["pickerTitle"]
+                assert picker_sub == strings[code]["pickerSub"]
+                titles.add(picker_title)
+                await page.click("#btn-lang-proceed")
+                await page.wait_for_function("() => document.getElementById('phone').dataset.screen === 'chat'")
+                assert (await page.locator(".welcome-hello").inner_text()).strip() == strings[code]["welcomeHello"]
+                assert (await page.locator("#btn-demo-hero").inner_text()).strip() == strings[code]["watchDemo"]
+                assert (await page.locator("#dock-idle").inner_text()).strip() == strings[code]["pressMic"]
+                assert await page.locator("#text-input").get_attribute("placeholder") == strings[code]["typePlaceholder"]
+            await browser.close()
+            return titles, errors
+
+    titles, errors = asyncio.run(run())
+    assert len(titles) == 10
+    assert errors == []
+

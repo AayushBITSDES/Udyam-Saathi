@@ -30,9 +30,9 @@
         <div class="brand">
           <img class="brand-logo" src="assets/figma/logo-assignment-ind.svg" alt="" width="40" height="40">
           <h1 data-i18n="appTitle" data-hi="उद्यम साथी" data-en="Udyam Saathi">Udyam Saathi</h1>
-          <span id="conn-badge" class="conn-badge conn-connecting" title="Connection status">
+          <span id="conn-badge" class="conn-badge conn-connecting" title="Connection status" data-i18n-title="connStatus">
             <span class="conn-dot" aria-hidden="true"></span>
-            <span id="conn-label">Reconnecting</span>
+            <span id="conn-label" data-i18n="connReconnecting">Reconnecting</span>
           </span>
         </div>
         <div class="header-actions">
@@ -40,22 +40,22 @@
             <span data-i18n="portal" data-hi="पोर्टल" data-en="Portal">Portal</span>
             <span id="portal-badge" class="portal-badge" hidden></span>
           </button>
-          <button type="button" id="btn-menu" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="side-menu">
+          <button type="button" id="btn-menu" class="icon-btn" aria-label="Menu" data-i18n-aria="menuLabel" aria-expanded="false" aria-controls="side-menu">
             <img src="assets/figma/icon-menu.svg" alt="" width="32" height="32">
           </button>
         </div>
       </header>
 
-      <section id="pane-picker" class="pane pane-picker" aria-label="Select your language">
-        <h2 class="picker-title">Select your language</h2>
-        <p class="picker-sub">Choose your preferred language to continue.</p>
-        <div id="lang-grid" class="lang-grid" role="radiogroup" aria-label="Language options"></div>
+      <section id="pane-picker" class="pane pane-picker" aria-label="Select your language" data-i18n-aria="pickerTitle">
+        <h2 class="picker-title" data-i18n="pickerTitle">Select your language</h2>
+        <p class="picker-sub" data-i18n="pickerSub">Choose your preferred language to continue.</p>
+        <div id="lang-grid" class="lang-grid" role="radiogroup" aria-label="Language options" data-i18n-aria="langOptions"></div>
         <div class="picker-footer">
           <button type="button" id="btn-lang-proceed" class="picker-proceed">Proceed in English</button>
         </div>
       </section>
 
-      <section id="pane-chat" class="pane pane-chat active" aria-label="Chat">
+      <section id="pane-chat" class="pane pane-chat active" aria-label="Chat" data-i18n-aria="chat">
         <div id="progress-card" class="progress-card" hidden>
           <button type="button" id="btn-progress-toggle" class="progress-toggle" aria-expanded="false" aria-controls="progress-body">
             <span class="progress-title" data-i18n="form" data-hi="फ़ॉर्म" data-en="Form">Form</span>
@@ -87,7 +87,7 @@ Feel free to ask me about anything related to your business needs.</p>
           </div>
         </main>
 
-        <div id="typing-indicator" class="typing-row" hidden aria-label="Assistant is typing">
+        <div id="typing-indicator" class="typing-row" hidden aria-label="Assistant is typing" data-i18n-aria="assistantTyping">
           <div class="bubble bubble-assistant typing-bubble"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
         </div>
 
@@ -98,13 +98,13 @@ Feel free to ask me about anything related to your business needs.</p>
             <span id="dock-idle" class="dock-idle" data-i18n="pressMic" data-hi="बोलने के लिए माइक दबाएं" data-en="Press the microphone to speak">Press the microphone to speak</span>
             <span id="rec-bar" class="rec-bar" hidden>
               <span class="rec-pulse" aria-hidden="true"></span>
-              <span id="rec-status-text">सुन रहे हैं...</span>
+              <span id="rec-status-text" data-i18n="listening">सुन रहे हैं...</span>
               <span id="rec-timer" class="rec-timer">0:00</span>
             </span>
           </div>
 
           <div class="dock-side dock-side-left voice-only">
-            <button type="button" id="btn-type" class="dock-circle-btn" aria-label="Type instead">
+            <button type="button" id="btn-type" class="dock-circle-btn" aria-label="Type instead" data-i18n-aria="typeInstead">
               <img class="circle-bg" src="assets/figma/circle-type.svg" alt="" width="72" height="72">
               <img class="circle-icon" src="assets/figma/icon-keyboard.svg" alt="" width="32" height="32">
             </button>
@@ -113,14 +113,14 @@ Feel free to ask me about anything related to your business needs.</p>
 
           <div class="mic-wrap voice-only">
             <span class="mic-pulse" aria-hidden="true"></span>
-            <button type="button" id="btn-mic" class="mic-btn" aria-label="Start voice recording" aria-pressed="false">
+            <button type="button" id="btn-mic" class="mic-btn" aria-label="Start voice recording" data-i18n-aria="startMic" aria-pressed="false">
               <img class="mic-img-idle" src="assets/figma/mic-idle-blue.svg" alt="" width="104" height="104">
               <img class="mic-img-rec" src="assets/figma/mic-recording-red.svg" alt="" width="104" height="104">
             </button>
           </div>
 
           <div id="audio-side" class="dock-side dock-side-right voice-only">
-            <button type="button" id="btn-audio" class="dock-circle-btn" aria-label="Toggle spoken replies" aria-pressed="true">
+            <button type="button" id="btn-audio" class="dock-circle-btn" aria-label="Toggle spoken replies" data-i18n-aria="toggleAudio" aria-pressed="true">
               <img class="circle-bg" src="assets/figma/circle-audio.svg" alt="" width="72" height="72">
               <img class="circle-icon" src="assets/figma/icon-volume-up.svg" alt="" width="32" height="32">
             </button>
@@ -128,13 +128,13 @@ Feel free to ask me about anything related to your business needs.</p>
           </div>
 
           <div class="text-composer text-only">
-            <button type="button" id="btn-voice-back" class="voice-back-btn" aria-label="Back to voice">
+            <button type="button" id="btn-voice-back" class="voice-back-btn" aria-label="Back to voice" data-i18n-aria="backToVoice">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
             <div class="text-field">
               <div class="text-pill">
                 <input type="text" id="text-input" class="text-input" placeholder="Type here..." data-i18n-ph="typePlaceholder" data-ph-hi="यहाँ लिखिए..." data-ph-en="Type here..." autocomplete="off" aria-describedby="text-hint">
-                <button type="button" id="btn-send" class="send-btn" aria-label="Send message">
+                <button type="button" id="btn-send" class="send-btn" aria-label="Send message" data-i18n-aria="sendMessage">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                 </button>
               </div>
@@ -147,10 +147,10 @@ Feel free to ask me about anything related to your business needs.</p>
       </section>
 
       <div id="menu-backdrop" class="menu-backdrop" hidden>
-        <nav id="side-menu" class="side-menu" aria-label="Menu">
+        <nav id="side-menu" class="side-menu" aria-label="Menu" data-i18n-aria="menuLabel">
           <div class="menu-head">
             <span class="menu-title" data-i18n="appTitle" data-hi="उद्यम साथी" data-en="Udyam Saathi">Udyam Saathi</span>
-            <button type="button" id="btn-menu-close" class="icon-btn" aria-label="Close menu">
+            <button type="button" id="btn-menu-close" class="icon-btn" aria-label="Close menu" data-i18n-aria="closeMenu">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
           </div>
@@ -182,7 +182,7 @@ Feel free to ask me about anything related to your business needs.</p>
 
       <div id="secure-sheet" class="secure-fullscreen" data-variant="number" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
         <header class="secure-header">
-          <button type="button" id="btn-secure-cancel" class="secure-back-btn" aria-label="Back">
+          <button type="button" id="btn-secure-cancel" class="secure-back-btn" aria-label="Back" data-i18n-aria="backLabel">
             <img class="secure-back-img" src="assets/figma/icon-arrow-back.svg" alt="" width="24" height="24">
           </button>
         </header>
@@ -216,7 +216,7 @@ Feel free to ask me about anything related to your business needs.</p>
       </div>
     </div>
 
-    <section id="pane-portal" class="pane pane-portal" aria-label="Udyam practice portal">
+    <section id="pane-portal" class="pane pane-portal" aria-label="Udyam practice portal" data-i18n-aria="practicePortalAria">
       <div class="browser-bar">
         <button type="button" id="tab-chat" class="back-btn" aria-controls="pane-chat">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -225,10 +225,10 @@ Feel free to ask me about anything related to your business needs.</p>
         <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="browser-url">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <span id="portal-title">Udyam Registration <em>· practice form</em></span>
+          <span id="portal-title"><span data-i18n="portalHeading">Udyam Registration</span> <em data-i18n="portalPractice">· practice form</em></span>
         </span>
       </div>
-      <iframe id="portal-frame" src="/portal/" title="Udyam Registration practice portal"></iframe>
+      <iframe id="portal-frame" src="/portal/" title="Udyam Registration practice portal" data-i18n-title="practicePortalAria"></iframe>
     </section>
   </div>
 

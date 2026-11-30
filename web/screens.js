@@ -244,7 +244,17 @@
     document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
       node.setAttribute("aria-label", U.i18n.t(node.dataset.i18nAria, key));
     });
+    document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+      node.setAttribute("title", U.i18n.t(node.dataset.i18nTitle, key));
+    });
+    const trust = document.getElementById("secure-trust-text");
+    if (trust && state.currentInput) {
+      trust.textContent = U.i18n.t("inputTrust", key);
+    }
+    if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
     if (U.aiView) U.aiView.render();
+    if (U.live) U.live.render();
+    if (U.progress) U.progress.updateProgressSummary();
   }
 
   function bind() {
@@ -451,6 +461,8 @@
       }
     });
     el.btnLangProceed.textContent = U.i18n.proceedText(selectedCode);
+    if (U.config) U.config.setLang(selectedCode, false);
+    else U.ui.applyLang(selectedCode);
   }
 
   function open(code) {

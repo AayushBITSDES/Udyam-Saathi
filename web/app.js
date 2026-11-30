@@ -66,13 +66,16 @@
     el.connBadge.classList.remove("conn-open", "conn-connecting", "conn-closed");
     if (status === "open") {
       el.connBadge.classList.add("conn-open");
-      el.connLabel.textContent = "Live";
+      el.connLabel.dataset.i18n = "connLive";
+      el.connLabel.textContent = U.i18n.t("connLive", state.lang);
     } else if (status === "closed") {
       el.connBadge.classList.add("conn-closed");
-      el.connLabel.textContent = "Reconnecting";
+      el.connLabel.dataset.i18n = "connReconnecting";
+      el.connLabel.textContent = U.i18n.t("connReconnecting", state.lang);
     } else {
       el.connBadge.classList.add("conn-connecting");
-      el.connLabel.textContent = "Connecting";
+      el.connLabel.dataset.i18n = "connConnecting";
+      el.connLabel.textContent = U.i18n.t("connConnecting", state.lang);
     }
   }
 
