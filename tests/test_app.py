@@ -95,6 +95,8 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     first_cards = [event["id"] for event in events if event["type"] == "readback"][:2]
     assert [event["id"] for event in events if event["type"] == "demo_tap_readback"] == first_cards
     assert len(taps) == 2 and taps <= cards
+    # Cards only for names, address and numbers: name, PAN details, business and address, the numbers.
+    assert len([event for event in events if event["type"] == "readback"]) == 4
     assert sum(planned_delays) <= 135
     assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
     assert {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"} in events
@@ -337,7 +339,7 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         say("Please enter PAN details."),
         calls(
             *(function_call("save_field", name=name, value=value) for name, value in regular.items()),
-            function_call("read_back", names=list(regular)),
+            function_call("read_back", names=["pan_name", "pan_dob"]),  # A spoken choice needs no card.
         ),
         say("Check the PAN details."),
         calls(function_call("fill_portal", names=list(regular)), validate_pan()),
@@ -368,7 +370,7 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
 
         assert not portal_actions(empty + pending + unfilled + edited)
         assert portal_actions(complete) == ["validate_pan"]
-        assert {event["name"]: event["value"] for event in pending if event["type"] == "portal_fill"} == regular
+        assert {event["name"]: event["value"] for event in details + pending if event["type"] == "portal_fill"} == regular
         assert {"type": "portal_fill", "name": "pan", "value": PAN} in complete
         assert not any(event["type"] == "portal_fill" for event in unfilled)
 

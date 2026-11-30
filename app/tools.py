@@ -63,7 +63,9 @@ NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
 # Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
 # What the portal copies into the first plant/unit when the owner says the work happens at the office.
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
-NO_CARD = frozenset({"itr_filed", "gstin", "divyang", "gender", "social_category"})
+# Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and the state,
+# district and bank name (normally looked up from a PIN or IFSC), are confirmed as the owner says them.
+NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name"})
 
 TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
@@ -339,11 +341,16 @@ async def run_demo(
         await send({"type": "ai_view", "text": f"{session.turn_state()}\n\n{text}"})
         await sleep(0.65)
 
-    async def check_step(prompt: str, reply: str = "", *, tap: bool = False, **fields: str) -> None:
+    async def hear(**fields: str) -> None:
+        """Save what the owner just said. Choices are confirmed and filled at once; the rest wait for a card."""
         for name, value in fields.items():
             await runner.save_field(name, value)
+
+    async def check_step(prompt: str, reply: str = "", *, tap: bool = False, earlier: tuple = (), **fields: str) -> None:
+        """One card for what was heard in this step and any still-pending values from earlier steps."""
+        await hear(**fields)
         await say(prompt)
-        await runner.read_back([name for name in fields if name not in NO_CARD])
+        await runner.read_back([*earlier, *(name for name in fields if name not in NO_CARD)])
         if tap and session.readback_card is not None:
             card_id = session.readback_card.id
             await sleep(0.55)
@@ -404,32 +411,17 @@ async def run_demo(
 
     await tap("itr_filed", "पिछले साल ITR भरा था?", "No")
     await tap("gstin", "GST नंबर है?", "No")
-    await say("मशीनों की मौजूदा क़ीमत और पिछले साल की कुल सेल?")
-    await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
-    await check_step(
-        "पचास हज़ार निवेश, तीन लाख सेल, यानी माइक्रो श्रेणी। सही है?",
-        "जी, ठीक है।",
-        investment="50000", turnover="300000",
-    )
-
     await tap("gender", "Gender बता दीजिए।", "Female")
     await say("उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी और दिव्यांग की जानकारी बताइए।")
     await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, दिव्यांग नहीं।")
-    await check_step(
-        "सुनीता कैटरिंग, 0000000042, यह ईमेल। सही है? कैटेगरी भर दी।",
-        "हाँ।",
-        business_name="Sunita Catering",
-        mobile="0000000042",
-        email="sunita.catering@example.com",
-        social_category="OBC",
-        divyang="No",
-    )
-
-    await say("काम का पूरा पता और पिन कोड बताइए।")
+    await hear(business_name="Sunita Catering", mobile="0000000042", email="sunita.catering@example.com",
+               social_category="OBC", divyang="No")
+    await say("कैटेगरी भर दी। अब काम का पूरा पता और पिन कोड बताइए।")
     await owner("12, स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, 421301।")
     await check_step(
-        "12 स्टेशन रोड, कल्याण, ठाणे, पिन 421301। सही है?",
+        "सुनीता कैटरिंग, 0000000042, यह ईमेल, और पता 12 स्टेशन रोड, कल्याण, पिन 421301। सही है?",
         "जी।",
+        earlier=("business_name", "mobile", "email"),
         address_flat="12",
         address_road="Station Road",
         address_village="Kalyan",
@@ -441,40 +433,27 @@ async def run_demo(
     # She cooks at this address (said at the start), so it is also the first unit, typed in on screen.
     await runner.portal_action("add_plant")
 
-    await say("काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")
+    await say("मशीनों की मौजूदा क़ीमत और पिछले साल की कुल सेल?")
+    await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
+    await hear(investment="50000", turnover="300000")
+    await say("यानी माइक्रो श्रेणी। काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")
     await owner("15 मार्च 2024।")
-    await check_step(
-        "दोनों तारीख़ें 15 मार्च 2024। ठीक है?",
-        "हाँ।",
-        incorporation_date="15/03/2024", start_date="15/03/2024",
-    )
-
+    await hear(incorporation_date="15/03/2024", start_date="15/03/2024")
     await say("अब बैंक खाते के लिए सुरक्षित बॉक्स खोलती हूँ।")
     await secure("bank_account", "0000000000042", "डेमो का खाता नंबर सुरक्षित बॉक्स में भरा जा रहा है।")
     await say("बैंक का नाम और आईएफ़एससी कोड बताइए।")
     await owner("स्टेट बैंक ऑफ़ इंडिया, DEMO0504020।")
-    await check_step(
-        "State Bank of India, आईएफ़एससी DEMO0504020। सही है?",
-        "हाँ।",
-        bank_name="State Bank of India", ifsc="DEMO0504020",
-    )
-
-    await check_step(
-        "शादियों और पार्टियों की कैटरिंग का कोड 56210 है। सही है?",
-        "हाँ, सही है।",
-        activity="Services", nic_code="56210 Event catering",
-    )
-
-    await say("यहाँ कितनी महिलाएँ, पुरुष या बाकी लोग काम करते हैं?")
+    await hear(bank_name="State Bank of India", ifsc="DEMO0504020")
+    await say("शादियों और पार्टियों की कैटरिंग का कोड 56210 है। यहाँ कितनी महिलाएँ, पुरुष या बाकी लोग काम करते हैं?")
     await owner("दो महिलाएँ, बाकी शून्य।")
     await check_step(
-        "दो महिलाएँ, शून्य पुरुष और शून्य बाकी। सही है?",
-        "हाँ।",
+        "₹50,000 निवेश, ₹3,00,000 सेल, दोनों तारीख़ें 15 मार्च 2024, IFSC DEMO0504020, कोड 56210, दो महिलाएँ। सब सही?",
+        "हाँ, सब सही है।",
+        earlier=("investment", "turnover", "incorporation_date", "start_date", "ifsc"),
+        activity="Services", nic_code="56210 Event catering",
         workers_male="0", workers_female="2", workers_other="0",
     )
 
-    await say("सुनीता कैटरिंग, कल्याण, दो महिलाएँ, ₹50,000 निवेश, ₹3,00,000 सेल। सब सही?")
-    await owner("हाँ, सब सही है।")
     session.demo_ready = True
     await say(
         "फ़ॉर्म तैयार है। पोर्टल जांचिए, Submit दबाकर दोनों बार OK कीजिए और ओटीपी खुद डालिए।"

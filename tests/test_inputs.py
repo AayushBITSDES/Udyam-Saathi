@@ -132,14 +132,14 @@ def test_chosen_pin_fills_state_and_district(ws_client):
 
 def test_pin_in_another_state_asks_instead_of_overwriting(ws_client):
     agent, responses = make_agent(
-        calls(function_call("save_field", name="state", value="Gujarat")),
-        calls(function_call("read_back", names=["state"])), say("Gujarat, sahi?"),
+        calls(function_call("save_field", name="state", value="Gujarat")),  # Confirmed and filled as said.
         ask("pin"), say("PIN code?"), say("Ek baar check karte hain."),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        card = of(send_turn(socket, "user_text", text="Gujarat"), "readback")[0]
-        box = of(send_turn(socket, "readback_yes", card=card["id"]), "input_box")[0]
+        said = send_turn(socket, "user_text", text="Gujarat")
+        assert not of(said, "readback") and {"type": "portal_fill", "name": "state", "value": "Gujarat"} in said
+        box = of(said, "input_box")[0]
         events = send_turn(socket, "input_value", box=box["id"], value="421301")
     assert {event["name"] for event in of(events, "portal_fill")} == {"pin"}
     assert "Ask which is right" in last_note(responses)
@@ -405,19 +405,19 @@ def test_snapshot_change_blocks_the_entire_card(ws_client, monkeypatch):
 def test_refused_readback_and_mixed_fill_have_no_partial_effects(ws_client):
     agent, responses = make_agent(
         say("PAN received."),
-        calls(function_call("save_field", name="district", value="Thane"),
-              function_call("read_back", names=["district", "bank_account"]),
-              function_call("confirm_fields", names=["district"]),
-              function_call("fill_portal", names=["pan", "district"])),
+        calls(function_call("save_field", name="address_city", value="Kalyan"),
+              function_call("read_back", names=["address_city", "bank_account"]),
+              function_call("confirm_fields", names=["address_city"]),
+              function_call("fill_portal", names=["pan", "address_city"])),
         say("Please share your email."),
-        calls(function_call("confirm_fields", names=["district"]),
-              function_call("fill_portal", names=["pan", "district"])),
-        say("The district still needs checking."),
+        calls(function_call("confirm_fields", names=["address_city"]),
+              function_call("fill_portal", names=["pan", "address_city"])),
+        say("The city still needs checking."),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         send_turn(socket, "secure_value", kind="pan", value=PAN)
-        refused = send_turn(socket, "user_text", text="Thane")
+        refused = send_turn(socket, "user_text", text="Kalyan")
         assert sum(item.startswith("refused:") for item in results_from(responses)) == 3
         unrelated = send_turn(socket, "user_text", text="Yes, I work alone.")
     assert not effects(refused + unrelated, "readback")
