@@ -28,7 +28,7 @@ from .tools import run_demo
 # One client message in, the events for one turn out.
 
 PORTAL_EVENTS = {
-    "otp_verified": "[The owner entered the OTP in the portal and it was verified.]",
+    "otp_verified": "[The owner entered the OTP and it was verified.]",
     "pan_validated": None,  # Formatted below from ok and the optional code.
 }
 PAN_FAILURES = {
@@ -36,7 +36,7 @@ PAN_FAILURES = {
     "pan_format": "The PAN format is invalid.",
     "dob_format": "The date of birth format is invalid.",
     "no_consent": "The owner needs to give PAN consent on the portal.",
-    "no_otp": "The Aadhaar OTP is not verified yet. The owner types it on the portal first.",
+    "no_otp": "The Aadhaar OTP is not verified yet. The owner types it in the OTP box first.",
     "other": "Validation failed.",
 }
 

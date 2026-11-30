@@ -1,7 +1,7 @@
 /* Owner input outside the chat: the secure sheet, checked input boxes, and tap answers. */
 
-/* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account only: the OTPs are
-   typed by the owner on the portal itself, never here. */
+/* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account go to the server's
+   vault. In browser mode the OTPs are typed here too: they go straight to the form, never to the AI. */
 (function () {
   "use strict";
 
@@ -54,6 +54,21 @@
       submit: { en: "Send", hi: "भेजें" },
       regex: /^\d{9,18}$/,
       err: { en: "Enter 9 to 18 digits", hi: "कृपया 9 से 18 अंकों का खाता नंबर डालें" }
+    },
+    otp: {
+      variant: "number",
+      i18n: "otp",
+      submitKey: "secureSend",
+      title: { en: "Enter the OTP", hi: "OTP डालें" },
+      hint: { en: "6 digits sent to your mobile", hi: "आपके मोबाइल पर आए 6 अंक" },
+      placeholder: "123456",
+      inputMode: "numeric",
+      maxLength: 6,
+      uppercase: false,
+      long: false,
+      submit: { en: "Send", hi: "भेजें" },
+      regex: /^\d{6}$/,
+      err: { en: "Enter the 6-digit OTP", hi: "6 अंकों का OTP डालें" }
     }
   };
 
@@ -96,8 +111,9 @@
 
     el.secureError.hidden = true;
     el.secureError.textContent = "";
-    el.securePhoto.hidden = !state.config.sarvam;
-    if (state.config.sarvam) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
+    const photo = Boolean(state.config.sarvam && PHOTO_OF[kind]);
+    el.securePhoto.hidden = !photo;
+    if (photo) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
     el.secureSheet.hidden = false;
     setTimeout(() => el.secureInput.focus(), 50);
   }
@@ -143,8 +159,10 @@
       return;
     }
 
-    // Never log secure values
-    const sent = U.ws.send({ type: "secure_value", kind, value: val });
+    // Never log secure values. The OTP goes to the form's own box, never to the AI.
+    const sent = kind === "otp"
+      ? U.ws.send({ type: "portal_input", kind: "otp", box: state.otpBox || "aadhaar", value: val })
+      : U.ws.send({ type: "secure_value", kind, value: val });
     val = "";
     el.secureInput.value = "";
     if (sent) {
@@ -166,7 +184,17 @@
     el.secureError.hidden = true;
   }
 
-  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput };
+  // Browser mode: the form sent an OTP, so the owner types it here instead of in the form window.
+  function openOtpSheet(box) {
+    state.otpBox = box === "final" ? "final" : "aadhaar";
+    openSecureSheet("otp", "");
+  }
+
+  function closeOtpSheet() {
+    if (state.currentSecureKind === "otp") closeSecureSheet();
+  }
+
+  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.

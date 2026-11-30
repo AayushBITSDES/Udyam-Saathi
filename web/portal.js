@@ -110,7 +110,10 @@
 
     if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
+      // Demo types the Aadhaar OTP itself; the final one is always the owner's.
+      if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
     } else if (data.type === "otp_verified") {
+      U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_verified" });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
@@ -129,6 +132,7 @@
       else window.alert(text);
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
     } else if (data.type === "submitted") {
+      U.secure.closeOtpSheet();
       if (certShown) return;
       certShown = true;
       U.messages.showSubmitted(data);

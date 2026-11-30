@@ -102,6 +102,33 @@ def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     assert held == "portal" and after == "chat" and mic
 
 
+def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+              window.Udyam.state.portalMode = "browser";
+            }""")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'aadhaar' })")
+            opened = await page.is_visible("#secure-sheet")
+            await page.fill("#secure-input", "12345")
+            await page.click("#btn-secure-submit")
+            short = await page.is_visible("#secure-error")
+            await page.fill("#secure-input", "654321")
+            await page.click("#btn-secure-submit")
+            closed = await page.is_hidden("#secure-sheet")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'final' })")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'submitted', urn: 'U', enterprise: 'E' })")
+            closed_on_submit = await page.is_hidden("#secure-sheet")
+            return opened, short, closed, closed_on_submit, await page.evaluate("window.__sent")
+
+    opened, short, closed, closed_on_submit, sent = asyncio.run(run())
+    assert opened and short and closed and closed_on_submit
+    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "654321"} in sent
+    assert not any(msg.get("type") == "secure_value" for msg in sent)  # Never the AI's secure path.
+
+
 def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
     async def run():
         async with phone(server) as page:

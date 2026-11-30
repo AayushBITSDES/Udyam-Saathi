@@ -111,7 +111,8 @@ def words_of(text: str) -> list[str]:
 def answer_words(text: str) -> list[str]:
     """Words of a spoken reply, with didn't / don't opened so "not" stays visible."""
     text = text.casefold().replace("’", "'").replace("‘", "'")
-    text = re.sub(r"\bdidnt\b", "did not", text)
+    # Speech-to-text often drops the apostrophe: dont, isnt, havent.
+    text = re.sub(r"\b(do|does|did|is|was|were|are|has|have|had|ca|wo|could|should|would)nt\b", r"\1 not", text)
     text = re.sub(r"n't\b", " not", text)
     return words_of(text)
 

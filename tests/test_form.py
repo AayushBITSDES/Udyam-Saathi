@@ -430,6 +430,8 @@ def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
     ("Yeah, we deliver food, different services. So it's technically a service.", "Services", True),
     ("No, it's services", "Services", True),
     ("Not services, we make pickles", "Services", False),
+    ("It isnt services, we make pickles", "Services", False),
+    ("I dont have GST", "No", True),
     ("maybe proprietary", "Proprietary", False),
     ("Nahi, GST ki zaroorat nahi", "No", False),
     ("No, I don't have GST", "No", True),

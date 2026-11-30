@@ -19,6 +19,7 @@ import base64
 import json
 import logging
 import os
+import re
 import struct
 import time
 from collections.abc import Awaitable, Callable
@@ -41,6 +42,9 @@ KEYS = {
     "ArrowDown": 40, "Delete": 46,
 }
 MAX_TEXT = 64
+# The owner types an OTP in the app; it goes into the form's own box and the owner's Send presses that box's
+# button. Never through the model, and never on the driver's own initiative (see click()).
+OTP_BOXES = {"aadhaar": ("#otp", "#btn-validate-otp"), "final": ("#final-otp", "#btn-final-submit")}
 VIEW_W, VIEW_H = (320, 1280), (480, 2000)
 # Headless screencast frames come out at CSS-pixel size whatever the device scale, so render at 1x.
 # Quality 45 keeps the portal's small print legible at about 35 KB a frame.
@@ -382,6 +386,11 @@ class PortalDriver:
             })
         elif kind == "text" and isinstance(message.get("text"), str):
             await self.cdp.send("Input.insertText", {"text": message["text"][:MAX_TEXT]})
+        elif kind == "otp" and message.get("box") in OTP_BOXES and re.fullmatch(r"\d{6}", str(message.get("value"))):
+            box, button = OTP_BOXES[message["box"]]
+            await self.page.fill(box, "", timeout=5000)
+            await self.page.type(box, message["value"], delay=TYPE_DELAY_MS, timeout=5000)
+            await self.page.click(button, timeout=5000)
         elif kind == "key" and message.get("key") in KEYS:
             key, code = message["key"], KEYS[message["key"]]
             for event in ("rawKeyDown", "keyUp"):

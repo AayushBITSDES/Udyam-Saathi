@@ -303,7 +303,7 @@ class ToolRunner:
                 return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
                         "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "
                         "is verified.")
-            return "OTP requested. The owner enters it in the portal."
+            return "OTP requested. An OTP box opens; the owner types the OTP there."
         if action == "validate_pan":
             if "pan" not in self.session.vault:
                 raise Refused("Ask for PAN in the secure box before validating.")

@@ -435,7 +435,7 @@ def test_photos_are_offered_in_the_flow_not_from_a_menu():
     assert "btn-upload-doc" not in page and "doc-sheet" not in page
     assert 'id="secure-photo"' in page
     sheets = (web / "sheets.js").read_text()
-    assert "el.securePhoto.hidden = !state.config.sarvam;" in sheets
+    assert "el.securePhoto.hidden = !photo;" in sheets and "state.config.sarvam && PHOTO_OF[kind]" in sheets
     assert "U.docs.captureCard(box.name)" in sheets
     assert 'box.kind === "photo"' in sheets and 'bank_account: "passbook"' in sheets
     tool = next(tool for tool in TOOLS if tool["name"] == "ask_photo")

@@ -59,7 +59,7 @@ async function generateOtp(demoFill) {
   generating = false;
   if (token !== epoch || otpVerified) return;
   $("otp-box").hidden = false;
-  post({ type: "otp_sent" });
+  post({ type: "otp_sent", box: "aadhaar" });
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
   await revealBox($("otp-box"), $("otp"));
@@ -200,7 +200,7 @@ async function openFinalOtp() {
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
   $("btn-final-submit").disabled = false;
-  post({ type: "otp_sent" });
+  post({ type: "otp_sent", box: "final" });
   await revealBox($("final-otp-box"), $("final-otp"));
 }
 

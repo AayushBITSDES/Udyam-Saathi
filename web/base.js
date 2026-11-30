@@ -354,6 +354,7 @@
     docPreset: null, // "passbook" when the IFSC buttons asked for the photo
     inputBox: null, // the input_box under the last reply, until answered or closed
     currentInput: null, // the input_box shown in the sheet
+    otpBox: null, // which form OTP the open OTP sheet is for: "aadhaar" or "final"
     demo: false, // the scripted Demo is running (no hands-free listening)
     recording: false,
     recStartAt: 0,

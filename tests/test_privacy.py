@@ -13,6 +13,7 @@ import pytest
 
 from app import main
 from app.sarvam import SarvamClient, extract_fields
+from app.session import VAULT_KINDS
 from tests.conftest import (
     ScriptedSpeech,
     calls,
@@ -333,16 +334,17 @@ def test_the_mic_tells_the_owner_about_demo_and_short_recordings():
 
 
 def test_the_chat_has_no_otp_entry_path():
-    """Both OTPs are typed by the owner on the portal; the chat's secure box takes only vault kinds."""
+    """Both OTPs go only into the portal's own boxes: the app's OTP sheet sends them as portal_input, never as
+    a secure_value (vault) or chat, and the vault has no OTP kind."""
     for name in ("sheets.js", "chat.js", "base.js", "index.html"):
         text = (WEB / name).read_text()
         assert "secure-otp" not in text and "secureOtp" not in text and "[OTP ✓]" not in text, name
     sheet = (WEB / "sheets.js").read_text()
     sheet = sheet[:sheet.index("/* Checked input boxes")]
     kinds = re.findall(r"^    (\w+): \{$", sheet, flags=re.M)
-    assert kinds == ["aadhaar", "pan", "bank_account"]
-    for name in ("i18n-strings.js",):
-        assert not re.search(r"\b(secureOtp\w*|secureResend|markerOtp|otpTitle|otpHint|otpErr):", (WEB / name).read_text())
+    assert kinds == ["aadhaar", "pan", "bank_account", "otp"]
+    assert 'kind === "otp"\n      ? U.ws.send({ type: "portal_input", kind: "otp"' in sheet
+    assert "otp" not in VAULT_KINDS
 
 
 def test_ai_view_copy_is_translated_and_loaded_first():

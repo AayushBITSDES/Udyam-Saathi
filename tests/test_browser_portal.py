@@ -420,9 +420,11 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"  # Typed, then masked on blur.
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
-            await tap(driver, page, "#otp")
-            await driver.owner_input({"kind": "text", "text": "123456"})
-            await tap(driver, page, "#btn-validate-otp")
+            for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
+                await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
+            assert await page.input_value("#otp") == ""
+            # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
@@ -444,9 +446,7 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
                 await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
                 await asyncio.sleep(0.2)
             await page.wait_for_selector("#final-otp-box:not([hidden])")
-            await tap(driver, page, "#final-otp")
-            await driver.owner_input({"kind": "text", "text": "123456"})
-            await tap(driver, page, "#btn-final-submit")
+            await driver.owner_input({"kind": "otp", "box": "final", "value": "907153"})
             await page.wait_for_selector("#certificate:not([hidden])", timeout=10000)
             for _ in range(20):  # The phone acks each frame it draws.
                 await driver.owner_input({"kind": "ack"})
@@ -458,4 +458,7 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
     sent, frames = asyncio.run(run())
     relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
     assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
+             and event["data"]["type"] == "otp_sent"]
+    assert boxes == ["aadhaar", "final"]
     assert len(frames) >= 2 and all(frame[12:14] == b"\xff\xd8" for frame in frames)  # JPEGs behind the header.
