@@ -52,6 +52,32 @@ OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road"
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
 
 
+# Everyday words for a choice, so a spoken answer like "mahila" counts as the owner naming Female. A bare
+# yes or no never does: it can't be tied to one question, so those come from a tap.
+SAID = {
+    "Male": ("male", "man", "purush", "पुरुष", "aadmi", "आदमी", "mard", "मर्द"),
+    "Female": ("female", "woman", "lady", "mahila", "महिला", "aurat", "औरत", "stree", "स्त्री"),
+    "Others": ("other", "others", "transgender", "anya", "अन्य"),
+    "Exempted": ("exempt", "exempted", "chhoot", "छूट", "zaroorat nahi", "ज़रूरत नहीं", "जरूरत नहीं"),
+    "Services": ("service", "services", "seva", "सेवा", "trading", "dukaan", "दुकान"),
+    "Manufacturing": ("manufacturing", "manufacture", "banate", "बनाते", "banati", "बनाती", "nirmaan", "निर्माण"),
+    "Proprietary": ("proprietary", "proprietor", "proprietorship", "akela", "akele", "अकेला", "अकेले", "akeli",
+                    "अकेली"),
+    "General": ("general", "जनरल", "samanya", "सामान्य"),
+    "OBC": ("ओबीसी",),
+    "SC": ("एससी",),
+    "ST": ("एसटी",),
+}
+
+
+def owner_named(heard: str, value: str) -> bool:
+    """True when the owner's own words name this value (or an everyday word for it)."""
+    if value in YES_NO:
+        return False
+    words = f" {' '.join(re.findall(r'\w+', heard.casefold()))} "
+    return any(f" {' '.join(re.findall(r'\w+', said.casefold()))} " in words for said in (value, *SAID.get(value, ())))
+
+
 class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 

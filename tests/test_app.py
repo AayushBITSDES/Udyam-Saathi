@@ -340,7 +340,7 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         say("Please enter PAN details."),
         calls(
             *(function_call("save_field", name=name, value=value) for name, value in regular.items()),
-            function_call("read_back", names=["pan_name", "pan_dob"]),  # A spoken choice needs no card.
+            function_call("read_back", names=["organisation_type", "pan_name", "pan_dob"]),  # Not named by the owner.
         ),
         say("Check the PAN details."),
         calls(function_call("fill_portal", names=list(regular)), validate_pan()),

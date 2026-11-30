@@ -27,6 +27,7 @@ from .fields import (
     clean_field,
     confirm,
     confirm_card,
+    owner_named,
 )
 from .lookup import NicError, find_nic, find_pin
 from .session import (
@@ -127,9 +128,10 @@ def check_names(names: list[str]) -> list[str]:
 
 
 class ToolRunner:
-    def __init__(self, session: Session, send: Send, _unused=None, *, defer_readback: bool = False):
+    def __init__(self, session: Session, send: Send, *, defer_readback: bool = False, heard: str = ""):
         self.session = session
         self.send = send
+        self.heard = heard  # The owner's message this turn, to check that a choice came from them.
         self.defer_readback = defer_readback
         self.pending_card: ReadbackCard | None = None
         self.pending_input: InputBox | None = None
@@ -169,6 +171,13 @@ class ToolRunner:
         self.pending_card = None
         await cancel_card(self.session, self.send)
         aadhaar = self.session.facts.get("name")
+        if name in NO_CARD and not owner_named(self.heard, value):
+            fact = Fact(value, "pending")
+            self.session.facts[name] = fact
+            self.session.filled.discard(name)
+            await self.send(field_event(name, fact))
+            how = "Ask with ask_input so they tap it (the tap confirms it)" if name in INPUT_NAMES else "Put it on the next card"
+            return f"{name} = {value} is pending: the owner's message did not name it. {how}."
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
@@ -382,6 +391,7 @@ async def run_demo(
 
     async def hear(**fields: str) -> None:
         """Save what the owner just said. Choices are confirmed and filled at once; the rest wait for a card."""
+        runner.heard = " ".join(fields.values())
         for name, value in fields.items():
             await runner.save_field(name, value)
 
@@ -452,11 +462,12 @@ async def run_demo(
     await tap("itr_filed", "पिछले साल ITR भरा था?", "No")
     await tap("gstin", "GST नंबर है?", "No")
     await tap("gender", "Gender बता दीजिए।", "Female")
-    await say("उद्यम का नाम, मोबाइल, ईमेल, कैटेगरी और दिव्यांग की जानकारी बताइए।")
-    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी, दिव्यांग नहीं।")
+    await say("उद्यम का नाम, मोबाइल, ईमेल और कैटेगरी बताइए।")
+    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी।")
     await hear(business_name="Sunita Catering", mobile="0000000042", email="sunita.catering@example.com",
-               social_category="OBC", divyang="No")
-    await say("कैटेगरी भर दी। अब काम का पूरा पता और पिन कोड बताइए।")
+               social_category="OBC")
+    await tap("divyang", "कैटेगरी भर दी। क्या आप दिव्यांग हैं?", "No")
+    await say("अब काम का पूरा पता और पिन कोड बताइए।")
     await owner("12, स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, 421301।")
     await check_step(
         "सुनीता कैटरिंग, 0000000042, यह ईमेल, और पता 12 स्टेशन रोड, कल्याण, पिन 421301। सही है?",
