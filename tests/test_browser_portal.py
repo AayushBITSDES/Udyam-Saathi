@@ -295,7 +295,7 @@ class FakeDriver:
 def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monkeypatch):
     fake = FakeDriver()
 
-    async def opened(host, base, send, send_bytes):
+    async def opened(host, base, send, send_bytes, kind=None):
         assert base.startswith("http://127.0.0.1:") and callable(send_bytes)
         return fake
 
@@ -318,7 +318,7 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
 def test_a_reset_before_chromium_is_ready_drops_the_old_fills(ws_client, monkeypatch):
     fake, ready = FakeDriver(), asyncio.Event()
 
-    async def opened(host, base, send, send_bytes):
+    async def opened(host, base, send, send_bytes, kind=None):
         await ready.wait()
         return fake
 
@@ -343,7 +343,7 @@ def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
 
     monkeypatch.setenv("PORTAL_MODE", "browser")
     assert run(open_driver(NoChromium(), "http://127.0.0.1:3000", None)) is None
-    monkeypatch.setattr(main, "open_driver", lambda host, base, send, frames: open_driver(NoChromium(), base, send))
+    monkeypatch.setattr(main, "open_driver", lambda host, base, send, frames, kind=None: open_driver(NoChromium(), base, send))
     agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Male")), say("ठीक है।"))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()

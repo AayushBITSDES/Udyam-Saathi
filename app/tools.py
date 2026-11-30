@@ -293,8 +293,13 @@ class ToolRunner:
         event = {"type": "portal_action", "action": action}
         if self.session.demo:
             event["demo"] = True
+        official = self.session.official
         if action == "generate_otp":
             await self.send(event)
+            if official:
+                return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
+                        "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "
+                        "is verified.")
             return "OTP requested. The owner enters it in the portal."
         if action == "validate_pan":
             if "pan" not in self.session.vault:
@@ -312,12 +317,18 @@ class ToolRunner:
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
             await self.send(event)
+            if official:
+                return ("Ask the owner to tick the PAN declaration and press PAN Validate on the portal. Wait for the "
+                        "portal's confirmation event before announcing success.")
             return "PAN validation requested on the portal. Wait for the portal's confirmation event before announcing success."
         if action == "add_plant":
             missing = [name for name in PLANT_NEEDS if name not in self.session.filled]
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
             await self.send(event)
+            if official:
+                return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
+                        "(the same as the official address), then Add Plant. Guide them through it on screen.")
             return "The official address was added as the first plant/unit on the portal."
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")

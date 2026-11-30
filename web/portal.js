@@ -120,6 +120,13 @@
       const msg = { type: "portal_event", event: "pan_validated", ok };
       if (!ok) msg.code = PAN_CODES.includes(data.code) ? data.code : "other";
       U.ws.send(msg);
+    } else if (data.type === "dialog") {
+      // The official site's own alert or "are you sure?": the owner answers it here, and only the owner.
+      const text = typeof data.text === "string" ? data.text : "";
+      let ok = true;
+      if (data.kind === "confirm") ok = window.confirm(text);
+      else window.alert(text);
+      U.ws.send({ type: "portal_input", kind: "dialog", ok });
     } else if (data.type === "submitted") {
       if (certShown) return;
       certShown = true;
@@ -249,9 +256,18 @@
     send({ kind: "resize", w: Math.round(view.box.clientWidth), h: Math.round(view.box.clientHeight) });
   }
 
-  function setMode(mode) {
+  // PORTAL_TARGET=official: the picture is the real registration site, so the bar names it like a browser would.
+  function setTarget(official) {
+    const title = document.getElementById("portal-title");
+    if (official && title) title.textContent = "udyamregistration.gov.in";
+    if (official) el.panePortal.setAttribute("aria-label", "Udyam registration site");
+    if (official && view.box) view.box.setAttribute("aria-label", "Udyam registration site");
+  }
+
+  function setMode(mode, target) {
     const browser = mode === "browser";
     if (browser && !view.box) build();
+    setTarget(browser && target === "official");
     view.on = browser;
     state.portalMode = browser ? "browser" : "iframe";
     el.panePortal.classList.toggle("is-remote", browser);

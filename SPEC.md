@@ -40,6 +40,7 @@ app/
   sarvam.py      SarvamClient: stt, tts, ocr; Sarvam model + speaker per language, voice gender
   lookup.py      states, find_pin over data/pincodes.json.gz, NIC search, the portal's lookup data
   browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
+  official_portal.py PORTAL_TARGET=official: the same page on the real Udyam form; the owner presses every button
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
   data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
@@ -84,6 +85,9 @@ PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (need
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
 PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past it a session uses the iframe
+PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "Official site" below)
+PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
+PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included; past it each message gets an error
@@ -252,6 +256,15 @@ Frames are paced after bizki's live view (itself after vercel-labs/agent-browser
 Each page loads only from the app's own origin (other requests are aborted). Chromium runs with `--disable-dev-shm-usage` (Docker's small `/dev/shm`) and without extensions, sync or background networking. `PORTAL_MAX_SESSIONS` (default 4) caps the pages one server runs; the next session gets the iframe.
 
 The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (the browser image is about 1.4 GB).
+
+### Official site (`PORTAL_TARGET=official`)
+
+Browser mode only, off by default. The page opens `PORTAL_OFFICIAL_URL` (default `https://udyamregistration.gov.in/UdyamRegistration.aspx`) and loads nothing from other hosts. `portal_mode` carries `target: "official"`, and the portal's bar then shows the site's host. If Chromium is unavailable the session gets the practice iframe as usual. Demo is refused while this is configured (and the browser hides it, from `config.official`), even while Chromium starts: its made-up identity must never be typed into the real site.
+- Fills: each field maps to an official control ID (`ctl00_ContentPlaceHolder1_*`) where the page's scripts name it, else to the words its numbered bold label starts with. A label only gives its own box: its `for=`, a box inside it, or the next box in its `.form-group` with no other label in between; if none, the fill fails and the owner types it. Lists and radio groups are matched on their visible text (the site uses codes as values). Number boxes get digits only; PAN and IFSC upper case. Each fill first waits for any page load or UpdatePanel postback, then waits for the one it causes.
+- Steps: Aadhaar and name show first, type of organisation and PAN after the OTP, everything else after PAN validation. A fill for a later step is held and sent again when the page reaches it. The driver keeps the newest value per field and drops any older job when it comes up, so a held value never overwrites a correction. A fill the current step has no box for, and `nic_code` always, goes on the session's `on_screen` list; `turn_state` names those fields so the model asks the owner to fill them on screen, and drops each one the form later takes.
+- Buttons: the driver presses none and ticks no declaration. `portal_action` only scrolls the button into view, and the tool tells the model to ask the owner to press it.
+- Events read off the page once a second: an OTP box shown (`otp_sent`), the PAN section shown (`otp_verified`), the rest of the form shown (`pan_validated`, ok), and a Udyam number once the form is past PAN (`submitted` with `official: true` and `urn`). A number shown earlier is an "already registered" notice and is ignored.
+- The site's `alert` and `confirm` go to the browser as `portal_relay` `dialog` (`kind`, `text`); the owner's answer comes back as `portal_input` `{kind: "dialog", ok}`. The owner's taps and keys run in order on their own task, so a tap that opens a dialog never blocks the socket.
 
 ## Demo mode
 
