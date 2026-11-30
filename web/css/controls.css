@@ -149,7 +149,7 @@
   padding: 12px 12px 12px 10px;
   border: 1.5px dashed var(--primary-line);
   border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--primary-soft) 0%, #f4f8ff 60%, var(--surface) 100%);
+  background: var(--primary-soft);
   color: var(--primary);
   font: inherit;
   text-align: left;

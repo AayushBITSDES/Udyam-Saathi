@@ -36,7 +36,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 }
 
 .banner {
-  background: linear-gradient(100deg, var(--navy-dark), #33507f 70%, var(--navy-dark));
+  background: var(--navy-dark);
   color: #fff;
   text-align: center;
   padding: 18px 12px 34px;
