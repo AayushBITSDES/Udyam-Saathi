@@ -280,7 +280,8 @@
       case "portal_action":
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
-        if (demo) state.awaitingDemoOtp = true;
+        // The owner types the OTP on the portal; chat comes back in front once it is verified.
+        if (msg.action === "generate_otp") state.awaitingOtp = true;
         U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
         break;
@@ -294,7 +295,7 @@
         break;
 
       case "show_tab":
-        if (state.awaitingDemoOtp && msg.tab !== "portal") break;
+        if (state.awaitingOtp && msg.tab !== "portal") break;
         U.portal.switchTab(msg.tab === "portal" ? "portal" : "chat");
         break;
 
@@ -340,7 +341,7 @@
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    state.awaitingDemoOtp = false;
+    state.awaitingOtp = false;
     state.talkLang = null;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);

@@ -111,8 +111,8 @@
       U.ws.send({ type: "portal_event", event: "otp_sent" });
     } else if (data.type === "otp_verified") {
       U.ws.send({ type: "portal_event", event: "otp_verified" });
-      if (state.awaitingDemoOtp) {
-        state.awaitingDemoOtp = false;
+      if (state.awaitingOtp) {
+        state.awaitingOtp = false;
         switchTab("chat");
       }
     } else if (data.type === "pan_validated") {

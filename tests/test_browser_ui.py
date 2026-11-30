@@ -85,3 +85,18 @@ def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(serv
     assert after_off[-1] == "live_stop"
     assert "live_start" in sent[len(after_off):]
     assert errors == []
+
+
+def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => window.Udyam.ws.emit(msg)"
+            await page.evaluate(emit, {"type": "portal_action", "action": "generate_otp"})
+            await page.evaluate(emit, {"type": "show_tab", "tab": "portal"})
+            await page.evaluate(emit, {"type": "show_tab", "tab": "chat"})  # Held: the OTP box is still open.
+            held = await page.evaluate("window.Udyam.state.activeTab")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_verified' })")
+            return held, await page.evaluate("window.Udyam.state.activeTab"), await page.is_visible("#btn-mic")
+
+    held, after, mic = asyncio.run(run())
+    assert held == "portal" and after == "chat" and mic

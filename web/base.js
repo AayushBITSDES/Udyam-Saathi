@@ -334,7 +334,7 @@
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
-    awaitingDemoOtp: false,
+    awaitingOtp: false,
     portalReady: false,
     portalQueue: [],
     portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)
