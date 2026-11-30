@@ -115,7 +115,56 @@
     el.securePhoto.hidden = !photo;
     if (photo) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
     el.secureSheet.hidden = false;
+    // Pause server-side hands-free STT only while the secure box is actually open on screen.
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "secure_open" }));
+    }
     setTimeout(() => el.secureInput.focus(), 50);
+  }
+
+  // Inline buttons under the assistant's reply so the full-screen box never hijacks the chat
+  // while the owner still has a question; tapping opens the secure box (and pauses the mic).
+  function markOfferedAnswered(kind) {
+    if (!el.transcript) return;
+    el.transcript.querySelectorAll(`.secure-offer-row[data-secure-kind="${CSS.escape(String(kind))}"]`).forEach((row) => {
+      row.classList.add("is-answered");
+      row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    });
+  }
+
+  function offer(kind, promptText) {
+    const meta = SECURE_META[kind];
+    if (!meta || !el.transcript) return;
+    if (U.choices) U.choices.closeAll();
+    const k = langKey() === "hi" ? "hi" : "en";
+    const row = document.createElement("div");
+    row.className = "msg-row assistant choice-row secure-offer-row";
+    row.dataset.secureKind = kind;
+    const wrap = document.createElement("div");
+    wrap.className = "choice-wrap";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", promptText || tr(`${meta.i18n}Title`, meta.title[k]));
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "choice-btn choice-open";
+    openBtn.textContent = `🔒 ${tr(`${meta.i18n}Title`, meta.title[k])}`;
+    openBtn.addEventListener("click", () => openSecureSheet(kind, promptText));
+    wrap.appendChild(openBtn);
+
+    if (state.config.sarvam && PHOTO_OF[kind]) {
+      const photoKind = PHOTO_OF[kind];
+      const photoBtn = document.createElement("button");
+      photoBtn.type = "button";
+      photoBtn.className = "choice-btn";
+      photoBtn.textContent = `📷 ${tr(`${photoKind}Photo`, `${photoKind} photo`)}`;
+      photoBtn.addEventListener("click", () => U.docs.pickFor(photoKind));
+      wrap.appendChild(photoBtn);
+    }
+
+    row.appendChild(wrap);
+    el.transcript.appendChild(row);
+    el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
   // The document that holds each secure number. The photo is read on the server; the number in it goes
@@ -166,6 +215,7 @@
     val = "";
     el.secureInput.value = "";
     if (sent) {
+      markOfferedAnswered(kind);
       closeSecureSheet();
     }
   }
@@ -194,7 +244,7 @@
     if (state.currentSecureKind === "otp") closeSecureSheet();
   }
 
-  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
+  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.
@@ -481,8 +531,6 @@
     } else {
       el.transcript.scrollTop = el.transcript.scrollHeight;
     }
-    // The +91, PIN and email boxes open straight away, like the secure box.
-    if (U.inputSheet.kinds[box.kind] && box.kind !== "ifsc") U.inputSheet.open(box);
   }
 
   function answer(box, value, btn) {

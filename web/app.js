@@ -274,12 +274,15 @@
 
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
-        // Demo mode fills vault fields itself; close the keypad once that field is confirmed.
-        if (msg.status === "confirmed" && state.currentSecureKind === msg.name) U.secure.closeSecureSheet();
+        // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
+        if (msg.status === "confirmed") {
+          U.secure.markOfferedAnswered(msg.name);
+          if (state.currentSecureKind === msg.name) U.secure.closeSecureSheet();
+        }
         break;
 
       case "secure_box":
-        U.secure.openSecureSheet(msg.kind, msg.prompt);
+        U.secure.offer(msg.kind, msg.prompt);
         break;
 
       case "portal_fill":

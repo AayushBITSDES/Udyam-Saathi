@@ -338,9 +338,11 @@ class Agent:
                 await send(card.event())
             elif runner.pending_input is not None:
                 await runner.send_input(runner.pending_input)
+            elif runner.pending_secure is not None:
+                await send(runner.pending_secure)
             return text, lang
 
-        runner.pending_card = runner.pending_input = None
+        runner.pending_card = runner.pending_input = runner.pending_secure = None
         await cancel_card(session, send)
         reply.separate()
         await reply.feed(NO_REPLY.get(session.lang, NO_REPLY["en"]))

@@ -230,10 +230,10 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
-    "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_cancel", "portal_input",
+    "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
-LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_cancel"}
+LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 PORTAL_JOBS = {"portal_fill", "portal_action"}
@@ -489,6 +489,8 @@ async def serve(socket: WebSocket):
                     await listener.start()
                 elif event == "live_stop":
                     await listener.stop()
+                elif event == "secure_open":
+                    session.secure_open = True
                 else:  # The owner closed the secure box without entering a value.
                     session.secure_open = False
                 continue

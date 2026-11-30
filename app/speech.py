@@ -258,6 +258,7 @@ SAMPLE_RATE = 16000
 # Sarvam caps one frame at 500 ms (16,000 bytes); the browser sends about 100 ms at a time.
 MAX_FRAME_B64 = 16000 * 4 // 3 + 4
 PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
+REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same turn is a duplicate.
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
 FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
 
@@ -333,7 +334,9 @@ class Listener:
         self.frame_card: str | None = None
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
-        self.last_final: tuple[str, float, str | None] = ("", 0.0, None)  # (normalized text, time, card)
+        self.starting = False
+        self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
+        self.last_final: tuple[str, float, str | None, int] = ("", 0.0, None, -1)  # (key, time, card, history_len)
 
     @property
     def on(self) -> bool:
@@ -343,11 +346,14 @@ class Listener:
         if self.on:
             await self.send({"type": "live_state", "on": True})
             return
+        if self.starting:
+            return
         connect = getattr(self.sarvam, "realtime", None)
         reason = "demo" if self.session.demo else "off" if connect is None or not live_enabled() else ""
         if reason:
             await self.send({"type": "live_state", "on": False, "reason": reason})
             return
+        self.starting = True
         try:
             params = realtime_params(self.session.lang_lock, self.session.keyterms())
             self.conn = await asyncio.wait_for(connect(params), 12)
@@ -355,6 +361,8 @@ class Listener:
             LOG.info("live_failed %s", type(exc).__name__)
             await self.send({"type": "live_state", "on": False, "reason": "unavailable"})
             return
+        finally:
+            self.starting = False
         self.last_sent = time.monotonic()
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
@@ -394,7 +402,8 @@ class Listener:
             reader.cancel()
         if self.utterance is not None:
             await self._drop()
-        self.last_final = ("", 0.0, None)
+        self.saw_speech = False
+        self.last_final = ("", 0.0, None, -1)
         if conn is not None and notify:
             await self.send({"type": "live_state", "on": False, "reason": reason})
 
@@ -421,9 +430,13 @@ class Listener:
         kind = event.get("event")
         if kind == "vad.speech_start":
             self.card, self.heard_from = self.frame_card, True
-            self.last_final = ("", 0.0, None)  # A new utterance resets same-utterance deduplication.
+            self.saw_speech = True
+            if timing_on():
+                LOG.info("timing live_vad event=speech_start")
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
+            if timing_on():
+                LOG.info("timing live_vad event=speech_end")
             await self.send({"type": "live_speech", "on": False})
         elif kind == "transcript.partial":
             text = self.session.mask_vault(str(event.get("text") or "")).strip()
@@ -442,20 +455,28 @@ class Listener:
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
             card = self.card if self.heard_from else self.frame_card
-            self.card, self.heard_from = None, False
+            had_speech = self.saw_speech
+            self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
-            # The same utterance delivered twice by realtime STT (with no new speech_start) is one turn.
-            # A fresh vad.speech_start or a different card is never a duplicate.
-            key, now = _final_key(text), time.monotonic()
-            prev_key, prev_at, prev_card = self.last_final
+            # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,
+            # or the assistant has not finished replying to the previous final yet (phantom VAD bounce).
+            # A new utterance after an assistant reply (or on a new card) always passes through.
+            key, now, turns = _final_key(text), time.monotonic(), len(self.session.history)
+            prev_key, prev_at, prev_card, prev_turns = self.last_final
             gap = now - prev_at
-            repeat = bool(key) and key == prev_key and card == prev_card and gap < SAME_SPEECH_WINDOW
-            if timing_on():  # Length and gap only, never the words.
-                LOG.info("timing live_final chars=%d gap_s=%.1f repeat=%s", len(text), gap, repeat)
-            self.last_final = (key, now, card)
+            same_turn = turns == prev_turns
+            repeat = bool(key) and key == prev_key and card == prev_card and (
+                (not had_speech and gap < SAME_SPEECH_WINDOW) or (same_turn and gap < REPEAT_WINDOW)
+            )
+            if timing_on():  # Length, gap and flags only, never the words.
+                LOG.info(
+                    "timing live_final chars=%d gap_s=%.1f had_speech=%s same_turn=%s repeat=%s",
+                    len(text), gap, had_speech, same_turn, repeat,
+                )
+            self.last_final = (key, now, card, turns)
             if repeat:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return

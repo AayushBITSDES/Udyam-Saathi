@@ -174,6 +174,7 @@ class ToolRunner:
         self.answering_card = answering_card
         self.pending_card: ReadbackCard | None = None
         self.pending_input: InputBox | None = None
+        self.pending_secure: dict | None = None
         self.pan_validation_requested = False
 
     async def run(self, tool: str, args: dict) -> str:
@@ -205,9 +206,14 @@ class ToolRunner:
             self.answering_card = None
             await cancel_card(self.session, self.send)
         prompt = self.session.mask_vault(prompt)
-        self.session.secure_open = True
-        await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
-        return "Secure box opened. Ask only for this value, then wait for the owner's entry."
+        event = {"type": "secure_box", "kind": kind, "prompt": prompt}
+        if self.defer_readback:
+            if self.pending_secure is not None:
+                raise Refused("A secure button is already waiting this turn.")
+            self.pending_secure = event
+        else:
+            await self.send(event)
+        return "Secure button ready under your reply. Ask only for this value, then wait for the owner."
 
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
@@ -282,7 +288,7 @@ class ToolRunner:
 
     async def offer(self, box: InputBox) -> None:
         if self.defer_readback:
-            if self.session.secure_open:
+            if self.pending_secure is not None or self.session.secure_open:
                 raise Refused("Wait for the owner to finish with the secure box first.")
             if self.pending_input is not None:
                 raise Refused("A box is already waiting this turn. Ask the question for that box.")
@@ -296,7 +302,7 @@ class ToolRunner:
         await self.send(box.event())
 
     async def read_back(self, names: list[str]) -> str:
-        if self.defer_readback and self.session.secure_open:
+        if self.defer_readback and (self.pending_secure is not None or self.session.secure_open):
             raise Refused("Wait for the owner to finish with the secure box before showing a check card.")
         if self.pending_input is not None:
             raise Refused("An input box is already waiting this turn. Read back after the owner answers it.")

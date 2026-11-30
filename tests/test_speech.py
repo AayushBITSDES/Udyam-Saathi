@@ -342,6 +342,10 @@ def test_no_audio_reaches_speech_to_text_while_the_secure_box_is_open(ws_client)
         socket.send_json({"type": "live_start"})
         socket.receive_json()
         send_turn(socket, "user_text", text="aage chalo")
+        # Before the owner taps the inline secure button, the mic stays live so they can ask a question.
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        # Once the owner opens the secure sheet, no audio reaches speech-to-text until they submit.
+        socket.send_json({"type": "secure_open"})
         for _ in range(3):
             socket.send_json({"type": "live_audio", "b64": FRAME})
         send_turn(socket, "secure_value", kind="aadhaar", value="234123412346")
@@ -349,7 +353,7 @@ def test_no_audio_reaches_speech_to_text_while_the_secure_box_is_open(ws_client)
         socket.send_json({"type": "live_stop"})
         assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "stopped"}
     sent = [event["event"] for event in speech.conns[0].sent]
-    assert sent == ["audio_input", "end"]
+    assert sent == ["audio_input", "audio_input", "end"]
 
 
 def test_closing_the_secure_box_resumes_listening(ws_client):
@@ -360,6 +364,7 @@ def test_closing_the_secure_box_resumes_listening(ws_client):
         socket.send_json({"type": "live_start"})
         socket.receive_json()
         send_turn(socket, "user_text", text="aage")
+        socket.send_json({"type": "secure_open"})
         socket.send_json({"type": "live_audio", "b64": FRAME})
         socket.send_json({"type": "secure_cancel"})
         socket.send_json({"type": "live_audio", "b64": FRAME})
@@ -554,7 +559,7 @@ def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
     speech = LiveSpeech({
-        1: [speech_start(), final("Hey, what's up?"), final("Hey what's up")],
+        1: [speech_start(), final("Hey, what's up?"), speech_start(), final("Hey what's up")],
         2: [speech_start(), final("Services")],
         3: [speech_start(), final("Services")],
         4: [speech_start(), final("Yes")],
