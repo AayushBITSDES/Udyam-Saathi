@@ -36,7 +36,8 @@ app/
   stream.py      streamed replies: deltas, sentence splitter, per-sentence TTS, barge-in
   language.py    owner language, explicit switches, reply language
   voices.py      Sarvam model + speaker per language, voice gender
-  agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
+  agent.py       turn loop: Responses API + tools; stops when the model replies with text
+  llm.py         which model: OpenAI, or GLM / DeepSeek on Sarvam Token Factory (same Responses API)
   tools.py       tool schemas + implementations (operate on Session)
   session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
   readback.py    confirm_card / cancel_card: atomic confirmation against card id, last_sent, and fingerprint
@@ -66,10 +67,14 @@ deck/            pitch deck source + Udyam-Saathi-deck.pdf
 ## Env (`.env.example`, every variable optional)
 
 ```
-OPENAI_API_KEY=        # brain; without it: "AI key not set" + Demo mode only
+LLM_PROVIDER=auto      # openai | sarvam | auto (OpenAI if its key is set, else Token Factory on the Sarvam key)
+OPENAI_API_KEY=        # brain on OpenAI; with no model key at all: "AI key not set" + Demo mode only
 OPENAI_MODEL=gpt-6-luna
-OPENAI_REASONING=low
-SARVAM_API_KEY=        # speech-to-text, text-to-speech, document OCR; without it the browser speech API is used and the photo button says "key not set"
+LLM_MODEL=             # either provider; Token Factory default glm5.3-flash (or deepseekv4.1-flash-1017, glm5.3, sarvam-105b)
+LLM_REASONING=low      # OPENAI_REASONING also works; mapped to what Token Factory accepts (GLM: low|high)
+LLM_MAX_OUTPUT_TOKENS= # Token Factory default 4096 (it has no cap of its own and reasoning counts against it)
+LLM_BASE_URL=          # Token Factory default https://api.sarvam.ai/v2
+SARVAM_API_KEY=        # speech-to-text, text-to-speech, document OCR, Token Factory; without it the browser speech API is used and the photo button says "key not set"
 SARVAM_STT_MODEL=saaras:v4      # mode=codemix, language_code=unknown, keyterms from names the owner gave
 SARVAM_TTS_MODEL=bulbul:v4-flash  # enable_preprocessing=true; ml (no v4 personas) and any rejected persona use bulbul:v3 "shubh"
 SARVAM_TTS_SPEAKER=    # Hindi/English/Hinglish voice, default shubh_enhi_ads
@@ -85,7 +90,7 @@ PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http:/
 PORT=3000
 ```
 
-`GET /api/config` returns `{"llm": bool, "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser"}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
+`GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser"}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
 
 ## Fields
 

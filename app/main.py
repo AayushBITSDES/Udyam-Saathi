@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from .agent import Agent, model_name
+from .agent import Agent
+from .llm import llm_config
 from .browser_portal import BrowserHost, open_driver, portal_mode
 from .demo import run_demo
 from .documents import document_note
@@ -53,12 +54,15 @@ async def lifespan(app: FastAPI):
     try:
         async with AsyncExitStack() as stack:
             llm = speech = None
-            if openai_key := key("OPENAI_API_KEY"):
-                llm = await stack.enter_async_context(AsyncOpenAI(api_key=openai_key, timeout=45))
+            settings = llm_config()
+            if settings.ready:
+                llm = await stack.enter_async_context(
+                    AsyncOpenAI(api_key=settings.api_key, base_url=settings.base_url, timeout=45),
+                )
             if sarvam_key := key("SARVAM_API_KEY"):
                 http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
                 speech = SarvamClient(sarvam_key, http)
-            app.state.assistant = Agent(llm)
+            app.state.assistant = Agent(llm, config=settings)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
             stack.push_async_callback(app.state.browser.close)
@@ -73,9 +77,10 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/api/config")
 def config() -> dict:
     sarvam = bool(key("SARVAM_API_KEY"))
+    settings = llm_config()
     return {
-        "llm": bool(key("OPENAI_API_KEY")), "sarvam": sarvam, "live": sarvam and live_enabled(),
-        "model": model_name(), "portal": portal_mode(),
+        "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
+        "model": settings.model, "portal": portal_mode(),
     }
 
 

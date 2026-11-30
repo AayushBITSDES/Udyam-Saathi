@@ -1,4 +1,4 @@
-"""Run stateless Responses API calls with the chat history held in the session."""
+"""Run stateless Responses API calls (OpenAI or Sarvam Token Factory) with the chat history held in the session."""
 
 import json
 import os
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI, OpenAIError
 
+from .llm import LLMConfig, llm_config
 from .readback import cancel_card, confirm_card
 from .session import Send, Session
 from .stream import Reply, Voice
@@ -16,7 +17,6 @@ from .voices import gender_note
 
 ROOT = Path(__file__).parent
 MAX_ROUNDS = 12
-DEFAULT_MODEL = "gpt-6-luna"
 
 # A confirmation must be a plain yes: every word is a yes word or filler, so "Yes, Sunita Mehta" is not one.
 YES_WORDS = {
@@ -95,10 +95,6 @@ NO_REPLY = {
 }
 
 
-def model_name() -> str:
-    return os.getenv("OPENAI_MODEL", "").strip() or DEFAULT_MODEL
-
-
 def instructions() -> str:
     system_path = ROOT / "prompts" / "system.md"
     skill_path = ROOT / "skills" / "udyam.md"
@@ -118,10 +114,12 @@ def instructions() -> str:
 
 
 class Agent:
-    def __init__(self, client: AsyncOpenAI | None, *, stream: bool | None = None):
+    def __init__(self, client: AsyncOpenAI | None, *, stream: bool | None = None, config: LLMConfig | None = None):
         self.client = client
-        self.model = model_name()
-        self.reasoning = os.getenv("OPENAI_REASONING", "").strip() or "low"
+        config = config or llm_config()
+        self.model = config.model
+        self.reasoning = config.reasoning
+        self.max_output_tokens = config.max_output_tokens
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
         self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
@@ -170,20 +168,26 @@ class Agent:
             # Several calls in one round save model round trips; they still run one by one, in order.
             parallel_tool_calls=self.parallel_tools,
         )
+        if self.max_output_tokens:
+            request["max_output_tokens"] = self.max_output_tokens
         if not self.stream:
             return await self.client.responses.create(**request)
         stream = await self.client.responses.create(**request, stream=True)
-        response, speaking = None, False
+        response, current, seen, spoken = None, False, set(), set()
         try:
             async for event in stream:
                 kind = getattr(event, "type", "")
                 if kind == "response.output_item.added":
                     item = event.item
                     # Commentary between tool calls stays unspoken when the model marks it.
-                    speaking = item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")
-                    if speaking:
+                    current = item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")
+                    if item_id := getattr(item, "id", None):
+                        seen.add(item_id)
+                        if current:
+                            spoken.add(item_id)
+                    if current:
                         reply.separate()
-                elif kind == "response.output_text.delta" and speaking:
+                elif kind == "response.output_text.delta" and speaks(event, current, seen, spoken):
                     await reply.feed(event.delta)
                     if reply.cancelled:
                         return None
@@ -290,6 +294,13 @@ class Agent:
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
         output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
         return replay, output
+
+
+def speaks(event, current: bool, seen: set, spoken: set) -> bool:
+    """Items can nest (GLM on Token Factory streams a tool call inside a message), so a delta that names
+    its item follows that item; otherwise it follows the item added last."""
+    item_id = getattr(event, "item_id", None)
+    return item_id in spoken if item_id in seen else current
 
 
 async def close_input(session: Session, send: Send) -> None:
