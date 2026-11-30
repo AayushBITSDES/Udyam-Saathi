@@ -32,14 +32,53 @@
 
     <div class="slide-footer">
       <span>Working prototype · github.com/AayushBITSDES/Udyam-Saathi · <code>docker compose up</code></span>
-      <span>Slide 1 / 12</span>
+      <span>Slide 1 / 13</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: THE PITCH IN TEXT (follows the four points the deck is read for) -->
+  <section class="slide">
+    <div class="slide-header">
+      <div class="eyebrow">Summary · The pitch in four points</div>
+      <h2>Udyam Saathi helps small-business owners register on Udyam by talking</h2>
+      <div class="accent-line"></div>
+    </div>
+
+    <div class="slide-body summary">
+      <div class="grid-2">
+        <div class="card">
+          <h3>1. Problem and solution</h3>
+          <p><strong>Problem:</strong> small-business owners in India need a Udyam registration to get MSME loans and schemes. It is free, but the online form is long, in English, and asks for business codes owners don’t know. Most need help (80% in our 20-person survey), and many pay a middleman ₹800 to 2,500 and hand over their Aadhaar, PAN and bank details.</p>
+          <p><strong>Solution:</strong> a voice assistant on the owner’s phone. The owner talks in Hindi, English or Hinglish; it asks one question at a time, out loud, works out the business code and category, reads the answers back, and fills the Udyam form only after the owner says yes. ID numbers go in a secure box the AI never sees. Only the owner presses Submit. Free for the owner.</p>
+        </div>
+        <div class="card">
+          <h3>2. Who it is for</h3>
+          <p><strong>Users:</strong> first-time micro business owners (caterers, tailors, repair shops, kirana stores) who find speaking easier than typing, and the NGO workers, self-help group leaders and bank correspondents who help them.</p>
+          <p><strong>How many:</strong> India has about 6.3 crore MSMEs, almost all micro, and 7.83 crore Udyam registrations so far. 1.5 crore of those came through Udyam Assist helpers in about three years, so <strong>around 50 lakh owners a year already need someone to help them register</strong>. That is our first market.</p>
+        </div>
+        <div class="card">
+          <h3>3. What it depends on</h3>
+          <p><strong>Services:</strong> Sarvam Saaras v4 speech-to-text (about ₹30 an hour of audio), Sarvam Bulbul v4 text-to-speech (about ₹15 to 30 per 10,000 characters), Sarvam Document Intelligence for ID photos (about ₹0.5 to 1 a page), and a conversation model: OpenAI gpt-6-luna ($0.10 / $0.50 per million tokens) or GLM-5.3 Flash on Sarvam Token Factory in India. Estimated ₹18 to 27 per registration.</p>
+          <p><strong>If one gets costly or stops:</strong> the model switches with one setting; voice falls back to the browser’s own speech, then typing; photo reading falls back to typing in the secure box; if the Udyam site changes, the owner keeps a checked list of values. Every key is optional: with none, the app still starts and runs a Demo.</p>
+        </div>
+        <div class="card">
+          <h3>4. Launch plan</h3>
+          <p><strong>First users:</strong> a 30-day pilot in Kalyan and Mumbai suburbs with an NGO partner (being lined up). 15 owners use Udyam Saathi, 15 register the usual way; we measure completion, time, errors and cost.</p>
+          <p><strong>Growth:</strong> through people owners already trust: NGOs, self-help group federations, bank correspondents and lenders, who need a Udyam number before an MSME loan. It is open source with one-command setup, so they host it and pay the running cost (under ₹30 a registration); the owner pays nothing. Next: WhatsApp voice notes, voice in all 10 languages, and every step of the official Udyam site.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <span>Working prototype: github.com/AayushBITSDES/Udyam-Saathi. Details on the slides that follow.</span>
+      <span>Slide 2 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 2: PROBLEM -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">01 · The Problem</div>
+      <div class="eyebrow">1 · Problem and solution: the problem</div>
       <h2>Udyam registration is free, yet owners pay ₹800 to 2,500 to get it done</h2>
       <div class="accent-line"></div>
     </div>
@@ -74,15 +113,15 @@
 
     <div class="slide-footer">
       <span>Sources: team field notes; rural Assam digital governance study; Ministry of MSME portal updates</span>
-      <span>Slide 2 / 12</span>
+      <span>Slide 3 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 3: WHO IT'S FOR + ADDRESSABLE MARKET -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">02 · Who It’s For &amp; Addressable Market</div>
-      <h2>First-time micro owners, out of about 6.3 crore MSMEs in India</h2>
+      <div class="eyebrow">2 · Who it is for: users and market size</div>
+      <h2>First-time micro owners: about 50 lakh a year need help to register</h2>
       <div class="accent-line"></div>
     </div>
 
@@ -118,26 +157,26 @@
         <div class="card-navy">
           <span class="tag">Already registered</span>
           <div class="big-stat">7.83 cr</div>
-          <p class="lead"><strong>Udyam + Udyam Assist registrations</strong> (28 Feb 2026), about <strong>95% micro</strong>. <strong>1.5 cr</strong> came through Udyam Assist agencies, so help is the bottleneck, not eligibility.</p>
+          <p class="lead"><strong>Udyam + Udyam Assist registrations</strong> (28 Feb 2026), about <strong>95% micro</strong>. Help is the bottleneck, not eligibility.</p>
         </div>
         <div class="card-navy">
-          <span class="tag saffron">Who we serve first</span>
-          <div class="big-stat saffron">14 to 16%</div>
-          <p class="lead">of MSMEs reach formal credit. Udyam is the entry to MSME schemes and priority-sector loans, so <strong>every first-time and re-registering micro owner</strong> is a user.</p>
+          <span class="tag saffron">Our first market</span>
+          <div class="big-stat saffron">~50 lakh / yr</div>
+          <p class="lead"><strong>owners who need a helper to register</strong> (1.5 cr via Udyam Assist in about 3 years).</p>
         </div>
       </div>
     </div>
 
     <div class="slide-footer">
       <span>Sources: NSS 73rd round; Ministry of MSME (28 Feb 2026); Apr 2025 MSME limits (Micro ≤ ₹2.5 cr investment, ≤ ₹10 cr turnover)</span>
-      <span>Slide 3 / 12</span>
+      <span>Slide 4 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 4: WHAT WE FOUND (SURVEY) -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">03 · What We Found</div>
+      <div class="eyebrow">1 · Problem and solution: what owners told us</div>
       <h2>Small-business owners want to register; they just can’t do it alone</h2>
       <div class="accent-line"></div>
     </div>
@@ -193,14 +232,14 @@
 
     <div class="slide-footer">
       <span>Directional finding from a 20-person user survey and a rural Assam digital platform study</span>
-      <span>Slide 4 / 12</span>
+      <span>Slide 5 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 5: SOLUTION IN ONE FLOW -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">04 · The Solution</div>
+      <div class="eyebrow">1 · Problem and solution: the solution</div>
       <h2>One spoken conversation, from “I cook for weddings” to a form ready to submit</h2>
       <div class="accent-line"></div>
       <p class="subtitle">Voice is the main input. Hands-free mode listens, hears when the owner stops, and answers out loud; the owner can interrupt at any time. Typing is a fallback.</p>
@@ -246,14 +285,14 @@
 
     <div class="slide-footer">
       <span>Helps owners prepare their own registration. Only the owner presses Submit.</span>
-      <span>Slide 5 / 12</span>
+      <span>Slide 6 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 6: TRUST & PRIVACY -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">05 · Trust &amp; Privacy</div>
+      <div class="eyebrow">1 · Problem and solution: trust and privacy</div>
       <h2>Three rules enforced in code, not just promised in a prompt</h2>
       <div class="accent-line"></div>
       <p class="subtitle" style="font-size: 15px;">Aadhaar, PAN and bank account go in the secure box, and OTPs are typed into the portal; none of them reach the AI. Owners are told not to say them in chat, because chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved.</p>
@@ -299,7 +338,7 @@
 
     <div class="slide-footer">
       <span>Enforced in app/session.py, app/tools.py, app/main.py and app/official_portal.py</span>
-      <span>Slide 6 / 12</span>
+      <span>Slide 7 / 13</span>
     </div>
   </section>
 

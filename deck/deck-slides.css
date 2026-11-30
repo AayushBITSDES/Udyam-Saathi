@@ -330,3 +330,24 @@ table.clean-table.dense td {
 .shot-row.short .shot img {
   height: 270px;
 }
+
+/* Summary slide: four plain-text cards, read as text by the judges */
+.summary .grid-2 {
+  gap: 14px;
+}
+
+.summary .card {
+  padding: 14px 18px;
+}
+
+.summary h3 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+.summary p {
+  font-size: 13.5px;
+  line-height: 1.38;
+  color: var(--ink);
+  margin-top: 4px;
+}

@@ -87,7 +87,8 @@ html, body {
 h1, h2 {
   color: var(--navy);
   font-weight: 800;
-  letter-spacing: -0.02em;
+  /* No negative tracking: PDF text readers drop the spaces between tightly set words. */
+  letter-spacing: 0;
   line-height: 1.15;
 }
 
@@ -195,29 +196,25 @@ h2 {
 }
 
 ul.clean {
-  list-style: none;
+  /* Real list markers, not positioned dots: positioned text is moved to the end of the PDF's text order. */
+  list-style: disc outside;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 ul.clean li {
-  position: relative;
-  padding-left: 20px;
+  display: list-item;
+  padding-left: 2px;
   font-size: 16.5px;
   color: var(--ink);
   line-height: 1.42;
 }
 
-ul.clean li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 9px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--saffron);
+ul.clean li::marker {
+  color: var(--saffron);
+  font-size: 1.1em;
 }
 
 p.lead {

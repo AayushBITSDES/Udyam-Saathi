@@ -7,7 +7,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
   <!-- SLIDE 7: PRODUCT WALKTHROUGH -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">06 · Product Walkthrough</div>
+      <div class="eyebrow">1 · Problem and solution: product walkthrough</div>
       <h2>Pick a language, talk, check one card, and watch the form fill</h2>
       <div class="accent-line"></div>
     </div>
@@ -43,14 +43,14 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Captures from Demo mode (no API keys). IDs on screen are fake.</span>
-      <span>Slide 7 / 12</span>
+      <span>Slide 8 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 8: HOW IT WORKS (ARCHITECTURE) -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">07 · How It Works</div>
+      <div class="eyebrow">3 · What it depends on: how it works</div>
       <h2>One WebSocket session per owner, one container, no database</h2>
       <div class="accent-line"></div>
     </div>
@@ -92,14 +92,14 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Source: SPEC.md (fields, tools, WebSocket messages, hard rules)</span>
-      <span>Slide 8 / 12</span>
+      <span>Slide 9 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 9: DEPENDENCIES, COST AND RISK -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">08 · Third-Party Dependencies, Cost &amp; Risk</div>
+      <div class="eyebrow">3 · What it depends on: cost, risk and fallbacks</div>
       <h2>Every paid service is optional and has a fallback</h2>
       <div class="accent-line"></div>
     </div>
@@ -155,14 +155,14 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Prices: sarvam.ai/api-pricing, Sarvam Token Factory docs, OpenAI pricing (third-party listings); ₹94 per US$</span>
-      <span>Slide 9 / 12</span>
+      <span>Slide 10 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 10: COST -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">09 · Unit Cost</div>
+      <div class="eyebrow">3 · What it depends on: cost per registration</div>
       <h2>₹0 for the owner, under ₹30 to run one registration</h2>
       <div class="accent-line"></div>
     </div>
@@ -202,14 +202,14 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Estimate: 25 turns, 20 min of audio, 4,000 spoken characters, 2 document pages, at Nov 2026 list prices</span>
-      <span>Slide 10 / 12</span>
+      <span>Slide 11 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 11: GO-TO-MARKET -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">10 · Go-to-Market</div>
+      <div class="eyebrow">4 · Launch plan: first users and growth</div>
       <h2>Reach owners through people they already trust</h2>
       <div class="accent-line"></div>
       <p class="subtitle">No partnerships are claimed as signed. Never presented as a government product.</p>
@@ -269,14 +269,14 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Pilot metrics and partner selection are next steps</span>
-      <span>Slide 11 / 12</span>
+      <span>Slide 12 / 13</span>
     </div>
   </section>
 
   <!-- SLIDE 12: TRY IT -->
   <section class="slide">
     <div class="slide-header">
-      <div class="eyebrow">11 · Try It</div>
+      <div class="eyebrow">Try the prototype</div>
       <h2>A working prototype you can open now</h2>
       <div class="accent-line"></div>
     </div>
@@ -320,7 +320,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
 
     <div class="slide-footer">
       <span>Udyam Saathi · Open-source voice assistant for small business owners · Free for owners</span>
-      <span>Slide 12 / 12</span>
+      <span>Slide 13 / 13</span>
     </div>
   </section>
 
