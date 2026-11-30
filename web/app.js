@@ -220,8 +220,7 @@
         break;
 
       case "readback":
-        if (U.readback) U.readback.append(msg);
-        else U.messages.appendReadback(msg.lang, msg.items);
+        U.readback.append(msg);
         break;
 
       case "live_state":

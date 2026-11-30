@@ -196,7 +196,6 @@ async function openFinalOtp() {
   const token = epoch;
   await postbackWait("btn-submit");
   if (token !== epoch || !readyToSubmit()) return;
-  finalOtpSent = true;
   $("final-otp-error").hidden = true;
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
@@ -360,7 +359,6 @@ function resetAll() {
   queue.length = 0;
   otpVerified = false;
   panVerified = false;
-  finalOtpSent = false;
   generating = false;
   validating = false;
   validatingPan = false;
@@ -490,11 +488,6 @@ function init() {
     if (data.type === "reset") resetAll();
   });
 
-  window.__demoFill = function () {
-    DEMO.forEach(function (pair) {
-      window.postMessage({ type: "fill", name: pair[0], value: pair[1] }, location.origin);
-    });
-  };
 }
 
 init();

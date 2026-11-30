@@ -283,46 +283,10 @@ const STATES = [
 ];
 
 
-const DEMO = [
-  ["aadhaar", "234567890124"],
-  ["name", "Sunita Devi"],
-  ["organisation_type", "Proprietary"],
-  ["pan", "ABCDE1234F"],
-  ["pan_name", "SUNITA DEVI"],
-  ["pan_dob", "12/08/1986"],
-  ["itr_filed", "No"],
-  ["gstin", "No"],
-  ["investment", "50000"],
-  ["turnover", "300000"],
-  ["business_name", "Sunita Catering"],
-  ["mobile", "9876543210"],
-  ["email", "sunita.catering@example.com"],
-  ["social_category", "OBC"],
-  ["gender", "Female"],
-  ["divyang", "No"],
-  ["address_flat", "12"],
-  ["address_village", "Kalyan"],
-  ["address_road", "Station Road"],
-  ["address_city", "Kalyan"],
-  ["pin", "421301"],
-  ["state", "Maharashtra"],
-  ["district", "Thane"],
-  ["incorporation_date", "15/03/2024"],
-  ["start_date", "15/03/2024"],
-  ["bank_name", "State Bank of India"],
-  ["ifsc", "DEMO0504020"],
-  ["bank_account", "123456789012"],
-  ["activity", "Services"],
-  ["nic_code", "56210 Event catering"],
-  ["workers_male", "0"],
-  ["workers_female", "2"]
-];
-
 let epoch = 0;
 let stage = 0; // 0: only Aadhaar shows, 1: PAN too, 2: the whole form (as on the real site)
 let otpVerified = false;
 let panVerified = false;
-let finalOtpSent = false;
 let generating = false;
 let validating = false;
 let validatingPan = false;

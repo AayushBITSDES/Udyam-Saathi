@@ -372,7 +372,6 @@ async def run_demo(
     session.readback_card = None
     session.last_sent = ""
     session.filled.clear()
-    session.demo_ready = False
     session.lang = "hi"
     session.demo = True
     await send({"type": "show_tab", "tab": "chat"})
@@ -505,7 +504,6 @@ async def run_demo(
         workers_male="0", workers_female="2", workers_other="0",
     )
 
-    session.demo_ready = True
     await say(
         "फ़ॉर्म तैयार है। पोर्टल जांचिए, Submit दबाकर दोनों बार OK कीजिए और ओटीपी खुद डालिए।"
     )
