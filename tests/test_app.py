@@ -8,7 +8,7 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
-from openai import APIConnectionError
+from openai import APIConnectionError, AsyncOpenAI
 
 from app import main
 from app.agent import SARVAM_BASE_URL, Agent, llm_config
@@ -28,6 +28,39 @@ from tests.conftest import (
 
 # ------------------------------------------------------------------------------------------------------------
 # Keyless Demo, including live read-back taps, and WebSocket message IDs.
+
+def test_socket_warms_the_prompt_without_delaying_the_owner_turn(ws_client, monkeypatch):
+    started, cancelled = Event(), Event()
+    requests = []
+    sdk = AsyncOpenAI(api_key="test")
+    agent = Agent(sdk, stream=False)
+
+    async def create(**request):
+        requests.append(request)
+        if request["input"] == [{"role": "user", "content": "hi"}]:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        return say("Hello. What work do you do?")
+
+    monkeypatch.setattr(sdk.responses, "create", create)
+    try:
+        with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            assert started.wait(2)
+            events = send_turn(socket, "user_text", text="Good morning")
+            assert any(event["type"] == "assistant" for event in events)
+            assert not cancelled.is_set()
+        assert cancelled.wait(2)
+        warm, turn = requests
+        assert warm["max_output_tokens"] == 16 and warm["store"] is False
+        for key in ("model", "reasoning", "instructions", "tools", "parallel_tool_calls"):
+            assert warm[key] == turn[key]
+    finally:
+        asyncio.run(sdk.close())
+
 
 def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(ws_client, monkeypatch):
     tap_returned = Event()
