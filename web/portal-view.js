@@ -1,13 +1,20 @@
 /* PORTAL_MODE=browser: the portal runs in a Chromium on the server. This shows its screencast frames
    in place of the iframe and sends the owner's own taps, scrolls and keys back (portal_input), so the
-   owner types the OTPs and presses Submit themselves. A hidden text box brings up the phone keyboard. */
+   owner types the OTPs and presses Submit themselves. A hidden text box brings up the phone keyboard.
+   Frames arrive as binary messages (12-byte header: width, height, scroll y; then a JPEG). Each one is
+   acked only after it is drawn, so the server never sends faster than this phone can show them, and
+   the view tells the server when the portal is out of sight so it stops sending altogether. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
-  const view = { on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0 };
+  const view = {
+    on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
+    seen: false, reported: null, held: null, url: null
+  };
+  const HEADER = 12;
   const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
 
   function send(msg) {
@@ -77,6 +84,29 @@
       send({ kind: "key", key: e.key });
     });
     window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", report);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        view.seen = entries.some((entry) => entry.isIntersecting);
+        report();
+      }).observe(view.box);
+    } else {
+      view.seen = true;
+    }
+  }
+
+  function shown() {
+    return view.on && view.seen && !document.hidden;
+  }
+
+  // Tell the server whether anyone is looking; a held frame is drawn the moment the portal shows.
+  function report() {
+    const on = shown();
+    if (on !== view.reported) {
+      view.reported = on;
+      send({ kind: "view", on });
+    }
+    if (on && view.held) draw(view.held);
   }
 
   function resize() {
@@ -92,14 +122,27 @@
     el.panePortal.classList.toggle("is-remote", browser);
     if (view.box) view.box.hidden = !browser;
     el.portalFrame.hidden = browser;
-    if (browser) requestAnimationFrame(resize);
+    if (browser) requestAnimationFrame(() => { resize(); report(); });
   }
 
-  function frame(msg) {
-    if (!view.on || typeof msg.b64 !== "string") return;
-    view.w = Number(msg.w) || view.w;
-    view.h = Number(msg.h) || view.h;
-    view.img.src = "data:image/jpeg;base64," + msg.b64;
+  function frame(buf) {
+    if (!view.on || !(buf instanceof ArrayBuffer) || buf.byteLength <= HEADER) return;
+    if (shown()) draw(buf);
+    else view.held = buf; // Not acked: the server sends nothing more until the portal is seen.
+  }
+
+  function draw(buf) {
+    view.held = null;
+    const head = new DataView(buf, 0, HEADER);
+    view.w = head.getUint32(0) || view.w;
+    view.h = head.getUint32(4) || view.h;
+    const old = view.url;
+    view.url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
+    view.img.onload = view.img.onerror = () => {
+      if (old) URL.revokeObjectURL(old);
+      send({ kind: "ack" });
+    };
+    view.img.src = view.url;
   }
 
   U.portalView = { setMode, frame, resize, isOn: () => view.on };

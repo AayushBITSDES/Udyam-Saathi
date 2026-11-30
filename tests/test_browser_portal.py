@@ -2,11 +2,12 @@
 input is forwarded, and a failed launch falls back to the iframe portal."""
 
 import asyncio
+import base64
 
 import pytest
 
 from app import main
-from app.browser_portal import OWNER_ONLY, BrowserHost, PortalDriver, open_driver
+from app.browser_portal import FRAME_HEADER, OWNER_ONLY, BrowserHost, FramePump, PortalDriver, open_driver
 from app.fields import FIELDS
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
@@ -45,11 +46,15 @@ class FakeCdp:
         self.sent.append((method, params))
 
 
-def driver_for(page, sent=None):
+def driver_for(page, sent=None, frames=None):
     async def send(event):
         if sent is not None:
             sent.append(event)
-    return PortalDriver(page, FakeCdp(), send)
+
+    async def send_bytes(frame):
+        if frames is not None:
+            frames.append(frame)
+    return PortalDriver(page, FakeCdp(), send, send_bytes=send_bytes)
 
 
 def run(coro):
@@ -131,28 +136,112 @@ def test_owner_input_is_forwarded_and_bounded():
 
     sent, log = run(go())
     mouse = [params for method, params in sent if method == "Input.dispatchMouseEvent"]
-    assert [m["type"] for m in mouse] == ["mousePressed", "mouseReleased"] and mouse[0]["y"] == 4000
+    assert [m["type"] for m in mouse] == ["mouseMoved", "mousePressed", "mouseReleased"]
+    assert all(m["y"] == 4000 for m in mouse)
     assert ("Input.insertText", {"text": "1" * 64}) in sent
     assert [p["key"] for m, p in sent if m == "Input.dispatchKeyEvent"] == ["Enter", "Enter"]
     assert ("set_viewport_size", {"width": 1280, "height": 480}) in log
 
 
-def test_screencast_frames_reach_the_owner_and_are_acknowledged():
+def jpeg(tag: bytes) -> dict:
+    return {"data": base64.b64encode(tag).decode(), "metadata": {"deviceWidth": 400, "deviceHeight": 800,
+                                                                  "scrollOffsetY": 120}}
+
+
+def test_frames_are_binary_and_paced_by_the_phone():
+    """One frame with the phone at a time; the newest waits for its ack; older unsent frames are dropped."""
     async def go():
-        sent = []
-        driver = driver_for(FakePage(), sent)
+        sent, frames = [], []
+        driver = driver_for(FakePage(), sent, frames)
         driver.size = (400, 800)
+        driver.pump.fps = 1000  # Pacing by acks only in this test.
         await driver.start_screencast()
-        await driver._frame({"data": "QUJD", "sessionId": 7, "metadata": {"deviceWidth": 400, "deviceHeight": 800}})
+        for number, tag in enumerate((b"one", b"two", b"three"), start=1):
+            await driver._frame({**jpeg(tag), "sessionId": number})
+        held = list(frames)
+        await driver.owner_input({"kind": "ack"})
+        await asyncio.sleep(0.01)  # The 1 ms frame slot.
         await driver.relay({"type": "otp_verified"})
         await driver.relay({"type": "fill", "name": "x"})
         await driver.close()
-        return sent, driver.cdp.sent
+        return sent, frames, held, driver.cdp.sent
 
-    sent, cdp = run(go())
-    assert sent[0] == {"type": "portal_frame", "b64": "QUJD", "w": 400, "h": 800, "y": 0}
-    assert sent[1:] == [{"type": "portal_relay", "data": {"type": "otp_verified"}}]
-    assert ("Page.screencastFrameAck", {"sessionId": 7}) in cdp
+    sent, frames, held, cdp = run(go())
+    assert held == [FRAME_HEADER.pack(400, 800, 120) + b"one"]  # two and three waited for the ack.
+    assert frames == [*held, FRAME_HEADER.pack(400, 800, 120) + b"three"]  # two was overtaken.
+    assert [p["sessionId"] for m, p in cdp if m == "Page.screencastFrameAck"] == [1, 2, 3]  # Chromium never waits.
+    start = next(p for m, p in cdp if m == "Page.startScreencast")
+    assert start["quality"] <= 50 and start["everyNthFrame"] >= 2
+    assert sent == [{"type": "portal_relay", "data": {"type": "otp_verified"}}]
+
+
+def test_frame_rate_is_capped_and_a_lost_ack_does_not_freeze_the_picture():
+    async def go():
+        frames, clock = [], [0.0]
+
+        async def send_bytes(frame):
+            frames.append(frame)
+
+        pump = FramePump(send_bytes, fps=10, clock=lambda: clock[0])
+        await pump.offer(b"a")
+        await pump.drawn()
+        clock[0] = 0.05
+        await pump.offer(b"b")  # Too soon after "a": waits for its slot.
+        early = list(frames)
+        clock[0] = 0.2
+        await pump.flush()
+        clock[0] = 0.3
+        await pump.offer(b"c")  # "b" was never acked...
+        stuck = list(frames)
+        clock[0] = 6.0
+        await pump.offer(b"d")  # ...but after the timeout the newest goes anyway.
+        pump.stop()
+        return early, stuck, frames
+
+    early, stuck, frames = run(go())
+    assert early == [b"a"] and stuck == [b"a", b"b"] and frames == [b"a", b"b", b"d"]
+
+
+def test_hidden_portal_stops_the_screencast_and_showing_it_restarts():
+    async def go():
+        driver = driver_for(FakePage(), frames=[])
+        driver.size = (400, 800)
+        await driver.start_screencast()
+        await driver.owner_input({"kind": "view", "on": False})
+        await driver.owner_input({"kind": "view", "on": False})
+        await driver.owner_input({"kind": "resize", "w": 390, "h": 700})  # No restart while hidden.
+        await driver.owner_input({"kind": "view", "on": True})
+        await driver.close()
+        return [m for m, _ in driver.cdp.sent if "Screencast" in m and "Ack" not in m]
+
+    assert run(go()) == ["Page.startScreencast", "Page.stopScreencast", "Page.startScreencast"]
+
+
+def test_sessions_past_the_cap_use_the_iframe(monkeypatch):
+    class Host(BrowserHost):
+        async def get(self):
+            return object()
+
+    async def fake_open(browser, base, send, send_bytes=None):
+        return PortalDriver(FakePage(), FakeCdp(), send)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_MAX_SESSIONS", "2")
+    monkeypatch.setattr(PortalDriver, "open", staticmethod(fake_open))
+
+    async def go():
+        host = Host()
+        first = await open_driver(host, "http://x", None)
+        second = await open_driver(host, "http://x", None)
+        third = await open_driver(host, "http://x", None)
+        await first.close()
+        fourth = await open_driver(host, "http://x", None)
+        for driver in (second, fourth):
+            await driver.close()
+        return first, second, third, fourth, host.active
+
+    first, second, third, fourth, active = run(go())
+    assert first and second and third is None and fourth and active == 0
 
 
 class FakeDriver:
@@ -175,8 +264,8 @@ class FakeDriver:
 def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monkeypatch):
     fake = FakeDriver()
 
-    async def opened(host, base, send):
-        assert base.startswith("http://127.0.0.1:")
+    async def opened(host, base, send, send_bytes):
+        assert base.startswith("http://127.0.0.1:") and callable(send_bytes)
         return fake
 
     monkeypatch.setenv("PORTAL_MODE", "browser")
@@ -203,7 +292,7 @@ def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
 
     monkeypatch.setenv("PORTAL_MODE", "browser")
     assert run(open_driver(NoChromium(), "http://127.0.0.1:3000", None)) is None
-    monkeypatch.setattr(main, "open_driver", lambda host, base, send: open_driver(NoChromium(), base, send))
+    monkeypatch.setattr(main, "open_driver", lambda host, base, send, frames: open_driver(NoChromium(), base, send))
     agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Male")), say("ठीक है।"))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()

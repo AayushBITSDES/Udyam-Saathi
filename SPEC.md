@@ -87,6 +87,7 @@ LIVE_SILENCE_MS=800    # silence that ends a hands-free turn (Sarvam VAD silence
 PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (needs requirements-browser.txt)
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
+PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past it a session uses the iframe
 PORT=3000
 ```
 
@@ -186,7 +187,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"reset"}` → wipe the session
-- `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize",...}` → browser mode only: the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
+- `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize"|"ack"|"view",...}` → browser mode only. `ack`: the phone drew the last frame. `view` (`on`: bool): the portal is in or out of sight. The rest are the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
 
 **Server → client**
 
@@ -220,7 +221,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"portal_mode","mode":"browser"|"iframe"}`: browser mode only, once per socket, after Chromium has (or has not) opened the portal for this session. `iframe` means it fell back.
-- `{"type":"portal_frame","b64":str,"w":int,"h":int,"y":int}`: browser mode, one JPEG screencast frame of the portal page (`w`×`h` CSS pixels, scrolled to `y`). Frames start only after `portal_mode`.
+- **Binary message** (browser mode only): one screencast frame of the portal page. A 12-byte header of three big-endian uint32 (width and height in CSS pixels, scroll y), then a JPEG. Frames start only after `portal_mode`; the next one comes only after the browser sends `ack` for this one.
 - `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_verified`, `pan_validated`, `submitted`, the same shapes as the iframe's below). The browser handles it exactly as an iframe message, including sending `portal_event` back.
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
@@ -238,6 +239,15 @@ Off by default. One Chromium per server process (Playwright), started by the fir
 - text fields are cleared and typed key by key (35 ms a key), then Tab; radios are checked and selects chosen like a person would; a field in a step the page has not shown yet, a value longer than the box, a district not in the list and the NIC block go through the page's own `fill` message instead
 - `generate_otp` clicks Validate & Generate OTP; `validate_pan` and `add_plant` use the page's own action
 - the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
+
+Frames are paced after bizki's live view (itself after vercel-labs/agent-browser):
+- Chromium is acked at once and encodes at most every third compositor frame; the server keeps only the newest.
+- At most one frame is with the phone; the next goes after its `ack`, and never more than 10 a second. A lost ack stops nothing for longer than 5 s.
+- Binary frames, not base64 JSON (a third smaller). JPEG quality 45 at 1x: headless screencast frames come out at CSS-pixel size whatever the device scale, so 2x only cost rendering.
+- While the portal is out of sight (chat tab, hidden page) the browser sends `view` off and the screencast stops. Showing it again, a start or a resize also sends one screenshot, since the screencast only sends on a repaint.
+- In a full Demo run this is 17 frames (about 650 KB) where every repaint used to be sent (535 frames).
+
+Each page loads only from the app's own origin (other requests are aborted). Chromium runs with `--disable-dev-shm-usage` (Docker's small `/dev/shm`) and without extensions, sync or background networking. `PORTAL_MAX_SESSIONS` (default 4) caps the pages one server runs; the next session gets the iframe.
 
 The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (the browser image is about 1.4 GB).
 

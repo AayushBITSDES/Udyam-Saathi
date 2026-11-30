@@ -80,6 +80,7 @@
     let ws;
     try {
       ws = new WebSocket(getWsUrl());
+      ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();
       return;
@@ -100,6 +101,10 @@
 
     ws.addEventListener("message", (event) => {
       if (state.ws !== ws) return;
+      if (typeof event.data !== "string") {
+        if (U.portalView) U.portalView.frame(event.data);
+        return;
+      }
       try {
         const msg = JSON.parse(event.data);
         handleServerMessage(msg);
@@ -279,10 +284,6 @@
 
       case "portal_mode":
         if (U.portalView) U.portalView.setMode(msg.mode);
-        break;
-
-      case "portal_frame":
-        if (U.portalView) U.portalView.frame(msg);
         break;
 
       case "portal_relay":

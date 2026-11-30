@@ -65,19 +65,25 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(server, mon
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
 
     async def run():
-        sent = []
+        sent, frames = [], []
 
         async def send(event):
             sent.append(event)
+
+        async def send_bytes(frame):
+            frames.append(frame)
 
         async with playwright.async_playwright() as p:
             try:
                 browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
             except Exception as exc:
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
-            driver = await PortalDriver.open(browser, server, send)
+            driver = await PortalDriver.open(browser, server, send, send_bytes=send_bytes)
             await driver.start_screencast()
             page = driver.page
+            # The page can reach its own server only.
+            assert await page.evaluate("fetch('https://example.com').then(() => 'out', () => 'blocked')") == "blocked"
+            assert await page.evaluate("fetch('/api/portal/data').then(r => r.ok)")
             await driver.fill("aadhaar", "234567890124")
             await driver.fill("name", "Sunita Devi")
             assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"  # Typed, then masked on blur.
@@ -111,12 +117,14 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(server, mon
             await driver.owner_input({"kind": "text", "text": "123456"})
             await tap(driver, page, "#btn-final-submit")
             await page.wait_for_selector("#certificate:not([hidden])", timeout=10000)
-            await asyncio.sleep(0.3)
+            for _ in range(20):  # The phone acks each frame it draws.
+                await driver.owner_input({"kind": "ack"})
+                await asyncio.sleep(0.05)
             await driver.close()
             await browser.close()
-        return sent
+        return sent, frames
 
-    sent = asyncio.run(run())
+    sent, frames = asyncio.run(run())
     relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
     assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
-    assert any(event["type"] == "portal_frame" and event["b64"] for event in sent)
+    assert len(frames) >= 2 and all(frame[12:14] == b"\xff\xd8" for frame in frames)  # JPEGs behind the header.
