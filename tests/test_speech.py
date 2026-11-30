@@ -503,3 +503,24 @@ def test_a_failed_stream_stops_its_audio_and_frees_the_reply(ws_client, monkeypa
     order = kinds(events)
     assert order.index("assistant_start") < order.index("audio_end") and error["type"] == "error"
     assert sessions[0].reply is None
+
+
+def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
+    from tests.conftest import calls, function_call
+
+    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+        say("सही है?"),
+        say("बढ़िया।"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
+        for _ in range(2):
+            socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
+        events = until(socket, turn_done)
+    assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)

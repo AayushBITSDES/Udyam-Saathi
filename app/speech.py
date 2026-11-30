@@ -322,6 +322,10 @@ class Listener:
         self.reader: asyncio.Task | None = None
         self.utterance: str | None = None
         self.last_sent = 0.0
+        # The read-back card the browser showed with the latest audio, and the one showing when this
+        # utterance began: a spoken yes confirms only that card.
+        self.frame_card: str | None = None
+        self.card: str | None = None
 
     @property
     def on(self) -> bool:
@@ -347,9 +351,10 @@ class Listener:
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
 
-    async def audio(self, b64) -> None:
+    async def audio(self, b64, card=None) -> None:
         if not self.on:
             return
+        self.frame_card = card if isinstance(card, str) and card else None
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
@@ -406,6 +411,7 @@ class Listener:
     async def _event(self, event: dict) -> None:
         kind = event.get("event")
         if kind == "vad.speech_start":
+            self.card = self.frame_card
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
             await self.send({"type": "live_speech", "on": False})
@@ -415,6 +421,7 @@ class Listener:
                 return
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
+                self.card = self.card or self.frame_card
             # The owner is talking: stop the reply still being spoken (barge-in).
             if self.session.reply is not None:
                 self.session.reply.cancel()
@@ -422,6 +429,7 @@ class Listener:
         elif kind == "transcript.final":
             text = str(event.get("text") or "").strip()
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
+            card, self.card = self.card or self.frame_card, None
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
@@ -430,6 +438,6 @@ class Listener:
                 self.session.reply.cancel()
             language = event.get("language")
             await self.submit({
-                "type": "live_text", "id": utterance, "text": text,
+                "type": "live_text", "id": utterance, "text": text, "card": card,
                 "language_code": language if isinstance(language, str) else "",
             })

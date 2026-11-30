@@ -411,7 +411,7 @@ async def ws(socket: WebSocket):
                 continue
             if event in LIVE_EVENTS:
                 if event == "live_audio":
-                    await listener.audio(message.get("b64"))
+                    await listener.audio(message.get("b64"), message.get("card"))
                 elif event == "live_start":
                     await listener.start()
                 elif event == "live_stop":

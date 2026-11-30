@@ -99,7 +99,9 @@
     setLevel(why ? 0 : data.level);
     render();
     if (why || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
-    state.ws.send(JSON.stringify({ type: "live_audio", b64: toBase64(data.pcm) }));
+    // The read-back card on screen as this audio was heard, so a spoken yes confirms that card.
+    const card = U.readback && U.readback.activeId ? U.readback.activeId() : null;
+    state.ws.send(JSON.stringify({ type: "live_audio", b64: toBase64(data.pcm), card }));
   }
 
   function setLevel(level) {
