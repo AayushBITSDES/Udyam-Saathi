@@ -257,8 +257,7 @@ class PortalDriver:
         await self._snapshot()
 
     async def _snapshot(self) -> None:
-        """The screencast only sends when something repaints, so a still page would show nothing after a
-        start, a resize or the portal coming back into view. One screenshot fills that gap."""
+        """Send a fresh picture even if Chromium skips the only repaint."""
         with suppress(Exception):
             shot = await self.cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": FRAME_QUALITY})
             scroll = await self.page.evaluate("() => Math.round(window.scrollY)")
@@ -379,6 +378,8 @@ class PortalDriver:
             for event in ("mousePressed", "mouseReleased"):
                 await self.cdp.send("Input.dispatchMouseEvent",
                                     {"type": event, "x": x, "y": y, "button": "left", "clickCount": 1})
+            if self.casting:  # A dialog on a still page may only repaint once between sampled frames.
+                await self._snapshot()
         elif kind == "scroll":
             await self.cdp.send("Input.dispatchMouseEvent", {
                 "type": "mouseWheel", "x": num("x", 0, 4000), "y": num("y", 0, 4000), "deltaX": 0,

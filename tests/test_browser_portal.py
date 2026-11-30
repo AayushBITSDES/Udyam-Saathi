@@ -159,6 +159,37 @@ def jpeg(tag: bytes) -> dict:
                                                                   "scrollOffsetY": 120}}
 
 
+def test_an_owner_click_refreshes_a_static_screencast_with_no_repaint_event(monkeypatch):
+    async def go():
+        frames = []
+        driver = driver_for(FakePage(), frames=frames)
+        driver.size = (400, 800)
+        send = driver.cdp.send
+        time = [0.0]
+        driver.pump.clock = lambda: time[0]
+
+        async def capture(method, params=None):
+            await send(method, params)
+            if method == "Page.captureScreenshot":
+                released = any(p["type"] == "mouseReleased" for m, p in driver.cdp.sent
+                               if m == "Input.dispatchMouseEvent")
+                return jpeg(b"confirm" if released else b"form")
+
+        monkeypatch.setattr(driver.cdp, "send", capture)
+        await driver.start_screencast()
+        await driver.owner_input({"kind": "click", "x": 100, "y": 200})
+        assert [frame[12:] for frame in frames] == [b"form"]
+        time[0] += 0.2
+        await driver.owner_input({"kind": "ack"})
+        await driver.set_viewing(False)
+        await driver.owner_input({"kind": "click", "x": 100, "y": 200})
+        await driver.close()
+        assert [frame[12:] for frame in frames] == [b"form", b"confirm"]
+        assert sum(method == "Page.captureScreenshot" for method, _ in driver.cdp.sent) == 2
+
+    run(go())
+
+
 def test_frames_are_binary_and_paced_by_the_phone():
     """One frame with the phone at a time; the newest waits for its ack; older unsent frames are dropped."""
     async def go():
