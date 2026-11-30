@@ -1,172 +1,182 @@
 # Udyam Saathi
 
-**Udyam registration by voice — free, in 10 Indian languages, no account, nothing saved.**
+A voice assistant that helps a first-time business owner prepare their Udyam (MSME) registration, in 10 Indian languages, with nothing saved.
 
-Udyam Saathi is a mobile-first web app that helps a first-time business owner prepare their own Udyam (MSME) registration by talking. They watch a mock portal fill up live, type the OTPs into the portal themselves, and press Submit themselves. (In the scripted Demo the first OTP is entered automatically; the owner still types the final one.) Registration is free.
-
-Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.
+The owner talks or types on a phone-sized screen. The assistant asks for what Udyam needs, one thing at a time, reads values back for confirmation, and fills a practice Udyam portal while the owner watches. The owner types the OTPs into the portal and presses Submit themselves.
 
 <p>
   <img src="docs/screens/01-language-picker.png" width="150" alt="Language picker with 10 Indian languages">
-  <img src="docs/screens/02-home.png" width="150" alt="Namaste home screen">
-  <img src="docs/screens/03-readback.png" width="150" alt="Read-back card with a सही है button">
+  <img src="docs/screens/02-home.png" width="150" alt="Home screen">
+  <img src="docs/screens/03-readback.png" width="150" alt="Read-back card with a confirm button">
+  <img src="docs/screens/05-portal.png" width="150" alt="Practice portal filling up">
 </p>
 
-![Demo: chat and mock portal, with a read-back card being confirmed](docs/screens/demo.gif)
+![Demo: the chat and the practice portal, with a read-back card being confirmed](docs/screens/demo.gif)
 
-## What it does
+## Features
 
-- **Opens in 10 languages:** English, Hindi, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, and Malayalam. Talk on a phone-sized screen with the mic or the keyboard. The scripted Demo is in Hindi.
-- **Follows how you talk.** Pick English and speak Hinglish, and the replies come back in Hinglish in a Hinglish voice. Ask "Hindi mein bolo" or "English please" and it switches and stays switched.
-- **Hands-free, like a phone call.** With both keys set, just talk: the mic stays open, a pause ends your turn, and the reply starts. Talk over it and it stops to listen. Your words show as you speak. Tap the mic to pause, or turn hands-free off and press the mic to talk instead. The mic pauses by itself while you type a private number or look at the portal.
-- **Talks back as it thinks.** Replies stream word by word and the voice starts after the first sentence. Tap the mic or type while it's talking and it stops at once.
-- **Asks for what Udyam needs, one thing at a time** — name, address, organisation type, activity, workers, investment, turnover.
-- **Answers with a tap, not typing.** Gender, yes/no and category come up as buttons under the question; longer lists open a picker. The mobile number goes in a +91 box that only takes a real 10-digit number, and there are boxes for PIN and email. Don't know your PIN? Say your area and city and pick from the matches (India Post data); the PIN fills the state and district too. For the bank, send a passbook photo or type the IFSC, and the bank name fills itself. A tap or a checked box is your confirmation, so no extra card.
-- **Confirms with one card per section.** A "Please check" / "कृपया जाँचें" card lists the staged values and a **Correct ✓** / **सही है ✓** button. Those values are confirmed only when you tap the button, or reply with a plain yes while that card is the last message.
-- **Fills a practice Udyam portal while the owner watches.** It copies the real form's layout and wording (radios, the Aadhaar → PAN → rest reveal, District/DIC and NIC dropdowns, Add Unit / Add Plant, the two "Are you sure" confirms) and is clearly marked as practice, with no government branding. Only confirmed values appear in the form.
-- **Handles ID details safely.** Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser. The model only ever sees placeholders like `[AADHAAR ✓]`.
-- **Saves nothing.** Everything lives in memory for the session (only your language choice stays in this browser); no database, no saved photos, no stored conversations. (Sarvam and OpenAI handle requests under their own retention policies, so try it with fake documents.)
+- **10 languages.** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil and Telugu. Replies follow how the owner speaks, including Hinglish, and switch when asked ("Hindi mein bolo").
+- **Hands-free voice.** The mic stays open, a pause ends the turn, and talking over a reply stops it. Replies stream and the voice starts after the first sentence.
+- **Taps instead of typing.** Short choices are buttons. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
+- **Confirmation before anything is filled.** Values are pending until the owner confirms a read-back card. A tap on an answer button or a checked box counts as confirmation, so there is no extra card for those.
+- **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
+- **Runs with no keys.** Demo mode plays a full scripted Hindi registration.
 
-## Run it in one command
+## Quick start
 
 ```bash
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. It works with **no keys and no `.env` file** — on the welcome screen press **Demo** to see a full scripted Hindi run (Sunita Devi, who cooks for weddings and parties, Kalyan) with no setup at all.
+Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed.
 
-To use the live experience, copy `.env.example` to `.env` and set the optional keys:
+For live conversations, copy `.env.example` to `.env`, set a key, and restart:
 
 ```bash
 cp .env.example .env
-# OPENAI_API_KEY=sk-...   # the brain
-# SARVAM_API_KEY=...      # speech + document reading
 ```
 
-Then restart the container. `GET /api/config` reports which keys are active.
+| Capability | No keys | `OPENAI_API_KEY` | `SARVAM_API_KEY` | Both |
+| --- | --- | --- | --- | --- |
+| Demo mode and practice portal | Yes | Yes | Yes | Yes |
+| Conversation | No | OpenAI | Sarvam Token Factory | OpenAI (or Token Factory with `LLM_PROVIDER=sarvam`) |
+| Speech in and out | Browser speech API | Browser speech API | Sarvam | Sarvam |
+| Hands-free mode | No | No | Yes | Yes |
+| Reading document photos | No | No | Yes | Yes |
 
-## What works with and without keys
+`GET /api/config` shows which features are active.
 
-| Capability | No keys | `OPENAI_API_KEY` only | `SARVAM_API_KEY` only | Both keys |
-|---|---|---|---|---|
-| Main screen & mock portal | ✅ | ✅ | ✅ | ✅ |
-| Demo mode (full scripted Hindi run) | ✅ | ✅ | ✅ | ✅ |
-| Live conversation, questions & read-backs | "AI key not set" | ✅ | "AI key not set" | ✅ |
-| Tools (secure boxes, field checks, NIC lookup, classification, live portal fill) | — | ✅ | — | ✅ |
-| Speech-to-text, Hinglish aware (Sarvam Saaras v4, codemix) | Browser speech API | Browser speech API | ✅ | ✅ |
-| Natural voice replies (Sarvam Bulbul v4 Flash, Hinglish voice) | Browser `speechSynthesis` | Browser `speechSynthesis` | Browser `speechSynthesis` (the only reply is "AI key not set") | ✅ |
-| Aadhaar / PAN / passbook photo reading (OCR) | Photo button says "key not set"; type in the secure box | Photo button says "key not set"; type in the secure box | ✅ | ✅ |
+## Open-weight models on Sarvam Token Factory
 
-Either key can be added on its own. With neither, nothing breaks: the app says which feature needs a key and Demo mode still works.
-
-## Privacy, enforced in code
-
-Four hard rules. These are not promises in a policy — code enforces them:
-
-1. **Aadhaar, PAN and bank account go in the secure box, and the portal OTPs are typed into the portal itself; none of them reach the AI. Please don't say or type them in chat: chat goes to the AI. ID numbers read from document photos are held back. Nothing is saved, except your language choice in this browser.** Aadhaar, PAN and bank account go into a session vault via the secure box. In the live flow both OTPs are typed straight into the portal; in the scripted Demo the first OTP is entered automatically. The model only gets labels and placeholders such as `[AADHAAR ✓]`, and any stored vault value is masked if it ever appears in OCR or tool text. Everything else you type or say in chat, and what you put in the mobile, PIN, email and IFSC boxes or tap as an answer, goes to the AI, and the AI sees earlier chat as history. Those boxes say so; a stored secure number typed into one is refused. In hands-free mode the microphone streams to Sarvam for transcription while it is on; it stops while the secure box is open (the server also drops any audio then) and while the portal is in front.
-2. **Only confirmed values reach the portal.** Your own tap on an answer button, or a value you submit in a checked box, is your confirmation. Yes/no answers and short choices (ITR, GSTIN, divyang, gender, category) are confirmed as you say them. Any other spoken or typed answer is stored as *pending* first. `read_back` sends one "Please check" / "कृपया जाँचें" card listing the staged values with a **Correct ✓** / **सही है ✓** button. Those exact values become *confirmed* only when you tap that button or reply with a plain yes while the card is the last message and nothing changed. An ID read from a photo also stays pending until checked. The portal fill refuses anything still pending.
-3. **Only the owner presses Submit.** There is no tool for it and no automated click. Submit is a real tap by the owner.
-4. **Nothing is saved by the app.** State lives in memory for that WebSocket session only. No database. Logs record event names, never text or values. Photos are dropped right after reading. Speech, text and photos sent to Sarvam and OpenAI fall under their retention policies: Sarvam keeps Document AI jobs for a limited window, and OpenAI may keep abuse-monitoring logs even with `store=false`.
-
-**"What the AI sees" toggle:** open it in the chat to see the owner's latest message as the model received it, plus the form state sent with it. Expect placeholders like `[AADHAAR ✓]`, never values entered in the secure box.
-
-## How it works
-
-```
-  Browser (phone-sized chat + mock portal iframe)
-     ↕  JSON messages
-  WebSocket /ws
-     ↕
-  FastAPI (serves web/, GET /api/config)
-     ↕
-  FastAPI turn loop (app/agent.py)
-     ├──► OpenAI Responses API + tools
-     │     ask_secure · save_field · read_back · confirm_fields · fill_portal
-     │     portal_action · find_nic · classify
-     └──► SarvamClient: STT (saaras:v4 codemix) · TTS (bulbul:v4-flash) · OCR (photo→fields)
-     ↕
-  session vault ──► portal_fill ──► mock portal iframe
-  (secure-box values never reach the AI; nothing is saved)
-```
-
-The portal is an iframe in the same page, so the owner sees fields appear as they are confirmed. Speech and photos are only sent when a Sarvam key is set; otherwise the browser's own speech API is used.
-
-## Project layout
-
-```
-docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
-app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws
-  browser_portal.py  optional: the portal in a server-side Chromium, streamed to the owner
-  handlers.py    one client message → one turn; documents.py OCR notes; stream.py streamed text and audio
-  live.py        hands-free mode: browser audio → Sarvam realtime speech-to-text
-  language.py    follows the owner's language; voices.py picks the Sarvam voice
-  agent.py       turn loop: OpenAI Responses API + tools; stops when the model replies with text
-  fields.py      field definitions, choices, and format validators
-  nic.py         NIC-2008 search and exclusion checks
-  tools.py       tool schemas + implementations (operate on Session)
-  session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang
-  readback.py    confirm_card / cancel_card: atomic confirmation against card id and fingerprint
-  redact.py      compact_find() and hidden() for exact-value session.mask_vault() masking
-  sarvam.py      SarvamClient: stt(audio,mime,lang,keyterms)->(text,lang), tts(text,lang)->mp3 bytes, ocr(image,mime,kind)->dict
-  demo.py        scripted Hindi run that emits the same WS events, no keys needed
-  prompts/system.md
-  skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
-  inputs.py      input boxes and tap options; pin.py PIN lookup
-  data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
-  data/pincodes.json.gz  India Post offices by PIN, from GeoNames (CC BY 4.0, scripts/build_pincodes.py)
-  data/banks.json   IFSC bank codes to bank names, from razorpay/ifsc (MIT)
-web/
-  index.html  app.js  styles.css           chat UI (single page)
-  portal/index.html  portal.css  *.js       practice Udyam portal, loaded in an iframe (lists from /api/portal/data)
-tests/           pytest: vault never in model input, card read-back confirm, fill refuses pending, no submit tool
-deck/            pitch deck source + Udyam-Saathi-deck.pdf
-```
-
-## Run without Docker
+The conversation runs on OpenAI or on open-weight models served by [Sarvam Token Factory](https://docs.sarvam.ai/api/token-factory). Both use the Responses API with function tools, so the turn loop is the same; one Sarvam key then covers the model, speech and document reading.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --port 3000 --env-file .env   # drop --env-file if you have no .env
+SARVAM_API_KEY=...
+LLM_PROVIDER=sarvam
+LLM_MODEL=glm5.3-flash      # or glm5.3, deepseekv4.1-flash-1017, deepseekv4.1-flash-1017-interactive, sarvam-105b
+LLM_REASONING=low           # GLM accepts low or high; DeepSeek also none and max
 ```
 
-Open http://localhost:3000. Keys are optional; without Docker, pass `--env-file .env` (as above) or export them in your shell.
+The app handles the differences: requests are stateless (`store: false`), tools are flat, reasoning effort is mapped to what each model accepts, output is capped at 4096 tokens by default (Token Factory sets no cap of its own), and GLM's nested stream events are paired by item ID. See the [Responses API guide](https://docs.sarvam.ai/api/token-factory/responses-api) and [model list](https://docs.sarvam.ai/api/getting-started/models).
 
-## Optional: the portal in a real browser
+## Privacy rules
 
-By default the practice portal runs in an iframe on the owner's phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server instead: the assistant's fills are real keystrokes, the owner watches a live picture of the page and taps and types on it, and only the owner's own taps can press Submit, OK and Final Submit.
+Four rules are enforced in code and covered by tests:
+
+1. **Aadhaar, PAN, bank account and OTPs never reach the model.** IDs go into a secure box and a server-side vault; the model sees placeholders such as `[AADHAAR ✓]`, and any vault value that appears in OCR or tool output is masked. OTPs are typed on the portal itself. Chat text and the other input boxes do go to the model, and the screen says so.
+2. **Only confirmed values reach the portal.** The fill tool refuses anything still pending.
+3. **Only the owner presses Submit.** There is no submit tool, and in browser mode a scripted click on Submit, OK or Final Submit raises an error.
+4. **Nothing is stored.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
+
+The "What the AI sees" panel shows the owner's last message exactly as the model received it.
+
+## Architecture
+
+```
+Phone browser: chat UI + practice portal (iframe, or frames from a server Chromium)
+        |  WebSocket /ws  (JSON messages; binary JPEG frames in browser mode)
+FastAPI app (one session per connection, in memory)
+        |-- turn loop with tools ------> OpenAI or Sarvam Token Factory (Responses API)
+        |-- speech and documents ------> Sarvam STT (saaras:v4), TTS (bulbul:v4-flash), Document AI
+        '-- confirmed values only -----> portal fill
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `app/main.py` | HTTP and WebSocket entry points; one client message to one turn |
+| `app/agent.py` | Model choice and the Responses API turn loop |
+| `app/tools.py` | Tool schemas and implementations; the scripted Demo |
+| `app/fields.py` | Field rules, read-back confirmation, input boxes, document notes |
+| `app/session.py` | Session state, the vault and redaction, language detection |
+| `app/speech.py` | Streamed replies with per-sentence TTS; hands-free speech-to-text relay |
+| `app/sarvam.py` | Sarvam client and voice selection |
+| `app/lookup.py` | PIN, state and NIC lookups |
+| `app/browser_portal.py` | Browser mode: the portal in a server-side Chromium |
+| `web/` | Chat UI and practice portal, plain JavaScript with no build step |
+
+`SPEC.md` is the full contract: fields, tools, WebSocket messages and the rules above. Domain knowledge lives in `app/skills/udyam.md` and the system prompt in `app/prompts/system.md`.
+
+## Browser mode
+
+By default the practice portal runs in an iframe on the phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server: fills are real keystrokes, the owner sees a live picture of the page and taps and types on it, and only those taps can submit.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build
 ```
 
-Without Docker: `pip install -r requirements-browser.txt && playwright install chromium`, then start with `PORTAL_MODE=browser`. If Chromium cannot start, the app uses the iframe.
+It is built to be light on a phone connection:
 
-## Tests
+- Frames are binary JPEGs (quality 45) behind a 12-byte header, not base64 JSON.
+- One frame is in flight at a time. The phone acknowledges each frame after drawing it, the server keeps only the latest, and the rate is capped at 10 fps.
+- The stream stops while the portal is out of view and resumes with a fresh frame.
+- The page can only reach its own server, and Chromium runs with background features off.
+- `PORTAL_MAX_SESSIONS` (default 4) caps pages per server; further sessions use the iframe.
+
+A full Demo sends about 17 frames, roughly 650 KB. The pacing approach follows [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser).
+
+## Deployment
+
+Each WebSocket connection carries its own session and nothing is written to disk, so the app needs no database, cache or sticky sessions.
+
+- **HTTPS is required.** Browsers open the microphone only on HTTPS or localhost. Terminate TLS in front of the app and allow WebSocket upgrades on `/ws`, with an idle timeout of 30 minutes or more.
+- **Scaling.** Run several workers or instances behind any load balancer that supports WebSockets. A dropped connection starts a new session.
+- **Region.** Host in India (for example AWS `ap-south-1`) to keep speech round trips to Sarvam short.
+- **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
+- **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.
+- **Health check.** `GET /api/config` returns 200 without calling a model.
+
+A reference setup for a pilot:
+
+1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Docker; a `t3a.large` for browser mode.
+2. `docker compose up -d`, with `.env` filled from AWS Secrets Manager or Parameter Store.
+3. A Cloudflare Tunnel for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
+4. To update, pull and run `docker compose up -d --build` at a quiet hour; sessions in progress end when the container restarts.
+
+Container platforms with WebSocket support, such as Cloud Run, ECS Fargate or Azure Container Apps, also work for iframe mode. Set the request timeout to the platform maximum.
+
+## Using this code in your product
+
+Udyam is one form. The same pieces suit any guided form where a first-time user needs help and their IDs must stay private: KYC, loan applications, scheme enrolment, insurance claims.
+
+| Piece | Where | What it provides |
+| --- | --- | --- |
+| Secure vault and redaction | `app/session.py`, `web/sheets.js` | IDs stay on the server; the model sees placeholders; exact-value masking for OCR and tool text |
+| Pending, then confirmed | `app/fields.py`, `app/tools.py` | Nothing is written until the user confirms a read-back card |
+| Provider-neutral turn loop | `app/agent.py` | Responses API with tools and streaming, on OpenAI or Sarvam Token Factory |
+| Voice in 10 languages | `app/speech.py`, `app/sarvam.py`, `web/speech.js`, `web/live.js` | Streamed TTS, hands-free STT with barge-in, Hinglish detection |
+| Checked inputs | `app/fields.py`, `app/lookup.py` | +91 mobile, PIN to district, IFSC to bank, tap options |
+| Browser portal driver | `app/browser_portal.py`, `web/portal.js` | Fill a web form in a server Chromium, stream paced frames, user-only Submit |
+
+To adapt it to another form:
+
+1. Define the fields, choices and validators in `app/fields.py`, and the tool descriptions in `app/tools.py`.
+2. Replace `app/skills/udyam.md` with your domain knowledge and adjust `app/prompts/system.md`.
+3. List the IDs that must never reach the model in `VAULT_KINDS` and `LABELS` in `app/session.py`.
+4. Replace `web/portal/` with your form (inputs use the ID `f-<field>`), or change the URL and selectors in `app/browser_portal.py` to drive your own page.
+5. Embed the app in a WebView or iframe, or build your own front end on the WebSocket protocol in `SPEC.md`.
+
+## Development
 
 ```bash
-pytest -q
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 3000 --env-file .env   # omit --env-file without a .env
+.venv/bin/pytest -q
 ```
 
-The tests cover vault masking, the vault never entering model input, atomic read-back card confirmation, portal fill refusing pending values, and the absence of a submit tool.
+For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser test runs when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one).
 
-## Limits & honesty
+Source files stay at 500 lines or fewer, grouped by responsibility; CI checks this.
 
-- This uses a **mock Udyam portal**, not the government site. Nothing here files a real registration.
-- **Real-portal automation is the next step.** It will still stop before Submit — the owner will always make that click.
-- **Not affiliated with the Ministry of MSME.** Udyam is a government scheme; this is an independent hackathon prototype. All identities and ID numbers shown are fake.
-- Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon.
+## Limits
 
-### Practice-portal limits
+- The portal is a practice copy. Nothing here files a real registration, and the project is not affiliated with the Ministry of MSME. All identities shown are fictional.
+- The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills one NIC activity and one unit; the owner can add more.
+- The official sample form ends at the first Submit; the final OTP step here is modelled.
+- Browser mode needs a steady connection, and phone autocorrect may not reach the page.
 
-- **DIC is one option per district** ("DIC THANE"); the real list can hold more than one centre.
-- **The assistant fills one NIC activity and one unit.** The owner can add more on the portal (Add Activity, Add Unit / Add Plant).
-- **No GSTIN number box** and no EM-II/UAM number box: those choices are radios only here.
-- **Browser mode streams JPEG frames.** It needs a steady connection and uses more server memory per session than the iframe. Phone keyboards type through a hidden text box; autocorrect may not reach the page.
-- **Final OTP screen is modelled:** the official sample form ends at the first Submit; the practice form models the final OTP step before showing the sample certificate.
+Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon.
 
 ## License
 
-MIT.
+MIT
