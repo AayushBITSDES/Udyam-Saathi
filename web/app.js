@@ -294,7 +294,7 @@
         break;
 
       case "portal_mode":
-        if (U.portalView) U.portalView.setMode(msg.mode, msg.target);
+        if (U.portalView) U.portalView.setMode(msg.mode, msg.target, msg.window === true);
         break;
 
       case "portal_relay":

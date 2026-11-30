@@ -226,7 +226,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"portal_fill","name":str,"value":str}`
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
-- `{"type":"portal_mode","mode":"browser"|"iframe"}`: browser mode only, once per socket, after Chromium has (or has not) opened the portal for this session. `iframe` means it fell back.
+- `{"type":"portal_mode","mode":"browser"|"iframe","window"?:true}`: browser mode only (`window` with `PORTAL_WINDOW=1`), once per socket, after Chromium has (or has not) opened the portal for this session. `iframe` means it fell back.
 - **Binary message** (browser mode only): one screencast frame of the portal page. A 12-byte header of three big-endian uint32 (width and height in CSS pixels, scroll y), then a JPEG. Frames start only after `portal_mode`; the next one comes only after the browser sends `ack` for this one.
 - `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_verified`, `pan_validated`, `submitted`, the same shapes as the iframe's below). The browser handles it exactly as an iframe message, including sending `portal_event` back.
 - `{"type":"thinking","on":bool}`
@@ -245,6 +245,8 @@ Off by default. One Chromium per server process (Playwright), started by the fir
 - text fields are cleared and typed key by key (35 ms a key), then Tab; radios are checked and selects chosen like a person would; a field in a step the page has not shown yet, a value longer than the box, a district not in the list and the NIC block go through the page's own `fill` message instead
 - `generate_otp` clicks Validate & Generate OTP; `validate_pan` and `add_plant` use the page's own action
 - the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
+
+`PORTAL_WINDOW=1` (outside Docker) launches that Chromium headed, one window per session at its own size: `portal_mode` carries `window: true`, the server sends no frames and ignores `resize`, and the browser hides the portal pane and tab and stays on the chat. The owner types the OTPs and presses Submit in that window, so the hard rules hold unchanged.
 
 Frames are paced after bizki's live view (itself after vercel-labs/agent-browser):
 - Chromium is acked at once and encodes at most every third compositor frame; the server keeps only the newest.

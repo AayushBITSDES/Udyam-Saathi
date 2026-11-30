@@ -331,6 +331,9 @@ button { cursor: pointer; }
 .portal-keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
 .pane-portal.highlight-pulse { box-shadow: 0 0 0 3px var(--primary-line), 0 25px 50px -12px rgba(15, 23, 42, 0.25); }
 
+/* PORTAL_WINDOW=1: the form fills in its own Chromium window, so the phone shows only the chat. */
+.portal-window .pane-portal, .portal-window .portal-pill { display: none !important; }
+
 /* Wide screens: 402px phone column + portal side by side. */
 @media (min-width: 1080px) {
   .stage {

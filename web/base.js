@@ -348,6 +348,7 @@
     portalReady: false,
     portalQueue: [],
     portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)
+    portalWindow: false, // PORTAL_WINDOW=1: that page is its own Chromium window, not shown in the phone
     currentSecureKind: null,
     pendingDocFile: null,
     docPreset: null, // "passbook" when the IFSC buttons asked for the photo

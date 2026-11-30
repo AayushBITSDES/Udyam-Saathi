@@ -9,6 +9,7 @@
   const el = U.el;
 
   function switchTab(tab) {
+    if (state.portalWindow) tab = "chat"; // The form is in its own window beside the phone.
     state.activeTab = tab === "portal" ? "portal" : "chat";
     const isChat = state.activeTab === "chat";
 
@@ -264,16 +265,21 @@
     if (official && view.box) view.box.setAttribute("aria-label", "Udyam registration site");
   }
 
-  function setMode(mode, target) {
+  // windowed: PORTAL_WINDOW=1, the server's Chromium is its own window, so the phone shows no portal at all.
+  function setMode(mode, target, windowed) {
     const browser = mode === "browser";
+    const external = browser && windowed === true;
     if (browser && !view.box) build();
     setTarget(browser && target === "official");
-    view.on = browser;
+    view.on = browser && !external;
     state.portalMode = browser ? "browser" : "iframe";
+    state.portalWindow = external;
+    document.body.classList.toggle("portal-window", external);
     el.panePortal.classList.toggle("is-remote", browser);
-    if (view.box) view.box.hidden = !browser;
+    if (view.box) view.box.hidden = !view.on;
     el.portalFrame.hidden = browser;
-    if (browser) requestAnimationFrame(() => { resize(); report(); });
+    if (external && state.activeTab === "portal") U.portal.switchTab("chat");
+    if (view.on) requestAnimationFrame(() => { resize(); report(); });
   }
 
   function frame(buf) {

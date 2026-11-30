@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, llm_config
-from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode
+from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, portal_target
@@ -427,9 +427,11 @@ async def serve(socket: WebSocket):
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
+        if driver is not None and portal_window():
+            mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
         with suppress(Exception):
             await send(mode)
-            if driver is not None:
+            if driver is not None and not mode.get("window"):
                 await driver.start_screencast()
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None

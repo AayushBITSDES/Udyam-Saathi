@@ -54,11 +54,19 @@ LAUNCH_ARGS = (
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-default-apps",
     "--disable-component-update", "--no-first-run", "--mute-audio", "--disable-gpu",
 )
+# PORTAL_WINDOW=1: right of a phone-width app window on a 1728-point-wide laptop screen.
+WINDOW_ARGS = ("--window-position=470,40", "--window-size=1250,1050")
 SendBytes = Callable[[bytes], Awaitable[None]]
 
 
 def portal_mode() -> str:
     return "browser" if os.getenv("PORTAL_MODE", "iframe").strip().lower() == "browser" else "iframe"
+
+
+def portal_window() -> bool:
+    """PORTAL_WINDOW=1 with browser mode, run outside Docker: Chromium opens as its own window on the server's
+    screen and fills the form there for everyone to watch. The phone keeps to the chat and gets no frames."""
+    return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
 
 def max_sessions() -> int:
@@ -97,8 +105,11 @@ class BrowserHost:
                     self.playwright = await async_playwright().start()
                     path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
                     proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
+                    window = portal_window()
                     self.browser = await self.playwright.chromium.launch(
-                        executable_path=path, args=list(LAUNCH_ARGS), proxy={"server": proxy} if proxy else None,
+                        executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
+                        args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
+                        ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
                     )
                 except Exception as exc:  # No Playwright or no Chromium: every session uses the iframe.
                     LOG.info("browser_unavailable %s", type(exc).__name__)
@@ -180,7 +191,10 @@ class PortalDriver:
     @classmethod
     async def open(cls, browser, base_url: str, send: Send, width: int = 412, height: int = 860,
                    send_bytes: SendBytes | None = None):
-        context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
+        if portal_window():  # The page takes the window's own size.
+            context = await browser.new_context(no_viewport=True)
+        else:
+            context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
         try:
             driver = await cls.start(context, base_url, send, send_bytes)
         except BaseException:  # A timeout, a failed load or the session ending: the context must not outlive it.
@@ -212,6 +226,8 @@ class PortalDriver:
 
         await page.expose_binding("udyamPortal", relay)
         await page.goto(f"{base_url}/portal/index.html", wait_until="load")
+        if portal_window():
+            await page.bring_to_front()
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
         driver_ref.append(driver)
@@ -373,7 +389,7 @@ class PortalDriver:
                 if key == "Enter" and event == "rawKeyDown":
                     params["text"] = "\r"
                 await self.cdp.send("Input.dispatchKeyEvent", params)
-        elif kind == "resize":
+        elif kind == "resize" and not portal_window():
             width, height = int(num("w", *VIEW_W)), int(num("h", *VIEW_H))
             if (width, height) != self.size:
                 await self.page.set_viewport_size({"width": width, "height": height})
