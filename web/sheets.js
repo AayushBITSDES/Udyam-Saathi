@@ -83,7 +83,8 @@
     el.securePrompt.textContent = promptText || "";
     el.secureInput.value = "";
     el.secureInput.placeholder = meta.placeholder;
-    el.secureInput.maxLength = meta.maxLength;
+    // No maxlength: it would cut a pasted "2345 6789 1234" before the spaces are stripped. onSecureInput trims.
+    el.secureInput.removeAttribute("maxlength");
     el.secureInput.inputMode = meta.inputMode;
     el.secureInput.classList.toggle("uppercase", meta.uppercase);
     el.secureInput.classList.toggle("is-long", Boolean(meta.long));
@@ -156,10 +157,11 @@
       U.inputSheet.onInput();
       return;
     }
+    const max = (SECURE_META[state.currentSecureKind] || {}).maxLength || 18;
     if (state.currentSecureKind === "pan") {
-      el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, max);
     } else {
-      el.secureInput.value = el.secureInput.value.replace(/\D/g, "");
+      el.secureInput.value = el.secureInput.value.replace(/\D/g, "").slice(0, max);
     }
     el.secureError.hidden = true;
   }
@@ -190,7 +192,7 @@
     pin: { key: "pin", placeholder: "421301", mode: "numeric", max: 6,
       clean: (v) => v.replace(/\D/g, "").slice(0, 6), ok: (v) => /^[1-9]\d{5}$/.test(v) },
     email: { key: "email", placeholder: "name@gmail.com", mode: "email", max: 120,
-      clean: (v) => v.replace(/\s+/g, ""), ok: (v) => /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/.test(v) },
+      clean: (v) => v.replace(/\s+/g, "").slice(0, 120), ok: (v) => /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/.test(v) },
     ifsc: { key: "ifsc", placeholder: "SBIN0001624", mode: "text", max: 11, upper: true,
       clean: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11), ok: (v) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v) }
   };
@@ -226,7 +228,7 @@
     const input = el.secureInput;
     input.value = "";
     input.placeholder = m.placeholder;
-    input.maxLength = m.max;
+    input.removeAttribute("maxlength"); // Each kind's clean() trims, after removing spaces and +91.
     input.inputMode = m.mode;
     input.type = m.mode === "email" ? "email" : "text";
     input.classList.toggle("uppercase", Boolean(m.upper));

@@ -100,3 +100,51 @@ def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
 
     held, after, mic = asyncio.run(run())
     assert held == "portal" and after == "chat" and mic
+
+
+def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("window.Udyam.secure.openSecureSheet('aadhaar', 'Aadhaar?')")
+            await page.focus("#secure-input")
+            await page.keyboard.insert_text("2345 6789 1234")
+            aadhaar = await page.input_value("#secure-input")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            box = {"id": "p1", "name": "pin", "kind": "pin", "prompt": "PIN?", "options": [], "lang": "en"}
+            await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
+            await page.focus("#secure-input")
+            await page.keyboard.insert_text("421 301")
+            return aadhaar, await page.input_value("#secure-input")
+
+    assert asyncio.run(run()) == ("234567891234", "421301")
+
+
+def test_a_photo_shows_read_only_for_its_own_upload_and_offers_a_retry(server):
+    webp = """async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 40; canvas.height = 30;
+      canvas.getContext("2d").fillRect(0, 0, 40, 30);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp"));
+      window.Udyam.state.pendingDocFile = new File([blob], "pan.webp", { type: "image/webp" });
+      await window.Udyam.docs.submitDocument("pan");
+    }"""
+
+    async def run():
+        async with phone(server) as page:
+            # A chip waiting on upload "u1": an unrelated reply, or another upload being read, leaves it alone.
+            await page.evaluate("window.Udyam.docs.showReading('aadhaar', 'u1')")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'assistant', id: 'r1', text: 'Hi', lang: 'en' })")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'document_read', id: 'other' })")
+            waiting = await page.locator(".doc-reading-row[data-doc-id='u1']").get_attribute("class")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'document_read', id: 'u1' })")
+            read = await page.locator(".doc-reading-row[data-doc-id='u1']").get_attribute("class")
+            # A real WebP upload: no Sarvam key here, so the server answers it with an error and a retry shows.
+            await page.evaluate(webp)
+            sent = next(message for message in page.sent if '"type":"document"' in message)
+            await page.wait_for_selector(".doc-reading-row.is-failed .doc-retry")
+            return waiting, read, sent, await page.locator(".doc-reading-row.is-failed").inner_text()
+
+    waiting, read, sent, failed = asyncio.run(run())
+    assert "is-done" not in waiting and "is-failed" not in waiting and "is-done" in read
+    assert '"mime":"image/jpeg"' in sent  # WebP was redrawn as JPEG before upload.
+    assert "Couldn't read the photo" in failed and "Try again" in failed

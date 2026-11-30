@@ -175,8 +175,11 @@
         U.messages.appendDelta(msg.id, msg.text || "");
         break;
 
+      case "document_read":
+        U.docs.doneReading(msg.id);
+        break;
+
       case "assistant": {
-        U.docs.doneReading(true);
         // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
         const text = msg.text || "";
@@ -307,7 +310,7 @@
         U.messages.setThinking(false);
         // A reply cut short by the error keeps what streamed, without the typing cursor.
         U.el.transcript.querySelectorAll(".msg-row.is-streaming").forEach((row) => row.classList.remove("is-streaming"));
-        U.docs.doneReading(false);
+        U.docs.failedReading(msg.id);
         window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;

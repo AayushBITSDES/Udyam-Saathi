@@ -67,7 +67,7 @@ def with_message_id(send: Send, msg_id: str | None) -> Send:
         return send
 
     async def tagged_send(event: dict) -> None:
-        if event.get("type") in ("transcript", "error") and "id" not in event:
+        if event.get("type") in ("transcript", "error", "document_read") and "id" not in event:
             event = {**event, "id": msg_id}
         await send(event)
 
@@ -167,6 +167,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 session.input_box = None
             fields = await sarvam.ocr(image, mime, kind)
             del image
+            await send({"type": "document_read"})  # Tagged with this upload's id: the photo was read.
             text = await document_note(session, send, kind, fields)
             del fields
         elif event == "input_value":

@@ -404,8 +404,10 @@ def test_the_model_can_ask_for_a_photo_and_the_photo_answers_it(ws_client):
         assert (box["kind"], box["name"]) == ("photo", "aadhaar")
         assert [event["type"] for event in asked].index("assistant") < [event["type"] for event in asked].index("input_box")
         photo = base64.b64encode(b"fake photo").decode()
-        read = send_turn(socket, "document", kind="aadhaar", b64=photo, mime="image/png")
+        read = send_turn(socket, "document", kind="aadhaar", b64=photo, mime="image/png", id="doc-1")
     assert {"type": "input_closed", "id": box["id"]} in read
+    order = [event["type"] for event in read]
+    assert {"type": "document_read", "id": "doc-1"} in read and order.index("document_read") < order.index("assistant")
     note = responses.calls[-1]["input"][-1]["content"]
     assert "Sunita Devi" in note and "234567890124" not in note
 
