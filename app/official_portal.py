@@ -23,7 +23,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import PortalDriver, SendBytes
+from .browser_portal import PortalDriver, SendBytes, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -113,16 +113,26 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
       for (const h of heads) {
         const t = norm(h.textContent);
         if (!(exact ? t === want : t.startsWith(want))) continue;
-        if (h.htmlFor) { const c = document.getElementById(h.htmlFor); if (c && seen(c)) return c; }
-        let box = h;
-        for (let up = 0; box && up < 4; up++, box = box.parentElement) {
-          const c = Array.from(box.querySelectorAll(CONTROL)).find((c) => seen(c) &&
-            (h.contains(c) || (h.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)));
-          if (c) return c;
-        }
+        const c = boxFor(h);
+        if (c) return c;
       }
     }
     return null;
+  };
+  // Only a box tied to this label: its for=, one inside it, or the next box in the label's own field group
+  // (.form-group, else its parent) with no other label in between. Never a neighbour's box.
+  const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const boxFor = (h) => {
+    if (h.htmlFor) { const c = document.getElementById(h.htmlFor); return c && seen(c) && c.matches(CONTROL) ? c : null; }
+    const inside = Array.from(h.querySelectorAll(CONTROL)).find(seen);
+    if (inside) return inside;
+    const group = h.closest(".form-group") || h.parentElement;
+    if (!group) return null;
+    const c = Array.from(group.querySelectorAll(CONTROL)).find((c) => seen(c) && after(h, c));
+    if (!c) return null;
+    const other = Array.from(group.querySelectorAll("b, strong, label")).some((o) => o !== h && !h.contains(o) &&
+      !o.contains(c) && !o.contains(h) && norm(o.textContent) && after(h, o) && after(o, c));
+    return other ? null : c;
   };
   const el = find();
   if (!el) return { kind: "" };
@@ -173,6 +183,11 @@ def portal_target() -> str:
     return "official" if os.getenv("PORTAL_TARGET", "").strip().lower() == "official" else "practice"
 
 
+def official_configured() -> bool:
+    """Browser mode on the real form. Demo is off then: its made-up identity must never reach the real site."""
+    return portal_mode() == "browser" and portal_target() == "official"
+
+
 def official_url() -> str:
     return os.getenv("PORTAL_OFFICIAL_URL", "").strip() or OFFICIAL_URL
 
@@ -197,6 +212,9 @@ class OfficialDriver(PortalDriver):
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
+        # The newest value sent for each field. A held or queued older one is dropped when it comes up, so a
+        # correction can never be overwritten by the value it replaced.
+        self.latest: dict[str, str] = {}
         self.dialog = None
         self.tags = 0  # Each lookup tags its control afresh, so a redraw can't leave a stale match.
         self.inputs: asyncio.Queue = asyncio.Queue()
@@ -269,7 +287,7 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
-            self.step, self.held = 1, {}
+            self.step, self.held, self.latest = 1, {}, {}
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
 
@@ -285,7 +303,14 @@ class OfficialDriver(PortalDriver):
         await asyncio.sleep(0.15)
         await self.idle()
 
+    def enqueue(self, event: dict) -> None:
+        if event.get("type") == "portal_fill":
+            self.latest[str(event.get("name", ""))] = str(event.get("value", ""))
+        super().enqueue(event)
+
     async def fill(self, name: str, value: str) -> None:
+        if self.latest.get(name, value) != value:
+            return  # Superseded by a newer value for this field.
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
             return
@@ -371,7 +396,7 @@ class OfficialDriver(PortalDriver):
         if self.held and any(STEP.get(name, 3) <= self.step for name in self.held):
             for name, value in list(self.held.items()):
                 if STEP.get(name, 3) <= self.step:
-                    self.enqueue({"type": "portal_fill", "name": name, "value": value})
+                    self.jobs.put_nowait({"type": "portal_fill", "name": name, "value": value})
                     del self.held[name]
 
     async def once(self, key: str, data: dict) -> None:

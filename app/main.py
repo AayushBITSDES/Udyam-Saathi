@@ -18,7 +18,7 @@ from .agent import Agent, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .lookup import portal_data
-from .official_portal import OfficialDriver, portal_target
+from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
@@ -294,7 +294,7 @@ def config() -> dict:
     settings = llm_config()
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
-        "model": settings.model, "portal": portal_mode(),
+        "model": settings.model, "portal": portal_mode(), "official": official_configured(),
     }
 
 
@@ -330,6 +330,9 @@ async def run_messages(
                 message.clear()
                 continue
             try:
+                # Checked on the setting, so it holds while Chromium is still starting, before any Demo fill.
+                if message.get("type") == "demo" and official_configured():
+                    raise BadMessage("Demo uses made-up details, so it is off while the official Udyam site is connected.")
                 if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
                     session.demo = True
                     demo_task = asyncio.create_task(run_demo_task(turn_send))

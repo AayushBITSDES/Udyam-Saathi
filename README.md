@@ -124,6 +124,7 @@ Add `PORTAL_TARGET=official` to browser mode and the server's Chromium opens the
 - A field the form has not shown yet waits until the owner gets past the OTP or PAN step. A field the form shows but has no box for (or the NIC code, which the site picks from its own lists) is passed to the model, which asks the owner to fill it on screen.
 - The site's own alerts and "are you sure?" questions appear on the owner's phone, and the owner answers them.
 - Only udyamregistration.gov.in loads; analytics and other hosts are blocked.
+- Demo is off in this mode, so its made-up details never reach the real site.
 
 Steps after the Aadhaar OTP need a real Aadhaar, so they are tested against `tests/fixtures/official.html`, a stand-in with the official IDs and markup. If the site changes its form, a missed field falls back to the owner typing it, never to a wrong box. Leave it off for demos: the practice portal stays the default.
 

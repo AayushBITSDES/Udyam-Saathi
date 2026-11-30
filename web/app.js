@@ -35,6 +35,8 @@
       model: cfg.model || ""
     };
     el.llmBanner.hidden = state.config.llm;
+    // The official site is connected: Demo's made-up details must not be typed into it, so there is no Demo.
+    [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.hidden = cfg.official === true; });
     if (U.live) U.live.configured();
   }
 

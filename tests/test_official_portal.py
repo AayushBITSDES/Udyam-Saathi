@@ -105,6 +105,50 @@ def test_steps_relay_once_in_order_and_release_held_fills():
     assert relayed[-1] == {"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}
 
 
+class CountingPage(StillPage):
+    def __init__(self):
+        self.calls = 0
+
+    async def evaluate(self, script, arg=None):
+        self.calls += 1
+
+
+def test_a_held_or_queued_old_value_never_overwrites_a_correction():
+    async def send(_event):
+        return None
+
+    async def go():
+        page = CountingPage()
+        driver = OfficialDriver(page, None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.held = {"mobile": "9000000001"}  # Held before the form showed the mobile box.
+        driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9000000002"})  # The correction.
+        await driver.advance({"otp_verified": True, "pan_validated": True})  # Releases the held old number.
+        jobs = [driver.jobs.get_nowait() for _ in range(driver.jobs.qsize())]
+        assert [job["value"] for job in jobs] == ["9000000002", "9000000001"]
+        await driver.fill("mobile", "9000000001")
+        return page.calls
+
+    assert asyncio.run(go()) == 0  # The stale job touched nothing.
+
+
+def test_demo_is_refused_while_the_official_site_is_configured(ws_client, monkeypatch):
+    from app import main
+
+    async def never_ready(host, base, send, send_bytes, kind=None):
+        await asyncio.sleep(3600)  # Chromium still starting.
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", never_ready)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["config"]["official"] is True
+        socket.send_json({"type": "demo"})
+        error = socket.receive_json()
+    assert error["type"] == "error" and "Demo" in error["message"]
+
+
 # ------------------------------------------------------------------------------------------------------------
 # Against a real Chromium and the stand-in form.
 
@@ -223,6 +267,11 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await fill("investment", "5,00,000")
             await fill("email", "s@example.com")  # No such box here: the owner fills it.
             await fill("nic_code", "56210 Event catering")
+            await fill("bank_account", "1234567890")  # Its label is there but its box is not; it would fit IFSC.
+            assert await value(P + "txtifsc") == ""
+            await fill("ifsc", "sbin0001624")
+            assert await value(P + "txtifsc") == "SBIN0001624"
+            assert ("bank_account", False) in report
             assert await page.is_checked(P + "rblWhetherGstn_2")
             assert await page.is_checked("#cat3")
             assert await value(P + "txtDepCost") == "500000"
