@@ -265,6 +265,19 @@
     if (official && view.box) view.box.setAttribute("aria-label", "Udyam registration site");
   }
 
+  // The Android frame's status-bar clock (window mode only).
+  let clockTimer = null;
+  function startClock() {
+    const clock = document.getElementById("phone-clock");
+    if (!clock || clockTimer) return;
+    const tick = () => {
+      const now = new Date();
+      clock.textContent = `${now.getHours() % 12 || 12}:${String(now.getMinutes()).padStart(2, "0")}`;
+    };
+    tick();
+    clockTimer = setInterval(tick, 15000);
+  }
+
   // windowed: PORTAL_WINDOW=1, the server's Chromium is its own window, so the phone shows no portal at all.
   function setMode(mode, target, windowed) {
     const browser = mode === "browser";
@@ -279,6 +292,7 @@
     if (view.box) view.box.hidden = !view.on;
     el.portalFrame.hidden = browser;
     if (external && state.activeTab === "portal") U.portal.switchTab("chat");
+    if (external) startClock();
     if (view.on) requestAnimationFrame(() => { resize(); report(); });
   }
 

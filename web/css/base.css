@@ -334,6 +334,35 @@ button { cursor: pointer; }
 /* PORTAL_WINDOW=1: the form fills in its own Chromium window, so the phone shows only the chat. */
 .portal-window .pane-portal, .portal-window .portal-pill { display: none !important; }
 
+/* PORTAL_WINDOW=1 with room to spare: an Android phone frame (bezel, punch-hole camera, status and
+   gesture bars) so the desktop demo reads as a phone beside the browser window. */
+.phone-status {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 30; height: 40px; padding: 0 22px 0 26px;
+  align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; color: #1f1f1f;
+  pointer-events: none;
+}
+.phone-cam { position: absolute; left: 50%; top: 12px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #0b0b0b; }
+.phone-icons { display: flex; align-items: center; gap: 5px; }
+.phone-home {
+  position: absolute; left: 50%; bottom: 7px; z-index: 30; width: 108px; height: 4px; margin-left: -54px;
+  border-radius: 2px; background: #1f1f1f; opacity: 0.85; pointer-events: none;
+}
+
+@media (min-width: 420px) {
+  .portal-window .stage { padding: 16px; background: var(--bg); }
+  .portal-window .phone {
+    width: min(412px, calc(100vw - 32px));
+    max-width: 412px;
+    height: min(880px, calc(100dvh - 32px));
+    flex-shrink: 0;
+    border: 10px solid #111;
+    border-radius: 46px;
+    box-shadow: 0 0 0 2px #2a2a2a, 0 24px 50px -14px rgba(15, 23, 42, 0.35);
+  }
+  .portal-window .phone-status { display: flex; }
+  .portal-window .phone-home { display: block; }
+}
+
 /* Wide screens: 402px phone column + portal side by side. */
 @media (min-width: 1080px) {
   .stage {
