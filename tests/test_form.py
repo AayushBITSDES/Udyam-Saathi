@@ -420,6 +420,14 @@ def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
     ("Yes, I did not file it", "No", False),
     ("I am not sure", "No", False),
     ("I didn't file", "No", True),
+    ("I have not filed it", "No", True),
+    ("I haven't filed", "No", True),
+    ("I have not filed it", "Yes", False),
+    ("Haan, maine file kiya", "Yes", True),
+    ("I filed it", "Yes", True),
+    ("No, GST se chhoot hai", "No", False),
+    ("Nahi, GST ki zaroorat nahi", "No", False),
+    ("No, I don't have GST", "No", True),
 ])
 def test_a_choice_counts_only_when_the_owner_plainly_picks_it(heard, value, named):
     assert owner_named(heard, value) is named

@@ -84,8 +84,10 @@ FILLER = (
 MAX_ANSWER_WORDS = 16
 # Yes/No speech. Exactly one family may be present. "not sure" is uncertainty, not a No.
 YES_FAMILY = frozenset({
-    "yes", "yeah", "yep", "yup", "haan", "han", "ha", "haa", "filed", "have", "हाँ", "हां", "हा",
+    "yes", "yeah", "yep", "yup", "haan", "han", "ha", "haa", "हाँ", "हां", "हा",
 })
+# "I filed it" / "I have" mean Yes only when nothing says no: "I have not filed" is a No.
+YES_HINTS = frozenset({"filed", "have", "has", "did", "kiya", "किया"})
 NO_FAMILY = frozenset({
     "no", "nahi", "nahin", "not", "never", "नहीं", "नही",
 })
@@ -135,11 +137,19 @@ def yes_no_named(words: list[str], value: str) -> bool:
             or (word in UNCERTAIN and i > 0 and words[i - 1] in NO_FAMILY)
         )
     ]
+    # Another option of the same question ("no, GST se chhoot hai" names Exempted) leaves it for a tap.
+    others = {other for options in CHOICES.values() if value in options for other in options if other not in YES_NO}
+    if any(named_at(words, other) for other in others):
+        return False
     no_hit = any(word in NO_FAMILY for word in kept)
     yes_hit = any(word in YES_FAMILY for word in kept)
-    if no_hit == yes_hit:
+    if no_hit and yes_hit:
         return False
-    return value == ("No" if no_hit else "Yes")
+    if no_hit:
+        return value == "No"
+    if yes_hit or any(word in YES_HINTS for word in kept):
+        return value == "Yes"
+    return False
 
 
 def owner_named(heard: str, value: str) -> bool:
