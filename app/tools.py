@@ -40,7 +40,7 @@ from .session import (
 )
 
 # ------------------------------------------------------------------------------------------------------------
-# Form tools. Vault contents only leave this module in portal_fill events.
+# Form tools.
 
 __all__ = [
     "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
@@ -186,10 +186,7 @@ class ToolRunner:
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
         box = build_box(self.session, name, prompt, options)
-        if self.defer_readback:
-            self.pending_input = box
-        else:
-            await self.send_input(box)
+        await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
         return f"{what} Ask in one short line and wait; the owner can also say or type the answer."
@@ -204,11 +201,14 @@ class ToolRunner:
         if self.session.mask_vault(prompt) != prompt:
             raise Refused("Secure values never go in a prompt.")
         box = InputBox(secrets.token_hex(4), document, "photo", prompt.strip(), (), self.session.lang)
+        await self.offer(box)
+        return "A photo button shows under your reply. Ask in one short line and wait; they can still type instead."
+
+    async def offer(self, box: InputBox) -> None:
         if self.defer_readback:
             self.pending_input = box
         else:
             await self.send_input(box)
-        return "A photo button shows under your reply. Ask in one short line and wait; they can still type instead."
 
     async def send_input(self, box: InputBox) -> None:
         self.session.input_box = box

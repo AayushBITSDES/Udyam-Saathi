@@ -375,27 +375,6 @@
 .secure-input::placeholder { color: #848282; font-weight: 500; }
 
 
-/* Send a photo of the document instead of typing the number. */
-.secure-photo {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border: 1px solid var(--primary-line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--primary);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.secure-photo:hover { background: var(--primary-soft); }
-.secure-photo[hidden] { display: none; }
-
 .secure-trust {
   display: flex;
   align-items: center;

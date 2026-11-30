@@ -121,5 +121,129 @@
   .msg-row.assistant.is-speaking .bubble-meta::after { animation: none; }
 }
 
+/* Document photos: a capture card (the document's outline in viewfinder corners) in the secure box and
+   under the assistant's question, and a "reading" chip with a scan line while the server reads it. */
+.secure-photo { width: 100%; display: flex; flex-direction: column; gap: 12px; margin: 16px 0 6px; }
+
+.secure-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--charcoal-60);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.secure-or::before,
+.secure-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+.doc-capture {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 72px 1fr 44px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 12px 12px 10px;
+  border: 1.5px dashed var(--primary-line);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--primary-soft) 0%, #f4f8ff 60%, var(--surface) 100%);
+  color: var(--primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.doc-capture:hover { border-color: var(--primary); box-shadow: 0 6px 18px rgba(0, 102, 236, 0.14); }
+.doc-capture:active { transform: scale(0.985); }
+.doc-capture:focus-visible { outline: 3px solid var(--primary-line); outline-offset: 2px; }
+
+.doc-capture-art,
+.doc-reading-art {
+  position: relative;
+  width: 72px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px rgba(0, 102, 236, 0.12);
+  overflow: hidden;
+}
+
+.doc-art { width: 62px; height: 44px; color: var(--primary); }
+.doc-art .doc-finder {
+  stroke-width: 2.4;
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: doc-finder 2.4s ease-in-out infinite;
+}
+
+@keyframes doc-finder {
+  0%, 100% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(0.93); opacity: 1; }
+}
+
+.doc-capture-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.doc-capture-text strong { color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.2; }
+.doc-capture-text small { color: var(--charcoal-80); font-size: 13px; line-height: 1.35; }
+
+.doc-capture-cam {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 102, 236, 0.35);
+}
+
+.doc-capture:disabled { opacity: 0.5; cursor: default; box-shadow: none; transform: none; }
+.doc-capture:disabled .doc-finder { animation: none; }
+
+.choice-row.has-capture .choice-wrap { display: block; width: 100%; max-width: 340px; }
+
+.doc-reading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 15px 16px 0 16px;
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.doc-reading-art { width: 60px; height: 44px; }
+.doc-reading-art .doc-art { width: 52px; height: 37px; }
+
+.doc-scan {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 10%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  box-shadow: 0 0 8px 2px rgba(0, 102, 236, 0.45);
+  animation: doc-scan 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes doc-scan { to { top: 86%; } }
+
+.doc-reading-text::after { content: "…"; }
+.doc-reading-row.is-done .doc-scan { display: none; }
+.doc-reading-row.is-done .doc-finder { animation: none; }
+.doc-reading-row.is-done .doc-reading-text::after { content: " ✓"; color: var(--green); }
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-art .doc-finder, .doc-scan { animation: none; }
+}
+
 /* Make the hidden attribute win over component display rules. */
 [hidden] { display: none !important; }

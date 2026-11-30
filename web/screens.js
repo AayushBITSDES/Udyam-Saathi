@@ -31,6 +31,64 @@
     submitDocument(kind);
   }
 
+  // Line drawings of the three documents, inside camera-viewfinder corners. Generic shapes, no official marks.
+  const ART = {
+    aadhaar: '<rect x="9" y="9" width="46" height="28" rx="4"/><rect x="14" y="14" width="10" height="12" rx="1.5"/>' +
+      '<path d="M29 16h20M29 21h14M29 26h17M14 31h7M24 31h7M34 31h7"/>',
+    pan: '<rect x="9" y="9" width="46" height="28" rx="4"/><path d="M9 15h46"/><rect x="14" y="19" width="9" height="11" rx="1.5"/>' +
+      '<path d="M28 21h18M28 26h11M39 32c2-3 4 2 6-1s3 1 5-1"/>',
+    passbook: '<path d="M32 12v26M10 12c8-3 15-3 22 0v26c-7-3-14-3-22 0zM32 12c7-3 14-3 22 0v26c-8-3-15-3-22 0z"/>' +
+      '<path d="M15 18h12M15 23h12M15 28h8M37 18h12M37 23h12M37 28h8"/>',
+  };
+  const FINDER = '<path class="doc-finder" d="M2 9V5a3 3 0 0 1 3-3h4M55 2h4a3 3 0 0 1 3 3v4M62 37v4a3 3 0 0 1-3 3h-4M9 44H5a3 3 0 0 1-3-3v-4"/>';
+  const CAMERA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>' +
+    '<circle cx="12" cy="13" r="4"/></svg>';
+
+  function art(kind) {
+    return `<svg class="doc-art" viewBox="0 0 64 46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" ` +
+      `stroke-linejoin="round" aria-hidden="true">${FINDER}<g class="doc-shape">${ART[kind] || ART.aadhaar}</g></svg>`;
+  }
+
+  // A card that asks for a photo of one document: in the secure box and under the assistant's question.
+  function captureCard(kind) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "doc-capture";
+    card.dataset.kind = kind;
+    card.innerHTML = `<span class="doc-capture-art">${art(kind)}</span><span class="doc-capture-text"><strong></strong>` +
+      `<small></small></span><span class="doc-capture-cam" aria-hidden="true">${CAMERA}</span>`;
+    card.querySelector("strong").textContent = U.i18n.t(`${kind}Photo`, state.lang);
+    card.querySelector("small").textContent = U.i18n.t("photoHint", state.lang);
+    card.addEventListener("click", () => pickFor(kind));
+    return card;
+  }
+
+  function mountCapture(slot, kind) {
+    slot.replaceChildren(captureCard(kind));
+  }
+
+  // The owner's side of the chat while the server reads the photo; the reply (or an error) ends it.
+  function showReading(kind) {
+    const welcome = document.getElementById("welcome-card");
+    if (welcome) welcome.hidden = true;
+    const row = document.createElement("div");
+    row.className = "msg-row owner doc-reading-row";
+    row.innerHTML = `<div class="doc-reading"><span class="doc-reading-art">${art(kind)}<i class="doc-scan"></i></span>` +
+      `<span class="doc-reading-text"></span></div>`;
+    row.querySelector(".doc-reading-text").textContent = U.i18n.t("readingPhoto", state.lang);
+    el.transcript.appendChild(row);
+    el.transcript.scrollTop = el.transcript.scrollHeight;
+  }
+
+  function doneReading(ok) {
+    el.transcript.querySelectorAll(".doc-reading-row:not(.is-done)").forEach((row) => {
+      if (!ok) { row.remove(); return; }
+      row.classList.add("is-done");
+      row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoRead", state.lang);
+    });
+  }
+
   function cancelPending() {
     docEpoch += 1;
     state.docPreset = null;
@@ -50,7 +108,7 @@
       if (epoch !== docEpoch) return;
       if (!U.ws.send({ type: "document", kind, b64, mime, id: U.ws.nextId() })) return;
       if (state.inputBox && state.inputBox.kind === "photo") U.choices.answered(state.inputBox.id);
-      U.messages.appendSystemNote(`Sent ${kind.toUpperCase()} photo for reading / फ़ोटो भेजी गई`);
+      showReading(kind);
     } catch (_) {
       if (epoch !== docEpoch) return;
       U.showToast("Failed to read photo / फ़ोटो पढ़ने में समस्या हुई");
@@ -105,7 +163,7 @@
     });
   }
 
-  U.docs = { handleFileSelected, cancelPending, submitDocument, pickFor };
+  U.docs = { handleFileSelected, cancelPending, submitDocument, pickFor, captureCard, mountCapture, showReading, doneReading };
 })();
 
 /* Phone chrome: side menu, voice/text dock mode, audio toggle, and Hindi/English labels. */

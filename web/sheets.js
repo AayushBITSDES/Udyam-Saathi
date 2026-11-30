@@ -95,8 +95,8 @@
 
     el.secureError.hidden = true;
     el.secureError.textContent = "";
-    el.btnSecurePhoto.hidden = !state.config.sarvam;
-    el.securePhotoLabel.textContent = tr("securePhoto", "Send a photo instead");
+    el.securePhoto.hidden = !state.config.sarvam;
+    if (state.config.sarvam) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
     el.secureSheet.hidden = false;
     setTimeout(() => el.secureInput.focus(), 50);
   }
@@ -104,11 +104,6 @@
   // The document that holds each secure number. The photo is read on the server; the number in it goes
   // straight to the vault and comes back as a masked card for the owner to check.
   const PHOTO_OF = { aadhaar: "aadhaar", pan: "pan", bank_account: "passbook" };
-
-  function sendPhoto() {
-    const kind = PHOTO_OF[state.currentSecureKind];
-    if (kind) U.docs.pickFor(kind);
-  }
 
   function closeSecureSheet() {
     // Tell the server the box is gone, so hands-free listening can resume.
@@ -169,7 +164,7 @@
     el.secureError.hidden = true;
   }
 
-  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, sendPhoto };
+  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.
@@ -215,7 +210,7 @@
     state.currentInput = box;
     el.secureSheet.dataset.variant = "number";
     el.secureSheet.classList.add("is-open-input");
-    el.btnSecurePhoto.hidden = true;
+    el.securePhoto.hidden = true;
     el.secureTitle.textContent = tr(`${m.key}Title`);
     el.secureHint.textContent = tr(`${m.key}Hint`);
     el.securePrompt.textContent = box.prompt || "";
@@ -355,7 +350,8 @@
       wrap.appendChild(button(`${tr("choose")} ▾`, "choice-btn choice-open", () => openList(box)));
     } else if (box.kind === "photo") {
       // The model asked for a photo of one document (ask_photo); the server reads it.
-      wrap.appendChild(button(`📷 ${tr(`${box.name}Photo`)}`, "choice-btn", () => U.docs.pickFor(box.name)));
+      row.classList.add("has-capture");
+      wrap.appendChild(U.docs.captureCard(box.name));
     } else if (box.kind === "ifsc") {
       wrap.appendChild(button(`📷 ${tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
       wrap.appendChild(button(`⌨ ${tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));

@@ -176,6 +176,7 @@
         break;
 
       case "assistant": {
+        U.docs.doneReading(true);
         // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
         const text = msg.text || "";
@@ -303,6 +304,7 @@
 
       case "error":
         U.messages.setThinking(false);
+        U.docs.doneReading(false);
         window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
@@ -411,7 +413,6 @@
 
     el.fileCamera.addEventListener("change", U.docs.handleFileSelected);
 
-    el.btnSecurePhoto.addEventListener("click", U.secure.sendPhoto);
 
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);

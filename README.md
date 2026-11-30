@@ -167,7 +167,7 @@ python -m venv .venv
 
 For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser test runs when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one).
 
-Source files stay at 500 lines or fewer, grouped by responsibility; CI checks this.
+Source files aim for 400 to 500 lines, grouped by responsibility.
 
 ## Limits
 
