@@ -1,0 +1,500 @@
+/* Practice portal: OTPs, the certificate, and startup (init runs last). */
+"use strict";
+
+async function postbackWait(target) {
+  const bar = $("postback");
+  $("__EVENTTARGET").value = target || "btn-generate-otp";
+  bar.hidden = false;
+  await pause(400);
+  bar.hidden = true;
+}
+
+function delay(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function revealBox(box, inputEl) {
+  const smooth = !reduced();
+  const scroller = document.scrollingElement || document.documentElement;
+  return new Promise(function (resolve) {
+    let done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      scroller.removeEventListener("scrollend", finish);
+      resolve();
+    }
+    requestAnimationFrame(function () {
+      if (smooth) {
+        scroller.addEventListener("scrollend", finish);
+        setTimeout(finish, 900);
+      }
+      box.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+      if (smooth) inputEl.focus({ preventScroll: true });
+      else {
+        inputEl.focus();
+        finish();
+      }
+    });
+  });
+}
+
+async function generateOtp(demoFill) {
+  if (generating || otpVerified) return;
+  const err = $("aadhaar-error");
+  if (aadhaarDigits().length !== 12) {
+    err.hidden = false;
+    err.textContent = "Please enter a valid 12 digit Aadhaar Number.";
+    return;
+  }
+  if (!$("consent").checked) {
+    err.hidden = false;
+    err.textContent = "Please tick the Aadhaar consent to continue.";
+    return;
+  }
+  err.hidden = true;
+  const token = epoch;
+  generating = true;
+  await postbackWait("btn-generate-otp");
+  generating = false;
+  if (token !== epoch || otpVerified) return;
+  $("otp-box").hidden = false;
+  post({ type: "otp_sent" });
+  $("otp").disabled = false;
+  $("btn-validate-otp").disabled = false;
+  await revealBox($("otp-box"), $("otp"));
+  if (token !== epoch || otpVerified) return;
+  if (demoFill) {
+    await delay(1500);
+    if (token !== epoch || otpVerified) return;
+    await typeValue($("otp"), "123456", token);
+    if (token !== epoch || otpVerified) return;
+    await delay(1000);
+    if (token !== epoch || otpVerified) return;
+    await validateOtp();
+  }
+}
+
+async function validateOtp() {
+  if (validating || otpVerified) return;
+  const err = $("otp-error");
+  const val = $("otp").value.trim();
+  if (val !== "123456") {
+    err.hidden = false;
+    err.textContent = "Invalid OTP. Please enter the correct OTP.";
+    return;
+  }
+  err.hidden = true;
+  const token = epoch;
+  validating = true;
+  await postbackWait("btn-validate-otp");
+  validating = false;
+  if (token !== epoch) return;
+  otpVerified = true;
+  $("sec-aadhaar").classList.add("verified");
+  $("aadhaar-ok").hidden = false;
+  $("otp-box").hidden = true;
+  enableAadhaar(false);
+  showStage(Math.max(stage, 1));
+  updateSubmit();
+  post({ type: "otp_verified" });
+  $("sec-pan").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+}
+
+function isValidPan(raw) {
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(raw || "").replace(/\s+/g, "").toUpperCase());
+}
+
+function isValidDateDMY(raw) {
+  const s = String(raw || "").trim();
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return false;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}
+
+function panValidationError() {
+  if (!otpVerified) return { ui: "Please verify Aadhaar with the OTP first.", code: "no_otp" };
+  const missing = [];
+  if (!isFilled("organisation_type")) missing.push("Type of Organisation");
+  if (!isFilled("pan")) missing.push("PAN");
+  if (!isFilled("pan_name")) missing.push("Name of PAN Holder");
+  if (!isFilled("pan_dob")) missing.push("DOB/DOI as per PAN");
+  if (missing.length) {
+    return {
+      ui: "Please fill " + missing.join(", ") + ".",
+      code: "missing_fields"
+    };
+  }
+  if (!isValidPan($("f-pan").dataset.raw || "")) {
+    return {
+      ui: "Please enter a valid PAN Number.",
+      code: "pan_format"
+    };
+  }
+  if (!isValidDateDMY($("f-pan_dob").dataset.raw || "")) {
+    return {
+      ui: "Please enter DOB/DOI as per PAN in DD/MM/YYYY format.",
+      code: "dob_format"
+    };
+  }
+  if (!$("pan-consent").checked) {
+    return {
+      ui: "Please tick the PAN consent to continue.",
+      code: "no_consent"
+    };
+  }
+  return null;
+}
+
+async function validatePan(fromAction) {
+  if (validatingPan) return;
+  if (panVerified) {
+    if (fromAction) post({ type: "pan_validated", ok: true });
+    return;
+  }
+  const err = $("pan-error");
+  const problem = panValidationError();
+  if (problem) {
+    err.hidden = false;
+    err.textContent = problem.ui;
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    post({ type: "pan_validated", ok: false, code: problem.code });
+    return;
+  }
+  err.hidden = true;
+  const token = epoch;
+  validatingPan = true;
+  await postbackWait("btn-validate-pan");
+  validatingPan = false;
+  if (token !== epoch) return;
+  const recheck = panValidationError();
+  if (recheck) {
+    err.hidden = false;
+    err.textContent = recheck.ui;
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    post({ type: "pan_validated", ok: false, code: recheck.code });
+    return;
+  }
+  panVerified = true;
+  $("sec-pan").classList.add("verified");
+  $("pan-ok").hidden = false;
+  lockPan(true);
+  showStage(2);
+  updateSubmit();
+  post({ type: "pan_validated", ok: true });
+  $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+}
+
+// Only after the owner pressed Submit and OK on both confirms (trusted clicks, see fields.js).
+async function openFinalOtp() {
+  if (!readyToSubmit()) return;
+  const token = epoch;
+  await postbackWait("btn-submit");
+  if (token !== epoch || !readyToSubmit()) return;
+  finalOtpSent = true;
+  $("final-otp-error").hidden = true;
+  $("final-otp-box").hidden = false;
+  $("final-otp").disabled = false;
+  $("btn-final-submit").disabled = false;
+  post({ type: "otp_sent" });
+  await revealBox($("final-otp-box"), $("final-otp"));
+}
+
+async function submitFinalOtp() {
+  if (submitting || certIssued || !readyToSubmit()) return;
+  const err = $("final-otp-error");
+  const val = $("final-otp").value.trim();
+  if (val !== "123456") {
+    err.hidden = false;
+    err.textContent = "Invalid OTP. Please enter the correct OTP.";
+    return;
+  }
+  err.hidden = true;
+  const token = epoch;
+  submitting = true;
+  $("btn-final-submit").disabled = true;
+  await postbackWait("btn-final-submit");
+  if (token !== epoch) return;
+  submitting = false;
+  if (certIssued || !readyToSubmit()) {
+    $("btn-final-submit").disabled = certIssued;
+    return;
+  }
+  showCertificate();
+}
+
+function stateParts(name) {
+  const want = String(name || "").trim().toLowerCase();
+  const row = STATES.find(function (s) { return s[0].toLowerCase() === want; });
+  return row ? { code: row[1], gst: row[2] } : { code: "XX", gst: "00" };
+}
+
+function makeUrn() {
+  const parts = stateParts($("f-state").value);
+  let tail = "";
+  for (let i = 0; i < 5; i++) tail += Math.floor(Math.random() * 10);
+  return "UDYAM-" + parts.code + "-" + parts.gst + "-00" + tail;
+}
+
+function todayDMY() {
+  const d = new Date();
+  const p = function (n) { return String(n).padStart(2, "0"); };
+  return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear();
+}
+
+function drawQr(text) {
+  const n = 21;
+  const qr = $("cert-qr");
+  qr.textContent = "";
+  let seed = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
+  }
+  function rnd() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  }
+  function isFinder(r, c) {
+    const origins = [[0, 0], [0, n - 7], [n - 7, 0]];
+    for (let i = 0; i < origins.length; i++) {
+      const r0 = origins[i][0];
+      const c0 = origins[i][1];
+      if (r < r0 || c < c0 || r >= r0 + 7 || c >= c0 + 7) continue;
+      const lr = r - r0;
+      const lc = c - c0;
+      const edge = lr === 0 || lc === 0 || lr === 6 || lc === 6;
+      const core = lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4;
+      return edge || core;
+    }
+    return false;
+  }
+  function nearFinder(r, c) {
+    const zones = [[0, 0], [0, n - 8], [n - 8, 0]];
+    return zones.some(function (z) {
+      return r >= z[0] && r < z[0] + 8 && c >= z[1] && c < z[1] + 8;
+    });
+  }
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const cell = document.createElement("i");
+      if (isFinder(r, c) || (!nearFinder(r, c) && (rnd() & 3) === 0)) cell.className = "on";
+      qr.appendChild(cell);
+    }
+  }
+}
+
+// Where each state's MSME Development and Facilitation Office sits (sample only; others show the state).
+const DFO = {
+  "Andhra Pradesh": "VISAKHAPATNAM", "Assam": "GUWAHATI", "Bihar": "PATNA", "Chhattisgarh": "RAIPUR",
+  "Delhi": "NEW DELHI", "Gujarat": "AHMEDABAD", "Haryana": "KARNAL", "Jharkhand": "RANCHI",
+  "Karnataka": "BENGALURU", "Kerala": "THRISSUR", "Madhya Pradesh": "INDORE", "Maharashtra": "MUMBAI",
+  "Odisha": "CUTTACK", "Punjab": "LUDHIANA", "Rajasthan": "JAIPUR", "Tamil Nadu": "CHENNAI",
+  "Telangana": "HYDERABAD", "Uttar Pradesh": "KANPUR", "West Bengal": "KOLKATA"
+};
+
+function raw(name) {
+  return (fieldEl(name).dataset.raw || "").trim();
+}
+
+function officeAddress() {
+  const parts = ["address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city"]
+    .map(raw).filter(Boolean);
+  return parts.concat([raw("district"), raw("state")].filter(Boolean)).join(", ") + (raw("pin") ? " - " + raw("pin") : "");
+}
+
+function tableRows(body, rows) {
+  body.textContent = "";
+  rows.forEach(function (cells) {
+    const tr = document.createElement("tr");
+    cells.forEach(function (cell) {
+      const td = document.createElement("td");
+      td.textContent = cell;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+function classificationYear() {
+  const d = new Date();
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  return y + "-" + String(y + 1).slice(2);
+}
+
+function showCertificate() {
+  if (certIssued) return;
+  certIssued = true;
+  const urn = makeUrn();
+  const date = todayDMY();
+  const etype = enterpriseType();
+  const nic = nicRows.length ? nicRows[0].code + " " + nicRows[0].title : raw("nic_code");
+  const rows = {
+    enterprise: raw("business_name").toUpperCase(), org: raw("organisation_type"), activity: raw("activity"),
+    social: raw("social_category"), gender: raw("gender"), divyang: raw("divyang"),
+    inc: raw("incorporation_date"), start: raw("start_date"), address: officeAddress(),
+    mobile: raw("mobile"), email: raw("email"), dic: $("p-dic").value,
+    dfo: DFO[raw("state")] || raw("state").toUpperCase(), date: date
+  };
+  $("cert-urn").textContent = urn;
+  Object.keys(rows).forEach(function (key) { $("cert-" + key).textContent = rows[key]; });
+  tableRows($("cert-etype"), [["1", classificationYear(), etype, date]]);
+  tableRows($("cert-plants"), plants.map(function (p, i) { return [String(i + 1), p.unit, plantAddress(p)]; }));
+  tableRows($("cert-nic"), nicRows.map(function (r, i) { return [String(i + 1), r.d2, r.d4, r.d5, r.type]; }));
+  drawQr(urn);
+  $("form-body").hidden = true;
+  $("certificate").hidden = false;
+  post({
+    type: "submitted", urn: urn, enterprise: raw("business_name"), owner: raw("name"),
+    org: rows.org, etype: etype, activity: rows.activity, nic: nic, date: date
+  });
+  $("certificate").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+}
+
+function resetAll() {
+  epoch++;
+  queue.length = 0;
+  otpVerified = false;
+  panVerified = false;
+  finalOtpSent = false;
+  generating = false;
+  validating = false;
+  validatingPan = false;
+  submitting = false;
+  certIssued = false;
+  answerConfirm(false);
+  Object.keys(FIELD).forEach(function (name) {
+    const el = fieldEl(name);
+    el.dataset.raw = "";
+    if (FIELD[name].kind === "radio") setRadio(name, "");
+    else if (el.tagName === "SELECT") el.selectedIndex = 0;
+    else el.value = "";
+    el.classList.remove("flash");
+    setTick(name, false);
+  });
+  ["otp", "final-otp"].forEach(function (id) { $(id).value = ""; });
+  ["otp-box", "aadhaar-ok", "aadhaar-error", "otp-error", "pan-ok", "pan-error", "final-otp-box",
+    "final-otp-error", "postback", "certificate"].forEach(function (id) { $(id).hidden = true; });
+  $("sec-aadhaar").classList.remove("verified");
+  $("sec-pan").classList.remove("verified");
+  $("cert-urn").textContent = "";
+  $("cert-qr").textContent = "";
+  $("form-body").hidden = false;
+  resetPortalOnly();
+  enableAadhaar(true);
+  lockPan(false);
+  showStage(0);
+  updateSubmit();
+  window.scrollTo(0, 0);
+}
+
+function bindManual(name) {
+  const el = fieldEl(name);
+  const kind = FIELD[name].kind;
+  if (kind === "nic") return; // The activity list sets it (activity.js).
+  if (kind === "select" || kind === "radio") {
+    el.addEventListener("change", function () {
+      const value = kind === "radio" ? (el.querySelector("input:checked") || {}).value || "" : el.value;
+      if (value === (el.dataset.raw || "")) return;
+      el.dataset.raw = value;
+      setTick(name, false);
+      syncDerived(name);
+      updateSubmit();
+    });
+    return;
+  }
+  el.addEventListener("focus", function () {
+    if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
+  });
+  el.addEventListener("input", function () {
+    if (el.value === (el.dataset.raw || "")) return;
+    el.dataset.raw = el.value;
+    setTick(name, false);
+    syncDerived(name);
+    updateSubmit();
+  });
+  el.addEventListener("blur", function () {
+    const prevRaw = el.dataset.raw || "";
+    const nextRaw = normalize(name);
+    applyDisplay(name);
+    if (nextRaw !== prevRaw) {
+      syncDerived(name);
+      updateSubmit();
+    }
+  });
+}
+
+function init() {
+  initStates();
+  Object.keys(FIELD).forEach(function (name) {
+    fieldEl(name).dataset.raw = "";
+    bindManual(name);
+  });
+  bindPortalOnly();
+  bindConfirm();
+  resetPortalOnly();
+  showStage(0);
+  updateSubmit();
+
+  $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
+  $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
+  $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
+  $("btn-validate-pan").addEventListener("click", function () { validatePan(false); });
+  $("otp").addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && event.isTrusted) {
+      event.preventDefault();
+      validateOtp();
+    }
+  });
+  $("btn-submit").addEventListener("click", function (event) {
+    if (!event.isTrusted) return;
+    if ($("btn-submit").disabled || !readyToSubmit()) return;
+    confirmThenSubmit();
+  });
+  $("btn-final-submit").addEventListener("click", function (event) {
+    if (!event.isTrusted) return;
+    submitFinalOtp();
+  });
+  $("final-otp").addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && event.isTrusted) {
+      event.preventDefault();
+      submitFinalOtp();
+    }
+  });
+
+  window.addEventListener("message", function (event) {
+    if (event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === "fill") {
+      enqueue(function () { return fillField(data.name, data.value); });
+      return;
+    }
+    if (data.type === "action" && data.action === "generate_otp") {
+      const demoFill = data.demo === true;
+      enqueue(function () { return generateOtp(demoFill); });
+      return;
+    }
+    if (data.type === "action" && data.action === "validate_pan") {
+      enqueue(function () { return validatePan(true); });
+      return;
+    }
+    if (data.type === "action" && data.action === "add_plant") {
+      enqueue(addPlantFromOffice);
+      return;
+    }
+    if (data.type === "reset") resetAll();
+  });
+
+  window.__demoFill = function () {
+    DEMO.forEach(function (pair) {
+      window.postMessage({ type: "fill", name: pair[0], value: pair[1] }, location.origin);
+    });
+  };
+}
+
+init();

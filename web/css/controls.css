@@ -1,0 +1,125 @@
+/* Tap answers under a question, the hands-free switch, and the hidden rule that wins over components. */
+
+/* Reply buttons and the list sheet under a question (WhatsApp-style), and grouped card titles. */
+.choice-row { margin-top: -4px; }
+
+.choice-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 300px;
+}
+
+.choice-btn {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--primary-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.choice-btn:hover:not(:disabled) { background: var(--primary-soft); }
+
+.choice-btn.is-pressed,
+.choice-btn:active:not(:disabled) { transform: scale(0.97); background: var(--primary-soft); }
+
+.choice-btn.is-chosen,
+.choice-btn.is-chosen:disabled {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  opacity: 1;
+}
+
+.choice-btn:disabled { cursor: default; opacity: 0.5; }
+.choice-row.is-answered .choice-btn:not(.is-chosen) { opacity: 0.4; }
+
+.choice-list {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 16px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.choice-radio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.choice-radio:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.choice-radio input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0; }
+.choice-send { width: 100%; }
+.choice-send:disabled { opacity: 0.5; }
+
+/* The input box variant of the secure sheet: these values reach the AI, so no lock styling. */
+.secure-fullscreen.is-open-input .secure-trust img { display: none; }
+.secure-fullscreen.is-open-input .secure-submit:disabled { opacity: 0.5; cursor: default; }
+
+.readback-section {
+  display: block;
+  margin: -2px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--charcoal-60);
+}
+
+/* Hands-free mode: the menu switch, a mic ring that follows your voice, the live owner bubble, and a
+   speaking indicator on the reply being played. */
+.dock-status { flex-direction: column; gap: 4px; top: 8px; }
+
+/* In the menu: a dot shows whether hands-free listening is on. */
+.live-toggle[hidden] { display: none; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--grey); }
+.live-toggle.is-on .live-dot { background: var(--green); }
+.dock.is-live .dock-idle { font-size: 18px; color: var(--primary); }
+
+.mic-btn.is-live {
+  box-shadow: 0 0 0 calc(var(--level, 0) * 22px) rgba(0, 102, 236, 0.22);
+  transition: box-shadow 0.08s linear;
+}
+
+.mic-btn.is-live.is-hearing { box-shadow: 0 0 0 calc(6px + var(--level, 0) * 22px) rgba(0, 102, 236, 0.3); }
+
+.bubble-owner.is-live { opacity: 0.75; font-style: italic; }
+
+.msg-row.assistant.is-speaking .bubble-meta::after {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-left: 6px;
+  vertical-align: middle;
+  background:
+    linear-gradient(#fff, #fff) 0 100% / 3px 40% no-repeat,
+    linear-gradient(#fff, #fff) 5px 100% / 3px 100% no-repeat,
+    linear-gradient(#fff, #fff) 10px 100% / 3px 60% no-repeat;
+  animation: speaking-bars 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes speaking-bars {
+  from { opacity: 0.45; transform: scaleY(0.7); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-row.assistant.is-speaking .bubble-meta::after { animation: none; }
+}
+
+/* Make the hidden attribute win over component display rules. */
+[hidden] { display: none !important; }

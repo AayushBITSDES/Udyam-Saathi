@@ -1,0 +1,484 @@
+/* Owner input outside the chat: the secure sheet, checked input boxes, and tap answers. */
+
+/* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account only: the OTPs are
+   typed by the owner on the portal itself, never here. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+
+  const SECURE_META = {
+    aadhaar: {
+      variant: "number",
+      i18n: "aadhaar",
+      submitKey: "secureSend",
+      title: { en: "Enter your Aadhaar number", hi: "अपना आधार नंबर डालें" },
+      hint: { en: "12 digits (e.g. 2345 6789 1234)", hi: "12 अंक (उदा. 2345 6789 1234)" },
+      placeholder: "2345 6789 1234",
+      inputMode: "numeric",
+      maxLength: 12,
+      uppercase: false,
+      long: false,
+      submit: { en: "Send", hi: "भेजें" },
+      regex: /^\d{12}$/,
+      err: { en: "Please enter exactly 12 digits", hi: "कृपया 12 अंकों का आधार नंबर डालें" }
+    },
+    pan: {
+      variant: "number",
+      i18n: "pan",
+      submitKey: "secureSend",
+      title: { en: "Enter your PAN", hi: "अपना पैन नंबर डालें" },
+      hint: { en: "Format: ABCDE1234F (5 letters, 4 digits, 1 letter)", hi: "प्रारूप: ABCDE1234F" },
+      placeholder: "ABCDE1234F",
+      inputMode: "text",
+      maxLength: 10,
+      uppercase: true,
+      long: false,
+      submit: { en: "Send", hi: "भेजें" },
+      regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/,
+      err: { en: "Enter valid 10-character PAN (ABCDE1234F)", hi: "सही 10-अक्षरों वाला PAN डालें" }
+    },
+    bank_account: {
+      variant: "number",
+      i18n: "bank",
+      submitKey: "secureSend",
+      title: { en: "Enter your bank account", hi: "अपना बैंक खाता नंबर डालें" },
+      hint: { en: "9 to 18 digits", hi: "9 से 18 अंक" },
+      placeholder: "123456789012",
+      inputMode: "numeric",
+      maxLength: 18,
+      uppercase: false,
+      long: true,
+      submit: { en: "Send", hi: "भेजें" },
+      regex: /^\d{9,18}$/,
+      err: { en: "Enter 9 to 18 digits", hi: "कृपया 9 से 18 अंकों का खाता नंबर डालें" }
+    }
+  };
+
+  function langKey() {
+    return U.i18n ? U.i18n.normalize(state.lang) : (state.lang === "en" ? "en" : "hi");
+  }
+
+  function tr(key, fallback) {
+    return (U.i18n ? U.i18n.t(key, langKey()) : fallback) || fallback;
+  }
+
+  function openSecureSheet(kind, promptText) {
+    const meta = SECURE_META[kind];
+    if (!meta) return;
+
+    const k = langKey() === "hi" ? "hi" : "en";
+    if (state.currentInput && U.inputSheet) U.inputSheet.restore();
+    state.currentSecureKind = kind;
+    el.secureSheet.dataset.variant = meta.variant;
+    el.secureTitle.textContent = tr(`${meta.i18n}Title`, meta.title[k]);
+    el.secureHint.textContent = tr(`${meta.i18n}Hint`, meta.hint[k]);
+    el.btnSecureSubmit.textContent = tr(meta.submitKey, meta.submit[k]);
+    el.secureInputBox.hidden = false;
+    el.securePrefix.hidden = true;
+    el.secureDivider.hidden = true;
+
+    el.securePrompt.textContent = promptText || "";
+    el.secureInput.value = "";
+    el.secureInput.placeholder = meta.placeholder;
+    el.secureInput.maxLength = meta.maxLength;
+    el.secureInput.inputMode = meta.inputMode;
+    el.secureInput.classList.toggle("uppercase", meta.uppercase);
+    el.secureInput.classList.toggle("is-long", Boolean(meta.long));
+    if (meta.inputMode === "numeric") {
+      el.secureInput.setAttribute("pattern", "[0-9]*");
+    } else {
+      el.secureInput.removeAttribute("pattern");
+    }
+
+    el.secureError.hidden = true;
+    el.secureError.textContent = "";
+    el.secureSheet.hidden = false;
+    setTimeout(() => el.secureInput.focus(), 50);
+  }
+
+  function closeSecureSheet() {
+    // Tell the server the box is gone, so hands-free listening can resume.
+    if (state.currentSecureKind && state.ws &&
+        state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "secure_cancel" }));
+    }
+    el.secureSheet.hidden = true;
+    el.secureInput.value = "";
+    el.secureError.hidden = true;
+    el.secureError.textContent = "";
+    state.currentSecureKind = null;
+    if (state.currentInput && U.inputSheet) U.inputSheet.restore();
+  }
+
+  function handleSecureSubmit(e) {
+    e.preventDefault();
+    if (state.currentInput && U.inputSheet) {
+      U.inputSheet.submit(e);
+      return;
+    }
+    const kind = state.currentSecureKind;
+    const meta = SECURE_META[kind];
+    if (!meta) return;
+
+    const k = langKey() === "hi" ? "hi" : "en";
+    let val = el.secureInput.value.replace(/\s+/g, "");
+    if (meta.uppercase) {
+      val = val.toUpperCase();
+    }
+
+    if (!meta.regex.test(val)) {
+      el.secureError.textContent = tr(`${meta.i18n}Err`, meta.err[k]);
+      el.secureError.hidden = false;
+      el.secureInput.focus();
+      return;
+    }
+
+    // Never log secure values
+    const sent = U.ws.send({ type: "secure_value", kind, value: val });
+    val = "";
+    el.secureInput.value = "";
+    if (sent) {
+      closeSecureSheet();
+    }
+  }
+
+  function onSecureInput() {
+    if (state.currentInput && U.inputSheet) {
+      U.inputSheet.onInput();
+      return;
+    }
+    if (state.currentSecureKind === "pan") {
+      el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    } else {
+      el.secureInput.value = el.secureInput.value.replace(/\D/g, "");
+    }
+    el.secureError.hidden = true;
+  }
+
+  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput };
+})();
+
+/* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.
+   Unlike the secure box, these values go to the AI as normal chat; the trust line says so. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+
+  // Pasted "+91 98765 43210" or "098765 43210" becomes 9876543210.
+  function mobileDigits(value) {
+    let digits = value.replace(/\D/g, "");
+    if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
+    else if (digits.length > 10 && digits.startsWith("0")) digits = digits.slice(1);
+    return digits.slice(0, 10);
+  }
+
+  const KINDS = {
+    mobile: { key: "mobile", placeholder: "98765 43210", mode: "numeric", max: 16, prefix: "+91",
+      clean: mobileDigits, ok: (v) => /^[6-9]\d{9}$/.test(v) },
+    pin: { key: "pin", placeholder: "421301", mode: "numeric", max: 6,
+      clean: (v) => v.replace(/\D/g, "").slice(0, 6), ok: (v) => /^[1-9]\d{5}$/.test(v) },
+    email: { key: "email", placeholder: "name@gmail.com", mode: "email", max: 120,
+      clean: (v) => v.replace(/\s+/g, ""), ok: (v) => /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/.test(v) },
+    ifsc: { key: "ifsc", placeholder: "SBIN0001624", mode: "text", max: 11, upper: true,
+      clean: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11), ok: (v) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v) }
+  };
+
+  function tr(key) {
+    return U.i18n.t(key, state.lang);
+  }
+
+  function meta() {
+    return state.currentInput ? KINDS[state.currentInput.kind === "ifsc" ? "ifsc" : state.currentInput.name] : null;
+  }
+
+  function open(box, error) {
+    const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
+    if (!m) return;
+    U.secure.closeSecureSheet();
+    state.currentInput = box;
+    el.secureSheet.dataset.variant = "number";
+    el.secureSheet.classList.add("is-open-input");
+    el.secureTitle.textContent = tr(`${m.key}Title`);
+    el.secureHint.textContent = tr(`${m.key}Hint`);
+    el.securePrompt.textContent = box.prompt || "";
+    el.btnSecureSubmit.textContent = tr("send");
+    el.btnSecureSubmit.classList.remove("is-outline");
+    el.secureInputBox.hidden = false;
+    el.securePrefix.textContent = m.prefix || "";
+    el.securePrefix.hidden = !m.prefix;
+    el.secureDivider.hidden = !m.prefix;
+    const trust = document.getElementById("secure-trust-text");
+    if (trust) trust.textContent = tr("inputTrust");
+
+    const input = el.secureInput;
+    input.value = "";
+    input.placeholder = m.placeholder;
+    input.maxLength = m.max;
+    input.inputMode = m.mode;
+    input.type = m.mode === "email" ? "email" : "text";
+    input.classList.toggle("uppercase", Boolean(m.upper));
+    input.classList.remove("is-long");
+    if (m.mode === "numeric") input.setAttribute("pattern", "[0-9]*");
+    else input.removeAttribute("pattern");
+    el.secureError.textContent = error || "";
+    el.secureError.hidden = !error;
+    el.btnSecureSubmit.disabled = true;
+    el.secureSheet.hidden = false;
+    setTimeout(() => input.focus(), 50);
+  }
+
+  // Called by closeSecureSheet: puts the secure layout back the way the secure box expects it.
+  function restore() {
+    state.currentInput = null;
+    el.secureSheet.classList.remove("is-open-input");
+    el.secureInput.type = "text";
+    el.btnSecureSubmit.disabled = false;
+    const trust = document.getElementById("secure-trust-text");
+    if (trust) trust.textContent = U.i18n.t("secureTrust", state.lang);
+  }
+
+  function onInput() {
+    const m = meta();
+    if (!m) return;
+    el.secureInput.value = m.clean(el.secureInput.value);
+    el.secureError.hidden = true;
+    // The Send button wakes up only once the value has the right shape (mobile: 10 digits from 6 to 9).
+    el.btnSecureSubmit.disabled = !m.ok(el.secureInput.value);
+  }
+
+  function submit(e) {
+    if (e) e.preventDefault();
+    const box = state.currentInput;
+    const m = meta();
+    if (!box || !m) return;
+    const value = m.clean(el.secureInput.value);
+    if (!m.ok(value)) {
+      el.secureError.textContent = tr(`${m.key}Err`);
+      el.secureError.hidden = false;
+      el.secureInput.focus();
+      return;
+    }
+    U.speech.stop();
+    if (U.ws.send({ type: "input_value", box: box.id, value })) {
+      if (U.choices) U.choices.answered(box.id);
+      U.secure.closeSecureSheet();
+    }
+  }
+
+  // The server refused the value (input_error): show the kind's message in the sheet again.
+  function refused(box) {
+    const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
+    if (m) open(box, tr(`${m.key}Err`));
+  }
+
+  function isOpenFor(id) {
+    return Boolean(state.currentInput && state.currentInput.id === id && !el.secureSheet.hidden);
+  }
+
+  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, kinds: KINDS };
+})();
+
+/* Answers under the assistant's question (input_box): WhatsApp-style reply buttons for up to three
+   options, a "Choose" list sheet for more, IFSC as passbook photo or typed, and a chip that reopens
+   the mobile/PIN/email box. A tap is the owner's answer and confirmation. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+  const MAX_BUTTONS = 3;
+  const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
+  let list = null; // { backdrop, box } while the list sheet is open
+
+  function tr(key) {
+    return U.i18n.t(key, state.lang);
+  }
+
+  // Buttons speak the reply's language, like the read-back card; the value sent stays the form's English.
+  function optionLabel(option, lang) {
+    const key = option.label === option.value ? OPTION_KEYS[option.value] : null;
+    return key ? U.i18n.t(key, lang || state.lang) : option.label;
+  }
+
+  function widget(id) {
+    return el.transcript ? el.transcript.querySelector(`.choice-row[data-box="${CSS.escape(String(id))}"]`) : null;
+  }
+
+  function button(text, className, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = className;
+    btn.textContent = text;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  function show(box) {
+    if (!box || !box.id || !el.transcript) return;
+    closeAll();
+    state.inputBox = box;
+    const row = document.createElement("div");
+    row.className = "msg-row assistant choice-row";
+    row.dataset.box = box.id;
+    const wrap = document.createElement("div");
+    wrap.className = "choice-wrap";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", box.prompt || "");
+    const options = Array.isArray(box.options) ? box.options : [];
+
+    if (box.kind === "choice" && options.length <= MAX_BUTTONS) {
+      options.forEach((option) => {
+        const btn = button(optionLabel(option, box.lang), "choice-btn", () => answer(box, option.value, btn));
+        btn.dataset.value = option.value;
+        wrap.appendChild(btn);
+      });
+    } else if (box.kind === "choice") {
+      wrap.appendChild(button(`${tr("choose")} ▾`, "choice-btn choice-open", () => openList(box)));
+    } else if (box.kind === "ifsc") {
+      wrap.appendChild(button(`📷 ${tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
+      wrap.appendChild(button(`⌨ ${tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
+    } else {
+      wrap.appendChild(button(`⌨ ${tr(`${box.kind}Title`) || tr("typeIt")}`, "choice-btn choice-open",
+        () => U.inputSheet.open(box)));
+    }
+    row.appendChild(wrap);
+    el.transcript.appendChild(row);
+    el.transcript.scrollTop = el.transcript.scrollHeight;
+    // The +91, PIN and email boxes open straight away, like the secure box.
+    if (U.inputSheet.kinds[box.kind] && box.kind !== "ifsc") U.inputSheet.open(box);
+  }
+
+  function answer(box, value, btn) {
+    if (!state.inputBox || state.inputBox.id !== box.id) return;
+    U.speech.stop();
+    U.audioQueue.unlock();
+    if (!U.ws.send({ type: "input_value", box: box.id, value })) return;
+    answered(box.id, value);
+    if (btn) btn.classList.add("is-chosen");
+  }
+
+  // Lock the widget once an answer is on its way; the server echoes it as the owner's bubble.
+  function answered(id, value) {
+    const row = widget(id);
+    if (row) {
+      row.classList.add("is-answered");
+      row.querySelectorAll("button").forEach((btn) => {
+        btn.disabled = true;
+        if (value != null && btn.dataset.value === value) btn.classList.add("is-chosen");
+      });
+    }
+    closeList();
+  }
+
+  function openList(box) {
+    closeList();
+    const backdrop = document.createElement("div");
+    backdrop.className = "sheet-backdrop choice-sheet";
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    const card = document.createElement("form");
+    card.className = "sheet-card";
+    const title = document.createElement("h2");
+    title.className = "sheet-title";
+    title.textContent = box.prompt || tr("choose");
+    card.appendChild(title);
+    const group = document.createElement("div");
+    group.className = "choice-list";
+    const send = button(tr("send"), "secure-submit choice-send", () => {});
+    send.type = "submit";
+    send.disabled = true;
+    box.options.forEach((option, index) => {
+      const label = document.createElement("label");
+      label.className = "choice-radio";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = `choice-${box.id}`;
+      input.value = option.value;
+      input.id = `choice-${box.id}-${index}`;
+      input.addEventListener("change", () => { send.disabled = false; });
+      const text = document.createElement("span");
+      text.textContent = optionLabel(option, box.lang);
+      label.appendChild(input);
+      label.appendChild(text);
+      group.appendChild(label);
+    });
+    card.appendChild(group);
+    card.appendChild(send);
+    card.appendChild(button(tr("cancel"), "sheet-cancel", closeList));
+    card.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const picked = card.querySelector("input[type=radio]:checked");
+      if (picked) answer(box, picked.value, null);
+    });
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeList();
+    });
+    backdrop.appendChild(card);
+    (el.docSheet && el.docSheet.parentElement ? el.docSheet.parentElement : document.body).appendChild(backdrop);
+    list = { backdrop, box };
+    const first = group.querySelector("input");
+    if (first) setTimeout(() => first.focus(), 50);
+  }
+
+  function closeList() {
+    if (list && list.backdrop.parentElement) list.backdrop.remove();
+    list = null;
+  }
+
+  function close(id) {
+    const row = widget(id);
+    if (row && !row.classList.contains("is-answered")) {
+      row.classList.add("is-closed");
+      row.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
+    }
+    if (list && list.box.id === id) closeList();
+    if (U.inputSheet.isOpenFor(id)) U.secure.closeSecureSheet();
+    if (state.inputBox && state.inputBox.id === id) state.inputBox = null;
+  }
+
+  function closeAll() {
+    if (state.inputBox) close(state.inputBox.id);
+    closeList();
+  }
+
+  // input_error: unlock the widget so the owner can try again.
+  function refused(id) {
+    const box = state.inputBox;
+    const row = widget(id);
+    if (!box || box.id !== id) return;
+    if (row) {
+      row.classList.remove("is-answered");
+      row.querySelectorAll("button").forEach((btn) => {
+        btn.disabled = false;
+        btn.classList.remove("is-chosen");
+      });
+    }
+    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box);
+  }
+
+  // Demo mode: show the scripted tap; the server saves the answer itself.
+  function demoTap(id, value) {
+    const row = widget(id);
+    const btn = row && Array.from(row.querySelectorAll(".choice-btn")).find((b) => b.dataset.value === value);
+    if (btn) btn.classList.add("is-pressed");
+    setTimeout(() => {
+      if (btn) btn.classList.remove("is-pressed");
+      answered(id, value);
+      if (state.inputBox && state.inputBox.id === id) state.inputBox = null;
+    }, 180);
+  }
+
+  function reset() {
+    closeAll();
+    state.inputBox = null;
+  }
+
+  U.choices = { show, close, closeAll, closeList, answered, refused, demoTap, reset };
+})();

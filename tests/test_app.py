@@ -1,0 +1,384 @@
+"""The server: the WebSocket protocol, the model provider (OpenAI or Sarvam Token Factory), and the practice
+portal's endpoints and messages."""
+
+import asyncio
+import base64
+from threading import Event
+from types import SimpleNamespace
+
+import pytest
+from openai import APIConnectionError
+
+from app import main
+from app.agent import SARVAM_BASE_URL, Agent, llm_config
+from app.fields import OPTIONAL_FIELDS
+from app.session import Session
+from app.speech import Voice
+from app.tools import FIELDS, run_demo
+from tests.conftest import (
+    FakeStream,
+    ScriptedSpeech,
+    calls,
+    function_call,
+    make_agent,
+    say,
+    send_turn,
+)
+
+# ------------------------------------------------------------------------------------------------------------
+# Keyless Demo, including live read-back taps, and WebSocket message IDs.
+
+def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(ws_client, monkeypatch):
+    tap_returned = Event()
+    planned_delays = []
+
+    async def fast_demo(session, send):
+        waiting_for_tap = False
+
+        async def capture(event):
+            nonlocal waiting_for_tap
+            if event["type"] == "demo_tap_readback":
+                waiting_for_tap = True
+                tap_returned.clear()
+            await send(event)
+
+        async def skip_sleep(seconds):
+            nonlocal waiting_for_tap
+            planned_delays.append(seconds)
+            if waiting_for_tap:
+                if not await asyncio.to_thread(tap_returned.wait, 5):
+                    raise TimeoutError("Demo did not confirm the tap from its WebSocket")
+                waiting_for_tap = False
+
+        await run_demo(session, capture, sleep=skip_sleep)
+
+    monkeypatch.setattr(main, "run_demo", fast_demo)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        config = client.get("/api/config").json()
+        assert config["llm"] is False and config["sarvam"] is False
+        assert socket.receive_json() == {"type": "hello", "config": config}
+        socket.send_json({"type": "demo"})
+        events = []
+        tapped = None
+        while True:
+            event = socket.receive_json()
+            events.append(event)
+            assert event["type"] != "error"
+            if event["type"] == "demo_tap_readback":
+                tapped = event["id"]
+                socket.send_json({"type": "readback_yes", "card": tapped})
+            if event["type"] == "readback_confirmed" and event["id"] == tapped:
+                tap_returned.set()
+            if event == {"type": "show_tab", "tab": "portal"} and any(
+                e["type"] == "portal_fill" and e["name"] == "workers_female" for e in events
+            ):
+                break
+
+        socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
+        socket.send_json({"type": "portal_event", "event": "submitted"})
+        socket.send_json({"type": "user_text", "text": "Hello", "id": "demo-message"})
+        assert socket.receive_json() == {"type": "transcript", "text": "Hello", "id": "demo-message"}
+        assert socket.receive_json()["type"] == "assistant"
+
+    confirmed, filled, taps, cards = set(), set(), set(), set()
+    for event in events:
+        if event["type"] == "field" and event["status"] == "confirmed":
+            confirmed.add(event["name"])
+        elif event["type"] == "portal_fill":
+            assert event["name"] in confirmed and event["name"] != "otp"
+            filled.add(event["name"])
+        elif event["type"] == "demo_tap_readback":
+            taps.add(event["id"])
+        elif event["type"] == "readback_confirmed":
+            cards.add(event["id"])
+    assert set(FIELDS) - OPTIONAL_FIELDS <= filled
+    first_cards = [event["id"] for event in events if event["type"] == "readback"][:2]
+    assert [event["id"] for event in events if event["type"] == "demo_tap_readback"] == first_cards
+    assert len(taps) == 2 and taps <= cards
+    assert sum(planned_delays) <= 135
+    assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
+    assert {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"} in events
+    assert [e for e in events if e["type"] == "portal_action"] == [
+        {"type": "portal_action", "action": action, "demo": True} for action in ("generate_otp", "validate_pan", "add_plant")
+    ]
+
+
+def test_message_id_is_preserved_on_success_and_error(ws_client):
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        for message_type, message_id in [("audio", "a-1"), ("document", "d-1")]:
+            socket.send_json({"type": message_type, "id": message_id})
+            error = socket.receive_json()
+            assert error["type"] == "error" and error["id"] == message_id and "Sarvam" in error["message"]
+
+        send_turn(socket, "user_text", text="", id="m-bad")
+        error = socket.receive_json()
+        assert error["type"] == "error" and error["id"] == "m-bad"
+
+        events = send_turn(socket, "user_text", text="Hello", id="m-ok")
+        assert {"type": "transcript", "text": "Hello", "id": "m-ok"} in events
+        reply = next(event for event in events if event["type"] == "assistant")
+        assert reply["lang"] == "en" and reply["audio_b64"] is None and "Demo" in reply["text"]
+
+
+def test_provider_error_echoes_message_id_without_logging_text(ws_client, caplog):
+    class FailingResponses:
+        async def create(self, **kwargs):
+            raise APIConnectionError(request=None, message="Private business details")
+
+    agent = Agent(SimpleNamespace(responses=FailingResponses()))
+    with caplog.at_level("INFO"), ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        events = send_turn(socket, "user_text", text="Private business details", id="turn-1")
+        error = socket.receive_json()
+    assert {"type": "transcript", "text": "Private business details", "id": "turn-1"} in events
+    assert error["type"] == "error" and error["id"] == "turn-1"
+    assert "ai_failed" in caplog.text
+    assert "Private business details" not in caplog.text and "Private business details" not in error["message"]
+
+
+# ------------------------------------------------------------------------------------------------------------
+# The conversation can run on Sarvam Token Factory (GLM, DeepSeek) as well as OpenAI: provider choice, the
+# request it sends, and GLM's nested stream items.
+
+KEYS = ("OPENAI_API_KEY", "SARVAM_API_KEY", "OPENAI_MODEL", "OPENAI_REASONING", "LLM_PROVIDER", "LLM_MODEL",
+        "LLM_REASONING", "LLM_BASE_URL", "LLM_MAX_OUTPUT_TOKENS")
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for name in KEYS:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.parametrize(("env", "provider", "model", "base"), [
+    ({}, "", "gpt-6-luna", None),
+    ({"OPENAI_API_KEY": "o"}, "openai", "gpt-6-luna", None),
+    ({"SARVAM_API_KEY": "s"}, "sarvam", "glm5.3-flash", SARVAM_BASE_URL),
+    ({"OPENAI_API_KEY": "o", "SARVAM_API_KEY": "s"}, "openai", "gpt-6-luna", None),
+    ({"OPENAI_API_KEY": "o", "SARVAM_API_KEY": "s", "LLM_PROVIDER": "sarvam"}, "sarvam", "glm5.3-flash", SARVAM_BASE_URL),
+    ({"SARVAM_API_KEY": "s", "LLM_MODEL": "deepseekv4.1-flash-1017"}, "sarvam", "deepseekv4.1-flash-1017", SARVAM_BASE_URL),
+    ({"SARVAM_API_KEY": "s", "LLM_PROVIDER": "openai"}, "", "gpt-6-luna", None),
+    ({"SARVAM_API_KEY": "s", "OPENAI_MODEL": "gpt-6-luna-mini"}, "sarvam", "glm5.3-flash", SARVAM_BASE_URL),
+])
+def test_provider_follows_the_keys(clean_env, monkeypatch, env, provider, model, base):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    config = llm_config()
+    assert (config.provider, config.model, config.base_url) == (provider, model, base)
+    assert config.ready == bool(provider)
+    if provider == "sarvam":
+        assert config.api_key == "s" and config.max_output_tokens == 4096
+    elif provider == "openai":
+        assert config.api_key == "o" and config.max_output_tokens is None
+
+
+@pytest.mark.parametrize(("model", "asked", "sent"), [
+    ("glm5.3-flash", "low", "low"), ("glm5.3", "max", "high"), ("glm5.3", "none", "low"),
+    ("deepseekv4.1-flash-1017", "none", "none"), ("deepseekv4.1-flash-1017", "medium", "high"),
+    ("deepseekv4.1-flash-1017", "minimal", "low"),
+])
+def test_reasoning_effort_is_one_token_factory_accepts(clean_env, monkeypatch, model, asked, sent):
+    monkeypatch.setenv("SARVAM_API_KEY", "s")
+    monkeypatch.setenv("LLM_MODEL", model)
+    monkeypatch.setenv("LLM_REASONING", asked)
+    assert llm_config().reasoning == sent
+
+
+def test_one_sarvam_key_runs_the_whole_app(clean_env, ws_client, monkeypatch):
+    made = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            made.update(kwargs)
+            self.responses = SimpleNamespace()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setenv("SARVAM_API_KEY", "sk-test")
+    monkeypatch.setattr(main, "AsyncOpenAI", FakeClient)
+    with ws_client() as client:
+        config = client.get("/api/config").json()
+        agent = main.app.state.assistant
+    assert made["base_url"] == SARVAM_BASE_URL and made["api_key"] == "sk-test"
+    assert config["llm"] is True and config["provider"] == "sarvam" and config["model"] == "glm5.3-flash"
+    assert agent.model == "glm5.3-flash" and agent.max_output_tokens == 4096
+
+
+def test_token_factory_request_caps_output_and_keeps_the_tools(clean_env, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "s")
+    monkeypatch.setenv("LLM_MODEL", "deepseekv4.1-flash-1017")
+    calls = []
+
+    class Responses:
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+            return say("ठीक है।")
+
+    agent = Agent(SimpleNamespace(responses=Responses()), stream=False)
+    session = Session()
+
+    async def send(event):
+        pass
+
+    asyncio.run(agent.turn(session, send, "namaste", owner_text=True))
+    request = calls[0]
+    assert request["model"] == "deepseekv4.1-flash-1017" and request["max_output_tokens"] == 4096
+    assert request["store"] is False and request["reasoning"] == {"effort": "low"}
+    assert all("name" in tool and "function" not in tool for tool in request["tools"])  # Flat tools only.
+
+
+def test_nested_stream_items_speak_only_the_message(clean_env, monkeypatch):
+    """GLM can open a tool call inside a message; the message's later deltas are still spoken."""
+    monkeypatch.setenv("SARVAM_API_KEY", "s")
+    text = "आपका business क्या है? बताइए, मैं form में भर दूँगा।"
+    message = SimpleNamespace(type="message", id="msg_1", content=[SimpleNamespace(type="output_text", text=text)])
+    final = SimpleNamespace(output=[message], output_text=text)
+    events = [
+        SimpleNamespace(type="response.output_item.added", item=SimpleNamespace(type="reasoning", id="rs_1")),
+        SimpleNamespace(type="response.reasoning_text.delta", item_id="rs_1", delta="thinking..."),
+        SimpleNamespace(type="response.output_item.added", item=message),
+        SimpleNamespace(type="response.output_text.delta", item_id="msg_1", delta=text[:10]),
+        SimpleNamespace(type="response.output_item.added", item=SimpleNamespace(type="function_call", id="fc_1")),
+        SimpleNamespace(type="response.output_text.delta", item_id="msg_1", delta=text[10:]),
+        SimpleNamespace(type="response.completed", response=final),
+    ]
+
+    class Responses:
+        async def create(self, **kwargs):
+            return FakeStream(events)
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    async def go():
+        session = Session()
+        voice = Voice(send, session, None, live=True)
+        return await Agent(SimpleNamespace(responses=Responses())).turn(session, send, "hi", owner_text=True, voice=voice)
+
+    said, _ = asyncio.run(go())
+    deltas = "".join(event["text"] for event in sent if event["type"] == "assistant_delta")
+    assert said == text and deltas.strip() == text and "thinking" not in deltas
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Portal actions honour the owner's confirmation and submission boundaries.
+
+PAN = "DEMOX0042Z"
+
+
+def portal_actions(events):
+    return [event["action"] for event in events if event["type"] == "portal_action"]
+
+
+def test_only_owner_can_complete_submission(ws_client):
+    agent, responses = make_agent(
+        calls(
+            function_call("submit"),
+            function_call("portal_action", action="submit"),
+            function_call("portal_action", action="verify_otp"),
+            function_call("save_field", name="otp", value="000001"),
+            function_call("fill_portal", names=["otp"]),
+            function_call("portal_action", action="generate_otp"),
+            function_call("save_field", name="name", value="Sunita Devi"),
+            function_call("read_back", names=["name"]),
+        ),
+        say("Enter the OTP on the portal."),
+        calls(function_call("read_back", names=["name"])),
+        say("Check the name."),
+        say("I can still answer questions."),
+    )
+
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        actions = send_turn(socket, "user_text", text="Send the OTP")
+        assert portal_actions(actions) == ["generate_otp"]
+        assert {"type": "portal_action", "action": "generate_otp"} in actions
+        assert not any(event["type"] == "portal_fill" for event in actions)
+        refused = [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
+        assert all(output.startswith("refused:") for output in refused[:5])
+
+        socket.send_json({"type": "portal_event", "event": "otp_sent"})
+        verified = send_turn(socket, "portal_event", event="otp_verified", otp="654321")
+        assert "verified" in responses.calls[2]["input"][-1]["content"]
+        card = next(event for event in verified if event["type"] == "readback")
+
+        socket.send_json({"type": "portal_event", "event": "otp_sent"})
+        socket.send_json({"type": "portal_event", "event": "submitted", "urn": "UDYAM-MH-00-0000042"})
+        assert socket.receive_json() == {"type": "readback_cancelled", "id": card["id"]}
+        stale = send_turn(socket, "readback_yes", card=card["id"])
+        assert not any(event["type"] in ("portal_action", "portal_fill", "assistant") for event in stale)
+        assert len(responses.calls) == 4
+        send_turn(socket, "user_text", text="My PIN is 421301")
+
+    assert responses.calls[-1]["input"][-1]["content"] == "My PIN is 421301"
+    for request in responses.calls:
+        assert all("654321" not in str(item) for item in request["input"])
+        assert all("submit" not in tool["name"] for tool in request["tools"])
+        action_tool = next(tool for tool in request["tools"] if tool["name"] == "portal_action")
+        actions = action_tool["parameters"]["properties"]["action"]["enum"]
+        assert {"submit", "final_submit", "verify_otp"}.isdisjoint(actions)
+
+
+def test_pan_validation_requires_confirmed_filled_fields(ws_client):
+    regular = {"organisation_type": "Proprietary", "pan_name": "SUNITA DEVI", "pan_dob": "12/08/1986"}
+
+    def validate_pan():
+        return function_call("portal_action", action="validate_pan")
+
+    agent, responses = make_agent(
+        calls(validate_pan()),
+        say("Please enter PAN details."),
+        calls(
+            *(function_call("save_field", name=name, value=value) for name, value in regular.items()),
+            function_call("read_back", names=list(regular)),
+        ),
+        say("Check the PAN details."),
+        calls(function_call("fill_portal", names=list(regular)), validate_pan()),
+        say("The photo PAN still needs checking."),
+        calls(function_call("read_back", names=["pan"])),
+        say("Check the PAN."),
+        calls(validate_pan()),
+        say("I'll fill the PAN now."),
+        calls(function_call("fill_portal", names=["pan"]), validate_pan()),
+        say("Waiting for the portal."),
+        calls(function_call("save_field", name="pan_name", value="SUNITA K DEVI"), validate_pan()),
+        say("Check the updated name."),
+        say("PAN verified on the portal."),
+        say("Please tick PAN consent."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"pan": PAN})) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        empty = send_turn(socket, "user_text", text="Validate PAN")
+        photo = base64.b64encode(b"fake photo").decode()
+        details = send_turn(socket, "document", kind="pan", b64=photo, mime="image/png")
+        details_card = next(event["id"] for event in details if event["type"] == "readback")
+        pending = send_turn(socket, "user_text", text="Yes", card=details_card)
+        photo_pan = send_turn(socket, "user_text", text="Show the photo PAN")
+        pan_card = next(event["id"] for event in photo_pan if event["type"] == "readback")
+        unfilled = send_turn(socket, "user_text", text="Yes, no changes", card=pan_card)
+        complete = send_turn(socket, "user_text", text="Fill the approved PAN")
+        edited = send_turn(socket, "user_text", text="Name is Sunita K Devi")
+
+        assert not portal_actions(empty + pending + unfilled + edited)
+        assert portal_actions(complete) == ["validate_pan"]
+        assert {event["name"]: event["value"] for event in pending if event["type"] == "portal_fill"} == regular
+        assert {"type": "portal_fill", "name": "pan", "value": PAN} in complete
+        assert not any(event["type"] == "portal_fill" for event in unfilled)
+
+        send_turn(socket, "portal_event", event="pan_validated", ok=True)
+        send_turn(socket, "portal_event", event="pan_validated", ok=False, code="no_consent")
+        assert "validated" in responses.calls[-2]["input"][-1]["content"]
+        assert "The owner needs to give PAN consent on the portal." in responses.calls[-1]["input"][-1]["content"]
+
+        before = len(responses.calls)
+        send_turn(socket, "portal_event", event="pan_validated", id="malformed")
+        error = socket.receive_json()
+        assert error["type"] == "error" and error["id"] == "malformed"
+        assert len(responses.calls) == before

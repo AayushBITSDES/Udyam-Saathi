@@ -7,5 +7,5 @@ Udyam Saathi: a voice assistant (Hindi/English) that helps a first-time business
 - Never say "agent" or "on your behalf" in user-facing copy.
 - Run it: `docker compose up --build` and open http://localhost:3000. With no keys, press Demo.
 - Tests: `python -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pytest -q`.
-- Keep every source file at 500 lines or fewer, ideally 300 or fewer. When a change would push a file past 500, split it into modules by responsibility first (for the browser, extra `<script>` files loaded in order; no build step). This covers code, CSS, tests and HTML; generated files such as the deck PDF and the data under `app/data/` are exempt.
+- Aim for source files of 400 to 500 lines, never more than 500. Group code by responsibility rather than making many small files. When a change would push a file past 500, split it by responsibility first (for the browser, another `<script>` file loaded in order; no build step). This covers code, CSS, tests and HTML; generated files such as the deck PDF and the data under `app/data/` are exempt.
 - Domain knowledge lives in `app/skills/udyam.md` and the prompt in `app/prompts/system.md`. Restart the server after editing them.
