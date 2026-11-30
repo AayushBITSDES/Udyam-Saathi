@@ -29,7 +29,7 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 docker compose up --build
 ```
 
-Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed.
+Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed. Needs Docker Compose 2.24 or newer (`docker compose version`), which treats a missing `.env` as optional.
 
 For live conversations, copy `.env.example` to `.env`, set a key, and restart:
 
