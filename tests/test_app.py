@@ -440,3 +440,30 @@ def test_photos_are_offered_in_the_flow_not_from_a_menu():
     assert 'box.kind === "photo"' in sheets and 'bank_account: "passbook"' in sheets
     tool = next(tool for tool in TOOLS if tool["name"] == "ask_photo")
     assert tool["parameters"]["properties"]["document"]["enum"] == ["aadhaar", "pan", "passbook"]
+
+
+def test_an_access_code_gates_the_socket_and_limits_cap_use(ws_client, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setenv("ACCESS_CODE", "tiffin-42")
+    monkeypatch.setenv("MAX_TURNS", "2")
+    agent, _ = make_agent(say("Namaste."), say("Ji."))
+    with ws_client(agent) as client:
+        for path in ("/ws", "/ws?code=wrong"):
+            with client.websocket_connect(path) as socket:
+                assert socket.receive_json()["message"] == "This link needs a valid access code."
+                with pytest.raises(WebSocketDisconnect) as closed:
+                    socket.receive_json()
+                assert closed.value.code == 4401
+        with client.websocket_connect("/ws?code=tiffin-42") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            send_turn(socket, "user_text", text="namaste")
+            send_turn(socket, "user_text", text="haan")
+            socket.send_json({"type": "user_text", "text": "aur", "id": "m3"})
+            assert socket.receive_json() == {
+                "type": "error", "message": "This conversation has reached its limit. Reload to start again.", "id": "m3",
+            }
+        monkeypatch.setenv("MAX_CONNECTIONS", "1")
+        with client.websocket_connect("/ws?code=tiffin-42") as first, client.websocket_connect("/ws?code=tiffin-42") as second:
+            assert first.receive_json()["type"] == "hello"
+            assert "Too many people" in second.receive_json()["message"]

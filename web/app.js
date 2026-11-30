@@ -55,7 +55,9 @@
 
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws`;
+    // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
+    const code = new URLSearchParams(window.location.search).get("code");
+    return `${proto}//${window.location.host}/ws${code ? `?code=${encodeURIComponent(code)}` : ""}`;
   }
 
   function setConnStatus(status) {
@@ -115,11 +117,12 @@
       }
     });
 
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
       U.messages.setThinking(false);
       setConnStatus("closed");
+      if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
       scheduleReconnect();
     });
 

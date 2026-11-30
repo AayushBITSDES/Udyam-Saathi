@@ -84,6 +84,9 @@ PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (need
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
 PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past it a session uses the iframe
+ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
+MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
+MAX_TURNS=300          # messages per connection, Resets included; past it each message gets an error
 PORT=3000
 ```
 

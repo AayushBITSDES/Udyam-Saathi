@@ -4,6 +4,7 @@ import asyncio
 import base64
 import logging
 import os
+import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
@@ -261,13 +262,29 @@ async def lifespan(app: FastAPI):
             app.state.assistant = Agent(llm, config=settings)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
+            app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
+            if (llm or speech) and not key("ACCESS_CODE"):
+                LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
     finally:
         uvicorn_log.removeFilter(is_server_event)
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+def limit(name: str, default: int) -> int:
+    try:
+        return max(1, int(key(name) or default))
+    except ValueError:
+        return default
+
+
+def access_ok(code: object) -> bool:
+    """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
+    expected = key("ACCESS_CODE")
+    return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
 
 
 @app.get("/api/config")
@@ -288,8 +305,10 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None,
+    usage: dict | None = None,
 ):
     demo_task: asyncio.Task | None = None
+    usage = usage if usage is not None else {"turns": 0}
 
     async def run_demo_task(turn_send: Send) -> None:
         try:
@@ -304,6 +323,11 @@ async def run_messages(
         while True:
             message = await queue.get()
             turn_send = with_message_id(send, message_id(message))
+            usage["turns"] += 1
+            if usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
+                await turn_send({"type": "error", "message": "This conversation has reached its limit. Reload to start again."})
+                message.clear()
+                continue
             try:
                 if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
                     session.demo = True
@@ -335,6 +359,23 @@ async def run_messages(
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
     await socket.accept()
+    state = socket.app.state
+    if not access_ok(socket.query_params.get("code")):
+        await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
+        await socket.close(code=4401)
+        return
+    if state.connections >= limit("MAX_CONNECTIONS", 50):
+        await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
+        await socket.close(code=4429)
+        return
+    state.connections += 1
+    try:
+        await serve(socket)
+    finally:
+        state.connections -= 1
+
+
+async def serve(socket: WebSocket):
     photos = socket.app.state.sarvam is not None
     session = Session(photos=photos)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
@@ -371,10 +412,12 @@ async def ws(socket: WebSocket):
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
 
+    usage = {"turns": 0}
+
     def worker():
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
         return queue, asyncio.create_task(
-            run_messages(queue, session, send, socket.app.state.assistant, socket.app.state.sarvam)
+            run_messages(queue, session, send, socket.app.state.assistant, socket.app.state.sarvam, usage)
         )
 
     queue, task = worker()
