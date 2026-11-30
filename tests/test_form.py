@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.agent import plain_yes
-from app.fields import CHOICES, FIELDS, Refused, owner_named
+from app.fields import CHOICES, FIELDS, Refused, clean_field, owner_named
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify
@@ -112,7 +112,7 @@ def test_nic_eligibility_and_trade_hint():
         assert trade["code"] == "47110"
         assert trade["activity_hint"] == "Services"
         assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
-        assert "pending" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
 
@@ -530,11 +530,35 @@ def test_pan_validation_before_the_aadhaar_otp_tells_the_model_why(ws_client):
 
 
 def test_cards_are_only_for_names_address_and_numbers():
-    risky = {"name", "pan_name", "pan_dob", "business_name", "mobile", "email", "pin", "ifsc", "nic_code",
+    risky = {"name", "pan_name", "pan_dob", "business_name", "mobile", "email", "pin", "ifsc",
              "incorporation_date", "start_date", "investment", "turnover", "workers_male", "workers_female",
              "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
-    assert NO_CARD == {*CHOICES, "state", "district", "bank_name"}
+    assert NO_CARD == {*CHOICES, "state", "district", "bank_name", "nic_code"}
     assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)
+
+
+@pytest.mark.parametrize(("field", "bad"), [
+    ("address_flat", "Home"),
+    ("address_flat", "my home"),
+    ("address_flat", "Ghar"),
+    ("address_road", "Home"),
+    ("address_road", "N/A"),
+    ("address_road", "-"),
+    ("address_premises", "Office"),
+])
+def test_address_line_rejects_generic_placeholders(field, bad):
+    with pytest.raises(Refused):
+        clean_field(field, bad)
+
+
+@pytest.mark.parametrize(("field", "good"), [
+    ("address_flat", "12"),
+    ("address_flat", "House 12, Sector 45"),
+    ("address_road", "MG Road"),
+    ("address_premises", "Home Bakery Building"),
+])
+def test_address_line_accepts_real_values(field, good):
+    assert clean_field(field, good) == good
 
 
 @pytest.mark.parametrize(("aadhaar", "status", "pan_name", "card"), [

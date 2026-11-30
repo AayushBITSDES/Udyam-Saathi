@@ -286,12 +286,17 @@ class Agent:
             request["max_output_tokens"] = self.max_output_tokens
         if not self.stream:
             return await self.client.responses.create(**request)
+        started = time.monotonic()
         stream = await self.client.responses.create(**request, stream=True)
         response, current, seen, spoken = None, False, set(), set()
+        first = True
         try:
             async for event in stream:
                 kind = getattr(event, "type", "")
                 if kind == "response.output_item.added":
+                    if first and timing_on():  # How long OpenAI took to start answering (no content).
+                        LOG.info("timing first_item_s=%.1f", time.monotonic() - started)
+                    first = False
                     item = event.item
                     # Commentary between tool calls stays unspoken when the model marks it.
                     current = item.type == "message" and getattr(item, "phase", None) in (None, "final_answer")

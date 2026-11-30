@@ -92,9 +92,9 @@ NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
 # Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
 # What the portal copies into the first plant/unit when the owner says the work happens at the office.
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
-# Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and the state,
-# district and bank name (normally looked up from a PIN or IFSC), are confirmed as the owner says them.
-NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name"})
+# Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and values
+# looked up from reference data (state, district, bank_name, nic_code), do not need a read-back card.
+NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name", "nic_code"})
 # The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
 PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
 
@@ -214,6 +214,10 @@ class ToolRunner:
         self.pending_card = None
         await cancel_card(self.session, self.send)
         aadhaar = self.session.facts.get("name")
+        if name == "nic_code":
+            await confirm(self.session, self.send, name, value)
+            return (f"{name} = {value} saved, confirmed and filled on the portal. "
+                    "Tell the owner in plain words what category you picked; no card needed.")
         if name in NO_CARD and not owner_named(self.heard, value):
             fact = Fact(value, "pending")
             self.session.facts[name] = fact

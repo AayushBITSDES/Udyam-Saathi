@@ -193,10 +193,24 @@ class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 
 
+ADDRESS_PLACEHOLDERS = frozenset({
+    "home", "house", "my home", "my house", "ghar", "mera ghar", "office", "my office",
+    "shop", "my shop", "dukan", "dukaan", "same", "same as above", "na", "n a", "none", "nil", "unknown",
+})
+ADDRESS_LINE_FIELDS = frozenset({"address_flat", "address_premises", "address_block", "address_road"})
+
+
 def clean_field(name: str, value: str) -> str:
     """Validate and normalize one non-vault field value according to SPEC."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise Refused("Provide a nonempty string without surrounding whitespace.")
+    if name in ADDRESS_LINE_FIELDS:
+        plain = " ".join(re.findall(r"[a-z0-9\u0900-\u0DFF]+", value.casefold()))
+        if not plain or plain in ADDRESS_PLACEHOLDERS:
+            raise Refused(
+                "Do not save a generic placeholder like 'Home' or 'N/A' as an address line. "
+                "Ask the owner for the actual flat/house/shop number and locality, or leave optional lines unsaved."
+            )
     if name in CHOICES:
         choices = CHOICES[name]
         if value not in choices:

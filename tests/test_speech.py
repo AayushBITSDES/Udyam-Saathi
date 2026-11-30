@@ -546,3 +546,24 @@ def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
             socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
         events = until(socket, turn_done)
     assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
+
+
+def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
+    speech = LiveSpeech({
+        1: [speech_start(), final("Hey, what's up?"), final("Hey what's up")],
+        2: [speech_start(), final("Yes")],
+        3: [speech_start(), final("Yes")],
+    })
+    agent, responses = make_agent(say("Hi! What work does your business do?"), say("Great!"), say("Next!"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": "card-1"})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": "card-2"})
+        until(socket, turn_done)
+    owner_turns = [call["input"][-1]["content"] for call in responses.calls]
+    assert owner_turns == ["Hey, what's up?", "Yes", "Yes"]

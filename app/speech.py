@@ -258,6 +258,13 @@ SAMPLE_RATE = 16000
 # Sarvam caps one frame at 500 ms (16,000 bytes); the browser sends about 100 ms at a time.
 MAX_FRAME_B64 = 16000 * 4 // 3 + 4
 PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
+REPEAT_WINDOW = 6.0  # Seconds within which an identical final transcript on the same card is a duplicate.
+SAME_SPEECH_WINDOW = 15.0  # Duplicate final with no new vad.speech_start in between.
+FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
+
+
+def _final_key(text: str) -> str:
+    return " ".join(FINAL_WORD.findall(text.casefold()))
 
 
 def live_enabled() -> bool:
@@ -327,6 +334,8 @@ class Listener:
         self.frame_card: str | None = None
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
+        self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
+        self.last_final: tuple[str, float, str | None] = ("", 0.0, None)  # (normalized text, time, card)
 
     @property
     def on(self) -> bool:
@@ -413,6 +422,7 @@ class Listener:
         kind = event.get("event")
         if kind == "vad.speech_start":
             self.card, self.heard_from = self.frame_card, True
+            self.saw_speech = True
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
             await self.send({"type": "live_speech", "on": False})
@@ -433,9 +443,24 @@ class Listener:
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
             card = self.card if self.heard_from else self.frame_card
-            self.card, self.heard_from = None, False
+            had_speech = self.saw_speech
+            self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
             if not text:
+                await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
+                return
+            # The same utterance delivered twice by realtime STT is one turn, not two.
+            # A different card (e.g. saying "yes" to two consecutive cards) is never a duplicate.
+            key, now = _final_key(text), time.monotonic()
+            prev_key, prev_at, prev_card = self.last_final
+            gap = now - prev_at
+            repeat = bool(key) and key == prev_key and card == prev_card and (
+                gap < REPEAT_WINDOW or (not had_speech and gap < SAME_SPEECH_WINDOW)
+            )
+            if timing_on():  # Length and gap only, never the words.
+                LOG.info("timing live_final chars=%d gap_s=%.1f repeat=%s", len(text), gap, repeat)
+            self.last_final = (key, now, card)
+            if repeat:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             if self.session.reply is not None:
