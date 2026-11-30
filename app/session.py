@@ -253,6 +253,14 @@ class ReadbackCard:
         return True
 
 
+OFFICIAL_NOTE = (
+    "\nPortal: the official Udyam registration site, not a practice form. The owner ticks every declaration and "
+    "presses every button there (Validate & Generate OTP, PAN Validate, Add Unit, Add Activity, Submit): when "
+    "portal_action names one, ask them to press it on the portal screen. The site picks the NIC code from its "
+    "own lists, so tell the owner which one to choose."
+)
+
+
 @dataclass
 class Session:
     history: list[dict] = field(default_factory=list)
@@ -279,6 +287,10 @@ class Session:
     secure_open: bool = False
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
+    # PORTAL_TARGET=official and the browser portal is up: the real Udyam form. Fields it had no place for
+    # at that step are listed for the model, which asks the owner to fill them on the portal screen.
+    official: bool = False
+    on_screen: set[str] = field(default_factory=set)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -351,6 +363,9 @@ class Session:
             f"Secure fields entered: {vault or 'none'}.\n"
             f"{language}\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
+            + (OFFICIAL_NOTE if self.official else "")
+            + (f"\nThe portal had no box for {', '.join(sorted(self.on_screen))} where it was filled: ask the owner "
+               "to fill these on the portal screen themselves." if self.on_screen else "")
         )
 
     def hear_owner(self, text: str, stt_language: str = "") -> str:

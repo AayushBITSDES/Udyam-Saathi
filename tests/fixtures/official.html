@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- A stand-in for udyamregistration.gov.in/UdyamRegistration.aspx, for tests/test_official_portal.py: the same
+     ctl00_ContentPlaceHolder1_* IDs, bold numbered labels in .form-group, codes as option values, and an
+     UpdatePanel-style postback that redraws the PAN block (anything typed meanwhile is lost, as on the site). -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>UDYAM REGISTRATION FORM</title>
+<script src="http://localhost:__PORT__/track.js"></script>
+<style>
+  body { font: 14px sans-serif; margin: 12px; }
+  .form-group { margin: 10px 0; }
+  .form-group b { display: block; }
+  [hidden] { display: none !important; }
+</style>
+<script>
+  var prm = { busy: false, get_isInAsyncPostBack: function () { return this.busy; } };
+  var Sys = { WebForms: { PageRequestManager: { getInstance: function () { return prm; } } } };
+  var P = "ctl00_ContentPlaceHolder1_";
+  function $(id) { return document.getElementById(P + id); }
+  function postback(redraw) {
+    var kept = redraw.keep();
+    prm.busy = true;
+    setTimeout(function () { redraw(kept); prm.busy = false; }, 400);
+  }
+  function digitsOnly(e) { if (e.key.length === 1 && !/[0-9]/.test(e.key)) e.preventDefault(); }
+  function generateOtp() {
+    if (!$("chkDecarationA").checked) { alert("Please tick the declaration."); return; }
+    $("otpBlock").hidden = false;
+  }
+  function validateOtp() { if ($("txtOtp1").value === "123456") $("panBlock").hidden = false; }
+  function drawPan(kept) {
+    $("panFields").innerHTML =
+      '<div class="form-group"><b>4.1 PAN</b><input id="' + P + 'txtPan" maxlength="10" value="' + kept.pan + '"></div>' +
+      '<div class="form-group"><b>4.1.1 Name of PAN Holder</b><input id="' + P + 'txtPanName" value="' + kept.name + '"></div>' +
+      '<div class="form-group"><b>4.1.2 DOB or DOI as per PAN</b><input id="' + P + 'txtdob" readonly value="' + kept.dob + '"></div>';
+  }
+  drawPan.keep = function () {
+    var v = function (id) { var e = $(id); return e ? e.value : ""; };
+    return { pan: v("txtPan"), name: v("txtPanName"), dob: v("txtdob") };
+  };
+  function validatePan() {
+    if ($("chkDecarationP").checked && $("txtPan").value.length === 10) $("restBlock").hidden = false;
+  }
+  function submitForm() {
+    if (confirm("Are you sure you want to submit?")) {
+      $("lblmsg").textContent = "Thank you. Your Udyam Registration Number is UDYAM-MH-21-0012345";
+    }
+  }
+</script>
+</head>
+<body>
+<form id="aspnetForm">
+  <h3>Aadhaar Verification With OTP</h3>
+  <div class="form-group"><b>1. Aadhaar Number/ आधार संख्या</b>
+    <input id="ctl00_ContentPlaceHolder1_txtadharno" maxlength="12" placeholder="Your Aadhaar No" onkeydown="digitsOnly(event)"></div>
+  <div class="form-group"><b>2. Name of Entrepreneur / उद्यमी का नाम</b>
+    <input id="ctl00_ContentPlaceHolder1_txtownername" placeholder="Name as per Aadhaar"></div>
+  <label><input type="checkbox" id="ctl00_ContentPlaceHolder1_chkDecarationA"> I, the holder of the above Aadhaar, hereby give my consent</label>
+  <input type="button" id="ctl00_ContentPlaceHolder1_btnValidateAadhaar" value="Validate & Generate OTP" onclick="generateOtp()">
+  <div id="ctl00_ContentPlaceHolder1_otpBlock" hidden>
+    <div class="form-group"><b>*Enter One Time Password(OTP) Code</b><input id="ctl00_ContentPlaceHolder1_txtOtp1" maxlength="6"></div>
+    <input type="button" id="ctl00_ContentPlaceHolder1_btnValidate" value="Validate" onclick="validateOtp()">
+  </div>
+
+  <div id="ctl00_ContentPlaceHolder1_panBlock" hidden>
+    <h3>PAN Verification</h3>
+    <div class="form-group"><b>3. Type of Organisation / संगठन के प्रकार</b>
+      <select id="ctl00_ContentPlaceHolder1_ddlTypeofOrg" onchange="postback(drawPan)">
+        <option value="0">Type of Organisation / संगठन के प्रकार</option>
+        <option value="1">1. Proprietary / एकल स्वामित्व</option>
+        <option value="2">2. Hindu Undivided Family / हिंदू अविभाजित परिवार (एचयूएफ)</option>
+        <option value="3">3. Partnership / पार्टनरशिप</option>
+        <option value="10">10. Private Limited Company / प्राइवेट लिमिटेड कंपनी</option>
+      </select></div>
+    <div id="ctl00_ContentPlaceHolder1_panFields"></div>
+    <label><input type="checkbox" id="ctl00_ContentPlaceHolder1_chkDecarationP"> I, the holder of the above PAN, hereby give my consent</label>
+    <input type="button" id="ctl00_ContentPlaceHolder1_btnValidatePan" value="PAN Validate" onclick="validatePan()">
+  </div>
+
+  <div id="ctl00_ContentPlaceHolder1_restBlock" hidden>
+    <div class="form-group"><b>4.2 Do you have GSTIN?</b>
+      <table id="ctl00_ContentPlaceHolder1_rblWhetherGstn"><tr>
+        <td><input type="radio" id="ctl00_ContentPlaceHolder1_rblWhetherGstn_0" name="gst" value="1"><label for="ctl00_ContentPlaceHolder1_rblWhetherGstn_0">Yes</label></td>
+        <td><input type="radio" id="ctl00_ContentPlaceHolder1_rblWhetherGstn_1" name="gst" value="2"><label for="ctl00_ContentPlaceHolder1_rblWhetherGstn_1">No</label></td>
+        <td><input type="radio" id="ctl00_ContentPlaceHolder1_rblWhetherGstn_2" name="gst" value="3"><label for="ctl00_ContentPlaceHolder1_rblWhetherGstn_2">Exempted</label></td>
+      </tr></table></div>
+    <div class="form-group"><b>8. Name of Enterprise / उद्यम का नाम</b><input id="ctl00_ContentPlaceHolder1_txtEnterprisename"></div>
+    <div class="form-group"><b>9. Mobile Number / मोबाइल नंबर</b><input id="ctl00_ContentPlaceHolder1_txtmobile" maxlength="10"></div>
+    <div class="form-group"><b>11. Social Category / सामाजिक श्रेणी</b>
+      <span id="ctl00_ContentPlaceHolder1_rdbCatgg">
+        <input type="radio" id="cat0" name="cat" value="1"><label for="cat0">General</label>
+        <input type="radio" id="cat1" name="cat" value="2"><label for="cat1">SC</label>
+        <input type="radio" id="cat2" name="cat" value="3"><label for="cat2">ST</label>
+        <input type="radio" id="cat3" name="cat" value="4"><label for="cat3">OBC</label>
+      </span></div>
+    <div class="form-group"><b>22. Investment in Plant and Machinery OR Equipment</b>
+      <b>(A) Written Down Value (WDV) as on 31st March</b><input id="ctl00_ContentPlaceHolder1_txtDepCost"></div>
+    <label><input type="checkbox" id="ctl00_ContentPlaceHolder1_chkDecaration"> I hereby declare that information given above is true</label>
+    <input type="button" id="ctl00_ContentPlaceHolder1_btnsubmit" value="Submit & Get Final OTP" onclick="submitForm()">
+    <p id="ctl00_ContentPlaceHolder1_lblmsg"></p>
+  </div>
+</form>
+<script>drawPan({ pan: "", name: "", dob: "" });</script>
+</body>
+</html>

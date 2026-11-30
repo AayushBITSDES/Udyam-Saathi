@@ -300,6 +300,7 @@
   }
 
   function tile(list, label, value, wide) {
+    if (value == null || value === "") return;
     const wrap = document.createElement("div");
     wrap.className = wide ? "readback-item span-2" : "readback-item";
     const dt = document.createElement("dt");
@@ -334,10 +335,12 @@
     const t = (key) => U.i18n.t(key, lang);
     const info = data && typeof data === "object" ? data : {};
     cardRow(t("certTitle"), (card) => {
-      const sample = document.createElement("p");
-      sample.className = "cert-kicker";
-      sample.textContent = t("certSample");
-      card.appendChild(sample);
+      if (info.official !== true) { // The official site's Udyam number is real; the practice one is a sample.
+        const sample = document.createElement("p");
+        sample.className = "cert-kicker";
+        sample.textContent = t("certSample");
+        card.appendChild(sample);
+      }
       const list = document.createElement("dl");
       list.className = "readback-list";
       tile(list, t("certUrn"), info.urn, true);

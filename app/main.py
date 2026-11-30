@@ -15,9 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, llm_config
-from .browser_portal import BrowserHost, open_driver, portal_mode
+from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .lookup import portal_data
+from .official_portal import OfficialDriver, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
@@ -396,17 +397,31 @@ async def serve(socket: WebSocket):
 
     await send({"type": "hello", "config": config()})
 
+    def placed(name: str, ok: bool) -> None:  # The official form took this field, or the owner fills it there.
+        if ok:
+            session.on_screen.discard(name)
+        else:
+            session.on_screen.add(name)
+
     async def start_portal() -> None:
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
-        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send, send_frame)
+        official = portal_target() == "official"
+        kind = OfficialDriver if official else PortalDriver
+        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send, send_frame, kind)
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver
+            if isinstance(driver, OfficialDriver):
+                session.official = True
+                driver.report = placed
             for event in pending:
                 driver.enqueue(event)
+        mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
+        if isinstance(driver, OfficialDriver):
+            mode["target"] = "official"
         with suppress(Exception):
-            await send({"type": "portal_mode", "mode": "browser" if driver else "iframe"})
+            await send(mode)
             if driver is not None:
                 await driver.start_screencast()
 
@@ -469,7 +484,7 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos)
+                session = Session(photos=photos, official=session.official)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker()

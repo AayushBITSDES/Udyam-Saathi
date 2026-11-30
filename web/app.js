@@ -292,7 +292,7 @@
         break;
 
       case "portal_mode":
-        if (U.portalView) U.portalView.setMode(msg.mode);
+        if (U.portalView) U.portalView.setMode(msg.mode, msg.target);
         break;
 
       case "portal_relay":

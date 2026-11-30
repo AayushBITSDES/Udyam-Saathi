@@ -96,7 +96,10 @@ class BrowserHost:
 
                     self.playwright = await async_playwright().start()
                     path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
-                    self.browser = await self.playwright.chromium.launch(executable_path=path, args=list(LAUNCH_ARGS))
+                    proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
+                    self.browser = await self.playwright.chromium.launch(
+                        executable_path=path, args=list(LAUNCH_ARGS), proxy={"server": proxy} if proxy else None,
+                    )
                 except Exception as exc:  # No Playwright or no Chromium: every session uses the iframe.
                     LOG.info("browser_unavailable %s", type(exc).__name__)
                     self.failed = True
@@ -272,6 +275,8 @@ class PortalDriver:
                 raise
             except Exception as exc:
                 LOG.info("portal_job_failed %s", type(exc).__name__)
+            finally:
+                self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
@@ -379,16 +384,17 @@ class PortalDriver:
                 await self.context.close()
 
 
-async def open_driver(host: BrowserHost | None, base_url: str, send: Send,
-                      send_bytes: SendBytes | None = None) -> PortalDriver | None:
-    """A driver for this session, or None to use the iframe (not asked for, Chromium unavailable, or full)."""
+async def open_driver(host: BrowserHost | None, base_url: str, send: Send, send_bytes: SendBytes | None = None,
+                      kind: type[PortalDriver] = PortalDriver) -> PortalDriver | None:
+    """A driver for this session, or None to use the iframe (not asked for, Chromium unavailable, or full).
+    `kind` is PortalDriver for the practice portal, or official_portal.OfficialDriver for the real form."""
     if host is None or portal_mode() != "browser" or not host.acquire():
         return None
     driver = None
     try:
         browser = await asyncio.wait_for(host.get(), 30)
         if browser is not None:
-            driver = await asyncio.wait_for(PortalDriver.open(browser, base_url, send, send_bytes=send_bytes), 20)
+            driver = await asyncio.wait_for(kind.open(browser, base_url, send, send_bytes=send_bytes), 45)
             driver.on_close = host.release  # The driver owns the slot from here.
     except Exception as exc:
         LOG.info("portal_driver_failed %s", type(exc).__name__)

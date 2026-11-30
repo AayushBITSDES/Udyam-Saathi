@@ -1,0 +1,253 @@
+"""PORTAL_TARGET=official: the real Udyam form in the browser portal. Fields found by official ID or label,
+postbacks waited out, held until their step, every button left to the owner, and the steps relayed. The
+real-Chromium test runs against tests/fixtures/official.html, a stand-in with the official IDs and markup;
+it is skipped unless Python Playwright and a Chromium are installed (not in CI)."""
+
+import asyncio
+import functools
+import os
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from app.fields import FIELDS
+from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, portal_target, typed
+from app.session import Fact, Session
+from app.tools import ToolRunner
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_every_field_has_an_official_place_or_is_left_to_the_owner():
+    assert set(FIELDS) == set(CONTROLS) | ON_SCREEN
+
+
+def test_values_are_typed_the_way_the_official_boxes_accept_them():
+    assert typed("aadhaar", "2345 6789 0124") == "234567890124"
+    assert typed("investment", "5,00,000") == "500000"
+    assert typed("pan", "abcde 1234f") == "ABCDE1234F"
+    assert typed("business_name", "  Sunita Catering ") == "Sunita Catering"
+
+
+def test_the_target_is_practice_unless_official_is_asked_for(monkeypatch):
+    monkeypatch.delenv("PORTAL_TARGET", raising=False)
+    assert portal_target() == "practice"
+    monkeypatch.setenv("PORTAL_TARGET", " Official ")
+    assert portal_target() == "official"
+
+
+def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    async def go():
+        session = Session(official=True)
+        runner = ToolRunner(session, send)
+        otp = await runner.portal_action("generate_otp")
+        session.vault["pan"] = "ABCDE1234F"
+        for name in ("organisation_type", "pan_name", "pan_dob"):
+            session.facts[name] = Fact("x", "confirmed")
+        session.filled.update({"organisation_type", "pan", "pan_name", "pan_dob"})
+        pan = await runner.portal_action("validate_pan")
+        return otp, pan
+
+    otp, pan = asyncio.run(go())
+    assert "presses Validate & Generate OTP" in otp
+    assert "press PAN Validate" in pan
+    assert [event["action"] for event in sent] == ["generate_otp", "validate_pan"]
+
+
+def test_the_model_hears_which_fields_the_owner_fills_on_screen():
+    session = Session(official=True, on_screen={"nic_code", "email"})
+    state = session.turn_state()
+    assert "official Udyam registration site" in state
+    assert "no box for email, nic_code" in state
+    assert "official" not in Session().turn_state()
+
+
+class StillPage:
+    """A page that never changes: enough for the driver's bookkeeping."""
+
+    async def evaluate(self, script, arg=None):
+        return None
+
+
+def test_steps_relay_once_in_order_and_release_held_fills():
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    async def go():
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.held = {"pan": "ABCDE1234F", "mobile": "9876543210"}
+        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Already registered: not this submission.
+        await driver.advance({"otp_sent": True})
+        await driver.advance({"otp_sent": True, "otp_verified": True})
+        released = [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
+        await driver.advance({"otp_verified": True, "pan_validated": True})
+        released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
+        await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
+        with pytest.raises(PermissionError):
+            await driver.click("#ctl00_ContentPlaceHolder1_btnsubmit")
+        return released
+
+    released = asyncio.run(go())
+    assert released == ["pan", "mobile"]
+    relayed = [event["data"] for event in sent]
+    assert [data["type"] for data in relayed] == ["otp_sent", "otp_verified", "pan_validated", "submitted"]
+    assert relayed[-1] == {"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Against a real Chromium and the stand-in form.
+
+class FixtureHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        return None
+
+    def do_GET(self):  # noqa: N802 (http.server's name)
+        path = FIXTURES / self.path.lstrip("/").split("?")[0]
+        if not path.is_file():
+            self.send_error(404)
+            return
+        body = path.read_bytes().replace(b"__PORT__", str(self.server.server_port).encode())
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html" if path.suffix == ".html" else "text/javascript")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def official_form(monkeypatch):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(FixtureHandler, directory=str(FIXTURES)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("PORTAL_OFFICIAL_URL", f"http://127.0.0.1:{server.server_port}/official.html")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    yield
+    server.shutdown()
+
+
+async def tap(driver, selector, wait=True):
+    """The owner's tap on the picture, at the control's centre."""
+    page = driver.page
+    await page.locator(selector).scroll_into_view_if_needed()
+    box = await page.locator(selector).bounding_box()
+    await driver.owner_input({"kind": "click", "x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2})
+    if wait:
+        await driver.inputs.join()
+
+
+async def until(check, timeout=5.0):
+    for _ in range(int(timeout / 0.1)):
+        result = check()
+        if asyncio.iscoroutine(result):
+            result = await result
+        if result:
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("timed out")
+
+
+def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_owner(official_form):
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent, report = [], []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+
+            async def fill(name, value):  # Through the driver's queue, the way the server sends fills.
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value})
+                await driver.jobs.join()
+
+            driver.report = lambda name, ok: report.append((name, ok))
+            page = driver.page
+            value = page.input_value
+            assert await page.evaluate("window.tracked === undefined")  # Other hosts are blocked.
+
+            await fill("aadhaar", "2345 6789 0124")
+            await fill("name", "Sunita Devi")
+            await fill("organisation_type", "Proprietary")  # Not shown yet: held, not reported.
+            assert await value(P + "txtadharno") == "234567890124"
+            assert await value(P + "txtownername") == "Sunita Devi"
+            assert report == [("aadhaar", True), ("name", True)]
+
+            driver.enqueue({"type": "portal_action", "action": "generate_otp"})
+            await driver.jobs.join()  # Brought into view, never pressed.
+            await asyncio.sleep(0.3)
+            assert await page.is_hidden(P + "otpBlock")
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await until(lambda: "otp_sent" in relayed())
+            await tap(driver, P + "txtOtp1")
+            await driver.owner_input({"kind": "text", "text": "123456"})
+            await driver.inputs.join()
+            await tap(driver, P + "btnValidate")
+            await until(lambda: "otp_verified" in relayed())
+            # The held type of organisation goes in by itself, and its postback redraws the PAN block.
+            await until(lambda: _is(value(P + "ddlTypeofOrg"), "1"))
+            await fill("pan", "abcde1234f")
+            await fill("pan_name", "SUNITA DEVI")  # No known ID: found by its label.
+            await fill("pan_dob", "12/08/1986")  # A read-only calendar box.
+            assert await value(P + "txtPan") == "ABCDE1234F"
+            assert await value(P + "txtPanName") == "SUNITA DEVI"
+            assert await value(P + "txtdob") == "12/08/1986"
+            await fill("business_name", "Sunita Catering")  # After PAN: held.
+
+            await tap(driver, P + "chkDecarationP")
+            await tap(driver, P + "btnValidatePan")
+            await until(lambda: "pan_validated" in relayed())
+            await until(lambda: _is(value(P + "txtEnterprisename"), "Sunita Catering"))
+            await fill("gstin", "Exempted")
+            await fill("social_category", "OBC")
+            await fill("investment", "5,00,000")
+            await fill("email", "s@example.com")  # No such box here: the owner fills it.
+            await fill("nic_code", "56210 Event catering")
+            assert await page.is_checked(P + "rblWhetherGstn_2")
+            assert await page.is_checked("#cat3")
+            assert await value(P + "txtDepCost") == "500000"
+            assert ("email", False) in report and ("nic_code", False) in report
+            assert not any(name in ("organisation_type", "business_name") and not ok for name, ok in report)
+            assert not await page.is_checked(P + "chkDecaration")  # Declarations are the owner's.
+
+            with pytest.raises(PermissionError):
+                await driver.click(P + "btnsubmit")
+            # The site asks "are you sure?": the question goes to the owner.
+            await tap(driver, P + "btnsubmit", wait=False)
+            await until(lambda: "dialog" in relayed())
+            dialog = next(e["data"] for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == "dialog")
+            assert dialog == {"type": "dialog", "kind": "confirm", "text": "Are you sure you want to submit?"}
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await until(lambda: "submitted" in relayed())
+            await driver.close()
+            await browser.close()
+        return sent
+
+    sent = asyncio.run(run())
+    data = [event["data"] for event in sent if event["type"] == "portal_relay"]
+    assert [d["type"] for d in data] == ["otp_sent", "otp_verified", "pan_validated", "dialog", "submitted"]
+    assert data[-1]["urn"] == "UDYAM-MH-21-0012345"
+
+
+async def _is(pending, expected):
+    return await pending == expected
