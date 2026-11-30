@@ -95,8 +95,19 @@
 
     el.secureError.hidden = true;
     el.secureError.textContent = "";
+    el.btnSecurePhoto.hidden = !state.config.sarvam;
+    el.securePhotoLabel.textContent = tr("securePhoto", "Send a photo instead");
     el.secureSheet.hidden = false;
     setTimeout(() => el.secureInput.focus(), 50);
+  }
+
+  // The document that holds each secure number. The photo is read on the server; the number in it goes
+  // straight to the vault and comes back as a masked card for the owner to check.
+  const PHOTO_OF = { aadhaar: "aadhaar", pan: "pan", bank_account: "passbook" };
+
+  function sendPhoto() {
+    const kind = PHOTO_OF[state.currentSecureKind];
+    if (kind) U.docs.pickFor(kind);
   }
 
   function closeSecureSheet() {
@@ -158,7 +169,7 @@
     el.secureError.hidden = true;
   }
 
-  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput };
+  U.secure = { openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, sendPhoto };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.
@@ -204,6 +215,7 @@
     state.currentInput = box;
     el.secureSheet.dataset.variant = "number";
     el.secureSheet.classList.add("is-open-input");
+    el.btnSecurePhoto.hidden = true;
     el.secureTitle.textContent = tr(`${m.key}Title`);
     el.secureHint.textContent = tr(`${m.key}Hint`);
     el.securePrompt.textContent = box.prompt || "";
@@ -285,8 +297,8 @@
 })();
 
 /* Answers under the assistant's question (input_box): WhatsApp-style reply buttons for up to three
-   options, a "Choose" list sheet for more, IFSC as passbook photo or typed, and a chip that reopens
-   the mobile/PIN/email box. A tap is the owner's answer and confirmation. */
+   options, a "Choose" list sheet for more, IFSC as passbook photo or typed, a document photo button,
+   and a chip that reopens the mobile/PIN/email box. A tap is the owner's answer and confirmation. */
 (function () {
   "use strict";
 
@@ -341,6 +353,9 @@
       });
     } else if (box.kind === "choice") {
       wrap.appendChild(button(`${tr("choose")} ▾`, "choice-btn choice-open", () => openList(box)));
+    } else if (box.kind === "photo") {
+      // The model asked for a photo of one document (ask_photo); the server reads it.
+      wrap.appendChild(button(`📷 ${tr(`${box.name}Photo`)}`, "choice-btn", () => U.docs.pickFor(box.name)));
     } else if (box.kind === "ifsc") {
       wrap.appendChild(button(`📷 ${tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
       wrap.appendChild(button(`⌨ ${tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
@@ -421,7 +436,7 @@
       if (e.target === backdrop) closeList();
     });
     backdrop.appendChild(card);
-    (el.docSheet && el.docSheet.parentElement ? el.docSheet.parentElement : document.body).appendChild(backdrop);
+    (el.secureSheet.parentElement || document.body).appendChild(backdrop);
     list = { backdrop, box };
     const first = group.querySelector("input");
     if (first) setTimeout(() => first.focus(), 50);

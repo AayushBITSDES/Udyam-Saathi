@@ -3,6 +3,7 @@ Vault contents leave this module only in portal_fill events."""
 
 import asyncio
 import re
+import secrets
 from collections.abc import Awaitable, Callable
 
 from .fields import (
@@ -67,6 +68,8 @@ PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and the state,
 # district and bank name (normally looked up from a PIN or IFSC), are confirmed as the owner says them.
 NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name"})
+# The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
+PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
 
 
 def same_name(value: str, aadhaar: Fact | None) -> bool:
@@ -98,6 +101,12 @@ TOOLS = [
              "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
              "confirmation: the value is saved and filled, no card.",
              name={**STRING, "enum": list(INPUT_NAMES)}, prompt=STRING, options={"type": "array", "items": STRING}),
+    function("ask_photo", "Show a photo button under your reply for one document: aadhaar, pan, or passbook "
+             "(a bank passbook or cheque). Offer it when a photo is easier than typing: they have the card or "
+             "passbook at hand, mention a photo, or struggle with a long number. The photo is read for them: an ID "
+             "number in it goes to the secure store and comes back masked on a card; you get the name, date of "
+             "birth, address or IFSC to save and read back. Only these three documents.",
+             document={**STRING, "enum": list(PHOTO_DOCUMENTS)}, prompt=STRING),
     function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
              "Use empty strings for parts you don't know.",
              locality=STRING, city=STRING, district=STRING, state=STRING),
@@ -130,7 +139,7 @@ class ToolRunner:
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
             "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
-            "ask_input": self.ask_input, "find_pin": pin_lookup,
+            "ask_input": self.ask_input, "ask_photo": self.ask_photo, "find_pin": pin_lookup,
         }
         if tool not in handlers:
             return "refused: Unknown tool."
@@ -184,6 +193,22 @@ class ToolRunner:
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
         return f"{what} Ask in one short line and wait; the owner can also say or type the answer."
+
+    async def ask_photo(self, document: str, prompt: str) -> str:
+        if not self.session.photos:
+            raise Refused("Photo reading is off here. Ask them to type it (ask_secure for an ID number).")
+        if document not in PHOTO_DOCUMENTS or not isinstance(prompt, str) or not prompt.strip():
+            raise Refused("Give a document (aadhaar, pan or passbook) and a prompt.")
+        if self.pending_card is not None:
+            raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        if self.session.mask_vault(prompt) != prompt:
+            raise Refused("Secure values never go in a prompt.")
+        box = InputBox(secrets.token_hex(4), document, "photo", prompt.strip(), (), self.session.lang)
+        if self.defer_readback:
+            self.pending_input = box
+        else:
+            await self.send_input(box)
+        return "A photo button shows under your reply. Ask in one short line and wait; they can still type instead."
 
     async def send_input(self, box: InputBox) -> None:
         self.session.input_box = box

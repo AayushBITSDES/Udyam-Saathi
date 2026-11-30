@@ -7,6 +7,8 @@
   const S = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
   const ADD = {
     en: {
+      securePhoto: "Send a photo instead",
+      aadhaarPhoto: "Aadhaar photo", panPhoto: "PAN photo",
       inputTrust: "Goes to the AI and your form. Nothing is stored.",
       mobileTitle: "Enter your mobile number", mobileHint: "10 digits, starting with 6, 7, 8 or 9",
       mobileErr: "Enter 10 digits starting with 6, 7, 8 or 9",
@@ -19,6 +21,8 @@
       secOwner: "About you", secBusiness: "Business details", secAddress: "Address", secMoney: "Money and bank"
     },
     hi: {
+      securePhoto: "इसके बजाय फ़ोटो भेजें",
+      aadhaarPhoto: "आधार की फ़ोटो", panPhoto: "पैन की फ़ोटो",
       inputTrust: "AI और आपके फ़ॉर्म तक जाएगा। कुछ भी सेव नहीं होता।",
       mobileTitle: "अपना मोबाइल नंबर डालें", mobileHint: "10 अंक, 6, 7, 8 या 9 से शुरू",
       mobileErr: "6, 7, 8 या 9 से शुरू होने वाले 10 अंक डालें",
@@ -31,6 +35,8 @@
       secOwner: "आपकी जानकारी", secBusiness: "काम की जानकारी", secAddress: "पता", secMoney: "पैसा और बैंक"
     },
     gu: {
+      securePhoto: "તેના બદલે ફોટો મોકલો",
+      aadhaarPhoto: "આધારનો ફોટો", panPhoto: "પાનનો ફોટો",
       inputTrust: "AI અને તમારા ફોર્મમાં જશે. કંઈ સાચવાતું નથી.",
       mobileTitle: "તમારો મોબાઇલ નંબર લખો", mobileHint: "10 અંક, 6, 7, 8 કે 9 થી શરૂ",
       mobileErr: "6, 7, 8 કે 9 થી શરૂ થતા 10 અંક લખો",
@@ -43,6 +49,8 @@
       secOwner: "તમારી માહિતી", secBusiness: "વ્યવસાયની માહિતી", secAddress: "સરનામું", secMoney: "પૈસા અને બેંક"
     },
     bn: {
+      securePhoto: "এর বদলে ছবি পাঠান",
+      aadhaarPhoto: "আধারের ছবি", panPhoto: "প্যানের ছবি",
       inputTrust: "AI আর আপনার ফর্মে যাবে। কিছুই সংরক্ষণ হয় না।",
       mobileTitle: "আপনার মোবাইল নম্বর লিখুন", mobileHint: "10 সংখ্যা, 6, 7, 8 বা 9 দিয়ে শুরু",
       mobileErr: "6, 7, 8 বা 9 দিয়ে শুরু 10 সংখ্যা লিখুন",
@@ -55,6 +63,8 @@
       secOwner: "আপনার তথ্য", secBusiness: "ব্যবসার তথ্য", secAddress: "ঠিকানা", secMoney: "টাকা ও ব্যাংক"
     },
     mr: {
+      securePhoto: "त्याऐवजी फोटो पाठवा",
+      aadhaarPhoto: "आधारचा फोटो", panPhoto: "पॅनचा फोटो",
       inputTrust: "AI आणि तुमच्या फॉर्मपर्यंत जाईल. काहीही सेव होत नाही.",
       mobileTitle: "तुमचा मोबाइल नंबर टाका", mobileHint: "10 अंक, 6, 7, 8 किंवा 9 ने सुरू",
       mobileErr: "6, 7, 8 किंवा 9 ने सुरू होणारे 10 अंक टाका",
@@ -67,6 +77,8 @@
       secOwner: "तुमची माहिती", secBusiness: "व्यवसायाची माहिती", secAddress: "पत्ता", secMoney: "पैसे आणि बँक"
     },
     pa: {
+      securePhoto: "ਇਸ ਦੀ ਥਾਂ ਫੋਟੋ ਭੇਜੋ",
+      aadhaarPhoto: "ਆਧਾਰ ਦੀ ਫੋਟੋ", panPhoto: "ਪੈਨ ਦੀ ਫੋਟੋ",
       inputTrust: "AI ਅਤੇ ਤੁਹਾਡੇ ਫਾਰਮ ਤੱਕ ਜਾਵੇਗਾ। ਕੁਝ ਵੀ ਸੇਵ ਨਹੀਂ ਹੁੰਦਾ।",
       mobileTitle: "ਆਪਣਾ ਮੋਬਾਈਲ ਨੰਬਰ ਪਾਓ", mobileHint: "10 ਅੰਕ, 6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ",
       mobileErr: "6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲੇ 10 ਅੰਕ ਪਾਓ",
@@ -79,6 +91,8 @@
       secOwner: "ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ", secBusiness: "ਕਾਰੋਬਾਰ ਦੀ ਜਾਣਕਾਰੀ", secAddress: "ਪਤਾ", secMoney: "ਪੈਸਾ ਅਤੇ ਬੈਂਕ"
     },
     kn: {
+      securePhoto: "ಬದಲಿಗೆ ಫೋಟೋ ಕಳುಹಿಸಿ",
+      aadhaarPhoto: "ಆಧಾರ್ ಫೋಟೋ", panPhoto: "ಪ್ಯಾನ್ ಫೋಟೋ",
       inputTrust: "AI ಮತ್ತು ನಿಮ್ಮ ಫಾರ್ಮ್‌ಗೆ ಹೋಗುತ್ತದೆ. ಏನೂ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.",
       mobileTitle: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ", mobileHint: "10 ಅಂಕೆಗಳು, 6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭ",
       mobileErr: "6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭವಾಗುವ 10 ಅಂಕೆಗಳು",
@@ -91,6 +105,8 @@
       secOwner: "ನಿಮ್ಮ ಮಾಹಿತಿ", secBusiness: "ವ್ಯಾಪಾರದ ಮಾಹಿತಿ", secAddress: "ವಿಳಾಸ", secMoney: "ಹಣ ಮತ್ತು ಬ್ಯಾಂಕ್"
     },
     te: {
+      securePhoto: "బదులుగా ఫోటో పంపండి",
+      aadhaarPhoto: "ఆధార్ ఫోటో", panPhoto: "పాన్ ఫోటో",
       inputTrust: "AI కి మరియు మీ ఫారమ్‌కి వెళ్తుంది. ఏదీ సేవ్ కాదు.",
       mobileTitle: "మీ మొబైల్ నంబర్ ఇవ్వండి", mobileHint: "10 అంకెలు, 6, 7, 8 లేదా 9 తో మొదలు",
       mobileErr: "6, 7, 8 లేదా 9 తో మొదలయ్యే 10 అంకెలు ఇవ్వండి",
@@ -103,6 +119,8 @@
       secOwner: "మీ వివరాలు", secBusiness: "వ్యాపార వివరాలు", secAddress: "చిరునామా", secMoney: "డబ్బు మరియు బ్యాంక్"
     },
     ta: {
+      securePhoto: "பதிலாக புகைப்படம் அனுப்புங்கள்",
+      aadhaarPhoto: "ஆதார் புகைப்படம்", panPhoto: "பான் புகைப்படம்",
       inputTrust: "AI க்கும் உங்கள் படிவத்துக்கும் செல்லும். எதுவும் சேமிக்கப்படாது.",
       mobileTitle: "உங்கள் மொபைல் எண்ணை உள்ளிடுங்கள்", mobileHint: "10 இலக்கங்கள், 6, 7, 8 அல்லது 9 இல் தொடக்கம்",
       mobileErr: "6, 7, 8 அல்லது 9 இல் தொடங்கும் 10 இலக்கங்கள்",
@@ -115,6 +133,8 @@
       secOwner: "உங்கள் விவரங்கள்", secBusiness: "தொழில் விவரங்கள்", secAddress: "முகவரி", secMoney: "பணம் மற்றும் வங்கி"
     },
     ml: {
+      securePhoto: "പകരം ഫോട്ടോ അയയ്ക്കൂ",
+      aadhaarPhoto: "ആധാർ ഫോട്ടോ", panPhoto: "പാൻ ഫോട്ടോ",
       inputTrust: "AI യിലേക്കും നിങ്ങളുടെ ഫോമിലേക്കും പോകും. ഒന്നും സേവ് ചെയ്യില്ല.",
       mobileTitle: "നിങ്ങളുടെ മൊബൈൽ നമ്പർ നൽകുക", mobileHint: "10 അക്കം, 6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്നു",
       mobileErr: "6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്ന 10 അക്കം നൽകുക",
@@ -330,7 +350,6 @@
     btnReset: document.getElementById("btn-reset"),
     btnLang: document.getElementById("btn-lang"),
     langLabel: document.getElementById("lang-label"),
-    btnUploadDoc: document.getElementById("btn-upload-doc"),
     btnDemo: document.getElementById("btn-demo"),
     btnAiView: document.getElementById("btn-ai-view"),
     btnAiViewClose: document.getElementById("btn-ai-view-close"),
@@ -362,9 +381,8 @@
     textInput: document.getElementById("text-input"),
     btnSend: document.getElementById("btn-send"),
     btnMic: document.getElementById("btn-mic"),
-    docSheet: document.getElementById("doc-sheet"),
-    docFileName: document.getElementById("doc-file-name"),
-    btnDocCancel: document.getElementById("btn-doc-cancel"),
+    btnSecurePhoto: document.getElementById("btn-secure-photo"),
+    securePhotoLabel: document.getElementById("secure-photo-label"),
     secureSheet: document.getElementById("secure-sheet"),
     secureTitle: document.getElementById("secure-title"),
     securePrompt: document.getElementById("secure-prompt"),

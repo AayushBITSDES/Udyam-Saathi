@@ -259,25 +259,6 @@
 
 .sheet-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text); }
 .sheet-sub { margin: 6px 0 14px; font-size: 14px; color: var(--charcoal-80); line-height: 1.4; }
-.doc-kind-grid { display: grid; gap: 10px; margin-bottom: 12px; }
-
-.doc-kind-btn {
-  min-height: 56px;
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--grey);
-  background: var(--card-unselected);
-  color: var(--charcoal);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.doc-kind-btn span { color: var(--charcoal-60); font-weight: 500; }
-.doc-kind-btn:hover { border-color: var(--primary-line); background: var(--primary-soft); color: var(--primary); }
-
 .sheet-cancel {
   width: 100%;
   min-height: 56px;
@@ -393,6 +374,27 @@
 .secure-input.uppercase { text-transform: uppercase; }
 .secure-input::placeholder { color: #848282; font-weight: 500; }
 
+
+/* Send a photo of the document instead of typing the number. */
+.secure-photo {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--primary-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secure-photo:hover { background: var(--primary-soft); }
+.secure-photo[hidden] { display: none; }
 
 .secure-trust {
   display: flex;

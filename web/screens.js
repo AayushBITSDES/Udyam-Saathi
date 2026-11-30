@@ -1,6 +1,7 @@
-/* Phone chrome: the document photo sheet, side menu and dock, and the language picker. */
+/* Phone chrome: document photos, the side menu and dock, and the language picker. */
 
-/* Document photo: kind picker, downscale, then a document message on the socket. */
+/* Document photo, offered where it is needed: the secure box (Aadhaar, PAN, bank account) and the IFSC
+   question (passbook). The kind is known, so the photo is downscaled and sent as a document message. */
 (function () {
   "use strict";
 
@@ -9,62 +10,46 @@
   const el = U.el;
   let docEpoch = 0;
 
-  function handleCameraClick() {
-    openPicker(null);
-  }
-
-  function openPicker(preset) {
+  function pickFor(kind) {
     state.docPreset = null;
     if (!state.config.sarvam) {
       U.showToast("Sarvam key not set: document photo reading is unavailable / Sarvam कुंजी सेट नहीं है");
       return;
     }
-    state.docPreset = preset;
+    state.docPreset = kind;
     el.fileCamera.value = "";
     el.fileCamera.click();
   }
 
-  // From the IFSC buttons: the kind is already known, so the photo goes without the kind picker.
-  function pickFor(kind) {
-    openPicker(kind);
-  }
-
   function handleFileSelected(e) {
     const file = e.target.files && e.target.files[0];
-    const preset = state.docPreset;
+    const kind = state.docPreset;
     state.docPreset = null;
-    if (!file) return;
-    state.pendingDocFile = file;
-    if (preset) {
-      submitDocument(preset);
-      return;
-    }
-    el.docFileName.textContent = file.name || "Selected photo";
-    el.docSheet.hidden = false;
-  }
-
-  function closeDocSheet() {
-    el.docSheet.hidden = true;
-    state.pendingDocFile = null;
     el.fileCamera.value = "";
+    if (!file || !kind) return;
+    state.pendingDocFile = file;
+    submitDocument(kind);
   }
 
   function cancelPending() {
     docEpoch += 1;
     state.docPreset = null;
-    closeDocSheet();
+    state.pendingDocFile = null;
   }
 
   async function submitDocument(kind) {
     const file = state.pendingDocFile;
-    closeDocSheet();
+    state.pendingDocFile = null;
     if (!file) return;
+    // The photo replaces typing: close the secure box (which tells the server, so listening can resume).
+    if (state.currentSecureKind) U.secure.closeSecureSheet();
 
     const epoch = docEpoch;
     try {
       const { b64, mime } = await prepareImagePayload(file);
       if (epoch !== docEpoch) return;
       if (!U.ws.send({ type: "document", kind, b64, mime, id: U.ws.nextId() })) return;
+      if (state.inputBox && state.inputBox.kind === "photo") U.choices.answered(state.inputBox.id);
       U.messages.appendSystemNote(`Sent ${kind.toUpperCase()} photo for reading / फ़ोटो भेजी गई`);
     } catch (_) {
       if (epoch !== docEpoch) return;
@@ -120,7 +105,7 @@
     });
   }
 
-  U.docs = { handleCameraClick, handleFileSelected, closeDocSheet, cancelPending, submitDocument, pickFor };
+  U.docs = { handleFileSelected, cancelPending, submitDocument, pickFor };
 })();
 
 /* Phone chrome: side menu, voice/text dock mode, audio toggle, and Hindi/English labels. */

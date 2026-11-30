@@ -162,6 +162,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if kind not in DOCUMENT_KINDS:
                 raise BadMessage("Choose Aadhaar, PAN or passbook.")
             image, mime = media(message)
+            if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
+                await send({"type": "input_closed", "id": session.input_box.id})
+                session.input_box = None
             fields = await sarvam.ocr(image, mime, kind)
             del image
             text = await document_note(session, send, kind, fields)
@@ -327,7 +330,8 @@ async def run_messages(
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
     await socket.accept()
-    session = Session()
+    photos = socket.app.state.sarvam is not None
+    session = Session(photos=photos)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
     portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
 
@@ -417,7 +421,7 @@ async def ws(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session()
+                session = Session(photos=photos)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker()
