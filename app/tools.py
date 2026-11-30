@@ -2,6 +2,7 @@
 Vault contents leave this module only in portal_fill events."""
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 
 from .fields import (
@@ -66,6 +67,14 @@ PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and the state,
 # district and bank name (normally looked up from a PIN or IFSC), are confirmed as the owner says them.
 NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name"})
+
+
+def same_name(value: str, aadhaar: Fact | None) -> bool:
+    """The PAN name matches the confirmed Aadhaar name, ignoring case, spaces and dots: no card needed."""
+    if aadhaar is None or aadhaar.status != "confirmed":
+        return False
+    plain = lambda text: " ".join(re.sub(r"[^\w\s]", " ", text).split()).casefold()  # noqa: E731
+    return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
@@ -150,13 +159,18 @@ class ToolRunner:
             raise Refused("A hidden value cannot be saved in a regular field.")
         self.pending_card = None
         await cancel_card(self.session, self.send)
-        if name in NO_CARD:
+        aadhaar = self.session.facts.get("name")
+        if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
-            return f"{name} = {value} saved, confirmed and filled on the portal. No card needed."
+            why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
+            return f"{name} = {value} saved, confirmed and filled on the portal.{why} No card needed."
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
         self.session.filled.discard(name)
         await self.send(field_event(name, fact))
+        if name == "pan_name" and aadhaar is not None:
+            return (f"pan_name is pending: it differs from the Aadhaar name ({aadhaar.value}). Put it on the card "
+                    "and say in a few words how it differs, so the owner checks it against the PAN card.")
         return f"{name} is pending. Call read_back when ready to check with the owner."
 
     async def ask_input(self, name: str, prompt: str, options: list[str]) -> str:
@@ -350,7 +364,8 @@ async def run_demo(
         """One card for what was heard in this step and any still-pending values from earlier steps."""
         await hear(**fields)
         await say(prompt)
-        await runner.read_back([*earlier, *(name for name in fields if name not in NO_CARD)])
+        pending = [name for name in (*earlier, *fields) if getattr(session.facts.get(name), "status", "") == "pending"]
+        await runner.read_back(pending)
         if tap and session.readback_card is not None:
             card_id = session.readback_card.id
             await sleep(0.55)
@@ -402,8 +417,8 @@ async def run_demo(
     await secure("pan", "DEMOX0042Z", "डेमो का पैन सुरक्षित बॉक्स में भरा जा रहा है।")
     await say("पैन पर नाम SUNITA DEVI ही है ना, और जन्म तारीख़?")
     await owner("हाँ, SUNITA DEVI और 12 अगस्त 1986।")
-    await check_step(
-        "अकेले का काम, SUNITA DEVI, तारीख़ 12 अगस्त 1986। ठीक है?",
+    await check_step(  # The PAN name matches the Aadhaar name, so only the date goes on the card.
+        "नाम आधार जैसा ही है। जन्म तारीख़ 12 अगस्त 1986, ठीक है?",
         tap=True,
         organisation_type="Proprietary", pan_name="SUNITA DEVI", pan_dob="12/08/1986",
     )

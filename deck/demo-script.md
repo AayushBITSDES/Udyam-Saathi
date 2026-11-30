@@ -19,7 +19,7 @@ There are four **कृपया जाँचें** cards, only for names, the
 | 0:14–0:20 | Name question, then card 1 (**Name: Sunita Devi**) is tapped. |
 | 0:20–0:24 | Portal opens. The line asks the owner to type the OTP themselves. Demo fills `123456` in the portal; the PAN step appears. |
 | 0:24–0:31 | Organisation question; "अकेली" fills Proprietary at once. Then the PAN secure box. Chat shows `[PAN ✓]`. |
-| 0:31–0:41 | Card 2 (SUNITA DEVI, 12/08/1986) is tapped. PAN fields fill, PAN Validate runs, and the rest of the form appears. |
+| 0:31–0:41 | The PAN name matches Aadhaar, so SUNITA DEVI fills at once. Card 2 (date of birth 12/08/1986) is tapped. PAN fields fill, PAN Validate runs, and the rest of the form appears. |
 | 0:41–0:49 | ITR, GST and gender as buttons; the scripted taps on **नहीं**, **नहीं** and **महिला** fill them with no card. |
 | 0:49–1:08 | Enterprise name, mobile, email, OBC and not divyang (category and divyang fill at once), then the address and PIN 421301. Card 3 (name, mobile, email, address) confirmed by **जी।** District and DIC THANE fill, then the portal types the same address in as Unit 1 (Add Unit, Add Plant). |
 | 1:08–1:28 | ₹50,000 investment and ₹3,00,000 turnover (Micro), both dates 15/03/2024, the bank-account secure box (`[BANK ACCOUNT ✓]`), and State Bank of India with IFSC `DEMO0504020`. The bank name fills at once. |
@@ -42,7 +42,7 @@ Say one short answer at a time. When a **कृपया जाँचें** ca
 2. Type a fake Aadhaar in the secure box. It never appears in the chat.
 3. Confirm the name on the card (tap or **हाँ**).
 4. On the portal, type OTP `123456` yourself.
-5. Say the business is hers alone. Type a fake PAN (`DEMOX0042Z`) in the secure box. Confirm name and date of birth on the card.
+5. Say the business is hers alone. Type a fake PAN (`DEMOX0042Z`) in the secure box. Say the PAN shows the same name (it fills with no card), then confirm the date of birth on the card.
 6. Tap **No** for ITR and the right GSTIN answer (no card follows). Say investment was ₹50,000, turnover was ₹3,00,000.
 7. Give the enterprise name. Type a mobile starting 6 to 9 in the +91 box (Send stays off until it has 10 digits) and the example email in its box. Tap OBC in the list, **Female**, and **No** for divyang.
 8. Give the Kalyan address and say you don't know the PIN. Tap **421301 · Kalyan** from the matches; State and District fill too. Confirm the card with the enterprise name and address. Say yes when it asks if the work happens there: the portal adds it as Unit 1.
