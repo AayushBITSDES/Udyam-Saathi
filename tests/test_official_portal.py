@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.browser_portal import PortalDriver
 from app.fields import FIELDS
 from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, portal_target, typed
 from app.session import Fact, Session
@@ -149,6 +150,57 @@ def test_demo_is_refused_while_the_official_site_is_configured(ws_client, monkey
     assert error["type"] == "error" and "Demo" in error["message"]
 
 
+class StuckContext:
+    """A browser context whose page never loads: it times out, or hangs until the session gives up."""
+
+    def __init__(self, hang):
+        self.hang, self.closed = hang, False
+
+    async def route(self, *_args):
+        return None
+
+    async def new_page(self):
+        return self
+
+    async def expose_binding(self, *_args):
+        return None
+
+    async def goto(self, *_args, **_kwargs):
+        if self.hang:
+            await asyncio.sleep(3600)
+        raise TimeoutError("navigation timed out")
+
+    async def close(self):
+        self.closed = True
+
+
+class StuckBrowser:
+    def __init__(self, hang):
+        self.contexts = []
+        self.hang = hang
+
+    async def new_context(self, **_kwargs):
+        self.contexts.append(StuckContext(self.hang))
+        return self.contexts[-1]
+
+
+@pytest.mark.parametrize("driver", [PortalDriver, OfficialDriver])
+@pytest.mark.parametrize("hang", [False, True])
+def test_a_page_that_fails_to_open_closes_its_context(driver, hang):
+    async def send(_event):
+        return None
+
+    async def go():
+        browser = StuckBrowser(hang)
+        for _ in range(3):
+            with pytest.raises((TimeoutError, asyncio.TimeoutError)):
+                await asyncio.wait_for(driver.open(browser, "http://127.0.0.1:1", send), 0.2)
+        return browser.contexts
+
+    contexts = asyncio.run(go())
+    assert len(contexts) == 3 and all(context.closed for context in contexts)
+
+
 # ------------------------------------------------------------------------------------------------------------
 # Against a real Chromium and the stand-in form.
 
@@ -279,6 +331,11 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             assert not any(name in ("organisation_type", "business_name") and not ok for name, ok in report)
             assert not await page.is_checked(P + "chkDecaration")  # Declarations are the owner's.
 
+            # A number in the form's own text (an "already registered" notice, say) is not a submission.
+            await page.evaluate("n => { document.getElementById(n).textContent = 'Already registered: "
+                                "UDYAM-MH-21-0099999'; }", P[1:] + "lblmsg")
+            await asyncio.sleep(2.5)  # The watcher reads the page every second.
+            assert "submitted" not in relayed()
             with pytest.raises(PermissionError):
                 await driver.click(P + "btnsubmit")
             # The site asks "are you sure?": the question goes to the owner.

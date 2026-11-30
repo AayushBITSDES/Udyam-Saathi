@@ -152,8 +152,9 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
 
-# Where the owner has got to, read off the page.
-STEPS_JS = r"""(prefix) => {
+# Where the owner has got to, read off the page. The Udyam number counts only on a page other than the form
+# (the receipt after Final Submit): on the form itself one is an "already registered" notice or other text.
+STEPS_JS = r"""({prefix, form}) => {
   const seen = (el) => !!el && el.getClientRects().length > 0;
   const shown = (name) => seen(document.getElementById(prefix + name));
   const otp = Array.from(document.querySelectorAll("input")).some((e) =>
@@ -163,7 +164,7 @@ STEPS_JS = r"""(prefix) => {
     otp_sent: otp,
     otp_verified: shown("ddlTypeofOrg") || shown("txtPan"),
     pan_validated: shown("txtmobile") || shown("txtemail"),
-    number: (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
+    number: location.pathname.toLowerCase() === form ? "" : (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
   };
 }"""
 
@@ -208,6 +209,7 @@ class OfficialDriver(PortalDriver):
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         super().__init__(page, cdp, send, context, send_bytes)
         self.url = official_url()
+        self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
         self.step = 1
         self.relayed: set[str] = set()
@@ -222,9 +224,7 @@ class OfficialDriver(PortalDriver):
         self.watcher = asyncio.create_task(self._watch())
 
     @classmethod
-    async def open(cls, browser, base_url: str, send: Send, width: int = 412, height: int = 860,
-                   send_bytes: SendBytes | None = None):
-        context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
+    async def start(cls, context, base_url: str, send: Send, send_bytes: SendBytes | None):
         parts = urlsplit(official_url())
         origin = f"{parts.scheme}://{parts.netloc}/"
 
@@ -240,7 +240,6 @@ class OfficialDriver(PortalDriver):
         await page.goto(official_url(), wait_until="load")
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
-        driver.size = (width, height)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
         return driver
 
@@ -373,7 +372,7 @@ class OfficialDriver(PortalDriver):
         while True:
             await asyncio.sleep(WATCH_EVERY)
             try:
-                steps = await self.page.evaluate(STEPS_JS, PREFIX)
+                steps = await self.page.evaluate(STEPS_JS, {"prefix": PREFIX, "form": self.form})
             except asyncio.CancelledError:
                 raise
             except Exception:  # Mid-navigation: read it next time.
@@ -390,7 +389,7 @@ class OfficialDriver(PortalDriver):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})
         number = steps.get("number")
-        # A number shown before the form is done is an "already registered" notice, not this submission.
+        # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
         if self.held and any(STEP.get(name, 3) <= self.step for name in self.held):
