@@ -299,41 +299,6 @@
     if (row && b64) row.udyamChunks.push(b64);
   }
 
-  function appendReadback(lang, items) {
-    hideWelcome();
-    const row = document.createElement("div");
-    row.className = "msg-row assistant";
-    const card = document.createElement("section");
-    card.className = "readback-card";
-    const title = document.createElement("h3");
-    title.className = "readback-title";
-    title.textContent = U.i18n.t("pleaseCheck", lang);
-    card.setAttribute("aria-label", title.textContent);
-    const list = document.createElement("dl");
-    list.className = "readback-list";
-    const rows = Array.isArray(items) ? items : [];
-    rows.forEach((item) => {
-      if (!item || typeof item !== "object") return;
-      const name = typeof item.name === "string" ? item.name : "";
-      const wrap = document.createElement("div");
-      wrap.className = "readback-item";
-      const label = document.createElement("dt");
-      label.className = "readback-label";
-      label.textContent = U.progress.fieldLabel(name);
-      const value = document.createElement("dd");
-      value.className = "readback-value";
-      value.textContent = item.display == null ? "" : String(item.display);
-      wrap.appendChild(label);
-      wrap.appendChild(value);
-      list.appendChild(wrap);
-    });
-    card.appendChild(title);
-    card.appendChild(list);
-    row.appendChild(card);
-    el.transcript.appendChild(row);
-    scrollTranscript();
-  }
-
   function tile(list, label, value, wide) {
     const wrap = document.createElement("div");
     wrap.className = wide ? "readback-item span-2" : "readback-item";
@@ -452,7 +417,6 @@
     appendDelta,
     finishStream,
     addBubbleAudio,
-    appendReadback,
     showSubmitted,
     appendSystemNote,
     appendErrorBubble,

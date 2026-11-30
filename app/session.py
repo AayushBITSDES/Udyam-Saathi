@@ -1,8 +1,6 @@
 """One owner's session: the vault for secrets and the exact-value redaction that keeps them from the model,
 the confirmed facts, and which language the owner speaks and a reply is written in. Nothing here is stored."""
 
-import hashlib
-import json
 import re
 import secrets
 import unicodedata
@@ -226,23 +224,20 @@ class ReadbackCard:
     lang: str
     items: list[dict[str, str]]
     snapshot: tuple[tuple[str, str], ...]
-    fp: str
     sections: tuple[str, ...] = ()
 
     @classmethod
     def create(
         cls, lang: str, items: list[dict[str, str]], snapshot: list[tuple[str, str]], sections=(),
     ) -> "ReadbackCard":
-        snap = tuple(snapshot)
-        fp = hashlib.sha256(json.dumps(snap, ensure_ascii=False).encode()).hexdigest()
-        return cls(id=secrets.token_hex(4), lang=lang, items=items, snapshot=snap, fp=fp, sections=tuple(sections))
+        return cls(id=secrets.token_hex(4), lang=lang, items=items, snapshot=tuple(snapshot), sections=tuple(sections))
 
     def event(self) -> dict:
         return {"type": "readback", "id": self.id, "lang": self.lang, "items": self.items,
                 "sections": list(self.sections)}
 
     def unchanged(self, session: "Session") -> bool:
-        current: list[tuple[str, str]] = []
+        """Every value on the card is still pending and exactly as shown."""
         for name, expected in self.snapshot:
             if name in VAULT_KINDS:
                 if name not in session.vault_pending:
@@ -255,9 +250,7 @@ class ReadbackCard:
                 val = fact.value
             if val != expected:
                 return False
-            current.append((name, val))
-        fp = hashlib.sha256(json.dumps(tuple(current), ensure_ascii=False).encode()).hexdigest()
-        return fp == self.fp
+        return True
 
 
 @dataclass
@@ -273,7 +266,6 @@ class Session:
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
     demo: bool = False
-    demo_ready: bool = False
     selected_lang: str | None = None
     # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
     lang_lock: str | None = None

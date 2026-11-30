@@ -55,7 +55,9 @@
 
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws`;
+    // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
+    const code = new URLSearchParams(window.location.search).get("code");
+    return `${proto}//${window.location.host}/ws${code ? `?code=${encodeURIComponent(code)}` : ""}`;
   }
 
   function setConnStatus(status) {
@@ -115,11 +117,12 @@
       }
     });
 
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
       U.messages.setThinking(false);
       setConnStatus("closed");
+      if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
       scheduleReconnect();
     });
 
@@ -175,8 +178,11 @@
         U.messages.appendDelta(msg.id, msg.text || "");
         break;
 
+      case "document_read":
+        U.docs.doneReading(msg.id);
+        break;
+
       case "assistant": {
-        U.docs.doneReading(true);
         // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
         const text = msg.text || "";
@@ -214,8 +220,7 @@
         break;
 
       case "readback":
-        if (U.readback) U.readback.append(msg);
-        else U.messages.appendReadback(msg.lang, msg.items);
+        U.readback.append(msg);
         break;
 
       case "live_state":
@@ -280,7 +285,8 @@
       case "portal_action":
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
-        if (demo) state.awaitingDemoOtp = true;
+        // The owner types the OTP on the portal; chat comes back in front once it is verified.
+        if (msg.action === "generate_otp") state.awaitingOtp = true;
         U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
         break;
@@ -294,7 +300,7 @@
         break;
 
       case "show_tab":
-        if (state.awaitingDemoOtp && msg.tab !== "portal") break;
+        if (state.awaitingOtp && msg.tab !== "portal") break;
         U.portal.switchTab(msg.tab === "portal" ? "portal" : "chat");
         break;
 
@@ -304,7 +310,9 @@
 
       case "error":
         U.messages.setThinking(false);
-        U.docs.doneReading(false);
+        // A reply cut short by the error keeps what streamed, without the typing cursor.
+        U.el.transcript.querySelectorAll(".msg-row.is-streaming").forEach((row) => row.classList.remove("is-streaming"));
+        U.docs.failedReading(msg.id);
         window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
@@ -338,7 +346,7 @@
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    state.awaitingDemoOtp = false;
+    state.awaitingOtp = false;
     state.talkLang = null;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);

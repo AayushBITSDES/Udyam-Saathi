@@ -18,7 +18,7 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 - **10 languages.** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil and Telugu. Replies follow how the owner speaks, including Hinglish, and switch when asked ("Hindi mein bolo").
 - **Hands-free voice.** The mic stays open, a pause ends the turn, and talking over a reply stops it. Replies stream and the voice starts after the first sentence.
 - **Taps instead of typing.** Short choices are buttons. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
-- **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. Choices fill as soon as the owner answers, and a tap on an answer button or a checked box is its own confirmation.
+- **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. A choice fills as soon as the owner names it, and a tap on an answer button or a checked box is its own confirmation; a bare yes or no waits for a tap.
 - **Photos where they help.** Aadhaar, PAN and a bank passbook or cheque can be sent as a photo instead of typed: from the secure box, the IFSC question, or when the assistant offers one. ID numbers read from a photo stay out of the model and come back masked for the owner to check.
 - **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
 - **Runs with no keys.** Demo mode plays a full scripted Hindi registration.
@@ -64,7 +64,7 @@ The app handles the differences: requests are stateless (`store: false`), tools 
 
 Four rules are enforced in code and covered by tests:
 
-1. **Aadhaar, PAN, bank account and OTPs never reach the model.** IDs go into a secure box and a server-side vault; the model sees placeholders such as `[AADHAAR ✓]`, and any vault value that appears in OCR or tool output is masked. OTPs are typed on the portal itself. Chat text and the other input boxes do go to the model, and the screen says so.
+1. **Aadhaar, PAN and bank account numbers entered in the secure box or read from a photo, and the portal OTPs, never reach the model.** They go to a server-side vault; the model sees placeholders such as `[AADHAAR ✓]`, and a vault value that shows up in OCR, tool output or later chat is masked. OTPs are typed on the portal itself. Everything else the owner says or types, including the other input boxes, does go to the model, and the screen says so.
 2. **Only confirmed values reach the portal.** The fill tool refuses anything still pending.
 3. **Only the owner presses Submit.** There is no submit tool, and in browser mode a scripted click on Submit, OK or Final Submit raises an error.
 4. **Nothing is stored.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
@@ -122,6 +122,7 @@ Each WebSocket connection carries its own session and nothing is written to disk
 - **HTTPS is required.** Browsers open the microphone only on HTTPS or localhost. Terminate TLS in front of the app and allow WebSocket upgrades on `/ws`, with an idle timeout of 30 minutes or more.
 - **Scaling.** Run several workers or instances behind any load balancer that supports WebSockets. A dropped connection starts a new session.
 - **Region.** Host in India (for example AWS `ap-south-1`) to keep speech round trips to Sarvam short.
+- **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per connection) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.
 - **Health check.** `GET /api/config` returns 200 without calling a model.

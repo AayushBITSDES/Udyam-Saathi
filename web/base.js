@@ -9,6 +9,7 @@
     en: {
       photoHint: "We read it for you. The number stays hidden from the AI.",
       orWord: "or", readingPhoto: "Reading the photo", photoRead: "Photo read",
+      photoFailed: "Couldn't read the photo", tryAgain: "Try again", photoFormat: "Send a JPG or PNG photo",
       aadhaarPhoto: "Aadhaar photo", panPhoto: "PAN photo",
       inputTrust: "Goes to the AI and your form. Nothing is stored.",
       mobileTitle: "Enter your mobile number", mobileHint: "10 digits, starting with 6, 7, 8 or 9",
@@ -24,6 +25,7 @@
     hi: {
       photoHint: "हम इसे पढ़ लेंगे। नंबर AI से छिपा रहता है।",
       orWord: "या", readingPhoto: "फ़ोटो पढ़ी जा रही है", photoRead: "फ़ोटो पढ़ ली",
+      photoFailed: "फ़ोटो पढ़ी नहीं जा सकी", tryAgain: "फिर से भेजें", photoFormat: "JPG या PNG फ़ोटो भेजें",
       aadhaarPhoto: "आधार की फ़ोटो", panPhoto: "पैन की फ़ोटो",
       inputTrust: "AI और आपके फ़ॉर्म तक जाएगा। कुछ भी सेव नहीं होता।",
       mobileTitle: "अपना मोबाइल नंबर डालें", mobileHint: "10 अंक, 6, 7, 8 या 9 से शुरू",
@@ -39,6 +41,7 @@
     gu: {
       photoHint: "અમે તે વાંચી લઈશું. નંબર AI થી છુપાયેલો રહે છે.",
       orWord: "અથવા", readingPhoto: "ફોટો વંચાઈ રહ્યો છે", photoRead: "ફોટો વાંચી લીધો",
+      photoFailed: "ફોટો વાંચી શકાયો નહીં", tryAgain: "ફરી મોકલો", photoFormat: "JPG અથવા PNG ફોટો મોકલો",
       aadhaarPhoto: "આધારનો ફોટો", panPhoto: "પાનનો ફોટો",
       inputTrust: "AI અને તમારા ફોર્મમાં જશે. કંઈ સાચવાતું નથી.",
       mobileTitle: "તમારો મોબાઇલ નંબર લખો", mobileHint: "10 અંક, 6, 7, 8 કે 9 થી શરૂ",
@@ -54,6 +57,7 @@
     bn: {
       photoHint: "আমরা এটা পড়ে নেব। নম্বরটি AI থেকে লুকানো থাকে।",
       orWord: "অথবা", readingPhoto: "ছবি পড়া হচ্ছে", photoRead: "ছবি পড়া হয়েছে",
+      photoFailed: "ছবিটি পড়া যায়নি", tryAgain: "আবার পাঠান", photoFormat: "JPG বা PNG ছবি পাঠান",
       aadhaarPhoto: "আধারের ছবি", panPhoto: "প্যানের ছবি",
       inputTrust: "AI আর আপনার ফর্মে যাবে। কিছুই সংরক্ষণ হয় না।",
       mobileTitle: "আপনার মোবাইল নম্বর লিখুন", mobileHint: "10 সংখ্যা, 6, 7, 8 বা 9 দিয়ে শুরু",
@@ -69,6 +73,7 @@
     mr: {
       photoHint: "आम्ही ते वाचून घेऊ. नंबर AI पासून लपवलेला राहतो.",
       orWord: "किंवा", readingPhoto: "फोटो वाचला जात आहे", photoRead: "फोटो वाचला",
+      photoFailed: "फोटो वाचता आला नाही", tryAgain: "पुन्हा पाठवा", photoFormat: "JPG किंवा PNG फोटो पाठवा",
       aadhaarPhoto: "आधारचा फोटो", panPhoto: "पॅनचा फोटो",
       inputTrust: "AI आणि तुमच्या फॉर्मपर्यंत जाईल. काहीही सेव होत नाही.",
       mobileTitle: "तुमचा मोबाइल नंबर टाका", mobileHint: "10 अंक, 6, 7, 8 किंवा 9 ने सुरू",
@@ -84,6 +89,7 @@
     pa: {
       photoHint: "ਅਸੀਂ ਇਸਨੂੰ ਪੜ੍ਹ ਲਵਾਂਗੇ। ਨੰਬਰ AI ਤੋਂ ਲੁਕਿਆ ਰਹਿੰਦਾ ਹੈ।",
       orWord: "ਜਾਂ", readingPhoto: "ਫੋਟੋ ਪੜ੍ਹੀ ਜਾ ਰਹੀ ਹੈ", photoRead: "ਫੋਟੋ ਪੜ੍ਹ ਲਈ",
+      photoFailed: "ਫੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ", tryAgain: "ਦੁਬਾਰਾ ਭੇਜੋ", photoFormat: "JPG ਜਾਂ PNG ਫੋਟੋ ਭੇਜੋ",
       aadhaarPhoto: "ਆਧਾਰ ਦੀ ਫੋਟੋ", panPhoto: "ਪੈਨ ਦੀ ਫੋਟੋ",
       inputTrust: "AI ਅਤੇ ਤੁਹਾਡੇ ਫਾਰਮ ਤੱਕ ਜਾਵੇਗਾ। ਕੁਝ ਵੀ ਸੇਵ ਨਹੀਂ ਹੁੰਦਾ।",
       mobileTitle: "ਆਪਣਾ ਮੋਬਾਈਲ ਨੰਬਰ ਪਾਓ", mobileHint: "10 ਅੰਕ, 6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ",
@@ -99,6 +105,7 @@
     kn: {
       photoHint: "ನಾವು ಅದನ್ನು ಓದುತ್ತೇವೆ. ಸಂಖ್ಯೆ AI ಗೆ ಕಾಣುವುದಿಲ್ಲ.",
       orWord: "ಅಥವಾ", readingPhoto: "ಫೋಟೋ ಓದಲಾಗುತ್ತಿದೆ", photoRead: "ಫೋಟೋ ಓದಲಾಗಿದೆ",
+      photoFailed: "ಫೋಟೋ ಓದಲಾಗಲಿಲ್ಲ", tryAgain: "ಮತ್ತೆ ಕಳುಹಿಸಿ", photoFormat: "JPG ಅಥವಾ PNG ಫೋಟೋ ಕಳುಹಿಸಿ",
       aadhaarPhoto: "ಆಧಾರ್ ಫೋಟೋ", panPhoto: "ಪ್ಯಾನ್ ಫೋಟೋ",
       inputTrust: "AI ಮತ್ತು ನಿಮ್ಮ ಫಾರ್ಮ್‌ಗೆ ಹೋಗುತ್ತದೆ. ಏನೂ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.",
       mobileTitle: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ", mobileHint: "10 ಅಂಕೆಗಳು, 6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭ",
@@ -114,6 +121,7 @@
     te: {
       photoHint: "మేము దాన్ని చదువుతాము. నంబర్ AI కి కనిపించదు.",
       orWord: "లేదా", readingPhoto: "ఫోటో చదువుతున్నాం", photoRead: "ఫోటో చదివాం",
+      photoFailed: "ఫోటో చదవలేకపోయాము", tryAgain: "మళ్ళీ పంపండి", photoFormat: "JPG లేదా PNG ఫోటో పంపండి",
       aadhaarPhoto: "ఆధార్ ఫోటో", panPhoto: "పాన్ ఫోటో",
       inputTrust: "AI కి మరియు మీ ఫారమ్‌కి వెళ్తుంది. ఏదీ సేవ్ కాదు.",
       mobileTitle: "మీ మొబైల్ నంబర్ ఇవ్వండి", mobileHint: "10 అంకెలు, 6, 7, 8 లేదా 9 తో మొదలు",
@@ -129,6 +137,7 @@
     ta: {
       photoHint: "நாங்கள் அதைப் படிப்போம். எண் AI-க்குத் தெரியாது.",
       orWord: "அல்லது", readingPhoto: "புகைப்படம் படிக்கப்படுகிறது", photoRead: "புகைப்படம் படிக்கப்பட்டது",
+      photoFailed: "புகைப்படத்தைப் படிக்க முடியவில்லை", tryAgain: "மீண்டும் அனுப்பு", photoFormat: "JPG அல்லது PNG புகைப்படம் அனுப்பவும்",
       aadhaarPhoto: "ஆதார் புகைப்படம்", panPhoto: "பான் புகைப்படம்",
       inputTrust: "AI க்கும் உங்கள் படிவத்துக்கும் செல்லும். எதுவும் சேமிக்கப்படாது.",
       mobileTitle: "உங்கள் மொபைல் எண்ணை உள்ளிடுங்கள்", mobileHint: "10 இலக்கங்கள், 6, 7, 8 அல்லது 9 இல் தொடக்கம்",
@@ -144,6 +153,7 @@
     ml: {
       photoHint: "ഞങ്ങൾ അത് വായിക്കും. നമ്പർ AI കാണില്ല.",
       orWord: "അല്ലെങ്കിൽ", readingPhoto: "ഫോട്ടോ വായിക്കുന്നു", photoRead: "ഫോട്ടോ വായിച്ചു",
+      photoFailed: "ഫോട്ടോ വായിക്കാനായില്ല", tryAgain: "വീണ്ടും അയയ്ക്കുക", photoFormat: "JPG അല്ലെങ്കിൽ PNG ഫോട്ടോ അയയ്ക്കുക",
       aadhaarPhoto: "ആധാർ ഫോട്ടോ", panPhoto: "പാൻ ഫോട്ടോ",
       inputTrust: "AI യിലേക്കും നിങ്ങളുടെ ഫോമിലേക്കും പോകും. ഒന്നും സേവ് ചെയ്യില്ല.",
       mobileTitle: "നിങ്ങളുടെ മൊബൈൽ നമ്പർ നൽകുക", mobileHint: "10 അക്കം, 6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്നു",
@@ -334,7 +344,7 @@
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
-    awaitingDemoOtp: false,
+    awaitingOtp: false,
     portalReady: false,
     portalQueue: [],
     portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)

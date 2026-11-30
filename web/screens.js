@@ -68,12 +68,15 @@
     slot.replaceChildren(captureCard(kind));
   }
 
-  // The owner's side of the chat while the server reads the photo; the reply (or an error) ends it.
-  function showReading(kind) {
+  // The owner's side of the chat while the server reads this upload; document_read or an error with
+  // the same id ends it.
+  function showReading(kind, id) {
     const welcome = document.getElementById("welcome-card");
     if (welcome) welcome.hidden = true;
     const row = document.createElement("div");
     row.className = "msg-row owner doc-reading-row";
+    row.dataset.docId = id;
+    row.dataset.kind = kind;
     row.innerHTML = `<div class="doc-reading"><span class="doc-reading-art">${art(kind)}<i class="doc-scan"></i></span>` +
       `<span class="doc-reading-text"></span></div>`;
     row.querySelector(".doc-reading-text").textContent = U.i18n.t("readingPhoto", state.lang);
@@ -81,12 +84,36 @@
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
-  function doneReading(ok) {
-    el.transcript.querySelectorAll(".doc-reading-row:not(.is-done)").forEach((row) => {
-      if (!ok) { row.remove(); return; }
-      row.classList.add("is-done");
-      row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoRead", state.lang);
+  function readingRow(id) {
+    if (!id) return null;
+    return Array.from(el.transcript.querySelectorAll(".doc-reading-row:not(.is-done)"))
+      .find((row) => row.dataset.docId === id) || null;
+  }
+
+  // The server read this upload.
+  function doneReading(id) {
+    const row = readingRow(id);
+    if (!row) return;
+    row.classList.remove("is-failed");
+    row.classList.add("is-done");
+    row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoRead", state.lang);
+  }
+
+  // This upload could not be read: say so and keep a retry on the chip.
+  function failedReading(id) {
+    const row = readingRow(id);
+    if (!row || row.classList.contains("is-failed")) return;
+    row.classList.add("is-failed");
+    row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoFailed", state.lang);
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "doc-retry";
+    retry.textContent = U.i18n.t("tryAgain", state.lang);
+    retry.addEventListener("click", () => {
+      row.remove();
+      pickFor(row.dataset.kind);
     });
+    row.querySelector(".doc-reading").appendChild(retry);
   }
 
   function cancelPending() {
@@ -106,45 +133,31 @@
     try {
       const { b64, mime } = await prepareImagePayload(file);
       if (epoch !== docEpoch) return;
-      if (!U.ws.send({ type: "document", kind, b64, mime, id: U.ws.nextId() })) return;
+      const id = U.ws.nextId();
+      if (!U.ws.send({ type: "document", kind, b64, mime, id })) return;
       if (state.inputBox && state.inputBox.kind === "photo") U.choices.answered(state.inputBox.id);
-      showReading(kind);
+      showReading(kind, id);
     } catch (_) {
       if (epoch !== docEpoch) return;
-      U.showToast("Failed to read photo / फ़ोटो पढ़ने में समस्या हुई");
+      U.showToast(U.i18n.t("photoFormat", state.lang));
     }
   }
 
+  // Sarvam reads JPEG and PNG. Those go as they are when small; anything else the browser can open (WebP,
+  // HEIC on some phones) and large photos are redrawn as a JPEG. A file it can't open is refused here.
   async function prepareImagePayload(file) {
-    const defaultMime = file.type || "image/jpeg";
-    if (file.size <= 1400000) {
-      const b64 = await U.blobToBase64(file);
-      return { b64, mime: defaultMime };
+    if (["image/jpeg", "image/png"].includes(file.type) && file.size <= 1400000) {
+      return { b64: await U.blobToBase64(file), mime: file.type };
     }
-
-    // Downscale large camera photos so WS payload stays fast and within limits
-    try {
-      const img = await loadImageFromFile(file);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-      if (blob) {
-        const b64 = await U.blobToBase64(blob);
-        return { b64, mime: "image/jpeg" };
-      }
-    } catch (_) {
-      // Fallback to raw file
-    }
-
-    const b64 = await U.blobToBase64(file);
-    return { b64, mime: defaultMime };
+    const img = await loadImageFromFile(file);
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) throw new Error("unreadable image");
+    return { b64: await U.blobToBase64(blob), mime: "image/jpeg" };
   }
 
   function loadImageFromFile(file) {
@@ -163,7 +176,10 @@
     });
   }
 
-  U.docs = { handleFileSelected, cancelPending, submitDocument, pickFor, captureCard, mountCapture, showReading, doneReading };
+  U.docs = {
+    handleFileSelected, cancelPending, submitDocument, pickFor, captureCard, mountCapture, showReading, doneReading,
+    failedReading
+  };
 })();
 
 /* Phone chrome: side menu, voice/text dock mode, audio toggle, and Hindi/English labels. */

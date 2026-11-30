@@ -79,12 +79,14 @@ def test_tap_on_male_saves_gender_with_no_card(ws_client):
     assert "gender = Male" in last_note(responses)
 
 
-def test_spoken_yes_no_answer_needs_no_card(ws_client):
+def test_a_spoken_yes_or_no_waits_for_a_tap(ws_client):
+    # A bare yes or no can't be tied to one question, so the model offers tap options instead.
     agent, _ = make_agent(calls(function_call("save_field", name="divyang", value="No")), say("ठीक है।"))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         events = send_turn(socket, "user_text", text="nahi, divyang nahi hoon")
-    assert {"type": "portal_fill", "name": "divyang", "value": "No"} in events and not of(events, "readback")
+    assert not of(events, "portal_fill")
+    assert {"type": "field", "name": "divyang", "status": "pending", "display": "No"} in events
 
 
 def test_spoken_business_name_and_address_make_one_grouped_card(ws_client):

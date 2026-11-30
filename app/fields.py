@@ -52,6 +52,67 @@ OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road"
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
 
 
+# Everyday words for a choice, so a spoken answer like "mahila" counts as the owner naming Female. A bare
+# yes or no never does: it can't be tied to one question, so those come from a tap.
+SAID = {
+    "Male": ("male", "man", "purush", "पुरुष", "aadmi", "आदमी", "mard", "मर्द"),
+    "Female": ("female", "woman", "lady", "mahila", "महिला", "aurat", "औरत", "stree", "स्त्री"),
+    "Others": ("other", "others", "transgender", "anya", "अन्य"),
+    "Exempted": ("exempt", "exempted", "chhoot", "छूट", "zaroorat nahi", "ज़रूरत नहीं", "जरूरत नहीं"),
+    "Services": ("service", "services", "seva", "सेवा", "trading", "dukaan", "दुकान"),
+    "Manufacturing": ("manufacturing", "manufacture", "banate", "बनाते", "banati", "बनाती", "nirmaan", "निर्माण"),
+    "Proprietary": ("proprietary", "proprietor", "proprietorship", "akela", "akele", "अकेला", "अकेले", "akeli",
+                    "अकेली"),
+    "General": ("general", "जनरल", "samanya", "सामान्य"),
+    "OBC": ("ओबीसी",),
+    "SC": ("एससी",),
+    "ST": ("एसटी",),
+}
+
+
+# A word like these within three words of the option ("not proprietary", "mahila nahi") means it was not chosen.
+NEGATIONS = ("not", "no", "never", "isn", "aren", "don", "doesn", "nahi", "nahin", "nai", "नहीं", "नही", "na", "न",
+             "mat", "मत")
+NEAR = 3
+
+
+def words_of(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+def spans(words: list[str], phrase: str) -> list[tuple[int, int]]:
+    part = words_of(phrase)
+    return [(i, i + len(part)) for i in range(len(words) - len(part) + 1) if part and words[i:i + len(part)] == part]
+
+
+def named_at(words: list[str], value: str) -> list[tuple[int, int]]:
+    return [span for said in (value, *SAID.get(value, ())) for span in spans(words, said)]
+
+
+def owner_named(heard: str, value: str) -> bool:
+    """True only when the owner's words plainly pick this value: it (or an everyday word for it) is named, not
+    negated nearby, and no other option of the same question is named too. Anything less waits for a tap."""
+    if value in YES_NO:
+        return False
+    words = words_of(heard)
+    mine = named_at(words, value)
+    rivals = [
+        span for options in CHOICES.values() if value in options for other in options if other != value
+        for span in named_at(words, other)
+    ]
+    inside = lambda span, spans: any(a <= span[0] and span[1] <= b and (a, b) != span for a, b in spans)  # noqa: E731
+    # "Partnership" inside "Limited Liability Partnership" is one answer, not two.
+    rivals = [span for span in rivals if not inside(span, mine)]
+    mine = [span for span in mine if not inside(span, rivals)]
+    if not mine or rivals:
+        return False
+    for start, end in mine:
+        near = words[max(0, start - NEAR):start] + words[end:end + NEAR]
+        if any(spans(near, word) for word in NEGATIONS):
+            return False
+    return True
+
+
 class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 

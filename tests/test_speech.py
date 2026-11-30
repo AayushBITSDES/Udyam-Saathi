@@ -472,3 +472,77 @@ def test_realtime_socket_speaks_sarvams_protocol(monkeypatch):
     assert events == [{"event": "transcript.final", "text": "haan ji"}]
     assert seen["key"] == "test-key" and seen["first"] == {"event": "audio_input", "audio": FRAME}
     assert seen["path"].startswith("/speech-to-text-realtime/ws?") and "model=saaras%3Av4" in seen["path"]
+
+
+def test_a_failed_stream_stops_its_audio_and_frees_the_reply(ws_client, monkeypatch):
+    from app import main
+    from tests.conftest import FakeStream
+
+    speech = Voice(delay=0.05)
+    agent, responses = make_agent()
+    sentence = "Yeh ek poora sentence hai jo bola jayega."
+    events_in = [
+        SimpleNamespace(type="response.output_item.added",
+                        item=SimpleNamespace(type="message", phase=None, content=[])),
+        SimpleNamespace(type="response.output_text.delta", delta=sentence + " Aur yeh"),
+        SimpleNamespace(type="response.failed", response=None),
+    ]
+
+    async def create(**kwargs):
+        responses.calls.append(kwargs)
+        return FakeStream(iter(events_in))
+
+    monkeypatch.setattr(responses, "create", create)
+    sessions = []
+    real = main.Session
+    monkeypatch.setattr(main, "Session", lambda **kw: sessions.append(real(**kw)) or sessions[-1])
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="namaste")
+        error = socket.receive_json()
+    order = kinds(events)
+    assert order.index("assistant_start") < order.index("audio_end") and error["type"] == "error"
+    assert sessions[0].reply is None
+
+
+def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+    from tests.conftest import calls, function_call
+
+    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+        say("सही है?"),
+        say("किस बारे में?"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})  # The owner starts talking: no card on screen.
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})  # Their "yes" ends after it appears.
+        events = until(socket, turn_done)
+    assert "readback_confirmed" not in kinds(events)
+    assert {"type": "readback_cancelled", "id": card} in events
+
+
+def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
+    from tests.conftest import calls, function_call
+
+    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+        say("सही है?"),
+        say("बढ़िया।"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
+        for _ in range(2):
+            socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
+        events = until(socket, turn_done)
+    assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)

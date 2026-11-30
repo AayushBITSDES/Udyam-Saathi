@@ -4,9 +4,6 @@ and a Chromium are installed) the same flow against a real browser."""
 import asyncio
 import base64
 import os
-import socket
-import threading
-import time
 
 import pytest
 
@@ -258,6 +255,26 @@ def test_sessions_past_the_cap_use_the_iframe(monkeypatch):
     assert first and second and third is None and fourth and active == 0
 
 
+def test_a_session_that_ends_while_chromium_starts_frees_its_slot(monkeypatch):
+    class Slow(BrowserHost):
+        async def get(self):
+            await asyncio.sleep(60)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+
+    async def go():
+        host = Slow()
+        for _ in range(6):
+            opening = asyncio.create_task(open_driver(host, "http://x", None))
+            await asyncio.sleep(0)
+            opening.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await opening
+        return host.active
+
+    assert run(go()) == 0
+
+
 class FakeDriver:
     def __init__(self):
         self.jobs, self.inputs, self.closed = [], [], False
@@ -296,6 +313,26 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
     assert {"type": "portal_fill", "name": "gender", "value": "Female"} in fake.jobs
     assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
     assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
+
+
+def test_a_reset_before_chromium_is_ready_drops_the_old_fills(ws_client, monkeypatch):
+    fake, ready = FakeDriver(), asyncio.Event()
+
+    async def opened(host, base, send, send_bytes):
+        await ready.wait()
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"), say("Hi"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="mahila")
+        socket.send_json({"type": "reset"})
+        send_turn(socket, "user_text", text="Hello")
+        client.portal.call(ready.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+    assert not [job for job in fake.jobs if isinstance(job, dict) and job["type"] == "portal_fill"]
 
 
 def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
@@ -340,27 +377,6 @@ REST = [
     ("bank_name", "State Bank of India"), ("ifsc", "SBIN0001624"), ("bank_account", "123456789012"),
     ("activity", "Services"), ("nic_code", "56210 Event catering"), ("workers_male", "0"), ("workers_female", "2"),
 ]
-
-
-@pytest.fixture(scope="module")
-def live_server():
-    pytest.importorskip("playwright.async_api")
-    import uvicorn
-
-    from app.main import app
-
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    srv = uvicorn.Server(config)
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    while not srv.started:
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    srv.should_exit = True
-    thread.join(5)
 
 
 async def centre(page, selector):

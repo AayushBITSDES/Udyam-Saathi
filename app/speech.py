@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import time
+from contextlib import suppress
 from urllib.parse import urlencode
 
 import httpx
@@ -99,6 +100,11 @@ class Voice:
     async def drain(self) -> None:
         for reply in self.replies:
             await reply.drain()
+
+    async def abort(self) -> None:
+        """The turn failed or was cancelled (an error, Reset, a disconnect): stop every reply's audio now."""
+        for reply in self.replies:
+            await reply.abort()
 
     def mark(self, name: str) -> None:
         if timing_on():
@@ -229,6 +235,17 @@ class Reply:
         if self.session.reply is self:
             self.session.reply = None
 
+    async def abort(self) -> None:
+        """Cancel the speech and the audio sender; the sender still tells the browser audio_end."""
+        self.cancel()
+        if self.sender is not None and not self.sender.done():
+            self.sender.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await self.sender
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        if self.session.reply is self:
+            self.session.reply = None
+
 
 # ------------------------------------------------------------------------------------------------------------
 # Hands-free mode: the browser streams 16 kHz PCM, this relays it to Sarvam realtime speech-to-text. Sarvam's
@@ -305,6 +322,11 @@ class Listener:
         self.reader: asyncio.Task | None = None
         self.utterance: str | None = None
         self.last_sent = 0.0
+        # The read-back card the browser showed with the latest audio, and the one showing when this
+        # utterance began: a spoken yes confirms only that card.
+        self.frame_card: str | None = None
+        self.card: str | None = None
+        self.heard_from = False  # The card above was taken when this utterance began (it may be None).
 
     @property
     def on(self) -> bool:
@@ -330,9 +352,10 @@ class Listener:
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
 
-    async def audio(self, b64) -> None:
+    async def audio(self, b64, card=None) -> None:
         if not self.on:
             return
+        self.frame_card = card if isinstance(card, str) and card else None
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
@@ -389,6 +412,7 @@ class Listener:
     async def _event(self, event: dict) -> None:
         kind = event.get("event")
         if kind == "vad.speech_start":
+            self.card, self.heard_from = self.frame_card, True
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
             await self.send({"type": "live_speech", "on": False})
@@ -398,6 +422,8 @@ class Listener:
                 return
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
+                if not self.heard_from:
+                    self.card, self.heard_from = self.frame_card, True
             # The owner is talking: stop the reply still being spoken (barge-in).
             if self.session.reply is not None:
                 self.session.reply.cancel()
@@ -405,6 +431,9 @@ class Listener:
         elif kind == "transcript.final":
             text = str(event.get("text") or "").strip()
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
+            # A card that showed up after the owner began talking was not what their "yes" answered.
+            card = self.card if self.heard_from else self.frame_card
+            self.card, self.heard_from = None, False
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
@@ -413,6 +442,6 @@ class Listener:
                 self.session.reply.cancel()
             language = event.get("language")
             await self.submit({
-                "type": "live_text", "id": utterance, "text": text,
+                "type": "live_text", "id": utterance, "text": text, "card": card,
                 "language_code": language if isinstance(language, str) else "",
             })

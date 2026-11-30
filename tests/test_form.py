@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.fields import CHOICES, FIELDS, Refused
+from app.fields import CHOICES, FIELDS, Refused, owner_named
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify
@@ -45,12 +45,12 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
         async def send(event):
             events.append(event)
 
-        runner = ToolRunner(Session(), send)
+        runner = ToolRunner(Session(), send, heard=f"It is {value}")
         for bad in invalid:
             assert (await runner.run("save_field", {"name": name, "value": bad})).startswith("refused:")
         assert not events
         await runner.run("save_field", {"name": name, "value": value})
-        if name in NO_CARD:  # Choices, state, district and bank name need no card: confirmed and filled at once.
+        if name in NO_CARD and display not in ("Yes", "No"):  # Named by the owner: confirmed and filled at once.
             assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
                               {"type": "portal_fill", "name": name, "value": display}]
         else:
@@ -367,6 +367,44 @@ def test_only_trusted_clicks_reach_final_submit():
     assert "if (event.isTrusted) answerConfirm(true);" in confirm and len(re.findall(r"^  \"", confirm, re.M)) == 2
     assert 'btn.id === "btn-submit" || btn.id === "btn-final-submit"' in fill
     assert "submitFinalOtp" not in demo.split("window.addEventListener(\"message\"")[1]
+
+
+def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="organisation_type", value="Proprietary"),
+              function_call("save_field", name="divyang", value="No")),
+        say("It is free."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="How much does registration cost?")
+    assert not [event for event in events if event["type"] == "portal_fill"]
+    assert {"type": "field", "name": "organisation_type", "status": "pending", "display": "Proprietary"} in events
+    results = [item["output"] for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
+    assert all("did not name it" in result and "ask_input" in result for result in results)
+
+
+@pytest.mark.parametrize(("heard", "value", "named"), [
+    ("We're a partnership, not proprietary", "Proprietary", False),
+    ("Not proprietary", "Proprietary", False),
+    ("mahila nahi, purush", "Female", False),
+    ("main mahila hoon", "Female", True),
+    ("Proprietary, I run it alone", "Proprietary", True),
+    ("Limited Liability Partnership", "Limited Liability Partnership", True),
+    ("Male or female, I'm not sure", "Male", False),
+    ("GST ki zaroorat nahi", "Exempted", True),
+])
+def test_a_choice_counts_only_when_the_owner_plainly_picks_it(heard, value, named):
+    assert owner_named(heard, value) is named
+
+
+def test_a_negated_choice_never_reaches_the_portal(ws_client):
+    agent, _ = make_agent(calls(function_call("save_field", name="organisation_type", value="Proprietary")), say("OK."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="We're a partnership, not proprietary")
+    assert not [event for event in events if event["type"] == "portal_fill"]
+    assert {"type": "field", "name": "organisation_type", "status": "pending", "display": "Proprietary"} in events
 
 
 def test_gstin_is_a_tap_choice_saved_without_a_card(ws_client):
