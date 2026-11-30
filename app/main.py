@@ -408,7 +408,11 @@ async def serve(socket: WebSocket):
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
         official = portal_target() == "official"
         kind = OfficialDriver if official else PortalDriver
-        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send, send_frame, kind)
+        try:
+            driver = await open_driver(getattr(socket.app.state, "browser", None), base, send, send_frame, kind)
+        except Exception as exc:  # The phone must still hear which portal it has.
+            LOG.info("portal_open_failed %s", type(exc).__name__)
+            driver = None
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver
