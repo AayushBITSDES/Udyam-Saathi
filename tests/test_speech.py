@@ -431,11 +431,13 @@ def test_hands_free_logs_hold_no_transcripts(ws_client, caplog):
     assert "Sunita" not in caplog.text and FRAME not in caplog.text
 
 
-def test_realtime_params_use_the_requested_language_and_known_names():
+def test_realtime_params_use_the_requested_language_and_known_names(monkeypatch):
     from app.speech import realtime_params
 
+    monkeypatch.delenv("LIVE_SILENCE_MS", raising=False)
     params = realtime_params("ta", ["Sunita Catering"])
     assert params["language_code"] == "ta-IN"
+    assert params["silence_duration_ms"] == 1200
     assert json.loads(params["keyterms"]) == ["Sunita Catering"]
     assert "keyterms" not in realtime_params(None, [])
 
@@ -512,6 +514,7 @@ def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_cl
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
         say("सही है?"),
+        calls(function_call("confirm_fields", names=["name"])),
         say("किस बारे में?"),
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
@@ -534,6 +537,7 @@ def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
         say("सही है?"),
+        calls(function_call("confirm_fields", names=["name"])),
         say("बढ़िया।"),
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
@@ -546,3 +550,36 @@ def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
             socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
         events = until(socket, turn_done)
     assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
+
+
+def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
+    speech = LiveSpeech({
+        1: [speech_start(), final("Hey, what's up?"), final("Hey what's up")],
+        2: [speech_start(), final("Services")],
+        3: [speech_start(), final("Services")],
+        4: [speech_start(), final("Yes")],
+        5: [speech_start(), final("Yes")],
+    })
+    agent, responses = make_agent(
+        say("Hi! What work does your business do?"),
+        say("Got it — services."),
+        say("Noted again."),
+        say("Great!"),
+        say("Next!"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": "card-1"})
+        until(socket, turn_done)
+        socket.send_json({"type": "live_audio", "b64": FRAME, "card": "card-2"})
+        until(socket, turn_done)
+    owner_turns = [call["input"][-1]["content"] for call in responses.calls]
+    assert owner_turns == ["Hey, what's up?", "Services", "Services", "Yes", "Yes"]

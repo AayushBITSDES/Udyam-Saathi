@@ -130,7 +130,8 @@ def test_the_secure_box_and_readback_are_offered_on_separate_turns(ws_client):
         say("Enter Aadhaar in the secure box."),
         calls(check_name),
         say("Does the name look right?"),
-        calls(function_call("fill_portal", names=["aadhaar"]), generate),
+        calls(function_call("confirm_fields", names=["name"]),
+              function_call("fill_portal", names=["aadhaar"]), generate),
         say("Enter the OTP."),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
@@ -321,25 +322,88 @@ def test_tap_approves_only_the_shown_batch(ws_client):
         approved = send_turn(socket, "readback_yes", card=card["id"])
         replay = send_turn(socket, "readback_yes", card=card["id"])
     assert {"type": "readback_confirmed", "id": card["id"]} in approved
-    assert {event["name"]: event["value"] for event in effects(approved, "portal_fill")} == {**shown, "pan": PAN}
+    assert {event["name"]: event["value"] for event in effects(approved, "portal_fill")} == {
+        **shown, "pan": PAN, "state": "Maharashtra", "district": "Thane",
+    }
+    assert "email" not in {event["name"] for event in effects(approved, "portal_fill")}
     assert "pan_dob: 5 March 1995" in responses.calls[2]["input"][-1]["output"]
     assert not effects(replay, "portal_fill")
+
+
+def test_confirmed_pin_on_card_fills_state_and_district_and_flags_clash(ws_client):
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="pin", value="122009"),
+              function_call("read_back", names=["pin"])),
+        say("Check the PIN."),
+        calls(function_call("confirm_fields", names=["pin"])),
+        say("Got it."),
+        calls(function_call("save_field", name="state", value="Gujarat"),
+              function_call("save_field", name="pin", value="421301"),
+              function_call("read_back", names=["pin"])),
+        say("Check the updated PIN."),
+        calls(function_call("confirm_fields", names=["pin"])),
+        say("Which state is right?"),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        first = send_turn(socket, "user_text", text="PIN is 122009")
+        card, = effects(first, "readback")
+        confirmed = send_turn(socket, "user_text", text="Yes boss, it's correct", card=card["id"])
+        assert {e["name"]: e["value"] for e in effects(confirmed, "portal_fill")} == {
+            "pin": "122009", "state": "Haryana", "district": "Gurgaon",
+        }
+        second = send_turn(socket, "user_text", text="Actually Gujarat, PIN 421301")
+        card2, = effects(second, "readback")
+        clashed = send_turn(socket, "user_text", text="Yes", card=card2["id"])
+    assert {e["name"]: e["value"] for e in effects(clashed, "portal_fill")} == {"pin": "421301"}
+    assert "Ask which is right" in results_from(responses)[-1]
+
+
+def test_confirm_fields_requires_the_whole_card_and_never_confirms_off_card_drafts(ws_client):
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("save_field", name="pin", value="421301"),
+              function_call("save_field", name="email", value="sunita@example.com"),
+              function_call("read_back", names=["name", "pin"])),
+        say("Check name and PIN."),
+        calls(function_call("confirm_fields", names=["name"]),
+              function_call("confirm_fields", names=["name", "pin", "email"]),
+              function_call("confirm_fields", names=["name", "pin"])),
+        say("Confirmed."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        card, = effects(send_turn(socket, "user_text", text="Sunita Devi, 421301, sunita@example.com"), "readback")
+        approved = send_turn(socket, "user_text", text="Yeah, okay, cool. Then it's fine.", card=card["id"])
+    outputs = results_from(responses)
+    assert outputs[0].startswith("refused:") and outputs[1].startswith("refused:")
+    assert outputs[2].startswith("Confirmed and filled")
+    filled = {e["name"]: e["value"] for e in effects(approved, "portal_fill")}
+    assert filled == {"name": "Sunita Devi", "pin": "421301", "state": "Maharashtra", "district": "Thane"}
+    assert "email" not in filled
 
 
 @pytest.mark.parametrize("reply", ["typed", "spoken", "late", "tap-after-error", "no", "missing", "null", "wrong"])
 def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
     approved = reply in ("typed", "spoken", "tap-after-error")
+    confirm_all = function_call("confirm_fields", names=["name", "business_name", "investment"])
+    second_round = (
+        [] if reply == "tap-after-error"
+        else [calls(confirm_all)] if reply in ("typed", "spoken")
+        else [calls(function_call("fill_portal", names=["name"]))] if reply == "no"
+        else [calls(confirm_all, function_call("fill_portal", names=["name"]))]
+    )
     agent, responses = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("save_field", name="business_name", value="Sunita Catering"),
               function_call("save_field", name="investment", value="20000"),
               function_call("read_back", names=["name", "business_name", "investment"])),
         say("Please check."),
-        *([] if approved else [calls(function_call("fill_portal", names=["name"]))]),
+        *second_round,
         say("Understood."),
     )
     # Use keyless audio for the intervening error. Spoken approval uses a fake STT provider.
-    speech = ScriptedSpeech("haan sahi hai") if reply == "spoken" else None
+    speech = ScriptedSpeech("Yes boss, it's correct") if reply == "spoken" else None
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         initial = send_turn(socket, "user_text", text="Sunita Devi, Sunita Catering, investment 20000")
@@ -368,7 +432,7 @@ def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
         assert "filled" in str(responses.calls[-1]["input"][-2:]).lower()
     else:
         assert not effects(result, "readback_confirmed") and not effects(result, "portal_fill")
-        assert results_from(responses)[-1].startswith("refused:")
+        assert all(out.startswith("refused:") for out in results_from(responses))
         assert responses.calls[2]["input"][-1]["content"] == ("नहीं" if reply == "no" else "हाँ, सही है।")
 
 
@@ -381,7 +445,7 @@ def test_queued_yes_cannot_approve_a_card_published_by_the_current_turn(ws_clien
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("read_back", names=["name"])),
         say("Please check."),
-        calls(function_call("fill_portal", names=["name"])),
+        calls(function_call("confirm_fields", names=["name"]), function_call("fill_portal", names=["name"])),
         say("Please confirm the current card."),
     )
     early_reply_received = asyncio.Event()

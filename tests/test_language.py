@@ -187,11 +187,15 @@ def test_detect_lang_handles_all_ten_scripts(sample, current, expected):
 ])
 @pytest.mark.parametrize("form", ["native", "romanized", "correction"])
 def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, native, romanized, form):
+    next_call = (
+        function_call("fill_portal", names=["name"]) if form == "correction"
+        else function_call("confirm_fields", names=["name"])
+    )
     agent, responses = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("read_back", names=["name"])),
         say("Please check."),
-        calls(function_call("fill_portal", names=["name"])),
+        calls(next_call),
         say(native),
     )
     reply = {"native": native, "romanized": romanized, "correction": f"{native} Sunita Mehta"}[form]
