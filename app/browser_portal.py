@@ -1,17 +1,27 @@
 """PORTAL_MODE=browser: the practice portal runs in a server-side Chromium (Playwright) per session.
 
 The assistant's fills are real keystrokes and clicks (`page.type` with a small delay), streamed to the
-owner as CDP screencast frames (`portal_frame`). The owner's own taps and keys on that picture come
-back as `portal_input` and are dispatched with CDP `Input.*`, so the owner types the OTPs and presses
-Submit themselves. The driver's own clicks go through `click()`, which refuses Submit, the confirm's
-OK and Final Submit: only forwarded owner input can press those. If Chromium does not launch, the
-session falls back to the iframe portal. Nothing here is logged except exception types.
+owner as CDP screencast frames. The owner's own taps and keys on that picture come back as
+`portal_input` and are dispatched with CDP `Input.*`, so the owner types the OTPs and presses Submit
+themselves. The driver's own clicks go through `click()`, which refuses Submit, the confirm's OK and
+Final Submit: only forwarded owner input can press those. If Chromium does not launch, or the server
+already runs PORTAL_MAX_SESSIONS pages, the session uses the iframe portal. Nothing here is logged
+except exception types.
+
+Frames are paced the way bizki's live view does it (after vercel-labs/agent-browser): at most one frame
+is with the phone at a time, the next goes only after the phone says it drew the last one, and never
+more than FRAME_FPS a second. A slow phone gets fewer, fresher frames instead of a growing backlog.
+Frames go as binary WebSocket messages (no base64), and the screencast stops while the portal is hidden.
 """
 
 import asyncio
+import base64
 import json
 import logging
 import os
+import struct
+import time
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
 from .session import Send
@@ -32,20 +42,51 @@ KEYS = {
 }
 MAX_TEXT = 64
 VIEW_W, VIEW_H = (320, 1280), (480, 2000)
+# Headless screencast frames come out at CSS-pixel size whatever the device scale, so render at 1x.
+# Quality 45 keeps the portal's small print legible at about 35 KB a frame.
+FRAME_QUALITY = 45
+FRAME_FPS = 10
+EVERY_NTH = 3  # Chromium encodes at most every third compositor frame (about 20 a second).
+ACK_TIMEOUT = 5.0  # A lost ack never freezes the picture: resend after this long.
+FRAME_HEADER = struct.Struct(">III")  # width, height, scroll y; then the JPEG bytes.
+LAUNCH_ARGS = (
+    "--disable-dev-shm-usage",  # Docker's /dev/shm is 64 MB; Chromium crashes on big pages without this.
+    "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-default-apps",
+    "--disable-component-update", "--no-first-run", "--mute-audio", "--disable-gpu",
+)
+SendBytes = Callable[[bytes], Awaitable[None]]
 
 
 def portal_mode() -> str:
     return "browser" if os.getenv("PORTAL_MODE", "iframe").strip().lower() == "browser" else "iframe"
 
 
+def max_sessions() -> int:
+    try:
+        return max(1, int(os.getenv("PORTAL_MAX_SESSIONS", "") or 4))
+    except ValueError:
+        return 4
+
+
 class BrowserHost:
-    """One Chromium for the process, started on the first browser-mode session."""
+    """One Chromium for the process, started on the first browser-mode session. Each session gets its own
+    context (about 60 MB); past PORTAL_MAX_SESSIONS the next session uses the iframe instead."""
 
     def __init__(self):
         self.playwright = None
         self.browser = None
         self.failed = False
         self.lock = asyncio.Lock()
+        self.active = 0
+
+    def acquire(self) -> bool:
+        if self.active >= max_sessions():
+            return False
+        self.active += 1
+        return True
+
+    def release(self) -> None:
+        self.active = max(0, self.active - 1)
 
     async def get(self):
         async with self.lock:
@@ -55,7 +96,7 @@ class BrowserHost:
 
                     self.playwright = await async_playwright().start()
                     path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
-                    self.browser = await self.playwright.chromium.launch(executable_path=path)
+                    self.browser = await self.playwright.chromium.launch(executable_path=path, args=list(LAUNCH_ARGS))
                 except Exception as exc:  # No Playwright or no Chromium: every session uses the iframe.
                     LOG.info("browser_unavailable %s", type(exc).__name__)
                     self.failed = True
@@ -73,18 +114,80 @@ class BrowserHost:
                 await playwright.stop()
 
 
+class FramePump:
+    """Latest-frame-wins pacing between Chromium and the phone (see the module docstring)."""
+
+    def __init__(self, send_bytes: SendBytes, fps: float = FRAME_FPS, clock=time.monotonic):
+        self.send_bytes, self.fps, self.clock = send_bytes, fps, clock
+        self.latest: bytes | None = None
+        self.waiting = False  # A frame is with the phone and not drawn yet.
+        self.last = -1e9
+        self.timer: asyncio.Task | None = None
+        self.lock = asyncio.Lock()
+
+    async def offer(self, frame: bytes) -> None:
+        self.latest = frame  # An older frame not yet sent is dropped: only the newest matters.
+        await self.flush()
+
+    async def drawn(self) -> None:
+        self.waiting = False
+        await self.flush()
+
+    async def flush(self) -> None:
+        async with self.lock:
+            now = self.clock()
+            if self.latest is None or (self.waiting and now - self.last < ACK_TIMEOUT):
+                return
+            gap = 1 / self.fps - (now - self.last)
+            if gap > 0:
+                if self.timer is None or self.timer.done():
+                    self.timer = asyncio.create_task(self._later(gap))
+                return
+            frame, self.latest = self.latest, None
+            self.waiting, self.last = True, now
+        await self.send_bytes(frame)
+
+    async def _later(self, gap: float) -> None:
+        await asyncio.sleep(gap)
+        self.timer = None
+        await self.flush()
+
+    def stop(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+
+
 class PortalDriver:
     """One session's portal page: queued fills and actions, the screencast, and the owner's input."""
 
-    def __init__(self, page, cdp, send: Send, context=None):
+    def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
         self.jobs: asyncio.Queue = asyncio.Queue()
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
+        self.pump = FramePump(send_bytes or self._no_bytes)
+        self.casting = False
+        self.on_close: Callable[[], None] | None = None
+
+    @staticmethod
+    async def _no_bytes(_frame: bytes) -> None:
+        return None
 
     @classmethod
-    async def open(cls, browser, base_url: str, send: Send, width: int = 412, height: int = 860):
-        context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2)
+    async def open(cls, browser, base_url: str, send: Send, width: int = 412, height: int = 860,
+                   send_bytes: SendBytes | None = None):
+        context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
+        origin = base_url.rstrip("/") + "/"
+
+        async def same_origin_only(route):
+            # The practice portal needs nothing from elsewhere; this also keeps the page from calling out.
+            if route.request.url.startswith(origin):
+                await route.continue_()
+            else:
+                await route.abort()
+
+        await context.route("**/*", same_origin_only)
         page = await context.new_page()
         driver_ref: list = []
 
@@ -95,7 +198,7 @@ class PortalDriver:
         await page.expose_binding("udyamPortal", relay)
         await page.goto(f"{base_url}/portal/index.html", wait_until="load")
         cdp = await context.new_cdp_session(page)
-        driver = cls(page, cdp, send, context)
+        driver = cls(page, cdp, send, context, send_bytes)
         driver.size = (width, height)
         driver_ref.append(driver)
         return driver
@@ -112,21 +215,49 @@ class PortalDriver:
 
     async def _screencast(self) -> None:
         width, height = self.size
+        self.casting = True
         await self.cdp.send("Page.startScreencast", {
-            "format": "jpeg", "quality": 55, "maxWidth": width * 2, "maxHeight": height * 2, "everyNthFrame": 1,
+            "format": "jpeg", "quality": FRAME_QUALITY, "maxWidth": width, "maxHeight": height,
+            "everyNthFrame": EVERY_NTH,
         })
+        await self._snapshot()
+
+    async def _snapshot(self) -> None:
+        """The screencast only sends when something repaints, so a still page would show nothing after a
+        start, a resize or the portal coming back into view. One screenshot fills that gap."""
+        with suppress(Exception):
+            shot = await self.cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": FRAME_QUALITY})
+            scroll = await self.page.evaluate("() => Math.round(window.scrollY)")
+            jpeg = base64.b64decode((shot or {}).get("data") or "", validate=True)
+            if jpeg:
+                await self.pump.offer(FRAME_HEADER.pack(*self.size, max(0, int(scroll or 0))) + jpeg)
 
     async def _frame(self, params: dict) -> None:
+        # Chromium is acked at once so it keeps a current picture; the pump decides what the phone gets.
+        with suppress(Exception):
+            await self.cdp.send("Page.screencastFrameAck", {"sessionId": params.get("sessionId")})
         meta = params.get("metadata") or {}
         try:
-            await self.send({
-                "type": "portal_frame", "b64": params.get("data", ""),
-                "w": round(meta.get("deviceWidth") or self.size[0]), "h": round(meta.get("deviceHeight") or self.size[1]),
-                "y": round(meta.get("scrollOffsetY") or 0),
-            })
-        finally:
-            with suppress(Exception):
-                await self.cdp.send("Page.screencastFrameAck", {"sessionId": params.get("sessionId")})
+            jpeg = base64.b64decode(params.get("data") or "", validate=True)
+        except ValueError:
+            return
+        width = round(meta.get("deviceWidth") or self.size[0])
+        height = round(meta.get("deviceHeight") or self.size[1])
+        header = FRAME_HEADER.pack(max(0, width), max(0, height), max(0, round(meta.get("scrollOffsetY") or 0)))
+        await self.pump.offer(header + jpeg)
+
+    async def set_viewing(self, on: bool) -> None:
+        """The portal tab is hidden: stop encoding frames nobody sees. Shown again: a fresh frame first."""
+        if on:
+            self.pump.waiting = False  # The phone asked for a picture: whatever was in flight is moot.
+        if on and not self.casting:
+            await self._screencast()
+        elif on:
+            await self._snapshot()
+        elif not on and self.casting:
+            self.casting = False
+            self.pump.latest = None
+            await self.cdp.send("Page.stopScreencast")
 
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
@@ -202,8 +333,13 @@ class PortalDriver:
     async def owner_input(self, message: dict) -> None:
         kind = message.get("kind")
         num = lambda key, low, high: max(low, min(high, float(message.get(key) or 0)))  # noqa: E731
-        if kind == "click":
+        if kind == "ack":  # The phone drew the last frame.
+            await self.pump.drawn()
+        elif kind == "view":
+            await self.set_viewing(message.get("on") is True)
+        elif kind == "click":
             x, y = num("x", 0, 4000), num("y", 0, 4000)
+            await self.cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
             for event in ("mousePressed", "mouseReleased"):
                 await self.cdp.send("Input.dispatchMouseEvent",
                                     {"type": event, "x": x, "y": y, "button": "left", "clickCount": 1})
@@ -226,10 +362,15 @@ class PortalDriver:
             if (width, height) != self.size:
                 await self.page.set_viewport_size({"width": width, "height": height})
                 self.size = (width, height)
-                await self.cdp.send("Page.stopScreencast")
-                await self._screencast()
+                if self.casting:
+                    await self.cdp.send("Page.stopScreencast")
+                    await self._screencast()
 
     async def close(self) -> None:
+        self.pump.stop()
+        if self.on_close is not None:
+            self.on_close()
+            self.on_close = None
         self.worker.cancel()
         with suppress(asyncio.CancelledError, Exception):
             await self.worker
@@ -238,15 +379,18 @@ class PortalDriver:
                 await self.context.close()
 
 
-async def open_driver(host: BrowserHost | None, base_url: str, send: Send) -> PortalDriver | None:
-    """A driver for this session, or None to use the iframe (not asked for, or Chromium unavailable)."""
-    if host is None or portal_mode() != "browser":
+async def open_driver(host: BrowserHost | None, base_url: str, send: Send,
+                      send_bytes: SendBytes | None = None) -> PortalDriver | None:
+    """A driver for this session, or None to use the iframe (not asked for, Chromium unavailable, or full)."""
+    if host is None or portal_mode() != "browser" or not host.acquire():
         return None
     try:
         browser = await asyncio.wait_for(host.get(), 30)
-        if browser is None:
-            return None
-        return await asyncio.wait_for(PortalDriver.open(browser, base_url, send), 20)
+        if browser is not None:
+            driver = await asyncio.wait_for(PortalDriver.open(browser, base_url, send, send_bytes=send_bytes), 20)
+            driver.on_close = host.release
+            return driver
     except Exception as exc:
         LOG.info("portal_driver_failed %s", type(exc).__name__)
-        return None
+    host.release()
+    return None

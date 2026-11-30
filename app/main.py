@@ -153,12 +153,15 @@ async def ws(socket: WebSocket):
                 portal["pending"].append(event)
         await socket.send_json(event)
 
+    async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
+        await socket.send_bytes(frame)
+
     await send({"type": "hello", "config": config()})
 
     async def start_portal() -> None:
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
-        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send)
+        driver = await open_driver(getattr(socket.app.state, "browser", None), base, send, send_frame)
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver

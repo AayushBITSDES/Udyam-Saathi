@@ -58,10 +58,11 @@ jobs:
                       msg = json.loads(await asyncio.wait_for(ws.recv(), 60))
                       if msg["type"] == "portal_mode":
                           assert msg["mode"] == "browser", msg
-                          while (frame := json.loads(await asyncio.wait_for(ws.recv(), 30)))["type"] != "portal_frame":
+                          while isinstance(frame := await asyncio.wait_for(ws.recv(), 30), str):
                               pass
-                          assert frame["b64"]
-                          print("browser portal OK")
+                          width, height = int.from_bytes(frame[:4], "big"), int.from_bytes(frame[4:8], "big")
+                          assert width > 0 and height > 0 and frame[12:14] == b"\xff\xd8", frame[:16]  # A JPEG.
+                          print("browser portal OK", width, height, len(frame), "bytes")
                           return
 
           asyncio.run(main())
