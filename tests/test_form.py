@@ -61,6 +61,26 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
     asyncio.run(go())
 
 
+def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        session = Session(otp_verified=True)
+        session.store_vault("aadhaar", "234567890124")
+        runner = ToolRunner(session, send, heard="Yeah, that's correct.")
+        assert "already verified" in await runner.run("portal_action", {"action": "generate_otp"})
+        assert (await runner.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
+        assert not events  # No OTP request and no secure box reached the screen.
+        changing = ToolRunner(session, send, heard="I typed the wrong Aadhaar number")
+        assert not (await changing.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
+        assert [event["type"] for event in events] == ["secure_box"]
+
+    asyncio.run(go())
+
+
 def test_save_field_refuses_non_fields_and_secure_fields():
     async def go():
         events = []

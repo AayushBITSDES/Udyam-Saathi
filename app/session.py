@@ -285,6 +285,8 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
+    # The portal verified the Aadhaar OTP, so it is never requested again.
+    otp_verified: bool = False
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
     # PORTAL_TARGET=official and the browser portal is up: the real Udyam form. Fields it had no place for

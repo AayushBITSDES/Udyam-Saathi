@@ -43,6 +43,13 @@ from .session import (
 # ------------------------------------------------------------------------------------------------------------
 # Form tools.
 
+# The owner talking about a number already in the vault (to change it), in their own words this turn.
+SECURE_WORDS = {
+    "aadhaar": r"aadha+r|aadhar|adhar|आधार",
+    "pan": r"\bpan\b|पैन",
+    "bank_account": r"\bbank\b|account|khata|खाता|बैंक",
+}
+
 __all__ = [
     "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
     "ORGANISATIONS", "STATES", "TEXT_FIELDS", "TOOLS", "WORKERS", "Refused", "ToolRunner",
@@ -155,6 +162,10 @@ class ToolRunner:
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
+        # Already entered: reopen only when the owner's own words this turn are about that number.
+        if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
+                SECURE_WORDS[kind], self.heard or "", re.I):
+            raise Refused(f"{LABELS[kind]} is already entered. Do not ask for it again; go on.")
         prompt = self.session.mask_vault(prompt)
         self.session.secure_open = True
         await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
@@ -298,6 +309,8 @@ class ToolRunner:
             event["demo"] = True
         official = self.session.official
         if action == "generate_otp":
+            if self.session.otp_verified:
+                return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
             await self.send(event)
             if official:
                 return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "

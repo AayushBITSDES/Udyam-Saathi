@@ -2,8 +2,10 @@
 both speak the stateless Responses API with flat function tools) and the turn loop with tools."""
 
 import json
+import logging
 import os
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,8 +15,10 @@ from openai import AsyncOpenAI, OpenAIError
 from .fields import cancel_card, confirm_card
 from .sarvam import gender_note
 from .session import Send, Session
-from .speech import Reply, Voice
+from .speech import Reply, Voice, timing_on
 from .tools import TOOLS, ToolRunner
+
+LOG = logging.getLogger("uvicorn.error")
 
 # ------------------------------------------------------------------------------------------------------------
 # Which model runs the conversation: OpenAI, or an open-weight model (GLM, DeepSeek, Sarvam 105B) on Sarvam
@@ -311,8 +315,12 @@ class Agent:
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
         reply = voice.reply()
 
-        for _ in range(MAX_ROUNDS):
+        for round_no in range(MAX_ROUNDS):
+            started = time.monotonic()
             response = await self._create(inputs, reply)
+            if timing_on() and response is not None:  # Tool names and seconds only, never content.
+                calls = [item.name for item in response.output if item.type == "function_call"]
+                LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)
             if response is None:  # The owner interrupted: keep what they heard, skip the card.
                 text, lang = await reply.finish()
                 if text:

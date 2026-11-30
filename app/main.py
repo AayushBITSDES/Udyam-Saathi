@@ -197,6 +197,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
             else:
+                session.otp_verified = True
                 text = PORTAL_EVENTS[portal_event]
         else:
             raise BadMessage("Unrecognized message type.")
