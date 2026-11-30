@@ -43,9 +43,7 @@
     if ($("chkDecarationP").checked && $("txtPan").value.length === 10) $("restBlock").hidden = false;
   }
   function submitForm() {
-    if (confirm("Are you sure you want to submit?")) {
-      $("lblmsg").textContent = "Thank you. Your Udyam Registration Number is UDYAM-MH-21-0012345";
-    }
+    if (confirm("Are you sure you want to submit?")) location.href = "receipt.html";
   }
 </script>
 </head>

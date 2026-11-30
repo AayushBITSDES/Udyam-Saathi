@@ -181,6 +181,18 @@ class PortalDriver:
     async def open(cls, browser, base_url: str, send: Send, width: int = 412, height: int = 860,
                    send_bytes: SendBytes | None = None):
         context = await browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
+        try:
+            driver = await cls.start(context, base_url, send, send_bytes)
+        except BaseException:  # A timeout, a failed load or the session ending: the context must not outlive it.
+            with suppress(Exception):
+                await asyncio.shield(context.close())
+            raise
+        driver.size = (width, height)
+        return driver
+
+    @classmethod
+    async def start(cls, context, base_url: str, send: Send, send_bytes: SendBytes | None):
+        """Route, load and attach to the portal page in a fresh context."""
         origin = base_url.rstrip("/") + "/"
 
         async def same_origin_only(route):
@@ -202,7 +214,6 @@ class PortalDriver:
         await page.goto(f"{base_url}/portal/index.html", wait_until="load")
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
-        driver.size = (width, height)
         driver_ref.append(driver)
         return driver
 
