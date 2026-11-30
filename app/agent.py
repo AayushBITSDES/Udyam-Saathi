@@ -97,7 +97,8 @@ def llm_config() -> LLMConfig:
 ROOT = Path(__file__).parent
 MAX_ROUNDS = 12
 
-# A confirmation must be a plain yes: every word is a yes word or filler, so "Yes, Sunita Mehta" is not one.
+# A confirmation needs a yes word, and every other word must be filler. "Yes, Sunita Mehta" is not one,
+# and neither is a yes that carries a change. "Yeah, they look correct" is.
 YES_WORDS = {
     "yes", "yeah", "yep", "yup", "correct", "right", "confirmed", "confirm", "ok", "okay", "sure", "fine",
     "perfect", "done", "absolutely", "haan", "han", "ha", "haa", "haanji", "hanji", "ji", "jee", "sahi",
@@ -108,6 +109,15 @@ FILLER_WORDS = {
     "is", "it", "it's", "its", "that", "that's", "thats", "this", "all", "everything", "good", "of", "course",
     "go", "ahead", "please", "thanks", "thank", "you", "hai", "he", "h", "sab", "ekdum", "aage", "badho",
     "है", "सब", "एकदम", "आगे", "बढ़ो", "धन्यवाद",
+    # Pronouns and a natural read-back ("yeah, they look correct", "I had told you earlier also").
+    "i", "me", "my", "mine", "we", "us", "our", "your", "she", "her", "him", "his", "they", "them", "their",
+    "these", "those", "both", "look", "looks", "seem", "seems", "are", "was", "were", "had", "great",
+    "think", "told", "earlier", "also", "already", "said", "so", "uh", "um", "hmm", "oh", "now", "well",
+}
+# A yes that also corrects or refuses the card. Checked as whole words, after NO_CHANGE is stripped.
+NOT_YES = {
+    "no", "not", "nahi", "nahin", "नहीं", "नही", "galat", "गलत", "wrong", "but", "change", "actually",
+    "instead", "except", "badlo", "बदलो",
 }
 REGIONAL_YES = {
     # Marathi
@@ -144,8 +154,13 @@ def plain_yes(text: str) -> bool:
     phrase = " ".join(phrase.split())
     if phrase in REGIONAL_YES:
         return True
+    # Any digit means a value is in the reply ("yes, the turnover is 5 lakh"), so it is not a bare yes.
+    if any(char.isdigit() for char in phrase):
+        return False
     words = set(NO_CHANGE.sub(" ", phrase).split())
-    return bool(words & YES_WORDS) and words <= YES_WORDS | FILLER_WORDS
+    if not words or words & NOT_YES or not (words & YES_WORDS):
+        return False
+    return words <= YES_WORDS | FILLER_WORDS
 
 
 NO_KEY = {

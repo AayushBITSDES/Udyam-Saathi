@@ -52,8 +52,7 @@ OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road"
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
 
 
-# Everyday words for a choice, so a spoken answer like "mahila" counts as the owner naming Female. A bare
-# yes or no never does: it can't be tied to one question, so those come from a tap.
+# Everyday words for a choice, so a spoken answer like "mahila" or "woman" counts as the owner naming Female.
 SAID = {
     "Male": ("male", "man", "purush", "पुरुष", "aadmi", "आदमी", "mard", "मर्द"),
     "Female": ("female", "woman", "lady", "mahila", "महिला", "aurat", "औरत", "stree", "स्त्री"),
@@ -78,8 +77,19 @@ FILLER = (
     "organisation", "organization", "gst", "gstin", "state", "district", "bank", "main", "mai", "मैं", "mein", "me",
     "में", "hum", "हम", "mera", "meri", "मेरा", "मेरी", "hamara", "hamari", "हमारा", "हमारी", "hoon", "hu", "hun", "हूँ",
     "हूं", "hai", "hain", "है", "हैं", "se", "से", "ka", "ki", "ke", "का", "की", "के", "wala", "wali", "वाला", "वाली",
+    # Hesitation around a real answer ("uh yeah, I think let's go for proprietorship"). "not" is not filler.
+    "uh", "um", "hmm", "oh", "yeah", "yep", "so", "think", "guess", "let's", "lets", "let", "go", "for",
+    "with", "choose", "pick", "select", "would", "say", "be", "just", "mostly", "probably",
 )
-MAX_ANSWER_WORDS = 8
+MAX_ANSWER_WORDS = 16
+# Yes/No speech. Exactly one family may be present. "not sure" is uncertainty, not a No.
+YES_FAMILY = frozenset({
+    "yes", "yeah", "yep", "yup", "haan", "han", "ha", "haa", "filed", "have", "हाँ", "हां", "हा",
+})
+NO_FAMILY = frozenset({
+    "no", "nahi", "nahin", "not", "never", "नहीं", "नही",
+})
+UNCERTAIN = frozenset({"sure", "know", "known", "pata", "पता"})
 # A reply that opens like a question is not an answer, even when speech-to-text drops the question mark.
 QUESTION_STARTS = frozenset({
     "is", "are", "am", "do", "does", "did", "should", "shall", "can", "could", "will", "would", "which", "what",
@@ -91,6 +101,14 @@ def words_of(text: str) -> list[str]:
     # Indic vowel signs are not \w in Python, so the Indic blocks are listed to keep words like महिला whole.
     # The danda (।, ॥) is a full stop, not part of a word.
     return re.findall(r"[\w\u0900-\u0963\u0966-\u0DFF]+", text.casefold())
+
+
+def answer_words(text: str) -> list[str]:
+    """Words of a spoken reply, with didn't / don't opened so "not" stays visible."""
+    text = text.casefold().replace("’", "'").replace("‘", "'")
+    text = re.sub(r"\bdidnt\b", "did not", text)
+    text = re.sub(r"n't\b", " not", text)
+    return words_of(text)
 
 
 FILLER_WORDS = frozenset(word for phrase in FILLER for word in words_of(phrase))
@@ -105,15 +123,37 @@ def named_at(words: list[str], value: str) -> list[tuple[int, int]]:
     return [span for said in (value, *SAID.get(value, ())) for span in spans(words, said)]
 
 
-def owner_named(heard: str, value: str) -> bool:
-    """True only when the owner's reply is a clear standalone answer: this value (or an everyday word for it)
-    and nothing but filler around it. A question, a negation, a reason, another option or a long sentence
-    ("Should I select Proprietary?", "I am not in any way proprietary") is left for the choice buttons."""
-    if value in YES_NO or "?" in heard:
+def yes_no_named(words: list[str], value: str) -> bool:
+    """True when the reply is clearly Yes or clearly No, and that is the value being saved.
+
+    "not sure" / "nahi pata" drop out, so uncertainty is neither family. Both families, or neither, refuse.
+    """
+    kept = [
+        word for i, word in enumerate(words)
+        if not (
+            (word in NO_FAMILY and i + 1 < len(words) and words[i + 1] in UNCERTAIN)
+            or (word in UNCERTAIN and i > 0 and words[i - 1] in NO_FAMILY)
+        )
+    ]
+    no_hit = any(word in NO_FAMILY for word in kept)
+    yes_hit = any(word in YES_FAMILY for word in kept)
+    if no_hit == yes_hit:
         return False
-    words = words_of(heard)
+    return value == ("No" if no_hit else "Yes")
+
+
+def owner_named(heard: str, value: str) -> bool:
+    """True when the owner's reply is a clear spoken answer: this value (or an everyday word for it)
+    and nothing but filler around it, or a single Yes/No family for a yes/no field. A question, a negation,
+    a reason, or another option ("Should I select Proprietary?", "I am not in any way proprietary") is
+    left for the choice buttons."""
+    if "?" in heard:
+        return False
+    words = answer_words(heard)
     if not words or len(words) > MAX_ANSWER_WORDS or words[0] in QUESTION_STARTS:
         return False
+    if value in YES_NO:
+        return yes_no_named(words, value)
     mine = named_at(words, value)
     rivals = [
         span for options in CHOICES.values() if value in options for other in options if other != value

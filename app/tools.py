@@ -176,8 +176,11 @@ class ToolRunner:
             self.session.facts[name] = fact
             self.session.filled.discard(name)
             await self.send(field_event(name, fact))
-            how = "Ask with ask_input so they tap it (the tap confirms it)" if name in INPUT_NAMES else "Put it on the next card"
-            return f"{name} = {value} is pending: the owner's message did not name it. {how}."
+            if name in INPUT_NAMES:
+                how = f"Ask once, in their words, to tap {value}."
+            else:
+                how = "Put it on the next card."
+            return f"{name} = {value} is pending. Not a clear spoken choice. {how}"
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.agent import plain_yes
 from app.fields import CHOICES, FIELDS, Refused, owner_named
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
@@ -50,7 +51,8 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
             assert (await runner.run("save_field", {"name": name, "value": bad})).startswith("refused:")
         assert not events
         await runner.run("save_field", {"name": name, "value": value})
-        if name in NO_CARD and display not in ("Yes", "No"):  # Named by the owner: confirmed and filled at once.
+        # "It is {value}" names the choice, including Yes and No, so it is confirmed and filled at once.
+        if name in NO_CARD:
             assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
                               {"type": "portal_fill", "name": name, "value": display}]
         else:
@@ -381,7 +383,7 @@ def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
     assert not [event for event in events if event["type"] == "portal_fill"]
     assert {"type": "field", "name": "organisation_type", "status": "pending", "display": "Proprietary"} in events
     results = [item["output"] for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
-    assert all("did not name it" in result and "ask_input" in result for result in results)
+    assert all("Not a clear spoken choice" in result and "Ask once" in result for result in results)
 
 
 @pytest.mark.parametrize(("heard", "value", "named"), [
@@ -404,9 +406,48 @@ def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
     ("Limited Liability Partnership", "Limited Liability Partnership", True),
     ("Male or female, I'm not sure", "Male", False),
     ("GST ki zaroorat nahi", "Exempted", True),
+    ("uh Yeah, uh I think let's go for proprietorship.", "Proprietary", True),
+    ("Oh, I guess it's a service.", "Services", True),
+    ("uh No, I did not file an income tax return.", "No", True),
+    ("Yes, I filed it last year", "Yes", True),
+    ("General", "General", True),
+    ("I'm general category", "General", True),
+    ("I'm a woman", "Female", True),
+    ("proprietary or partnership", "Proprietary", False),
+    ("Because I work alone", "Proprietary", False),
+    ("Should I select Proprietary", "Proprietary", False),
+    ("Yes, I did not file it", "Yes", False),
+    ("Yes, I did not file it", "No", False),
+    ("I am not sure", "No", False),
+    ("I didn't file", "No", True),
 ])
 def test_a_choice_counts_only_when_the_owner_plainly_picks_it(heard, value, named):
     assert owner_named(heard, value) is named
+
+
+@pytest.mark.parametrize(("text", "confirmed"), [
+    ("Yeah, it's correct.", True),
+    ("Yeah, they look correct.", True),
+    ("Yeah, that's correct. I had told you earlier also.", True),
+    ("uh yeah looks good", True),
+    ("yes that's right", True),
+    ("haan sahi hai", True),
+    ("हाँ सब सही है", True),
+    ("yes, no changes", True),
+    ("haan, koi badlav nahi", True),
+    ("हाँ, कोई बदलाव नहीं", True),
+    ("होय", True),
+    ("Yes, Sunita Mehta", False),
+    ("yes but change the name", False),
+    ("yes, the turnover is 5 lakh", False),
+    ("no", False),
+    ("not correct", False),
+    ("galat hai", False),
+    ("yes, actually it's Aayush Khare", False),
+    ("yes 50000", False),
+])
+def test_a_read_back_yes_allows_a_natural_confirmation(text, confirmed):
+    assert plain_yes(text) is confirmed
 
 
 def test_a_negated_choice_never_reaches_the_portal(ws_client):
