@@ -430,6 +430,8 @@ async def ws(socket: WebSocket):
                     session.lang = session.selected_lang = picked
                 queue, task = worker()
                 listener = listener_for(session)
+                if portal["pending"] is not None:  # Fills waiting for the browser portal belong to the old session.
+                    portal["pending"].clear()
                 if portal["driver"] is not None:
                     portal["driver"].enqueue({"type": "portal_reset"})
             else:

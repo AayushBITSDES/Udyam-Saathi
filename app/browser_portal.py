@@ -384,13 +384,15 @@ async def open_driver(host: BrowserHost | None, base_url: str, send: Send,
     """A driver for this session, or None to use the iframe (not asked for, Chromium unavailable, or full)."""
     if host is None or portal_mode() != "browser" or not host.acquire():
         return None
+    driver = None
     try:
         browser = await asyncio.wait_for(host.get(), 30)
         if browser is not None:
             driver = await asyncio.wait_for(PortalDriver.open(browser, base_url, send, send_bytes=send_bytes), 20)
-            driver.on_close = host.release
-            return driver
+            driver.on_close = host.release  # The driver owns the slot from here.
     except Exception as exc:
         LOG.info("portal_driver_failed %s", type(exc).__name__)
-    host.release()
-    return None
+    finally:  # Also when the session ends while Chromium is still starting.
+        if driver is None:
+            host.release()
+    return driver
