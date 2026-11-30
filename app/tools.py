@@ -333,7 +333,8 @@ class ToolRunner:
         if action in ("show_portal", "show_chat"):
             tab = action.removeprefix("show_")
             await self.send({"type": "show_tab", "tab": tab})
-            return f"Opened the {tab} tab."
+            # Mode-neutral: with PORTAL_WINDOW=1 the form is its own window and the app has no Portal tab.
+            return "The practice form is in view for the owner." if tab == "portal" else "The chat is in view."
         raise Refused("Unknown portal action.")
 
 
