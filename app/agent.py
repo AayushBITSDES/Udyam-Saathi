@@ -241,7 +241,8 @@ class Agent:
                 confirmed = await confirm_card(session, send, card_id=card_id, require_last=True, fill=True)
                 if confirmed:
                     confirmed_note = (f"\n[Owner confirmed the read-back card. Already filled on the form: "
-                                      f"{', '.join(confirmed)}. Continue without another check.]")
+                                      f"{', '.join(confirmed)}. This yes supplies no new values. "
+                                      "Continue with the next step.]")
             else:
                 await cancel_card(session, send)
 

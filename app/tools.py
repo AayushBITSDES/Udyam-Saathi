@@ -110,7 +110,10 @@ TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
-             "Use digits for counts and rupee amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
+             "Save a rupee amount or worker count only when the owner gave it for this exact field. A yes to "
+             "a card supplies no new numbers. Ask and wait if the amount or count is missing. "
+             "The optional workers_other may be zero once the owner gives the other two counts. "
+             "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
@@ -125,7 +128,8 @@ TOOLS = [
              "first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
              "add_plant adds the official address as the first plant/unit.",
              action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
-    function("ask_input", "Show a box or tap options under your reply for the owner to answer with. "
+    function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
+             "ask about the selected field. For a question about another field, do not call this tool. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
              "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
              "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
