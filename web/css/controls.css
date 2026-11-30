@@ -87,14 +87,18 @@
 .live-toggle[hidden] { display: none; }
 .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--grey); }
 .live-toggle.is-on .live-dot { background: var(--green); }
-.dock.is-live .dock-idle { font-size: 18px; color: var(--primary); }
+.dock.is-live .dock-idle { font-size: 18px; color: var(--red); }
 
+/* Listening is red in both modes: the same red mic as a press-to-talk recording, ringed by your voice. */
 .mic-btn.is-live {
-  box-shadow: 0 0 0 calc(var(--level, 0) * 22px) rgba(0, 102, 236, 0.22);
+  border-radius: 50%;
+  box-shadow: 0 0 0 calc(var(--level, 0) * 22px) rgba(204, 53, 53, 0.22);
   transition: box-shadow 0.08s linear;
 }
 
-.mic-btn.is-live.is-hearing { box-shadow: 0 0 0 calc(6px + var(--level, 0) * 22px) rgba(0, 102, 236, 0.3); }
+.mic-btn.is-live .mic-img-idle { display: none; }
+.mic-btn.is-live .mic-img-rec { display: block; }
+.mic-btn.is-live.is-hearing { box-shadow: 0 0 0 calc(6px + var(--level, 0) * 22px) rgba(204, 53, 53, 0.3); }
 
 .bubble-owner.is-live { opacity: 0.75; font-style: italic; }
 
