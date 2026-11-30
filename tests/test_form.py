@@ -7,11 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from app.agent import plain_yes
-from app.fields import CHOICES, FIELDS, Refused, clean_field, owner_named
+from app.fields import CHOICES, FIELDS, Refused, clean_field
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
-from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify
+from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, sections
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
@@ -393,117 +392,44 @@ def test_only_trusted_clicks_reach_final_submit():
     assert "submitFinalOtp" not in demo.split("window.addEventListener(\"message\"")[1]
 
 
-def test_a_choice_the_owner_did_not_name_stays_pending(ws_client):
+def test_a_choice_on_a_non_owner_turn_stays_pending_and_asks_for_input(ws_client):
     agent, responses = make_agent(
-        calls(function_call("save_field", name="organisation_type", value="Proprietary"),
-              function_call("save_field", name="divyang", value="No")),
-        say("It is free."),
+        calls(function_call("save_field", name="gstin", value="Exempted"),
+              function_call("save_field", name="state", value="Haryana")),
+        say("Do you have GSTIN?"),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        events = send_turn(socket, "user_text", text="How much does registration cost?")
+        events = send_turn(socket, "portal_event", event="pan_validated", ok=True)
     assert not [event for event in events if event["type"] == "portal_fill"]
-    assert {"type": "field", "name": "organisation_type", "status": "pending", "display": "Proprietary"} in events
+    assert {"type": "field", "name": "gstin", "status": "pending", "display": "Exempted"} in events
+    assert {"type": "field", "name": "state", "status": "pending", "display": "Haryana"} in events
     results = [item["output"] for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
-    assert all("Not a clear spoken choice" in result and "Ask once" in result for result in results)
+    assert "ask_input for gstin" in results[0]
+    assert "next card" in results[1]
 
 
-@pytest.mark.parametrize(("heard", "value", "named"), [
-    ("We're a partnership, not proprietary", "Proprietary", False),
-    ("Not proprietary", "Proprietary", False),
-    ("mahila nahi, purush", "Female", False),
-    ("main mahila hoon", "Female", True),
-    ("Proprietary, I run it alone", "Proprietary", True),
-    ("Proprietary", "Proprietary", True),
-    ("It's proprietary", "Proprietary", True),
-    ("Should I select Proprietary?", "Proprietary", False),
-    ("Is it proprietary", "Proprietary", False),
-    ("kya proprietary hai", "Proprietary", False),
-    ("It is proprietary", "Proprietary", True),
-    ("मैं महिला हूँ।", "Female", True),
-    ("I am not in any way proprietary", "Proprietary", False),
-    ("मैं महिला हूँ", "Female", True),
-    ("महिला नहीं", "Female", False),
-    ("GST se chhoot hai", "Exempted", True),
-    ("Limited Liability Partnership", "Limited Liability Partnership", True),
-    ("Male or female, I'm not sure", "Male", False),
-    ("GST ki zaroorat nahi", "Exempted", True),
-    ("uh Yeah, uh I think let's go for proprietorship.", "Proprietary", True),
-    ("Oh, I guess it's a service.", "Services", True),
-    ("uh No, I did not file an income tax return.", "No", True),
-    ("Yes, I filed it last year", "Yes", True),
-    ("General", "General", True),
-    ("I'm general category", "General", True),
-    ("I'm a woman", "Female", True),
-    ("proprietary or partnership", "Proprietary", False),
-    ("Because I work alone", "Proprietary", False),
-    ("Should I select Proprietary", "Proprietary", False),
-    ("Yes, I did not file it", "Yes", False),
-    ("Yes, I did not file it", "No", False),
-    ("I am not sure", "No", False),
-    ("I didn't file", "No", True),
-    ("I have not filed it", "No", True),
-    ("I haven't filed", "No", True),
-    ("I have not filed it", "Yes", False),
-    ("Haan, maine file kiya", "Yes", True),
-    ("I filed it", "Yes", True),
-    ("No, GST se chhoot hai", "No", False),
-    ("Yes, it is services.", "Services", True),
-    ("Yeah, we deliver food, different services. So it's technically a service.", "Services", True),
-    ("No, it's services", "Services", True),
-    ("Not services, we make pickles", "Services", False),
-    ("It isnt services, we make pickles", "Services", False),
-    ("I dont have GST", "No", True),
-    ("maybe proprietary", "Proprietary", False),
-    ("Nahi, GST ki zaroorat nahi", "No", False),
-    ("No, I don't have GST", "No", True),
+@pytest.mark.parametrize(("heard", "name", "value"), [
+    ("I don't think we need GST registration", "gstin", "Exempted"),
+    ("We don't manufacture anything, we cook and deliver tiffins so it's services", "activity", "Services"),
+    ("House 12, Sector 45, Gurgaon, Haryana", "district", "Gurgaon"),
+    ("House 12, Sector 45, Gurgaon, Haryana", "state", "Haryana"),
+    ("GST se chhoot hai", "gstin", "Exempted"),
 ])
-def test_a_choice_counts_only_when_the_owner_plainly_picks_it(heard, value, named):
-    assert owner_named(heard, value) is named
-
-
-@pytest.mark.parametrize(("text", "confirmed"), [
-    ("Yeah, it's correct.", True),
-    ("Yeah, they look correct.", True),
-    ("Yeah, that's correct. I had told you earlier also.", True),
-    ("uh yeah looks good", True),
-    ("yes that's right", True),
-    ("haan sahi hai", True),
-    ("हाँ सब सही है", True),
-    ("yes, no changes", True),
-    ("haan, koi badlav nahi", True),
-    ("हाँ, कोई बदलाव नहीं", True),
-    ("होय", True),
-    ("Yes, Sunita Mehta", False),
-    ("yes but change the name", False),
-    ("yes, the turnover is 5 lakh", False),
-    ("no", False),
-    ("not correct", False),
-    ("galat hai", False),
-    ("yes, actually it's Aayush Khare", False),
-    ("yes 50000", False),
-])
-def test_a_read_back_yes_allows_a_natural_confirmation(text, confirmed):
-    assert plain_yes(text) is confirmed
-
-
-def test_a_negated_choice_never_reaches_the_portal(ws_client):
-    agent, _ = make_agent(calls(function_call("save_field", name="organisation_type", value="Proprietary")), say("OK."))
+def test_natural_spoken_choices_confirm_and_fill_without_word_lists(ws_client, heard, name, value):
+    agent, _ = make_agent(calls(function_call("save_field", name=name, value=value)), say("Got it."))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        events = send_turn(socket, "user_text", text="We're a partnership, not proprietary")
-    assert not [event for event in events if event["type"] == "portal_fill"]
-    assert {"type": "field", "name": "organisation_type", "status": "pending", "display": "Proprietary"} in events
-
-
-def test_gstin_is_a_tap_choice_saved_without_a_card(ws_client):
-    agent, _ = make_agent(calls(function_call("save_field", name="gstin", value="Exempted")), say("ठीक है।"))
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        events = send_turn(socket, "user_text", text="GST se chhoot hai")
-    assert "gstin" in NO_CARD and CHOICES["gstin"] == ("Yes", "No", "Exempted")
-    assert {"type": "portal_fill", "name": "gstin", "value": "Exempted"} in events
+        events = send_turn(socket, "user_text", text=heard)
+    assert name in NO_CARD
+    assert {"type": "portal_fill", "name": name, "value": value} in events
     assert not [event for event in events if event["type"] == "readback"]
+
+
+def test_worker_counts_group_under_business_not_money():
+    assert sections(["workers_male"]) == ["business"]
+    assert sections(["workers_male", "workers_female", "workers_other"]) == ["business"]
+    assert sections(["investment", "turnover"]) == ["money"]
 
 
 def test_add_plant_waits_for_the_official_address_on_the_portal():
@@ -535,30 +461,6 @@ def test_cards_are_only_for_names_address_and_numbers():
              "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
     assert NO_CARD == {*CHOICES, "state", "district", "bank_name", "nic_code"}
     assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)
-
-
-@pytest.mark.parametrize(("field", "bad"), [
-    ("address_flat", "Home"),
-    ("address_flat", "my home"),
-    ("address_flat", "Ghar"),
-    ("address_road", "Home"),
-    ("address_road", "N/A"),
-    ("address_road", "-"),
-    ("address_premises", "Office"),
-])
-def test_address_line_rejects_generic_placeholders(field, bad):
-    with pytest.raises(Refused):
-        clean_field(field, bad)
-
-
-@pytest.mark.parametrize(("field", "good"), [
-    ("address_flat", "12"),
-    ("address_flat", "House 12, Sector 45"),
-    ("address_road", "MG Road"),
-    ("address_premises", "Home Bakery Building"),
-])
-def test_address_line_accepts_real_values(field, good):
-    assert clean_field(field, good) == good
 
 
 @pytest.mark.parametrize(("aadhaar", "status", "pan_name", "card"), [

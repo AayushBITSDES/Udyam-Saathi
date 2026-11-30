@@ -279,7 +279,7 @@ def realtime_params(lang_lock: str | None, keyterms: list[str]) -> dict:
         "stream_type": "fast",
         "encoding": "linear16",
         "sample_rate": SAMPLE_RATE,
-        "silence_duration_ms": int(os.getenv("LIVE_SILENCE_MS", "").strip() or 800),
+        "silence_duration_ms": int(os.getenv("LIVE_SILENCE_MS", "").strip() or 1200),
     }
     if keyterms:
         params["keyterms"] = json.dumps(keyterms, ensure_ascii=False)

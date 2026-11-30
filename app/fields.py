@@ -52,165 +52,14 @@ OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road"
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
 
 
-# Everyday words for a choice, so a spoken answer like "mahila" or "woman" counts as the owner naming Female.
-SAID = {
-    "Male": ("male", "man", "purush", "पुरुष", "aadmi", "आदमी", "mard", "मर्द"),
-    "Female": ("female", "woman", "lady", "mahila", "महिला", "aurat", "औरत", "stree", "स्त्री"),
-    "Others": ("other", "others", "transgender", "anya", "अन्य"),
-    "Exempted": ("exempt", "exempted", "chhoot", "छूट", "zaroorat nahi", "ज़रूरत नहीं", "जरूरत नहीं"),
-    "Services": ("service", "services", "seva", "सेवा", "trading", "dukaan", "दुकान"),
-    "Manufacturing": ("manufacturing", "manufacture", "banate", "बनाते", "banati", "बनाती", "nirmaan", "निर्माण"),
-    "Proprietary": ("proprietary", "proprietor", "proprietorship", "akela", "akele", "अकेला", "अकेले", "akeli",
-                    "अकेली"),
-    "General": ("general", "जनरल", "samanya", "सामान्य"),
-    "OBC": ("ओबीसी",),
-    "SC": ("एससी",),
-    "ST": ("एसटी",),
-}
-
-
-# Words that can sit around a standalone answer ("it's proprietary", "main mahila hoon", "GST se chhoot hai").
-# Anything else in the reply (a question, "not", "in any way", a reason) makes it more than the answer.
-FILLER = (
-    "i", "i'm", "am", "we", "we're", "are", "it", "it's", "is", "my", "our", "a", "an", "the", "of", "in", "ok",
-    "okay", "sir", "madam", "ji", "please", "business", "firm", "shop", "type", "category", "gender", "activity",
-    "organisation", "organization", "gst", "gstin", "state", "district", "bank", "main", "mai", "मैं", "mein", "me",
-    "में", "hum", "हम", "mera", "meri", "मेरा", "मेरी", "hamara", "hamari", "हमारा", "हमारी", "hoon", "hu", "hun", "हूँ",
-    "हूं", "hai", "hain", "है", "हैं", "se", "से", "ka", "ki", "ke", "का", "की", "के", "wala", "wali", "वाला", "वाली",
-    # Hesitation around a real answer ("uh yeah, I think let's go for proprietorship"). "not" is not filler.
-    "uh", "um", "hmm", "oh", "yeah", "yep", "so", "think", "guess", "let's", "lets", "let", "go", "for",
-    "with", "choose", "pick", "select", "would", "say", "be", "just", "mostly", "probably",
-)
-MAX_ANSWER_WORDS = 24
-NEGATIONS = frozenset({"no", "not", "never", "nahi", "nahin", "na", "mat", "नहीं", "नही", "मत"})
-LEADING_NO = frozenset({"no", "nahi", "nahin", "नहीं", "नही"})
-UNSURE = frozenset({"maybe", "perhaps", "unsure", "shayad", "शायद", "pata"})
-# Yes/No speech. Exactly one family may be present. "not sure" is uncertainty, not a No.
-YES_FAMILY = frozenset({
-    "yes", "yeah", "yep", "yup", "haan", "han", "ha", "haa", "हाँ", "हां", "हा",
-})
-# "I filed it" / "I have" mean Yes only when nothing says no: "I have not filed" is a No.
-YES_HINTS = frozenset({"filed", "have", "has", "did", "kiya", "किया"})
-NO_FAMILY = frozenset({
-    "no", "nahi", "nahin", "not", "never", "नहीं", "नही",
-})
-UNCERTAIN = frozenset({"sure", "know", "known", "pata", "पता"})
-# A reply that opens like a question is not an answer, even when speech-to-text drops the question mark.
-QUESTION_STARTS = frozenset({
-    "is", "are", "am", "do", "does", "did", "should", "shall", "can", "could", "will", "would", "which", "what",
-    "kya", "क्या", "kaunsa", "kaunsi", "कौनसा", "कौन",
-})
-
-
-def words_of(text: str) -> list[str]:
-    # Indic vowel signs are not \w in Python, so the Indic blocks are listed to keep words like महिला whole.
-    # The danda (।, ॥) is a full stop, not part of a word.
-    return re.findall(r"[\w\u0900-\u0963\u0966-\u0DFF]+", text.casefold())
-
-
-def answer_words(text: str) -> list[str]:
-    """Words of a spoken reply, with didn't / don't opened so "not" stays visible."""
-    text = text.casefold().replace("’", "'").replace("‘", "'")
-    # Speech-to-text often drops the apostrophe: dont, isnt, havent.
-    text = re.sub(r"\b(do|does|did|is|was|were|are|has|have|had|ca|wo|could|should|would)nt\b", r"\1 not", text)
-    text = re.sub(r"n't\b", " not", text)
-    return words_of(text)
-
-
-FILLER_WORDS = frozenset(word for phrase in FILLER for word in words_of(phrase))
-
-
-def spans(words: list[str], phrase: str) -> list[tuple[int, int]]:
-    part = words_of(phrase)
-    return [(i, i + len(part)) for i in range(len(words) - len(part) + 1) if part and words[i:i + len(part)] == part]
-
-
-def named_at(words: list[str], value: str) -> list[tuple[int, int]]:
-    return [span for said in (value, *SAID.get(value, ())) for span in spans(words, said)]
-
-
-def yes_no_named(words: list[str], value: str) -> bool:
-    """True when the reply is clearly Yes or clearly No, and that is the value being saved.
-
-    "not sure" / "nahi pata" drop out, so uncertainty is neither family. Both families, or neither, refuse.
-    """
-    kept = [
-        word for i, word in enumerate(words)
-        if not (
-            (word in NO_FAMILY and i + 1 < len(words) and words[i + 1] in UNCERTAIN)
-            or (word in UNCERTAIN and i > 0 and words[i - 1] in NO_FAMILY)
-        )
-    ]
-    # Another option of the same question ("no, GST se chhoot hai" names Exempted) leaves it for a tap.
-    others = {other for options in CHOICES.values() if value in options for other in options if other not in YES_NO}
-    if any(named_at(words, other) for other in others):
-        return False
-    no_hit = any(word in NO_FAMILY for word in kept)
-    yes_hit = any(word in YES_FAMILY for word in kept)
-    if no_hit and yes_hit:
-        return False
-    if no_hit:
-        return value == "No"
-    if yes_hit or any(word in YES_HINTS for word in kept):
-        return value == "Yes"
-    return False
-
-
-def owner_named(heard: str, value: str) -> bool:
-    """True when the owner's reply names this value (or an everyday word for it), or a single Yes/No family
-    for a yes/no field. A question, doubt, a negation next to the value, or another option ("Should I select
-    Proprietary?", "I am not in any way proprietary", "proprietary or partnership") is left for the buttons."""
-    if "?" in heard:
-        return False
-    words = answer_words(heard)
-    if not words or len(words) > MAX_ANSWER_WORDS or words[0] in QUESTION_STARTS:
-        return False
-    if value in YES_NO:
-        return yes_no_named(words, value)
-    mine = named_at(words, value)
-    rivals = [
-        span for options in CHOICES.values() if value in options for other in options if other != value
-        for span in named_at(words, other)
-    ]
-    inside = lambda span, spans: any(a <= span[0] and span[1] <= b and (a, b) != span for a, b in spans)  # noqa: E731
-    # "Partnership" inside "Limited Liability Partnership" is one answer, not two.
-    rivals = [span for span in rivals if not inside(span, mine)]
-    if not mine or rivals:
-        return False
-    # Free words around the answer are fine ("yes, it is services", "we deliver food, so it's a service").
-    # Not fine: doubt anywhere, or a negation next to the answer ("not proprietary", "महिला नहीं").
-    # A leading "no" answers the question before it ("No, it's services"), so it does not negate.
-    if any(word in UNSURE for word in words):
-        return False
-    for start, end in mine:
-        near = [i for i in range(max(0, start - 4), min(len(words), end + 2)) if not start <= i < end]
-        if any(words[i] in NEGATIONS and not (i == 0 and words[i] in LEADING_NO) for i in near):
-            return False
-    return True
-
-
 class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
-
-
-ADDRESS_PLACEHOLDERS = frozenset({
-    "home", "house", "my home", "my house", "ghar", "mera ghar", "office", "my office",
-    "shop", "my shop", "dukan", "dukaan", "same", "same as above", "na", "n a", "none", "nil", "unknown",
-})
-ADDRESS_LINE_FIELDS = frozenset({"address_flat", "address_premises", "address_block", "address_road"})
 
 
 def clean_field(name: str, value: str) -> str:
     """Validate and normalize one non-vault field value according to SPEC."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise Refused("Provide a nonempty string without surrounding whitespace.")
-    if name in ADDRESS_LINE_FIELDS:
-        plain = " ".join(re.findall(r"[a-z0-9\u0900-\u0DFF]+", value.casefold()))
-        if not plain or plain in ADDRESS_PLACEHOLDERS:
-            raise Refused(
-                "Do not save a generic placeholder like 'Home' or 'N/A' as an address line. "
-                "Ask the owner for the actual flat/house/shop number and locality, or leave optional lines unsaved."
-            )
     if name in CHOICES:
         choices = CHOICES[name]
         if value not in choices:
@@ -270,6 +119,7 @@ async def confirm_card(
     card_id: str | None = None,
     require_last: bool = False,
     fill: bool = False,
+    notes: list[str] | None = None,
 ) -> list[str] | None:
     """Atomically confirm the exact values shown on the current read-back card.
 
@@ -311,6 +161,11 @@ async def confirm_card(
         for name, value in card.snapshot:
             await send({"type": "portal_fill", "name": name, "value": value})
             session.filled.add(name)
+        for name, value in card.snapshot:
+            if name == "pin":
+                extra = await fill_pin_place(session, send, value)
+                if notes is not None:
+                    notes.extend(extra)
     return confirmed
 
 
@@ -416,6 +271,27 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.filled.add(name)
 
 
+async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
+    """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
+    place = book().place(pin)
+    if not place:
+        return []
+    known = {name: session.facts.get(name) for name in ("state", "district")}
+    clashes = [
+        f"[PIN {pin} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"
+        for name, fact in known.items()
+        if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[name].casefold()
+    ]
+    if clashes:
+        return clashes
+    notes: list[str] = []
+    for name, fact in known.items():
+        if fact is None or fact.status == "pending":
+            await confirm(session, send, name, place[name])
+            notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
+    return notes
+
+
 async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
     """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
     value = clean_value(box, value)
@@ -427,18 +303,8 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
     shown = next((label for option, label in box.options if option == value), value)
     notes = [f"[Owner answered {box.name} = {value} in the {'tap options' if box.kind == 'choice' else 'input box'}. "
              "Saved, confirmed and filled on the portal; no check needed.]"]
-    if box.name == "pin" and (place := book().place(value)):
-        known = {name: session.facts.get(name) for name in ("state", "district")}
-        clashes = [
-            f"[PIN {value} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"
-            for name, fact in known.items()
-            if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[name].casefold()
-        ]
-        notes.extend(clashes)
-        for name, fact in known.items():  # A clash means the PIN may be wrong: fill neither.
-            if not clashes and (fact is None or fact.status == "pending"):
-                await confirm(session, send, name, place[name])
-                notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
+    if box.name == "pin":
+        notes.extend(await fill_pin_place(session, send, value))
     if box.name == "ifsc":
         bank = bank_names().get(value[:4])
         if bank is None:

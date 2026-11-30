@@ -186,10 +186,12 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             await send({"type": "transcript", "text": shown, "input": box.name})
         elif event == "readback_yes":
             card_id = required_text(message, "card")
-            confirmed = await confirm_card(session, send, card_id=card_id, fill=True)
+            notes: list[str] = []
+            confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
-            text = f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]"
+            lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
+            text = "\n".join(lines)
         elif event == "portal_event":
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:

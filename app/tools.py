@@ -28,7 +28,6 @@ from .fields import (
     clean_field,
     confirm,
     confirm_card,
-    owner_named,
 )
 from .lookup import NicError, find_nic, find_pin
 from .session import (
@@ -110,15 +109,18 @@ TOOLS = [
     function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
-             "Save a rupee amount or worker count only when the owner gave it for this exact field. A yes to "
-             "a card supplies no new numbers. Ask and wait if the amount or count is missing. "
-             "The optional workers_other may be zero once the owner gives the other two counts. "
+             "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
+             "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
+             "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
+             "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
              "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
              "For a secure value from a photo, ask the owner to check the masked value on their screen.", names=NAMES),
-    function("confirm_fields", "Verify that the fields from the read-back card have been confirmed by the owner.",
+    function("confirm_fields", "Confirm and fill the fields shown on the open 'Please check' card when the "
+             "owner agrees without changing any value, or verify fields already confirmed. Refuses pending "
+             "fields when no matching card was the last message answered by the owner.",
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
@@ -161,11 +163,15 @@ def check_names(names: list[str]) -> list[str]:
 
 
 class ToolRunner:
-    def __init__(self, session: Session, send: Send, *, defer_readback: bool = False, heard: str = ""):
+    def __init__(
+        self, session: Session, send: Send, *,
+        defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
+    ):
         self.session = session
         self.send = send
-        self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only this turn's owner words can endorse a choice.
+        self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
         self.defer_readback = defer_readback
+        self.answering_card = answering_card
         self.pending_card: ReadbackCard | None = None
         self.pending_input: InputBox | None = None
         self.pan_validation_requested = False
@@ -195,6 +201,9 @@ class ToolRunner:
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
                 SECURE_WORDS[kind], self.heard, re.I):
             raise Refused(f"{LABELS[kind]} is already entered. Do not ask for it again; go on.")
+        if self.answering_card is not None:
+            self.answering_card = None
+            await cancel_card(self.session, self.send)
         prompt = self.session.mask_vault(prompt)
         self.session.secure_open = True
         await self.send({"type": "secure_box", "kind": kind, "prompt": prompt})
@@ -212,22 +221,23 @@ class ToolRunner:
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
         self.pending_card = None
+        self.answering_card = None
         await cancel_card(self.session, self.send)
         aadhaar = self.session.facts.get("name")
         if name == "nic_code":
             await confirm(self.session, self.send, name, value)
             return (f"{name} = {value} saved, confirmed and filled on the portal. "
                     "Tell the owner in plain words what category you picked; no card needed.")
-        if name in NO_CARD and not owner_named(self.heard, value):
+        if name in NO_CARD and not self.heard.strip():
             fact = Fact(value, "pending")
             self.session.facts[name] = fact
             self.session.filled.discard(name)
             await self.send(field_event(name, fact))
             if name in INPUT_NAMES:
-                how = f"Ask once, in their words, to tap {value}."
+                how = f"Call ask_input for {name} so the owner can tap an option, or ask them in chat."
             else:
                 how = "Put it on the next card."
-            return f"{name} = {value} is pending. Not a clear spoken choice. {how}"
+            return f"{name} = {value} is pending. The owner did not speak this turn. {how}"
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
@@ -321,20 +331,48 @@ class ToolRunner:
             await self.send(card.event())
         return "Read these back and ask the owner to check the card and confirm: " + "; ".join(values)
 
+    def _require_confirmed(self, name: str) -> None:
+        if name in VAULT_KINDS:
+            if name in self.session.vault_pending:
+                raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
+            if name not in self.session.vault:
+                raise Refused(f"{name} has no secure value.")
+            return
+        fact = self.session.facts.get(name)
+        if fact is None:
+            raise Refused(f"{name} has no pending regular value.")
+        if fact.status == "pending":
+            raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
+
     async def confirm_fields(self, names: list[str]) -> str:
         names = check_names(names)
+        if self.answering_card is not None:
+            card = self.session.readback_card
+            if card is not None and card.id == self.answering_card:
+                card_names = [name for name, _ in card.snapshot]
+                card_set = set(card_names)
+                for name in names:
+                    if name not in card_set:
+                        self._require_confirmed(name)
+                if not (card_set <= set(names)):
+                    raise Refused(
+                        f"This card shows {', '.join(card_names)}. Confirm all of them together with "
+                        "confirm_fields, or save any correction and call read_back again."
+                    )
+                notes: list[str] = []
+                confirmed = await confirm_card(
+                    self.session, self.send, card_id=self.answering_card, fill=True, notes=notes,
+                )
+                self.answering_card = None
+                if not confirmed:
+                    raise Refused("The card could not be confirmed. Call read_back again.")
+                extra = (" " + " ".join(notes)) if notes else ""
+                return (
+                    f"Confirmed and filled on the form: {', '.join(confirmed)}. "
+                    f"This confirmation supplies no new values; continue with the next step.{extra}"
+                )
         for name in names:
-            if name in VAULT_KINDS:
-                if name in self.session.vault_pending:
-                    raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
-                if name not in self.session.vault:
-                    raise Refused(f"{name} has no secure value.")
-                continue
-            fact = self.session.facts.get(name)
-            if fact is None:
-                raise Refused(f"{name} has no pending regular value.")
-            if fact.status == "pending":
-                raise Refused(f"Call read_back for {name} and wait for the owner to confirm the card first.")
+            self._require_confirmed(name)
         return "Confirmed: " + ", ".join(names)
 
     async def fill_portal(self, names: list[str]) -> str:
@@ -420,10 +458,10 @@ async def pin_lookup(locality: str, city: str, district: str, state: str) -> str
 
 SECTIONS = {
     "business": ("business_name", "organisation_type", "activity", "nic_code", "incorporation_date", "start_date",
-                 "itr_filed", "gstin"),
+                 "itr_filed", "gstin", *WORKERS),
     "address": ("address_flat", "address_premises", "address_village", "address_block", "address_road",
                 "address_city", "district", "state", "pin"),
-    "money": ("investment", "turnover", *WORKERS, "bank_name", "ifsc", "bank_account"),
+    "money": ("investment", "turnover", "bank_name", "ifsc", "bank_account"),
 }
 
 
