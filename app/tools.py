@@ -5,6 +5,7 @@ import asyncio
 import re
 import secrets
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 from .fields import (
     ACTIVITIES,
@@ -290,8 +291,12 @@ class ToolRunner:
             if fact is None or fact.status != "pending":
                 raise Refused(f"{name} has no pending value.")
             snapshot.append((name, fact.value))
-            values.append(f"{name}: {fact.value}")
-            shown.append({"name": name, "display": fact.value})
+            display = fact.value
+            if name in DATES:
+                date = datetime.strptime(fact.value, "%d/%m/%Y")
+                display = f"{date.day} {date:%B %Y}"
+            values.append(f"{name}: {display}")
+            shown.append({"name": name, "display": display})
         card = ReadbackCard.create(self.session.lang, shown, snapshot, sections(name for name, _ in snapshot))
         if self.defer_readback:
             self.pending_card = card
@@ -524,7 +529,7 @@ async def run_demo(
     )
     await runner.portal_action("validate_pan")
 
-    await tap("itr_filed", "पिछले साल ITR भरा था?", "No")
+    await tap("itr_filed", "2024–25 का ITR भरा था?", "No")
     await tap("gstin", "GST नंबर है?", "No")
     await tap("gender", "Gender बता दीजिए।", "Female")
     await say("उद्यम का नाम, मोबाइल, ईमेल और कैटेगरी बताइए।")
@@ -549,7 +554,7 @@ async def run_demo(
     # She cooks at this address (said at the start), so it is also the first unit, typed in on screen.
     await runner.portal_action("add_plant")
 
-    await say("मशीनों की मौजूदा क़ीमत और पिछले साल की कुल सेल?")
+    await say("31 मार्च 2025 को मशीनों की क़ीमत और 2024–25 की कुल सेल कितनी थी?")
     await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
     await hear(investment="50000", turnover="300000")
     await say("यानी माइक्रो श्रेणी। काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")

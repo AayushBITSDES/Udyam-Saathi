@@ -268,8 +268,8 @@ def test_tap_approves_only_the_shown_batch(ws_client):
         "address_road": "Station Road", "address_block": "B",
         "address_premises": "Sai Krupa", "workers_other": "1",
     }
-    shown = {"name": "Sunita Devi", "pin": "421301", **optional}
-    agent, _ = make_agent(
+    shown = {"name": "Sunita Devi", "pin": "421301", "pan_dob": "05/03/1995", **optional}
+    agent, responses = make_agent(
         say("PAN ready for review."),
         calls(
             *(function_call("save_field", name=name, value=value) for name, value in shown.items()),
@@ -285,7 +285,8 @@ def test_tap_approves_only_the_shown_batch(ws_client):
         events = send_turn(socket, "user_text", text="These are my details.")
         card, = effects(events, "readback")
         assert card["items"] == [
-            *({"name": name, "display": value} for name, value in shown.items()),
+            *({"name": name, "display": "5 March 1995" if name == "pan_dob" else value}
+              for name, value in shown.items()),
             {"name": "pan", "display": "XXXX XXXX 234F"},
         ]
         assert {"type": "field", "name": "email", "status": "pending", "display": "sunita@example.com"} in events
@@ -295,6 +296,7 @@ def test_tap_approves_only_the_shown_batch(ws_client):
         replay = send_turn(socket, "readback_yes", card=card["id"])
     assert {"type": "readback_confirmed", "id": card["id"]} in approved
     assert {event["name"]: event["value"] for event in effects(approved, "portal_fill")} == {**shown, "pan": PAN}
+    assert "pan_dob: 5 March 1995" in responses.calls[2]["input"][-1]["output"]
     assert not effects(replay, "portal_fill")
 
 

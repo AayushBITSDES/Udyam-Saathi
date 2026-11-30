@@ -410,7 +410,7 @@ async function fillField(name, value) {
    (trusted events) answer them; a script cannot press OK, so it cannot reach Final Submit either. */
 const CONFIRMS = [
   "Are you sure that you have entered correct data? Click OK to continue, or Cancel to check the form again.",
-  "Once you get the final OTP, the application is submitted. Do you want to continue?"
+  "Do you want to get the final OTP?"
 ];
 let confirmAnswer = null;
 

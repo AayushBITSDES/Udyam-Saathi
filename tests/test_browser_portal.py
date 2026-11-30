@@ -442,9 +442,10 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             assert await page.is_hidden("#confirm")
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
-            for _ in range(2):
-                await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-                await asyncio.sleep(0.2)
+            await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
+            await page.wait_for_function("document.getElementById('confirm-text').textContent.includes('get the final OTP?')")
+            assert await page.is_hidden("#final-otp-box")
+            await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
             await driver.owner_input({"kind": "otp", "box": "final", "value": "907153"})
             await page.wait_for_selector("#certificate:not([hidden])", timeout=10000)
