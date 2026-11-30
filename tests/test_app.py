@@ -3,6 +3,7 @@ portal's endpoints and messages."""
 
 import asyncio
 import base64
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from app.agent import SARVAM_BASE_URL, Agent, llm_config
 from app.fields import OPTIONAL_FIELDS
 from app.session import Session
 from app.speech import Voice
-from app.tools import FIELDS, run_demo
+from app.tools import FIELDS, TOOLS, ToolRunner, run_demo
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
@@ -384,3 +385,56 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         error = socket.receive_json()
         assert error["type"] == "error" and error["id"] == "malformed"
         assert len(responses.calls) == before
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Document photos: only Aadhaar, PAN and a passbook or cheque, offered where they are needed.
+
+def test_the_model_can_ask_for_a_photo_and_the_photo_answers_it(ws_client):
+    agent, responses = make_agent(
+        calls(function_call("ask_photo", document="aadhaar", prompt="Aadhaar ki photo bhej dijiye.")),
+        say("Aadhaar ki photo bhej dijiye."),
+        say("Check the masked Aadhaar."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124", "name": "Sunita Devi"})) as client, \
+            client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        asked = send_turn(socket, "user_text", text="Mere paas card hai")
+        box = next(event for event in asked if event["type"] == "input_box")
+        assert (box["kind"], box["name"]) == ("photo", "aadhaar")
+        assert [event["type"] for event in asked].index("assistant") < [event["type"] for event in asked].index("input_box")
+        photo = base64.b64encode(b"fake photo").decode()
+        read = send_turn(socket, "document", kind="aadhaar", b64=photo, mime="image/png")
+    assert {"type": "input_closed", "id": box["id"]} in read
+    note = responses.calls[-1]["input"][-1]["content"]
+    assert "Sunita Devi" in note and "234567890124" not in note
+
+
+@pytest.mark.parametrize(("photos", "document", "refusal"), [
+    (False, "aadhaar", "Photo reading is off"),
+    (True, "voter_id", "aadhaar, pan or passbook"),
+])
+def test_ask_photo_is_refused_without_photo_reading_or_for_other_documents(photos, document, refusal):
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        result = await ToolRunner(Session(photos=photos), send).run("ask_photo", {"document": document, "prompt": "Photo?"})
+        assert result.startswith("refused:") and refusal in result and not events
+
+    asyncio.run(go())
+
+
+def test_photos_are_offered_in_the_flow_not_from_a_menu():
+    web = Path(__file__).resolve().parents[1] / "web"
+    page = (web / "index.html").read_text()
+    assert "btn-upload-doc" not in page and "doc-sheet" not in page
+    assert 'id="secure-photo"' in page
+    sheets = (web / "sheets.js").read_text()
+    assert "el.securePhoto.hidden = !state.config.sarvam;" in sheets
+    assert "U.docs.captureCard(box.name)" in sheets
+    assert 'box.kind === "photo"' in sheets and 'bank_account: "passbook"' in sheets
+    tool = next(tool for tool in TOOLS if tool["name"] == "ask_photo")
+    assert tool["parameters"]["properties"]["document"]["enum"] == ["aadhaar", "pan", "passbook"]

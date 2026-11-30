@@ -176,6 +176,7 @@
         break;
 
       case "assistant": {
+        U.docs.doneReading(true);
         // The reply's language picks its voice only; the screen stays in the language the owner picked.
         U.messages.setThinking(false);
         const text = msg.text || "";
@@ -303,6 +304,7 @@
 
       case "error":
         U.messages.setThinking(false);
+        U.docs.doneReading(false);
         window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");
         break;
@@ -374,10 +376,6 @@
       U.picker.open(state.lang);
     });
 
-    if (el.btnUploadDoc) {
-      el.btnUploadDoc.addEventListener("click", U.docs.handleCameraClick);
-    }
-
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
@@ -415,13 +413,6 @@
 
     el.fileCamera.addEventListener("change", U.docs.handleFileSelected);
 
-    el.btnDocCancel.addEventListener("click", U.docs.closeDocSheet);
-    el.docSheet.addEventListener("click", (e) => {
-      if (e.target === el.docSheet) U.docs.closeDocSheet();
-    });
-    el.docSheet.querySelectorAll(".doc-kind-btn").forEach((btn) => {
-      btn.addEventListener("click", () => U.docs.submitDocument(btn.dataset.kind));
-    });
 
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);
@@ -435,7 +426,6 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
-        if (!el.docSheet.hidden) U.docs.closeDocSheet();
         U.choices.closeList();
       }
     });

@@ -148,10 +148,6 @@ Feel free to ask me about anything related to your business needs.</p>
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
               <span class="menu-label"><span id="lang-label">English</span> <span class="lang-alt">/ हिंदी</span></span>
             </button>
-            <button type="button" id="btn-upload-doc" class="menu-item">
-              <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
-              <span class="menu-label" data-i18n="uploadDoc" data-hi="दस्तावेज़ फ़ोटो अपलोड करें" data-en="Upload document photo">Upload document photo</span>
-            </button>
             <button type="button" id="btn-demo" class="menu-item">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
               <span class="menu-label" data-i18n="watchDemo" data-hi="Demo देखें" data-en="Watch the demo">Watch the demo</span>
@@ -173,20 +169,6 @@ Feel free to ask me about anything related to your business needs.</p>
         </nav>
       </div>
 
-      <div id="doc-sheet" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="doc-sheet-title" hidden>
-        <div class="sheet-card">
-          <div class="sheet-handle" aria-hidden="true"></div>
-          <h2 id="doc-sheet-title" class="sheet-title" data-i18n="docSheetTitle" data-hi="यह कौन-सा दस्तावेज़ है?" data-en="Which document is this?">Which document is this?</h2>
-          <p id="doc-file-name" class="sheet-sub"></p>
-          <div class="doc-kind-grid">
-            <button type="button" class="doc-kind-btn" data-kind="aadhaar"><strong>Aadhaar Card</strong><span>आधार कार्ड</span></button>
-            <button type="button" class="doc-kind-btn" data-kind="pan"><strong>PAN Card</strong><span>पैन कार्ड</span></button>
-            <button type="button" class="doc-kind-btn" data-kind="passbook"><strong>Bank Passbook</strong><span>बैंक पासबुक</span></button>
-          </div>
-          <button type="button" id="btn-doc-cancel" class="sheet-cancel" data-i18n="cancel" data-hi="रद्द करें" data-en="Cancel">Cancel</button>
-        </div>
-      </div>
-
       <div id="secure-sheet" class="secure-fullscreen" data-variant="number" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
         <header class="secure-header">
           <button type="button" id="btn-secure-cancel" class="secure-back-btn" aria-label="Back">
@@ -202,7 +184,6 @@ Feel free to ask me about anything related to your business needs.</p>
             <input id="secure-input" class="secure-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
           </div>
 
-
           <div class="secure-trust">
             <img src="assets/figma/icon-security.svg" alt="" width="15.907" height="16">
             <span id="secure-trust-text" data-i18n="secureTrust" data-hi="सीधे फ़ॉर्म में जाएगा। AI इसे कभी नहीं देखता।" data-en="Goes straight to the form. The AI never sees it.">Goes straight to the form. The AI never sees it.</span>
@@ -211,6 +192,10 @@ Feel free to ask me about anything related to your business needs.</p>
           <p id="secure-prompt" class="secure-prompt"></p>
           <p id="secure-hint" class="secure-hint"></p>
           <p id="secure-error" class="secure-error" role="alert" hidden></p>
+          <div id="secure-photo" class="secure-photo" hidden>
+            <p class="secure-or"><span data-i18n="orWord" data-hi="या" data-en="or">or</span></p>
+            <div id="secure-photo-slot"></div>
+          </div>
 
           <div class="secure-bottom">
             <p class="secure-footer-note" data-i18n="secureFooter" data-hi="आपका नंबर सिर्फ़ इसी सत्र के लिए रहता है और कहीं सेव नहीं होता।" data-en="Nothing is stored. Only used for your form in this session.">Nothing is stored. Only used for your form in this session.</p>

@@ -382,7 +382,7 @@ def test_correction_reaches_model_and_neither_old_tap_nor_late_yes_fills(ws_clie
 
 def test_snapshot_change_blocks_the_entire_card(ws_client, monkeypatch):
     session = Session()
-    monkeypatch.setattr(main, "Session", lambda: session)
+    monkeypatch.setattr(main, "Session", lambda **_: session)
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("save_field", name="pin", value="421301"),

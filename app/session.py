@@ -285,6 +285,8 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
+    # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
+    photos: bool = False
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
