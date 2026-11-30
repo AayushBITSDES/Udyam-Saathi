@@ -59,7 +59,7 @@ def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
     otp, pan = asyncio.run(go())
     assert "presses Validate & Generate OTP" in otp
     assert "press PAN Validate" in pan
-    assert [event["action"] for event in sent] == ["generate_otp", "validate_pan"]
+    assert [event.get("action", event.get("tab")) for event in sent] == ["generate_otp", "portal", "validate_pan"]
 
 
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():

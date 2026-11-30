@@ -100,9 +100,12 @@ TOOLS = [
              names=NAMES),
     function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
              names=NAMES),
-    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant, or switch tabs). "
-             "The owner enters the OTP. add_plant adds the official address as the first plant/unit, on screen.",
-             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant", "show_portal", "show_chat"]}),
+    # No tab switching for the model: each call costs a model round the owner hears as silence. The server
+    # brings the form forward for the OTP, and the chat comes back by itself.
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). generate_otp also "
+             "brings the form into view; the owner enters the OTP. add_plant adds the official address as the "
+             "first plant/unit, on screen.",
+             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
     function("ask_input", "Show a box or tap options under your reply for the owner to answer with. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
              "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
@@ -164,7 +167,7 @@ class ToolRunner:
             raise Refused("Provide a secure field kind and a prompt.")
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
-                SECURE_WORDS[kind], self.heard or "", re.I):
+                SECURE_WORDS[kind], re.sub(r"\[[^\]]*\]", " ", self.heard or ""), re.I):
             raise Refused(f"{LABELS[kind]} is already entered. Do not ask for it again; go on.")
         prompt = self.session.mask_vault(prompt)
         self.session.secure_open = True
@@ -312,6 +315,8 @@ class ToolRunner:
             if self.session.otp_verified:
                 return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
             await self.send(event)
+            if not self.session.demo:  # The scripted demo shows the form itself.
+                await self.send({"type": "show_tab", "tab": "portal"})
             if official:
                 return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
                         "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "

@@ -74,6 +74,8 @@ def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
         assert "already verified" in await runner.run("portal_action", {"action": "generate_otp"})
         assert (await runner.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
         assert not events  # No OTP request and no secure box reached the screen.
+        after_entry = ToolRunner(session, send, heard="[Owner typed AADHAAR in the secure box ✓]")
+        assert (await after_entry.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
         changing = ToolRunner(session, send, heard="I typed the wrong Aadhaar number")
         assert not (await changing.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
         assert [event["type"] for event in events] == ["secure_box"]

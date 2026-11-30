@@ -162,7 +162,7 @@ OTP is not a field. The owner types both OTPs (any 6 digits) into the portal's O
 | `find_pin` | locality, city, district, state | top 3 PINs from data/pincodes.json.gz as "421103 · Shahad (Kalyan, Thane, Maharashtra)" |
 | `confirm_fields` | names[] | verifies that the fields from the read-back card have been confirmed; refuses any field still pending |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
-| `portal_action` | action: generate_otp\|validate_pan\|add_plant\|show_portal\|show_chat | sends `portal_action` / `show_tab`. `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks the Aadhaar OTP, them and PAN consent and sends `pan_validated`. `add_plant` needs business_name, address_flat, address_village, address_city, pin, state and district on the portal |
+| `portal_action` | action: generate_otp\|validate_pan\|add_plant | sends `portal_action`; `generate_otp` also sends `show_tab` portal (the model has no tab tools: each would cost a model round). `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks the Aadhaar OTP, them and PAN consent and sends `pan_validated`. `add_plant` needs business_name, address_flat, address_village, address_city, pin, state and district on the portal |
 | `find_nic` | query | top 5 matches from data/nic.json |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
