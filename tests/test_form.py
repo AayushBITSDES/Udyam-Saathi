@@ -9,7 +9,7 @@ import pytest
 
 from app.fields import CHOICES, FIELDS, Refused
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
-from app.session import Session
+from app.session import VAULT_KINDS, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
@@ -50,7 +50,7 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
             assert (await runner.run("save_field", {"name": name, "value": bad})).startswith("refused:")
         assert not events
         await runner.run("save_field", {"name": name, "value": value})
-        if name in NO_CARD:  # Yes/no and short choices need no card: confirmed and filled at once.
+        if name in NO_CARD:  # Choices, state, district and bank name need no card: confirmed and filled at once.
             assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
                               {"type": "portal_fill", "name": name, "value": display}]
         else:
@@ -400,3 +400,11 @@ def test_pan_validation_before_the_aadhaar_otp_tells_the_model_why(ws_client):
         send_turn(socket, "portal_event", event="pan_validated", ok=False, code="no_otp")
     assert "OTP is not verified yet" in responses.calls[0]["input"][-1]["content"]
     assert '"no_otp"' in (PORTAL.parent / "portal.js").read_text(encoding="utf-8")
+
+
+def test_cards_are_only_for_names_address_and_numbers():
+    risky = {"name", "pan_name", "pan_dob", "business_name", "mobile", "email", "pin", "ifsc", "nic_code",
+             "incorporation_date", "start_date", "investment", "turnover", "workers_male", "workers_female",
+             "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
+    assert NO_CARD == {*CHOICES, "state", "district", "bank_name"}
+    assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)

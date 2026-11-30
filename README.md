@@ -18,7 +18,7 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 - **10 languages.** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil and Telugu. Replies follow how the owner speaks, including Hinglish, and switch when asked ("Hindi mein bolo").
 - **Hands-free voice.** The mic stays open, a pause ends the turn, and talking over a reply stops it. Replies stream and the voice starts after the first sentence.
 - **Taps instead of typing.** Short choices are buttons. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
-- **Confirmation before anything is filled.** Values are pending until the owner confirms a read-back card. A tap on an answer button or a checked box counts as confirmation, so there is no extra card for those.
+- **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. Choices fill as soon as the owner answers, and a tap on an answer button or a checked box is its own confirmation.
 - **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
 - **Runs with no keys.** Demo mode plays a full scripted Hindi registration.
 
