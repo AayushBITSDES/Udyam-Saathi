@@ -81,9 +81,6 @@ Feel free to ask me about anything related to your business needs.</p>
 
         <footer id="dock" class="dock" data-mode="voice">
           <div class="dock-status voice-only" aria-live="polite">
-            <button type="button" id="btn-live" class="live-toggle" aria-pressed="false" hidden>
-              <span class="live-dot" aria-hidden="true"></span><span data-i18n="liveToggle">Hands-free</span>
-            </button>
             <span id="dock-idle" class="dock-idle" data-i18n="pressMic" data-hi="बोलने के लिए माइक दबाएं" data-en="Press the microphone to speak">Press the microphone to speak</span>
             <span id="rec-bar" class="rec-bar" hidden>
               <span class="rec-pulse" aria-hidden="true"></span>
@@ -159,6 +156,10 @@ Feel free to ask me about anything related to your business needs.</p>
             <button type="button" id="btn-ai-view" class="menu-item" aria-expanded="false" aria-controls="ai-view-panel">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>
               <span class="menu-label" data-i18n="aiView" data-hi="AI को क्या दिखता है" data-en="What the AI sees">What the AI sees</span>
+            </button>
+            <button type="button" id="btn-live" class="menu-item live-toggle" role="switch" aria-checked="false" hidden>
+              <span class="menu-icon"><span class="live-dot" aria-hidden="true"></span></span>
+              <span class="menu-label" data-i18n="liveToggle">Hands-free</span>
             </button>
             <button type="button" id="btn-reset" class="menu-item">
               <span class="menu-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></span>

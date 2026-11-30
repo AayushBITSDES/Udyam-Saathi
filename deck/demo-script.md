@@ -37,9 +37,9 @@ After 2:13, on camera, press **Submit & Get Final OTP**, **OK** twice, enter the
 
 ## B. Live voice
 
-Needs `OPENAI_API_KEY` and `SARVAM_API_KEY`. Reload, pick **English** or **हिंदी**, and do not press Demo. Speak Hinglish naturally: the replies come back in Hinglish whatever you picked, and "Hindi mein bolo" or "English please" switches the language for good. Replies stream in word by word and the voice starts after the first sentence. With hands-free off, tapping the mic while it is talking stops it at once and starts listening.
+Needs `SARVAM_API_KEY` (the conversation then runs on Token Factory) or both `OPENAI_API_KEY` and `SARVAM_API_KEY`. Reload, pick **English** or **हिंदी**, and do not press Demo. Speak Hinglish naturally: the replies come back in Hinglish whatever you picked, and "Hindi mein bolo" or "English please" switches the language for good. Replies stream in word by word and the voice starts after the first sentence. With hands-free off, tapping the mic while it is talking stops it at once and starts listening.
 
-Hands-free is on by default with both keys: the first tap opens the mic, then just talk and pause when you're done. Your words appear as you speak. To show barge-in hands-free, start talking while it is answering: the voice stops and it listens. Tap the mic to pause listening; switch **Hands-free** off above the mic to go back to press-to-talk.
+Hands-free is on by default with a Sarvam key: the first tap opens the mic, then just talk and pause when you're done. Your words appear as you speak. To show barge-in hands-free, start talking while it is answering: the voice stops and it listens. Tap the mic to pause listening; switch **Hands-free** off in the menu to go back to press-to-talk.
 
 Say one short answer at a time. When a **कृपया जाँचें** card is the last message, either tap **सही है ✓** or say a plain **हाँ**. Extra words count as a change, and nothing is confirmed.
 

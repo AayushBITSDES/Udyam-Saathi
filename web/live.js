@@ -164,7 +164,7 @@
     el.btnMic.classList.toggle("is-live", active && !live.muted);
     if (el.btnLive) {
       el.btnLive.hidden = !available();
-      el.btnLive.setAttribute("aria-pressed", String(live.wanted));
+      el.btnLive.setAttribute("aria-checked", String(live.wanted));
       el.btnLive.classList.toggle("is-on", live.wanted);
     }
     if (!el.dockIdle) return;
