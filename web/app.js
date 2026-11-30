@@ -304,6 +304,8 @@
 
       case "error":
         U.messages.setThinking(false);
+        // A reply cut short by the error keeps what streamed, without the typing cursor.
+        U.el.transcript.querySelectorAll(".msg-row.is-streaming").forEach((row) => row.classList.remove("is-streaming"));
         U.docs.doneReading(false);
         window.Udyam.chat.dropPlaceholder(msg.id);
         U.messages.appendErrorBubble(msg.message || "Something went wrong");

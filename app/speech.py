@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import time
+from contextlib import suppress
 from urllib.parse import urlencode
 
 import httpx
@@ -99,6 +100,11 @@ class Voice:
     async def drain(self) -> None:
         for reply in self.replies:
             await reply.drain()
+
+    async def abort(self) -> None:
+        """The turn failed or was cancelled (an error, Reset, a disconnect): stop every reply's audio now."""
+        for reply in self.replies:
+            await reply.abort()
 
     def mark(self, name: str) -> None:
         if timing_on():
@@ -226,6 +232,17 @@ class Reply:
         if self.sender is not None:
             await self.sender
             self.voice.mark("audio_end")
+        if self.session.reply is self:
+            self.session.reply = None
+
+    async def abort(self) -> None:
+        """Cancel the speech and the audio sender; the sender still tells the browser audio_end."""
+        self.cancel()
+        if self.sender is not None and not self.sender.done():
+            self.sender.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await self.sender
+        await asyncio.gather(*self.tasks, return_exceptions=True)
         if self.session.reply is self:
             self.session.reply = None
 
