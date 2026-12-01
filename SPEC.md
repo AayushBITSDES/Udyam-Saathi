@@ -170,6 +170,8 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 ## WebSocket `/ws` (JSON messages)
 
+Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decoded a short Ogg Opus test clip. Without it, reply audio is MP3.
+
 **Client → server**
 - `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)
 - `{"type":"audio","b64":str,"mime":str,"id"?:str,"card"?:str|null}` → server runs STT → echoes `transcript` → runs the turn
@@ -202,7 +204,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - **A reply with the AI key streams** (`app/speech.py`), all events sharing one `id`:
   - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
   - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. While a secure value is in the vault the last 64 characters wait, so a value split across deltas is masked whole.
-  - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"}`: one complete MP3 per sentence (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
+  - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"|"audio/ogg"}`: one complete clip per sentence (MP3 at 128k, or Ogg Opus at 24 kHz and 32k with `audio=opus`) (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
   - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed), the browser speaks the final text itself.
   - A read-back card or an input box, if any, follows the final `assistant` (never both in one turn).

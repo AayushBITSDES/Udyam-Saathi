@@ -98,7 +98,7 @@ class ScriptedSpeech:
     async def ocr(self, image, mime, kind):
         return dict(self.fields)
 
-    async def tts(self, text, lang):
+    async def tts(self, text, lang, codec="mp3"):
         return b""
 
 

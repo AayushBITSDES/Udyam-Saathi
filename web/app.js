@@ -59,7 +59,11 @@
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
     const code = new URLSearchParams(window.location.search).get("code");
-    return `${proto}//${window.location.host}/ws${code ? `?code=${encodeURIComponent(code)}` : ""}`;
+    const params = new URLSearchParams();
+    if (code) params.set("code", code);
+    if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
+    const query = params.toString();
+    return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
   }
 
   function setConnStatus(status) {
@@ -458,7 +462,8 @@
     U.picker.init();
     bindEvents();
     U.config.fetchConfig();
-    U.ws.connectWebSocket();
+    // The Opus check takes a few milliseconds; connect after it so the server knows which audio to send.
+    U.audioQueue.probeOpus().then(() => U.ws.connectWebSocket());
   }
 
   init();
