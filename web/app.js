@@ -109,7 +109,10 @@
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
-      early.splice(0).forEach(wsSend);
+      if (heldDemo) {
+        heldDemo = false;
+        wsSend({ type: "demo" });
+      }
       if (U.live) U.live.resume();
     });
 
@@ -131,9 +134,10 @@
       if (state.ws !== ws) return;
       state.wsConnected = false;
       if (!state.hasConnectedOnce) {
-        // The first connection failed: drop held taps rather than replay them much later.
+        // The first connection failed: drop a held Demo tap rather than start it much later.
         state.firstConnectFailed = true;
-        if (early.splice(0).length) U.showToast("Not connected yet. Retrying... / कनेक्शन हो रहा है...");
+        if (heldDemo) U.showToast("Not connected yet. Retrying... / कनेक्शन हो रहा है...");
+        heldDemo = false;
       }
       U.messages.setThinking(false);
       setConnStatus("closed");
@@ -166,13 +170,14 @@
     }, delay);
   }
 
-  // Taps made while the first connection is still opening (the Opus check runs first) wait for it.
-  const early = [];
+  // A Demo tap while the first connection is still opening (the Opus check runs first) waits for it.
+  // Only Demo: it leaves nothing on screen, so dropping it if that connection fails needs no cleanup.
+  let heldDemo = false;
 
   function wsSend(payload) {
     const opening = !state.ws || state.ws.readyState === WebSocket.CONNECTING;
-    if (opening && !state.hasConnectedOnce && !state.firstConnectFailed && early.length < 20) {
-      early.push(payload);
+    if (payload.type === "demo" && opening && !state.hasConnectedOnce && !state.firstConnectFailed) {
+      heldDemo = true;
       return true;
     }
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
