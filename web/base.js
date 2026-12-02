@@ -341,6 +341,7 @@
     ws: null,
     wsConnected: false,
     hasConnectedOnce: false,
+    firstConnectFailed: false, // Then taps are no longer held for the first connection (app.js).
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},

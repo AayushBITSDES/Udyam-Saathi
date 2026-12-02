@@ -50,7 +50,7 @@
 
   function reply(id) {
     if (!state.replies.has(id)) {
-      state.replies.set(id, { chain: Promise.resolve(), chunks: 0, ended: false, text: "", lang: "" });
+      state.replies.set(id, { chain: Promise.resolve(), chunks: 0, played: 0, ended: false, text: "", lang: "" });
     }
     return state.replies.get(id);
   }
@@ -93,16 +93,19 @@
       }
     });
     entry.chain = entry.chain.then(() => decoded).then((buffer) => {
-      if (buffer) schedule(buffer, generation);
+      if (!buffer) return;
+      entry.played += 1;
+      schedule(buffer, generation);
     });
     return true;
   }
 
-  // audio_end: if no chunk arrived (TTS failed), the caller speaks the text another way.
+  // audio_end: resolves once every chunk has been tried, to whether any decoded. If none arrived (TTS
+  // failed) or none decoded (a format this browser can't play), the caller speaks the text another way.
   function end(id) {
     const entry = reply(id);
     entry.ended = true;
-    return entry.chunks > 0;
+    return entry.chain.then(() => entry.played > 0);
   }
 
   function stop() {

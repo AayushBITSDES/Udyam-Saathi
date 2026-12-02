@@ -258,7 +258,13 @@
     if (row.udyamChunks.length && U.audioQueue.supported()) {
       speech.stop();
       replays += 1;
-      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(`replay-${replays}`, seq, b64));
+      const id = `replay-${replays}`;
+      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(id, seq, b64));
+      U.audioQueue.end(id).then((played) => {
+        if (played || U.audioQueue.isMuted(id)) return;
+        row.udyamChunks = []; // None decoded: from now on the browser voice reads it.
+        speech.playNow(row.udyamText, lang, row.udyamAudio);
+      });
       return;
     }
     speech.playNow(row.udyamText, lang, row.udyamAudio);

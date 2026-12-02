@@ -109,6 +109,7 @@
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
+      early.splice(0).forEach(wsSend);
       if (U.live) U.live.resume();
     });
 
@@ -129,6 +130,11 @@
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
+      if (!state.hasConnectedOnce) {
+        // The first connection failed: drop held taps rather than replay them much later.
+        state.firstConnectFailed = true;
+        if (early.splice(0).length) U.showToast("Not connected yet. Retrying... / कनेक्शन हो रहा है...");
+      }
       U.messages.setThinking(false);
       setConnStatus("closed");
       if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
@@ -160,7 +166,15 @@
     }, delay);
   }
 
+  // Taps made while the first connection is still opening (the Opus check runs first) wait for it.
+  const early = [];
+
   function wsSend(payload) {
+    const opening = !state.ws || state.ws.readyState === WebSocket.CONNECTING;
+    if (opening && !state.hasConnectedOnce && !state.firstConnectFailed && early.length < 20) {
+      early.push(payload);
+      return true;
+    }
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
       return false;
@@ -215,12 +229,13 @@
 
       case "audio_end": {
         // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
-        const played = U.audioQueue.end(msg.id);
         const final = finals.get(msg.id);
         finals.delete(msg.id);
-        if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
-          window.Udyam.speech.enqueue(final.text, final.lang, null);
-        }
+        U.audioQueue.end(msg.id).then((played) => {
+          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
+            window.Udyam.speech.enqueue(final.text, final.lang, null);
+          }
+        });
         break;
       }
 
