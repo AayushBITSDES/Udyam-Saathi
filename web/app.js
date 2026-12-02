@@ -111,7 +111,7 @@
       state.hasConnectedOnce = true;
       if (heldDemo) {
         heldDemo = false;
-        wsSend({ type: "demo" });
+        startDemo(); // Before resume(), so hands-free stays paused for the demo.
       }
       if (U.live) U.live.resume();
     });
@@ -171,15 +171,21 @@
   }
 
   // A Demo tap while the first connection is still opening (the Opus check runs first) waits for it.
-  // Only Demo: it leaves nothing on screen, so dropping it if that connection fails needs no cleanup.
+  // Its effects (hands-free paused, banner hidden) apply only when the request really goes out, so a tap
+  // dropped with a failed first connection leaves nothing behind.
   let heldDemo = false;
 
-  function wsSend(payload) {
+  function startDemo() {
     const opening = !state.ws || state.ws.readyState === WebSocket.CONNECTING;
-    if (payload.type === "demo" && opening && !state.hasConnectedOnce && !state.firstConnectFailed) {
+    if (opening && !state.hasConnectedOnce && !state.firstConnectFailed) {
       heldDemo = true;
-      return true;
+      return;
     }
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) U.live.pauseForDemo(); // Mic off before the script.
+    if (wsSend({ type: "demo" })) el.llmBanner.hidden = true;
+  }
+
+  function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
       return false;
@@ -354,7 +360,7 @@
     }
   }
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId };
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();
 
@@ -419,8 +425,7 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      U.live.pauseForDemo();
-      if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
+      U.ws.startDemo();
     });
 
     el.btnReset.addEventListener("click", handleReset);
