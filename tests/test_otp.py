@@ -236,3 +236,45 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
         return relayed("otp_cleared"), relayed("otp_verified")
 
     assert asyncio.run(run()) == (2, 1)
+
+
+def test_real_chromium_presses_generate_otp_only_after_a_queued_correction(live_server, monkeypatch):
+    """A correction goes through the page's queue; Generate OTP sent right after it waits for it, so the OTP is
+    for the corrected number and the correction does not cancel it."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        async def send_bytes(_frame):
+            return None
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
+            page = driver.page
+            page.set_default_timeout(5000)
+            await driver.fill("aadhaar", "234567890124")
+            await driver.fill("name", "Sunita Devi")
+            await driver.fill("aadhaar", "234567890125")  # Queued on the page.
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await asyncio.sleep(1.0)  # Long enough for a late correction to have cancelled it.
+            still_open = await page.is_visible("#otp-box")
+            raw = await page.evaluate("document.getElementById('f-aadhaar').dataset.raw")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            await page.wait_for_selector("#aadhaar-ok:not([hidden])")
+            await driver.close()
+            await browser.close()
+        cleared = [e for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == "otp_cleared"]
+        return still_open, raw, cleared
+
+    assert asyncio.run(run()) == (True, "234567890125", [])

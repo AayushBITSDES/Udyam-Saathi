@@ -40,6 +40,9 @@ PAGE_FILLED = frozenset({"nic_code"})
 # raw number back while the box is cleared), so the page sets it with its own fill.
 LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
     "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
+# The page's queue of fills and actions is empty, so every value sent so far is on the form.
+IDLE = "() => !running && queue.length === 0"
+IDLE_WAIT_MS = 15000
 RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
@@ -367,6 +370,15 @@ class PortalDriver:
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "generate_otp" and not demo:
+            # A correction just sent may still be in the page's queue (its own fill): press only once it has
+            # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
+            # after IDLE_WAIT_MS: the press goes in the same queue instead.
+            try:
+                await self.page.wait_for_function(IDLE, timeout=IDLE_WAIT_MS)
+            except Exception as exc:
+                LOG.info("portal_queue_busy %s", type(exc).__name__)
+                await self.post({"type": "action", "action": action, "demo": False})
+                return
             await self.click("#btn-generate-otp")
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})
