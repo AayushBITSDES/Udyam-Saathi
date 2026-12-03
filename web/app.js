@@ -129,13 +129,6 @@
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
-      if (!helloSeen) {
-        // The first connection failed, or the server turned it away (4429) before its hello: drop a held
-        // Demo tap rather than start it much later.
-        state.firstConnectFailed = true;
-        if (heldDemo) U.showToast("Not connected yet. Retrying... / कनेक्शन हो रहा है...");
-        heldDemo = false;
-      }
       U.messages.setThinking(false);
       setConnStatus("closed");
       if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
@@ -167,18 +160,9 @@
     }, delay);
   }
 
-  // A Demo tap before the server's first hello (the Opus check runs before connecting) waits for it. The
-  // server can accept a socket and then turn it away (4429), so `open` is not enough. Its effects
-  // (hands-free paused, banner hidden) apply only when the request really goes out, so a tap dropped
-  // with a failed first connection, or cleared by New conversation, leaves nothing behind.
-  let heldDemo = false;
-  let helloSeen = false;
-
+  // Demo's effects (hands-free paused, banner hidden) apply only when the request really goes out, so a
+  // tap while disconnected leaves nothing behind. The Demo buttons stay disabled until the first hello.
   function startDemo() {
-    if (!helloSeen && !state.firstConnectFailed) {
-      heldDemo = true;
-      return;
-    }
     if (state.ws && state.ws.readyState === WebSocket.OPEN) U.live.pauseForDemo(); // Mic off before the script.
     if (wsSend({ type: "demo" })) el.llmBanner.hidden = true;
   }
@@ -198,11 +182,8 @@
     switch (msg.type) {
       case "hello":
         if (msg.config) applyConfig(msg.config);
-        helloSeen = true;
-        if (heldDemo) {
-          heldDemo = false;
-          startDemo();
-        }
+        // Demo works from the server's first hello on (hidden instead when the official site is connected).
+        [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
         break;
 
       case "assistant_start":
@@ -363,8 +344,7 @@
     }
   }
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo,
-    dropHeldDemo: () => { heldDemo = false; } };
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();
 
@@ -408,7 +388,6 @@
   U.session = { clearSessionState, clearTranscript };
 
   function handleReset() {
-    U.ws.dropHeldDemo(); // A Demo tapped while connecting must not start in the new conversation.
     clearSessionState();
     clearTranscript();
     el.llmBanner.hidden = state.config.llm;
