@@ -22,6 +22,7 @@ from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
+from .tools import ToolRunner
 from .demo import DONE_LINE, prewarm, run_demo
 
 # ------------------------------------------------------------------------------------------------------------
@@ -123,12 +124,15 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         session.secure_open = False
         if control is not None:
             control.wait_secure = False
+        on_portal = kind in session.filled
         try:
             await send(session.store_vault(kind, value))
         except ValueError:
             raise BadMessage("Check the secure value and try again.") from None
         del value
         await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
+        if on_portal:  # A correction to a number already on the portal replaces it there too.
+            await ToolRunner(session, send).fill_portal([kind])
     elif event in ("user_text", "audio"):
         ai = agent.client is not None and control is not None
         language_code = ""
@@ -154,6 +158,16 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             await control.pause()  # No AI to answer: the presenter talks, then taps ▶.
         else:
             await send(assistant_event(DONE_LINE, "hi"))
+    elif event == "portal_event":  # The portal's own result, kept for the script's closing check.
+        portal_event = required_text(message, "event")
+        if portal_event == "pan_validated":
+            pan_validated_note(message)  # Checks the shape.
+            if control is not None:
+                control.pan_ok = message["ok"]
+        elif portal_event == "otp_verified":
+            session.otp_verified = True
+        else:
+            raise BadMessage("Unrecognized portal event.")
     elif event == "document":  # Never dropped silently: the demo is a script and reads no photos.
         raise BadMessage(DEMO_DEAF)
 

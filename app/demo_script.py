@@ -388,8 +388,24 @@ class ScriptSteps:
             await self.say("Wedding and party catering is NIC code 56210, under Services.")
         await self.hear(activity="Services", nic_code="56210 Event catering")
 
+    def problems(self) -> list[str]:
+        """Why the form cannot be submitted yet; empty when it is ready. The closing line and the AI's
+        follow-up answers both go by this."""
+        s, found = self.session, []
+        if pending := self.pending():
+            found.append("not confirmed yet: " + ", ".join(pending))
+        if skipped := [name for name in REQUIRED_ACTIONS if name in self.skipped]:
+            found.append("portal steps not done: " + ", ".join(skipped))
+        if self.pan_ok is False:
+            found.append("the portal rejected the PAN details")
+        unfilled = [name for name, fact in s.facts.items() if fact.status == "confirmed" and name not in s.filled]
+        unfilled += [kind for kind in s.vault if kind not in s.filled and kind not in s.vault_pending]
+        if unfilled:
+            found.append("confirmed but not on the portal: " + ", ".join(unfilled))
+        return found
+
     async def finish(self) -> None:
-        if self.skipped & set(REQUIRED_ACTIONS) or self.pending():
+        if self.problems():
             await self.say(NOT_READY)
             return
         await self.say("The form is ready. Check the portal, press Submit, then OK twice, and type the OTP yourself.")

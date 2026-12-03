@@ -84,6 +84,7 @@ class DemoControl(ScriptSteps):
         self.last_line = ""
         self.actions: set[str] = set()
         self.skipped: set[str] = set()  # Portal steps that were refused: the form is not ready.
+        self.pan_ok: bool | None = None  # The portal's latest pan_validated result.
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
         self.offered: set[tuple[str, str]] = set()  # Values someone watching gave, already put on a card.
         self.parked = asyncio.Event()
@@ -184,9 +185,12 @@ class DemoControl(ScriptSteps):
 
     def note(self) -> str:
         if self.done:
-            return ("\n[Demo walkthrough: a scripted demo with a made-up owner, Sunita Devi, has finished and her "
-                    "form is ready for her to submit. Someone watching asked this. Answer in one to three short "
-                    "sentences, in the language they used.]")
+            problems = self.problems()
+            status = ("her form is ready for her to submit" if not problems else
+                      "her form is NOT ready to submit (" + "; ".join(problems) + "); a new run needs Reset")
+            return (f"\n[Demo walkthrough: a scripted demo with a made-up owner, Sunita Devi, has finished and "
+                    f"{status}. Someone watching asked this. Answer in one to three short sentences, in the "
+                    "language they used.]")
         return (
             "\n[Demo walkthrough: a scripted demo with a made-up owner, Sunita Devi (she cooks for weddings and "
             "parties in Kalyan), is running, and someone watching cut in. It had just said: "

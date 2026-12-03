@@ -195,6 +195,51 @@ def test_cutting_into_a_card_summary_still_shows_the_card(quick):
     assert session.facts["workers_female"] == Fact("3", "confirmed")
 
 
+def run_with_portal(message, when):
+    """A run where the browser sends `message` through the normal handler once `when(events)` holds."""
+    session, events = Session(), []
+    sent = False
+    no_ai = SimpleNamespace(client=None)
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        nonlocal sent
+        if not sent and when(events):
+            sent = True
+            await main.demo_message(session, send, no_ai, None, dict(message))
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    return session, events
+
+
+def test_a_late_secure_correction_reaches_the_portal():
+    session, events = run_with_portal(
+        {"type": "secure_value", "kind": "bank_account", "value": "111122223333"},
+        lambda events: any("IFSC" in text for text in lines(events)),
+    )
+    fills = [e["value"] for e in events if e["type"] == "portal_fill" and e["name"] == "bank_account"]
+    assert len(fills) == 2 and fills[-1] == "111122223333"
+    assert lines(events)[-1].startswith("The form is ready")
+
+
+def test_a_rejected_pan_is_not_announced_as_ready():
+    session, events = run_with_portal(
+        {"type": "portal_event", "event": "pan_validated", "ok": False, "code": "pan_format"},
+        lambda events: any(e.get("action") == "validate_pan" for e in events),
+    )
+    said = lines(events)
+    assert NOT_READY["en"] in said and not any(text.startswith("The form is ready") for text in said)
+    note = session.demo_ctl.note()  # A follow-up question gets the same verdict.
+    assert "NOT ready" in note and "rejected the PAN" in note and "is ready for her" not in note
+
+
+def test_follow_up_after_a_clean_run_says_ready():
+    session, _ = run_script()
+    assert "her form is ready for her to submit" in session.demo_ctl.note()
+
+
 def test_continue_during_the_answer_is_honoured_when_it_ends(quick):
     async def scenario():
         session, events = Session(), []
