@@ -461,3 +461,39 @@ def test_every_static_ui_key_has_all_ten_languages():
             pattern = rf"\b{re.escape(key)}:"
             assert re.search(pattern, strings_js) or re.search(pattern, base_js), (lang, key)
 
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Reply audio: Ogg Opus when the browser asked for it (/ws?audio=opus), MP3 otherwise.
+
+def test_opus_payload_sets_the_rate_and_bitrate_opus_needs():
+    sarvam = SarvamClient("fixture-key", None)
+    mp3 = sarvam.tts_payload("Namaste ji", "hi")
+    opus = sarvam.tts_payload("Namaste ji", "hi", codec="opus")
+    assert mp3["output_audio_codec"] == "mp3" and "speech_sample_rate" not in mp3
+    assert opus["output_audio_codec"] == "opus"
+    assert opus["speech_sample_rate"] == 24000 and opus["output_audio_bitrate"] == "32k"
+
+
+@pytest.mark.parametrize("query, codec, mime", [("?audio=opus", "opus", "audio/ogg"), ("", "mp3", "audio/mpeg"),
+                                                ("?audio=flac", "mp3", "audio/mpeg")])
+def test_reply_audio_follows_the_browser_choice_across_reset(ws_client, query, codec, mime):
+    class Speech(ScriptedSpeech):
+        def __init__(self):
+            super().__init__()
+            self.codecs = []
+
+        async def tts(self, text, lang, codec="mp3"):
+            self.codecs.append(codec)
+            return b"clip"
+
+    speech = Speech()
+    agent, _ = make_agent(say("Namaste ji, aapka swagat hai."), say("Phir se namaste ji."))
+    with ws_client(agent, speech) as client, client.websocket_connect(f"/ws{query}") as socket:
+        socket.receive_json()
+        first = send_turn(socket, "user_text", text="namaste")
+        socket.send_json({"type": "reset"})
+        second = send_turn(socket, "user_text", text="namaste")
+    chunks = [event for event in first + second if event["type"] == "audio_chunk"]
+    assert len(chunks) == 2 and {chunk["mime"] for chunk in chunks} == {mime}
+    assert set(speech.codecs) == {codec}

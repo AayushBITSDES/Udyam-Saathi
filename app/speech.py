@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .sarvam import sarvam_lang
+from .sarvam import TTS_MIME, sarvam_lang
 from .session import Send, Session, assistant_event, reply_lang, script_lang
 
 # ------------------------------------------------------------------------------------------------------------
@@ -181,7 +181,7 @@ class Reply:
             if self.cancelled:
                 return None
             try:
-                return await self.voice.sarvam.tts(sentence, lang)
+                return await self.voice.sarvam.tts(sentence, lang, self.session.audio)
             except (httpx.HTTPError, ValueError):
                 LOG.info("tts_failed")
             except Exception as exc:  # A broken sentence must never stall the reply or the socket.
@@ -198,7 +198,7 @@ class Reply:
                         self.voice.mark("first_audio")
                     await self.voice.send({
                         "type": "audio_chunk", "id": self.id, "seq": self.chunks,
-                        "b64": base64.b64encode(audio).decode("ascii"), "mime": "audio/mpeg",
+                        "b64": base64.b64encode(audio).decode("ascii"), "mime": TTS_MIME[self.session.audio],
                     })
                     self.chunks += 1
         finally:

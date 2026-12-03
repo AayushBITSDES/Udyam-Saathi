@@ -61,6 +61,8 @@
 }
 
 .demo-btn:hover { background: var(--primary-soft); }
+/* Until the server's hello: Demo can't run yet. */
+.demo-btn:disabled, .menu-item:disabled { opacity: 0.5; pointer-events: none; }
 
 .llm-note {
   margin: 10px 0 0;

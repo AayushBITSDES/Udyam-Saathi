@@ -59,7 +59,11 @@
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
     const code = new URLSearchParams(window.location.search).get("code");
-    return `${proto}//${window.location.host}/ws${code ? `?code=${encodeURIComponent(code)}` : ""}`;
+    const params = new URLSearchParams();
+    if (code) params.set("code", code);
+    if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
+    const query = params.toString();
+    return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
   }
 
   function setConnStatus(status) {
@@ -156,6 +160,13 @@
     }, delay);
   }
 
+  // Demo's effects (hands-free paused, banner hidden) apply only when the request really goes out, so a
+  // tap while disconnected leaves nothing behind. The Demo buttons stay disabled until the first hello.
+  function startDemo() {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) U.live.pauseForDemo(); // Mic off before the script.
+    if (wsSend({ type: "demo" })) el.llmBanner.hidden = true;
+  }
+
   function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
@@ -171,6 +182,8 @@
     switch (msg.type) {
       case "hello":
         if (msg.config) applyConfig(msg.config);
+        // Demo works from the server's first hello on (hidden instead when the official site is connected).
+        [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
         break;
 
       case "assistant_start":
@@ -222,12 +235,13 @@
 
       case "audio_end": {
         // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
-        const played = U.audioQueue.end(msg.id);
         const final = finals.get(msg.id);
         finals.delete(msg.id);
-        if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
-          window.Udyam.speech.enqueue(final.text, final.lang, null);
-        }
+        U.audioQueue.end(msg.id).then((played) => {
+          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
+            window.Udyam.speech.enqueue(final.text, final.lang, null);
+          }
+        });
         break;
       }
 
@@ -356,7 +370,7 @@
     }
   }, 250);
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId };
+  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();
 
@@ -422,8 +436,7 @@
     el.btnDemo.addEventListener("click", () => {
       window.Udyam.speech.stop();
       window.Udyam.chat.discard();
-      U.live.pauseForDemo();
-      if (U.ws.send({ type: "demo" })) el.llmBanner.hidden = true;
+      U.ws.startDemo();
     });
 
     el.btnReset.addEventListener("click", handleReset);
@@ -491,7 +504,8 @@
     U.picker.init();
     bindEvents();
     U.config.fetchConfig();
-    U.ws.connectWebSocket();
+    // The Opus check takes a few milliseconds; connect after it so the server knows which audio to send.
+    U.audioQueue.probeOpus().then(() => U.ws.connectWebSocket());
   }
 
   init();

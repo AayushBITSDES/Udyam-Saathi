@@ -1,6 +1,6 @@
 /* Reply playback: the streamed per-sentence audio queue and queued whole-reply speech. */
 
-/* Plays a streamed reply: one MP3 per sentence (audio_chunk), decoded and scheduled back to back. */
+/* Plays a streamed reply: one clip (MP3 or Ogg Opus) per sentence (audio_chunk), decoded and scheduled back to back. */
 (function () {
   "use strict";
 
@@ -50,7 +50,7 @@
 
   function reply(id) {
     if (!state.replies.has(id)) {
-      state.replies.set(id, { chain: Promise.resolve(), chunks: 0, ended: false, text: "", lang: "" });
+      state.replies.set(id, { chain: Promise.resolve(), chunks: 0, played: 0, ended: false, text: "", lang: "" });
     }
     return state.replies.get(id);
   }
@@ -93,16 +93,19 @@
       }
     });
     entry.chain = entry.chain.then(() => decoded).then((buffer) => {
-      if (buffer) schedule(buffer, generation);
+      if (!buffer) return;
+      entry.played += 1;
+      schedule(buffer, generation);
     });
     return true;
   }
 
-  // audio_end: if no chunk arrived (TTS failed), the caller speaks the text another way.
+  // audio_end: resolves once every chunk has been tried, to whether any decoded. If none arrived (TTS
+  // failed) or none decoded (a format this browser can't play), the caller speaks the text another way.
   function end(id) {
     const entry = reply(id);
     entry.ended = true;
-    return entry.chunks > 0;
+    return entry.chain.then(() => entry.played > 0);
   }
 
   function stop() {
@@ -122,9 +125,42 @@
     state.listeners.add(fn);
   }
 
+  // A 40 ms silent Ogg Opus clip. If Web Audio decodes it, replies are asked for as Opus (/ws?audio=opus),
+  // about a quarter the size of MP3. Older iPhones fail here and keep MP3.
+  const OPUS_PROBE = "T2dnUwACAAAAAAAAAAAAAAAAAAAAAENewaEBE09wdXNIZWFkAQE4AcBdAAAAAABPZ2dTAAAAAAAAAAAAAAAAAAABAAAASZW+VAEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABLgIAAAAAAAAAAAAAAIAAAAUlUElAwcGBggL5jsjq2AICKyzDsYICKyzDsY=";
+  let opusCheck = null;
+  function probeOpus() {
+    if (opusCheck) return opusCheck;
+    opusCheck = new Promise((resolve) => {
+      const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Offline) {
+        resolve(false);
+        return;
+      }
+      const timer = setTimeout(() => resolve(false), 1000);
+      const finish = (ok) => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      try {
+        const done = new Offline(1, 1, 24000).decodeAudioData(
+          bytes(OPUS_PROBE), (buffer) => finish(Boolean(buffer && buffer.length)), () => finish(false)
+        );
+        if (done && done.catch) done.catch(() => finish(false));
+      } catch (_) {
+        finish(false);
+      }
+    }).then((ok) => {
+      window.Udyam.audioQueue.opus = ok;
+      return ok;
+    });
+    return opusCheck;
+  }
+
   window.Udyam = window.Udyam || {};
   window.Udyam.audioQueue = {
-    unlock, begin, push, end, stop, onSpeaking,
+    unlock, begin, push, end, stop, onSpeaking, probeOpus,
+    opus: false, // Set by probeOpus().
     isMuted: (id) => state.muted.has(id),
     isSpeaking: () => state.speaking,
     supported: () => Boolean(window.AudioContext || window.webkitAudioContext)
