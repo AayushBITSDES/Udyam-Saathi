@@ -19,6 +19,11 @@ LOG = logging.getLogger("uvicorn.error")
 
 LINE_AUDIO_LIMIT = 6.0  # Waiting for one line's audio before it goes out as text for the browser voice.
 MOVE_ON = {"hi": "चलिए, आगे बढ़ते हैं।", "en": "Let's carry on."}
+NOT_READY = {
+    "hi": "फ़ॉर्म अभी पूरा नहीं है: कुछ बातें जाँचनी बाकी हैं। नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।",
+    "en": "The form is not complete yet: some details still need checking. Press Reset to start again.",
+}
+REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
 ADDRESS = {
     "address_flat": "12", "address_road": "Station Road", "address_village": "Kalyan", "address_city": "Kalyan",
     "pin": "421301", "state": "Maharashtra", "district": "Thane",
@@ -209,9 +214,9 @@ class ScriptSteps:
                 await self.owner(reply)
                 await confirm_card(self.session, self.send, require_last=True, fill=True)
         if theirs:
-            self.offered.update((name, self.value_of(name)) for name in theirs)
             await self.say(self.card_line(theirs))
             await self.runner.read_back(theirs)
+            self.offered.update((name, self.value_of(name)) for name in theirs)  # Only once the card is out.
             await self.pause()
             self.auto = True  # Carries on once the card is answered; ▶ drops it.
             raise Interrupted
@@ -244,8 +249,9 @@ class ScriptSteps:
                 await self.say(intro)
             await self.runner.ask_secure(kind, prompt)
             await self._wait(0.9)
-            await self.send(self.session.store_vault(kind, value))
-            await self.owner(f"[{LABELS[kind]} ✓]")
+            if kind not in self.session.vault:  # Someone watching may have typed their own: theirs stands.
+                await self.send(self.session.store_vault(kind, value))
+                await self.owner(f"[{LABELS[kind]} ✓]")
         if fill and kind not in self.session.filled and kind not in self.session.vault_pending:
             await self.runner.fill_portal([kind])
 
@@ -261,6 +267,7 @@ class ScriptSteps:
                 await self.runner.portal_action(name)
             except Exception:
                 LOG.info("demo_action_skipped %s %s", name, type(exc).__name__)
+                self.skipped.add(name)
         self.actions.add(name)
 
     # --------------------------------------------------------------------------------------------------------
@@ -330,13 +337,15 @@ class ScriptSteps:
             if "aadhaar" not in self.session.filled:
                 await self.runner.fill_portal(["aadhaar"])
             await self.action("generate_otp")
+        if "generate_otp" in self.skipped:  # No OTP was sent, so there is nothing to type.
+            return
         await self.runner.portal_action("show_portal")
         # Chat returns when the portal posts otp_verified.
         await self.say("पोर्टल के बॉक्स में ओटीपी खुद डालिए, मुझे मत बताइए।")
 
     async def pan_details(self) -> None:
-        name = self.session.facts.get("name")
-        upper = name.value.upper() if name is not None else "SUNITA DEVI"
+        name = self.session.facts.get("name")  # Only a confirmed Aadhaar name is copied to the PAN.
+        upper = name.value.upper() if name is not None and name.status == "confirmed" else "SUNITA DEVI"
         await self.ask([
             Ask("pan_name", upper, {"hi": f"पैन पर नाम {upper} ही है ना"}, {"hi": f"हाँ, {upper}"}),
             Ask("pan_dob", "12/08/1986", {"hi": "जन्म तारीख़"}, {"hi": "12 अगस्त 1986"}),
@@ -380,6 +389,9 @@ class ScriptSteps:
         await self.hear(activity="Services", nic_code="56210 Event catering")
 
     async def finish(self) -> None:
+        if self.skipped & set(REQUIRED_ACTIONS) or self.pending():
+            await self.say(NOT_READY)
+            return
         await self.say("The form is ready. Check the portal, press Submit, then OK twice, and type the OTP yourself.")
         await self.runner.portal_action("show_portal")
 

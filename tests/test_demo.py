@@ -9,7 +9,7 @@ import pytest
 
 import app.main as main
 from app import demo, demo_script
-from app.demo import MOVE_ON, DemoControl, run_demo, script_lines
+from app.demo import MOVE_ON, NOT_READY, DemoControl, run_demo, script_lines
 from app.fields import apply_input, build_box, confirm_card
 from app.session import Fact, ReadbackCard, Session
 from app.tools import ToolRunner
@@ -122,6 +122,77 @@ def test_scripted_tap_leaves_the_viewers_tap(quick):
     assert session.facts["itr_filed"] == Fact("Yes", "confirmed")
     assert ("itr_filed", "No") not in [(e["name"], e["value"]) for e in events if e["type"] == "portal_fill"]
     assert tapped and not any(e["type"] == "demo_tap_input" and e["id"] == tapped[0] for e in events)
+
+
+def test_a_dismissed_name_never_reaches_the_pan_or_a_ready_form(quick):
+    session, events = Session(), []
+    changed = False
+
+    async def send(event):
+        events.append(event)
+        if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
+            asyncio.ensure_future(session.demo_ctl.resume())  # ▶ instead of Correct: the card is dismissed.
+
+    async def sleep(_seconds):
+        nonlocal changed
+        if not changed and lines(events) and "आपका नाम" in lines(events)[-1]:
+            changed = True
+            session.facts["name"] = Fact("Sunita Sharma", "pending")  # The AI saved a correction.
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    fills = dict((e["name"], e["value"]) for e in events if e["type"] == "portal_fill")
+    said = lines(events)
+    assert session.facts["name"] == Fact("Sunita Sharma", "pending") and "name" not in fills
+    assert session.facts["pan_name"].value == "SUNITA DEVI" and fills.get("pan_name") != "SUNITA SHARMA"
+    assert "generate_otp" not in [e["action"] for e in events if e["type"] == "portal_action"]
+    assert not any("ओटीपी" in text for text in said)
+    assert NOT_READY["en"] in said and not any(text.startswith("The form is ready") for text in said)
+
+
+def test_scripted_secure_value_leaves_the_viewers_entry():
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        if events[-1].get("type") == "secure_box" and events[-1]["kind"] == "aadhaar" and not session.vault:
+            await send(session.store_vault("aadhaar", "111122223333"))  # Typed in the box by someone watching.
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    assert session.vault["aadhaar"] == "111122223333"
+    assert not any(e.get("type") == "field" and e["name"] == "aadhaar" and e["display"].endswith("0042")
+                   for e in events)
+
+
+def test_cutting_into_a_card_summary_still_shows_the_card(quick):
+    async def scenario():
+        session, events = Session(), []
+        cut = False
+
+        async def send(event):
+            nonlocal cut
+            events.append(event)
+            control = session.demo_ctl
+            if event.get("type") == "assistant" and "महिलाएँ 3" in event["text"] and not cut:
+                cut = True  # Someone cuts in while the summary is spoken, before the card is out.
+                await control.pause()
+                asyncio.get_running_loop().call_later(0.05, lambda: asyncio.ensure_future(control.resume()))
+            elif event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
+                card = session.readback_card
+                asyncio.ensure_future(confirm_card(session, send, card_id=card.id, fill=True))
+
+        async def sleep(_seconds):
+            if lines(events) and "ITR" in lines(events)[-1] and "workers_female" not in session.facts:
+                session.facts["workers_female"] = Fact("3", "pending")
+
+        await run_demo(session, send, sleep=sleep)
+        return session, events
+
+    session, events = asyncio.run(scenario())
+    assert MOVE_ON["hi"] in lines(events)  # It was cut off, and came back.
+    assert any(e["type"] == "readback" and "workers_female" in [i["name"] for i in e["items"]] for e in events)
+    assert session.facts["workers_female"] == Fact("3", "confirmed")
 
 
 def test_continue_during_the_answer_is_honoured_when_it_ends(quick):

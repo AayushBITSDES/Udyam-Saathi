@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
-from .demo_script import MOVE_ON, SHARED_LINES, Interrupted, ScriptSteps, line_audio
+from .demo_script import MOVE_ON, NOT_READY, SHARED_LINES, Interrupted, ScriptSteps, line_audio
 from .fields import cancel_card
 from .sarvam import voice_gender
 from .session import Send, Session
@@ -24,7 +24,7 @@ PARK_LIMIT = 3.0  # How long an interruption waits for the script to reach a sto
 POLL = 0.2
 DONE_LINE = "नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।"
 
-__all__ = ["DONE_LINE", "MOVE_ON", "DemoControl", "prewarm", "run_demo", "script_lines"]
+__all__ = ["DONE_LINE", "MOVE_ON", "NOT_READY", "DemoControl", "prewarm", "run_demo", "script_lines"]
 
 
 async def script_lines() -> list[tuple[str, str]]:
@@ -39,7 +39,8 @@ async def script_lines() -> list[tuple[str, str]]:
         return None
 
     await run_demo(Session(), collect, sleep=instant, gender=voice_gender())
-    return list(dict.fromkeys([*lines, *((text, lang) for lang, text in MOVE_ON.items())]))
+    extra = [(text, lang) for fixed in (MOVE_ON, NOT_READY) for lang, text in fixed.items()]
+    return list(dict.fromkeys([*lines, *extra]))
 
 
 async def prewarm(speech) -> None:
@@ -82,6 +83,7 @@ class DemoControl(ScriptSteps):
         self.shown = ""
         self.last_line = ""
         self.actions: set[str] = set()
+        self.skipped: set[str] = set()  # Portal steps that were refused: the form is not ready.
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
         self.offered: set[tuple[str, str]] = set()  # Values someone watching gave, already put on a card.
         self.parked = asyncio.Event()
