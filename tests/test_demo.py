@@ -16,6 +16,7 @@ from app.tools import ToolRunner
 from tests.conftest import calls, function_call, make_agent, say
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+REAL_PORTAL = demo_script.ScriptSteps.portal
 
 
 def lines(events):
@@ -55,6 +56,24 @@ async def until_line(events, words, timeout=5.0):
         while not any(words in text for text in lines(events)):
             await asyncio.sleep(0)
     await asyncio.wait_for(look(), timeout)
+
+
+def portal_answers(monkeypatch, *answers):
+    """The mock portal's pan_validated replies, one per validate_pan request; none left means no reply."""
+    original, left = REAL_PORTAL, list(answers)
+
+    async def portal(self, name):
+        await original(self, name)
+        if name == "validate_pan" and left:
+            asyncio.get_running_loop().call_soon(self.pan_result, left.pop(0))
+
+    monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
+
+
+@pytest.fixture(autouse=True)
+def approving_portal(monkeypatch):
+    portal_answers(monkeypatch, *[True] * 5)
+    monkeypatch.setattr(demo_script, "PAN_WAIT", 0.2)
 
 
 @pytest.fixture
@@ -233,6 +252,42 @@ def test_a_rejected_pan_is_not_announced_as_ready():
     assert NOT_READY["en"] in said and not any(text.startswith("The form is ready") for text in said)
     note = session.demo_ctl.note()  # A follow-up question gets the same verdict.
     assert "NOT ready" in note and "rejected the PAN" in note and "is ready for her" not in note
+
+
+def test_no_ready_line_while_the_pan_answer_is_pending(monkeypatch):
+    portal_answers(monkeypatch)  # The portal never answers.
+    session, events = run_script()
+    assert lines(events)[-1] == NOT_READY["en"]
+    assert "has not approved the current PAN details" in session.demo_ctl.note()
+
+
+def changed_pan_dob(monkeypatch, *answers):
+    portal_answers(monkeypatch, *answers)
+    session, events = Session(), []
+    changed = False
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        nonlocal changed
+        if not changed and "gender" in session.facts:  # After PAN was approved, someone corrects the date.
+            changed = True
+            session.facts["pan_dob"] = Fact("13/08/1986", "confirmed")
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    asks = [e for e in events if e.get("action") == "validate_pan"]
+    return lines(events), asks
+
+
+def test_a_changed_pan_is_validated_again_before_ready(monkeypatch):
+    said, asks = changed_pan_dob(monkeypatch, True, True)
+    assert len(asks) == 2 and said[-1].startswith("The form is ready")
+
+
+def test_a_changed_pan_without_new_approval_is_not_ready(monkeypatch):
+    said, asks = changed_pan_dob(monkeypatch, True)  # The second request gets no answer.
+    assert len(asks) == 2 and said[-1] == NOT_READY["en"]
 
 
 def test_follow_up_after_a_clean_run_says_ready():

@@ -24,6 +24,8 @@ NOT_READY = {
     "en": "The form is not complete yet: some details still need checking. Press Reset to start again.",
 }
 REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
+PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")  # Changing one clears the portal's approval.
+PAN_WAIT = 5.0  # How long the closing step waits for the portal's answer on PAN.
 ADDRESS = {
     "address_flat": "12", "address_road": "Station Road", "address_village": "Kalyan", "address_city": "Kalyan",
     "pin": "421301", "state": "Maharashtra", "district": "Thane",
@@ -260,15 +262,46 @@ class ScriptSteps:
         if name in self.actions:
             return
         try:
-            await self.runner.portal_action(name)
+            await self.portal(name)
         except Exception as exc:  # Refused: confirm what is pending, then try once more.
             await self.card(tap=True)
             try:
-                await self.runner.portal_action(name)
+                await self.portal(name)
             except Exception:
                 LOG.info("demo_action_skipped %s %s", name, type(exc).__name__)
                 self.skipped.add(name)
         self.actions.add(name)
+
+    async def portal(self, name: str) -> None:
+        if name == "validate_pan":  # The answer that counts is the one for these details.
+            self._pan_answer.clear()
+            self.pan_rejected = False
+        await self.runner.portal_action(name)
+        if name == "validate_pan":
+            self.pan_asked_for = self.pan_key()
+
+    def pan_key(self) -> tuple[str, ...]:
+        return tuple(self.value_of(name) for name in PAN_DETAILS)
+
+    def pan_result(self, ok: bool) -> None:
+        """The portal's pan_validated answer, for the PAN details as they are now."""
+        self.pan_ok_for = self.pan_key() if ok else None
+        self.pan_rejected = not ok
+        self._pan_answer.set()
+
+    async def check_pan(self) -> None:
+        """Before the closing line: a PAN changed since its approval is sent for validation again (the portal
+        cleared the approval), and an answer still on its way is waited for."""
+        if "validate_pan" not in self.actions or "validate_pan" in self.skipped or self.pan_ok_for == self.pan_key():
+            return
+        if self.pan_asked_for != self.pan_key():
+            try:
+                await self.portal("validate_pan")
+            except Exception as exc:
+                LOG.info("demo_revalidate_skipped %s", type(exc).__name__)
+                return
+        if not self._pan_answer.is_set():
+            await self._wait(PAN_WAIT, self._pan_answer.wait(), real=True)
 
     # --------------------------------------------------------------------------------------------------------
     # The script.
@@ -396,8 +429,10 @@ class ScriptSteps:
             found.append("not confirmed yet: " + ", ".join(pending))
         if skipped := [name for name in REQUIRED_ACTIONS if name in self.skipped]:
             found.append("portal steps not done: " + ", ".join(skipped))
-        if self.pan_ok is False:
-            found.append("the portal rejected the PAN details")
+        if "validate_pan" in self.actions and "validate_pan" not in self.skipped and \
+                self.pan_ok_for != self.pan_key():
+            found.append("the portal rejected the PAN details" if self.pan_rejected
+                         else "the portal has not approved the current PAN details")
         unfilled = [name for name, fact in s.facts.items() if fact.status == "confirmed" and name not in s.filled]
         unfilled += [kind for kind in s.vault if kind not in s.filled and kind not in s.vault_pending]
         if unfilled:
@@ -405,6 +440,7 @@ class ScriptSteps:
         return found
 
     async def finish(self) -> None:
+        await self.check_pan()
         if self.problems():
             await self.say(NOT_READY)
             return

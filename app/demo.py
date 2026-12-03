@@ -30,15 +30,18 @@ __all__ = ["DONE_LINE", "MOVE_ON", "NOT_READY", "DemoControl", "prewarm", "run_d
 async def script_lines() -> list[tuple[str, str]]:
     """Every line of an uninterrupted run, in the configured voice's gender: what prewarm synthesizes."""
     lines: list[tuple[str, str]] = []
+    session = Session()
 
     async def collect(event: dict) -> None:
         if event.get("type") == "assistant":
             lines.append((event["text"], event["lang"]))
+        elif event.get("action") == "validate_pan":  # Stands in for the portal approving it.
+            asyncio.get_running_loop().call_soon(session.demo_ctl.pan_result, True)
 
     async def instant(_seconds: float) -> None:
         return None
 
-    await run_demo(Session(), collect, sleep=instant, gender=voice_gender())
+    await run_demo(session, collect, sleep=instant, gender=voice_gender())
     extra = [(text, lang) for fixed in (MOVE_ON, NOT_READY) for lang, text in fixed.items()]
     return list(dict.fromkeys([*lines, *extra]))
 
@@ -84,7 +87,10 @@ class DemoControl(ScriptSteps):
         self.last_line = ""
         self.actions: set[str] = set()
         self.skipped: set[str] = set()  # Portal steps that were refused: the form is not ready.
-        self.pan_ok: bool | None = None  # The portal's latest pan_validated result.
+        self.pan_asked_for: tuple | None = None  # PAN details last sent for validation.
+        self.pan_ok_for: tuple | None = None  # PAN details the portal approved.
+        self.pan_rejected = False
+        self._pan_answer = asyncio.Event()
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
         self.offered: set[tuple[str, str]] = set()  # Values someone watching gave, already put on a card.
         self.parked = asyncio.Event()
@@ -141,6 +147,11 @@ class DemoControl(ScriptSteps):
         """The only place a step stops: a wait that ends early, with Interrupted, when someone cuts in.
         real: a network wait (line audio), timed by the clock rather than the script's pacing."""
         if self.paused:
+            for item in also:  # Never started: close it rather than leave it unawaited.
+                if asyncio.iscoroutine(item):
+                    item.close()
+                else:
+                    asyncio.ensure_future(item).cancel()
             raise Interrupted
         self._wake.clear()
         sleep = asyncio.sleep if real else self.sleep

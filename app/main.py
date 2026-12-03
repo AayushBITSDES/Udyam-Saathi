@@ -163,7 +163,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         if portal_event == "pan_validated":
             pan_validated_note(message)  # Checks the shape.
             if control is not None:
-                control.pan_ok = message["ok"]
+                control.pan_result(message["ok"])
         elif portal_event == "otp_verified":
             session.otp_verified = True
         else:

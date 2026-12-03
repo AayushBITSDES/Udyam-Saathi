@@ -104,6 +104,8 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
                 socket.send_json({"type": "readback_yes", "card": tapped})
             if event["type"] == "readback_confirmed" and event["id"] == tapped:
                 tap_returned.set()
+            if event.get("action") == "validate_pan":  # The mock portal approves, as in the browser.
+                socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
             if event == {"type": "show_tab", "tab": "portal"} and any(
                 e["type"] == "portal_fill" and e["name"] == "workers_female" for e in events
             ):
