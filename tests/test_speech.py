@@ -49,7 +49,7 @@ class Voice(ScriptedSpeech):
         self.spoken = []
         self.delay = delay
 
-    async def tts(self, text, lang):
+    async def tts(self, text, lang, codec="mp3"):
         self.spoken.append((text, lang))
         if self.delay:
             await asyncio.sleep(self.delay)

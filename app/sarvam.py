@@ -292,6 +292,8 @@ AUDIO_FILES = {
     "audio/aac": "audio.aac", "audio/opus": "audio.opus", "audio/flac": "audio.flac",
     "video/webm": "audio.webm",
 }
+# Reply audio: the codec asked of Sarvam and the mime the browser gets. Opus comes Ogg-wrapped.
+TTS_MIME = {"mp3": "audio/mpeg", "opus": "audio/ogg"}
 IMAGE_FILES = {"image/jpeg": "page.jpg", "image/png": "page.png", "image/jpg": "page.jpg"}
 DOCUMENT_KINDS = ("aadhaar", "pan", "passbook")
 MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
@@ -349,22 +351,26 @@ class SarvamClient:
         body = response.json()
         return body.get("transcript") or "", body.get("language_code") or ""
 
-    def tts_payload(self, text: str, lang: str, model: str | None = None) -> dict:
+    def tts_payload(self, text: str, lang: str, model: str | None = None, codec: str = "mp3") -> dict:
         code = normalize_lang(lang)
         model, speaker = voice_for(code, model or self.tts_model)
-        return {
+        payload = {
             "text": text[:TTS_MAX_CHARS],
             "language_code": SARVAM_LANGS[code],
             "speaker": speaker,
             "model": model,
-            "output_audio_codec": "mp3",
+            "output_audio_codec": codec,
             # Reads "10-digit", dates and rupee amounts the way people say them.
             "enable_preprocessing": True,
         }
+        if codec == "opus":
+            # Opus fails at the default 22,050 Hz. 32k is plenty for speech: about a quarter of MP3's 128k.
+            payload.update(speech_sample_rate=24000, output_audio_bitrate="32k")
+        return payload
 
-    async def tts(self, text: str, lang: str) -> bytes:
-        """MP3 for one sentence or reply, via the HTTP streaming endpoint (bytes arrive as generated)."""
-        payload = self.tts_payload(text, lang)
+    async def tts(self, text: str, lang: str, codec: str = "mp3") -> bytes:
+        """Audio (a TTS_MIME codec) for one sentence or reply, via the HTTP streaming endpoint."""
+        payload = self.tts_payload(text, lang, codec=codec)
         audio = await self._tts_stream(payload)
         if audio is None and payload["model"] != V3_MODEL:
             # A persona the v4 model rejects: retry once with the v3 voice. Log the language only.

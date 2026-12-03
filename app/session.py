@@ -289,6 +289,8 @@ class Session:
     otp_verified: bool = False
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
+    # Reply audio codec: "opus" when the browser said it decodes Ogg Opus (/ws?audio=opus), else "mp3".
+    audio: str = "mp3"
     # PORTAL_TARGET=official and the browser portal is up: the real Udyam form. Fields it had no place for
     # at that step are listed for the model, which asks the owner to fill them on the portal screen.
     official: bool = False

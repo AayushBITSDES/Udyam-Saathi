@@ -384,7 +384,8 @@ async def ws(socket: WebSocket):
 
 async def serve(socket: WebSocket):
     photos = socket.app.state.sarvam is not None
-    session = Session(photos=photos)
+    audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
+    session = Session(photos=photos, audio=audio)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
     portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
 
@@ -500,7 +501,7 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos, official=session.official)
+                session = Session(photos=photos, audio=audio, official=session.official)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker()
