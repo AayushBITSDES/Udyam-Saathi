@@ -10,7 +10,7 @@ import pytest
 import app.main as main
 from app import demo, demo_script
 from app.demo import MOVE_ON, DemoControl, run_demo, script_lines
-from app.fields import build_box
+from app.fields import apply_input, build_box, confirm_card
 from app.session import Fact, ReadbackCard, Session
 from app.tools import ToolRunner
 from tests.conftest import calls, function_call, make_agent, say
@@ -63,24 +63,85 @@ def quick(monkeypatch):
     monkeypatch.setattr(demo, "POLL", 0.01)
 
 
-def test_demo_keeps_a_value_the_ai_changed():
+def changed_workers(on_waiting):
+    """A run where someone said "three women work there" mid-script and the AI saved it, pending."""
     session, events = Session(), []
     changed = False
 
     async def send(event):
         events.append(event)
+        if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
+            assert session.facts["workers_female"] == Fact("3", "pending")  # The script did not approve it.
+            asyncio.ensure_future(on_waiting(session, send))
 
     async def sleep(_seconds):
         nonlocal changed
         if not changed and lines(events) and "ITR" in lines(events)[-1]:
-            changed = True  # Someone said "three women work there", and the AI saved it.
+            changed = True
             session.facts["workers_female"] = Fact("3", "pending")
 
     asyncio.run(run_demo(session, send, sleep=sleep))
     fills = [(event["name"], event["value"]) for event in events if event["type"] == "portal_fill"]
+    return session, events, fills
+
+
+def test_demo_keeps_a_value_the_viewer_confirms(quick):
+    async def tap_yes(session, send):
+        await confirm_card(session, send, card_id=session.readback_card.id, fill=True)
+
+    session, events, fills = changed_workers(tap_yes)
     assert ("workers_female", "3") in fills and ("workers_female", "2") not in fills
     assert "Who works here: men and others?" in lines(events)
     assert session.facts["workers_female"] == Fact("3", "confirmed")
+    assert events[-1] == {"type": "demo_state", "state": "done"}
+
+
+def test_continue_never_approves_a_value_the_viewer_gave(quick):
+    async def press_continue(session, _send):
+        await session.demo_ctl.resume()
+
+    session, events, fills = changed_workers(press_continue)
+    assert "workers_female" not in dict(fills)
+    assert session.facts["workers_female"] == Fact("3", "pending")
+    assert events[-1] == {"type": "demo_state", "state": "done"}
+
+
+def test_scripted_tap_leaves_the_viewers_tap(quick):
+    session, events, tapped = Session(), [], []
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        box = session.input_box
+        if box is not None and box.name == "itr_filed" and "itr_filed" not in session.facts:
+            tapped.append(box.id)
+            await apply_input(session, send, box, "Yes")  # Someone watching tapped Yes first.
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    assert session.facts["itr_filed"] == Fact("Yes", "confirmed")
+    assert ("itr_filed", "No") not in [(e["name"], e["value"]) for e in events if e["type"] == "portal_fill"]
+    assert tapped and not any(e["type"] == "demo_tap_input" and e["id"] == tapped[0] for e in events)
+
+
+def test_continue_during_the_answer_is_honoured_when_it_ends(quick):
+    async def scenario():
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        control = DemoControl(session, send, sleep=asyncio.sleep)
+        await control.pause()
+        control.turn_running = True
+        await control.resume()  # ▶ while the AI is still answering.
+        session.readback_card = card = ReadbackCard.create("hi", [], [])  # The answer opened a card.
+        control.turn_running, control.auto = False, True
+        await asyncio.wait_for(control.until_resumed(), 1)
+        return control, events, card
+
+    control, events, card = asyncio.run(scenario())
+    assert not control.paused and {"type": "readback_cancelled", "id": card.id} in events
 
 
 def test_script_follows_a_changed_name_and_category():
@@ -95,7 +156,7 @@ def test_script_follows_a_changed_name_and_category():
         if not changed and session.facts.get("name") == Fact("Sunita Devi", "confirmed"):
             changed = True
             session.facts["name"] = Fact("Sunita Sharma", "confirmed")
-            session.facts["turnover"] = Fact("150000000", "pending")
+            session.facts["turnover"] = Fact("150000000", "confirmed")  # Confirmed on the AI's card.
 
     asyncio.run(run_demo(session, send, sleep=sleep))
     assert any("SUNITA SHARMA" in text for text in lines(events))
@@ -304,6 +365,22 @@ def test_prewarm_covers_every_line_of_the_script():
     texts = [text for text, _ in found]
     assert len(texts) > 25 and len(texts) == len(set(found))
     assert MOVE_ON["hi"] in texts and MOVE_ON["en"] in texts and "Sure, English it is." in texts
+
+
+def test_only_prewarmed_lines_are_shared(monkeypatch):
+    monkeypatch.setattr(demo_script, "_AUDIO", {})
+    monkeypatch.setattr(demo_script, "SHARED_LINES", set())
+    monkeypatch.setattr(demo, "SHARED_LINES", demo_script.SHARED_LINES)
+
+    class Speech:
+        async def tts(self, text, lang):
+            return b"mp3"
+
+    asyncio.run(demo.prewarm(Speech()))
+    shared = len(demo_script._AUDIO)
+    assert shared and demo_script.SHARED_LINES == set(asyncio.run(script_lines()))
+    assert asyncio.run(demo_script.line_audio(Speech(), "नाम Ravi Kumar, सही है?", "hi")) == b"mp3"
+    assert len(demo_script._AUDIO) == shared  # A line with someone's own details is not kept.
 
 
 def test_browser_acks_lines_and_offers_continue():

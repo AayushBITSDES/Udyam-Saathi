@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
-from .demo_script import MOVE_ON, Interrupted, ScriptSteps, line_audio
+from .demo_script import MOVE_ON, SHARED_LINES, Interrupted, ScriptSteps, line_audio
 from .fields import cancel_card
 from .sarvam import voice_gender
 from .session import Send, Session
@@ -51,7 +51,9 @@ async def prewarm(speech) -> None:
             await line_audio(speech, text, lang)
 
     try:
-        await asyncio.gather(*(one(text, lang) for text, lang in await script_lines()))
+        lines = await script_lines()
+        SHARED_LINES.update(lines)
+        await asyncio.gather(*(one(text, lang) for text, lang in lines))
     except Exception as exc:
         LOG.info("demo_prewarm_failed %s", type(exc).__name__)
 
@@ -80,6 +82,8 @@ class DemoControl(ScriptSteps):
         self.shown = ""
         self.last_line = ""
         self.actions: set[str] = set()
+        self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
+        self.offered: set[tuple[str, str]] = set()  # Values someone watching gave, already put on a card.
         self.parked = asyncio.Event()
         self._wake = asyncio.Event()
         self._resumed = asyncio.Event()
@@ -106,13 +110,16 @@ class DemoControl(ScriptSteps):
         if self.turn_running:
             self.resume_now = True
             return
+        await self.close_widgets()
+        self.paused = False
+        self._resumed.set()
+
+    async def close_widgets(self) -> None:
         await cancel_card(self.session, self.send)
         if (box := self.session.input_box) is not None:
             self.session.input_box = None
             await self.send({"type": "input_closed", "id": box.id})
         self.wait_secure = self.session.secure_open = False
-        self.paused = False
-        self._resumed.set()
 
     def ack(self, line_id: object) -> None:
         if isinstance(line_id, str) and (event := self._acks.get(line_id)) is not None:
@@ -151,11 +158,12 @@ class DemoControl(ScriptSteps):
             while self.paused:
                 state = "paused"
                 if self.auto and not self.turn_running:
-                    if self.open_widget():
-                        state, self.quiet_since = "waiting", None
-                    elif self.resume_now:
+                    if self.resume_now:  # ▶ was pressed during the answer: honour it now, whatever it opened.
+                        await self.close_widgets()
                         self.paused = False
                         break
+                    if self.open_widget():
+                        state, self.quiet_since = "waiting", None
                     elif self.playing:
                         self.quiet_since = None
                     elif self.quiet_since is None:

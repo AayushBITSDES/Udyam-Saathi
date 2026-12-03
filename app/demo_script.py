@@ -49,10 +49,13 @@ class Ask:
 
 
 # ------------------------------------------------------------------------------------------------------------
-# Sarvam audio for script lines: one MP3 per line, cached in memory (the lines are fictional).
+# Sarvam audio for script lines: one MP3 per line, cached in memory. Only the prewarmed lines of an uninterrupted
+# run are shared across sessions (they are fictional); a line built from someone's own details is made for that
+# line alone and never kept.
 
 _AUDIO: dict[tuple, bytes] = {}
 _PENDING: dict[tuple, asyncio.Task] = {}
+SHARED_LINES: set[tuple[str, str]] = set()  # (text, lang) of the fictional lines, set by demo.prewarm.
 MAX_CACHED = 300
 
 
@@ -67,6 +70,8 @@ async def _synth(speech, text: str, lang: str) -> bytes | None:
 async def line_audio(speech, text: str, lang: str) -> bytes | None:
     if speech is None:
         return None
+    if (text, lang) not in SHARED_LINES:
+        return await _synth(speech, text, lang)
     key = (text, lang, *voice_for(lang))
     if (audio := _AUDIO.get(key)) is not None:
         return audio
@@ -132,6 +137,8 @@ class ScriptSteps:
             if not self.has(name):
                 self.runner.heard = value  # Each scripted answer is said on its own.
                 await self.runner.save_field(name, value)
+                if (fact := self.session.facts.get(name)) is not None:
+                    self.scripted[name] = fact.value  # Sunita's own answer: the script may confirm it.
 
     def join(self, parts: list[str]) -> str:
         if len(parts) < 2:
@@ -179,24 +186,39 @@ class ScriptSteps:
         return f"{text}, सही है?" if hi else f"{text}. Look right?"
 
     async def card(self, *, reply: dict[str, str] | str = "", tap: bool = False) -> None:
-        """One check card for every pending value, confirmed by a scripted tap or a spoken yes."""
+        """A check card for the pending values the script supplied, confirmed by a scripted tap or a spoken yes.
+        A value someone watching gave goes on its own card, and the script waits for them: a tap confirms it,
+        ▶ leaves it unconfirmed and off the portal."""
         names = self.pending()
-        if not names:
-            return
-        await self.say(self.card_line(names))
-        await self.runner.read_back(names)
-        card = self.session.readback_card
-        if tap:
-            await self._wait(0.55)
-            await self.send({"type": "demo_tap_readback", "id": card.id})
-            await self._wait(0.55)
-            # Headless tests have no browser to echo readback_yes back; confirm if still open.
-            if self.session.readback_card is card:
-                await confirm_card(self.session, self.send, card_id=card.id, fill=True)
-            return
-        await self._wait(0.45)
-        await self.owner(reply)
-        await confirm_card(self.session, self.send, require_last=True, fill=True)
+        facts = self.session.facts
+        own = [name for name in names if name in facts and self.scripted.get(name) == facts[name].value]
+        theirs = [name for name in names if name not in own and (name, self.value_of(name)) not in self.offered]
+        if own:
+            await self.say(self.card_line(own))
+            await self.runner.read_back(own)
+            card = self.session.readback_card
+            if tap:
+                await self._wait(0.55)
+                await self.send({"type": "demo_tap_readback", "id": card.id})
+                await self._wait(0.55)
+                # Headless tests have no browser to echo readback_yes back; confirm if still open.
+                if self.session.readback_card is card:
+                    await confirm_card(self.session, self.send, card_id=card.id, fill=True)
+            else:
+                await self._wait(0.45)
+                await self.owner(reply)
+                await confirm_card(self.session, self.send, require_last=True, fill=True)
+        if theirs:
+            self.offered.update((name, self.value_of(name)) for name in theirs)
+            await self.say(self.card_line(theirs))
+            await self.runner.read_back(theirs)
+            await self.pause()
+            self.auto = True  # Carries on once the card is answered; ▶ drops it.
+            raise Interrupted
+
+    def value_of(self, name: str) -> str:
+        fact = self.session.facts.get(name)
+        return fact.value if fact is not None else self.session.vault.get(name, "")
 
     async def tap(self, name: str, prompt: dict[str, str] | str, value: str) -> None:
         """Reply buttons under the line; Sunita's tap is her confirmation, so no card follows."""
@@ -206,8 +228,12 @@ class ScriptSteps:
         box = build_box(self.session, name, self.pick(prompt), [])
         await self.runner.send_input(box)
         await self._wait(0.6)
+        if self.session.input_box is not box:  # Someone watching tapped an answer first: theirs stands.
+            return
         await self.send({"type": "demo_tap_input", "id": box.id, "value": value})
         await self._wait(0.35)
+        if self.session.input_box is not box:
+            return
         shown, _ = await apply_input(self.session, self.send, box, value)
         await self.send({"type": "transcript", "text": shown, "input": name})
 
