@@ -341,7 +341,7 @@
     ws: null,
     wsConnected: false,
     hasConnectedOnce: false,
-    firstConnectFailed: false, // Then a Demo tap is no longer held for the first connection (app.js).
+    firstConnectFailed: false, // Then a Demo tap is no longer held for the first hello (app.js).
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
