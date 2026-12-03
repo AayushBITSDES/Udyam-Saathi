@@ -252,7 +252,7 @@ The parent forwards the event types to the server as `portal_event`, with the re
 ## Browser portal (`PORTAL_MODE=browser`)
 
 Off by default. One Chromium per server process (Playwright), started by the first session that needs it; each socket gets its own browser context and page at `/portal/index.html`, closed with the socket. `portal_fill` and `portal_action` still go to the chat (the progress card hears of them) and also queue on that page, where they run in order without blocking the turn:
-- text fields are cleared and typed key by key (35 ms a key), then Tab; radios are checked and selects chosen like a person would; a field in a step the page has not shown yet, a value longer than the box, a district not in the list and the NIC block go through the page's own `fill` message instead
+- text fields are cleared and typed key by key (35 ms a key), then Tab; radios are checked and selects chosen like a person would; a field in a step the page has not shown yet, a field locked after PAN validation (so a correction lands and clears the approval before `validate_pan` runs again), a value longer than the box, a district not in the list and the NIC block go through the page's own `fill` message instead
 - `generate_otp` clicks Validate & Generate OTP; `validate_pan` and `add_plant` use the page's own action
 - the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
 

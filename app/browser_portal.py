@@ -35,6 +35,9 @@ RADIOS = frozenset({"itr_filed", "gstin", "social_category", "gender", "divyang"
 SELECTS = frozenset({"organisation_type", "state", "district"})
 # Filled by the page's own on-screen sequence (search + Add Activity) rather than by keystrokes here.
 PAGE_FILLED = frozenset({"nic_code"})
+# The field, or any input in its group, is disabled (the PAN block locks once validated).
+LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
+    "!!el.querySelector(':disabled')); }"
 RELAYED = frozenset({"otp_sent", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
@@ -329,8 +332,10 @@ class PortalDriver:
     async def fill(self, name: str, value: str) -> None:
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
-        if not visible:
-            # A step the real site has not shown yet, or the NIC block: the page keeps the value itself.
+        if not visible or await self.page.evaluate(LOCKED, selector):
+            # A step the real site has not shown yet, the NIC block, or a field locked after validation (PAN):
+            # the page sets the value itself, and a changed PAN clears its approval. Keystrokes into a locked
+            # field would wait out the timeout and leave the old value, still approved.
             await self.post({"type": "fill", "name": name, "value": value})
             return
         if name in RADIOS:
