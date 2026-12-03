@@ -396,7 +396,7 @@ class ToolRunner:
                 values[name] = fact.value
         for name, value in values.items():
             await self.send({"type": "portal_fill", "name": name, "value": value})
-            self.session.filled.add(name)
+            self.session.mark_filled(name)
         return "Sent to the portal: " + ", ".join(values)
 
     async def portal_action(self, action: str) -> str:

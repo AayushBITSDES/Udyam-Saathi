@@ -160,7 +160,7 @@ async def confirm_card(
     if fill:
         for name, value in card.snapshot:
             await send({"type": "portal_fill", "name": name, "value": value})
-            session.filled.add(name)
+            session.mark_filled(name)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -268,7 +268,7 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
     await send({"type": "portal_fill", "name": name, "value": value})
-    session.filled.add(name)
+    session.mark_filled(name)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:

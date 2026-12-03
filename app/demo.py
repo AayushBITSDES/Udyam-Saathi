@@ -5,6 +5,7 @@ is (demo_script.py). Lines speak in Sarvam's voice when its key is set."""
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
@@ -87,8 +88,9 @@ class DemoControl(ScriptSteps):
         self.last_line = ""
         self.actions: set[str] = set()
         self.skipped: set[str] = set()  # Portal steps that were refused: the form is not ready.
-        self.pan_asked_for: tuple | None = None  # PAN details last sent for validation.
-        self.pan_ok_for: tuple | None = None  # PAN details the portal approved.
+        self.pan_requests: deque[int] = deque()  # PAN revisions sent for validation, not yet answered.
+        self.pan_asked: int | None = None  # The PAN revision last sent for validation.
+        self.pan_approved: int | None = None  # The PAN revision the portal last approved.
         self.pan_rejected = False
         self._pan_answer = asyncio.Event()
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.

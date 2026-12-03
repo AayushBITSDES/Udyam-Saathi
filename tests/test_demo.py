@@ -10,7 +10,7 @@ import pytest
 import app.main as main
 from app import demo, demo_script
 from app.demo import MOVE_ON, NOT_READY, DemoControl, run_demo, script_lines
-from app.fields import apply_input, build_box, confirm_card
+from app.fields import apply_input, build_box, confirm, confirm_card
 from app.session import Fact, ReadbackCard, Session
 from app.tools import ToolRunner
 from tests.conftest import calls, function_call, make_agent, say
@@ -59,13 +59,13 @@ async def until_line(events, words, timeout=5.0):
 
 
 def portal_answers(monkeypatch, *answers):
-    """The mock portal's pan_validated replies, one per validate_pan request; none left means no reply."""
+    """The mock portal's pan_validated replies, one per validate_pan request; None or none left: no reply."""
     original, left = REAL_PORTAL, list(answers)
 
     async def portal(self, name):
         await original(self, name)
-        if name == "validate_pan" and left:
-            asyncio.get_running_loop().call_soon(self.pan_result, left.pop(0))
+        if name == "validate_pan" and left and (answer := left.pop(0)) is not None:
+            asyncio.get_running_loop().call_soon(self.pan_result, answer)
 
     monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
 
@@ -261,19 +261,25 @@ def test_no_ready_line_while_the_pan_answer_is_pending(monkeypatch):
     assert "has not approved the current PAN details" in session.demo_ctl.note()
 
 
-def changed_pan_dob(monkeypatch, *answers):
-    portal_answers(monkeypatch, *answers)
+def pan_run(monkeypatch, *answers, values=("13/08/1986",), in_flight=False):
+    """Someone corrects pan_dob, confirmed and refilled on the portal, once for each of `values`: after PAN
+    was approved, or (in_flight) while the first validation is still out, its approval arriving after."""
+    portal_answers(monkeypatch, None if in_flight else True, *answers)
     session, events = Session(), []
-    changed = False
+    done = False
 
     async def send(event):
         events.append(event)
 
     async def sleep(_seconds):
-        nonlocal changed
-        if not changed and "gender" in session.facts:  # After PAN was approved, someone corrects the date.
-            changed = True
-            session.facts["pan_dob"] = Fact("13/08/1986", "confirmed")
+        nonlocal done
+        asked = any(e.get("action") == "validate_pan" for e in events)
+        if not done and (asked if in_flight else "gender" in session.facts):
+            done = True
+            for value in values:
+                await confirm(session, send, "pan_dob", value)
+            if in_flight:
+                session.demo_ctl.pan_result(True)  # The first request's approval lands late.
 
     asyncio.run(run_demo(session, send, sleep=sleep))
     asks = [e for e in events if e.get("action") == "validate_pan"]
@@ -281,13 +287,25 @@ def changed_pan_dob(monkeypatch, *answers):
 
 
 def test_a_changed_pan_is_validated_again_before_ready(monkeypatch):
-    said, asks = changed_pan_dob(monkeypatch, True, True)
+    said, asks = pan_run(monkeypatch, True)
     assert len(asks) == 2 and said[-1].startswith("The form is ready")
 
 
 def test_a_changed_pan_without_new_approval_is_not_ready(monkeypatch):
-    said, asks = changed_pan_dob(monkeypatch, True)  # The second request gets no answer.
+    said, asks = pan_run(monkeypatch)  # The second request gets no answer.
     assert len(asks) == 2 and said[-1] == NOT_READY["en"]
+
+
+def test_a_pan_changed_and_changed_back_is_validated_again(monkeypatch):
+    said, asks = pan_run(monkeypatch, values=("13/08/1986", "12/08/1986"))  # Same values, cleared approval.
+    assert len(asks) == 2 and said[-1] == NOT_READY["en"]
+
+
+def test_a_late_approval_counts_only_for_the_details_it_was_asked_for(monkeypatch):
+    said, asks = pan_run(monkeypatch, in_flight=True)
+    assert len(asks) == 2 and said[-1] == NOT_READY["en"]
+    said, asks = pan_run(monkeypatch, True, in_flight=True)
+    assert len(asks) == 2 and said[-1].startswith("The form is ready")
 
 
 def test_follow_up_after_a_clean_run_says_ready():

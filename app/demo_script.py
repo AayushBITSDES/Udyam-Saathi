@@ -6,6 +6,7 @@ import asyncio
 import base64
 import logging
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -273,35 +274,49 @@ class ScriptSteps:
         self.actions.add(name)
 
     async def portal(self, name: str) -> None:
-        if name == "validate_pan":  # The answer that counts is the one for these details.
-            self._pan_answer.clear()
-            self.pan_rejected = False
-        await self.runner.portal_action(name)
-        if name == "validate_pan":
-            self.pan_asked_for = self.pan_key()
+        if name != "validate_pan":
+            await self.runner.portal_action(name)
+            return
+        revision = self.pan_revision()  # What this request asks the portal to approve.
+        self.pan_requests.append(revision)
+        try:
+            await self.runner.portal_action(name)
+        except Exception:
+            self.pan_requests.pop()
+            raise
+        self.pan_asked = revision
 
-    def pan_key(self) -> tuple[str, ...]:
-        return tuple(self.value_of(name) for name in PAN_DETAILS)
+    def pan_revision(self) -> int:
+        """Changes each time a PAN detail is sent to the portal, which clears the portal's approval."""
+        return sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
 
     def pan_result(self, ok: bool) -> None:
-        """The portal's pan_validated answer, for the PAN details as they are now."""
-        self.pan_ok_for = self.pan_key() if ok else None
-        self.pan_rejected = not ok
+        """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never
+        reorder), so each answer settles the oldest open request and counts only for the fields as they were
+        when that request went out. A dropped answer can only make the Demo more cautious."""
+        revision = self.pan_requests.popleft() if self.pan_requests else None
+        if ok and revision is not None:
+            self.pan_approved, self.pan_rejected = revision, False
+        elif not ok:
+            self.pan_approved, self.pan_rejected = None, True
         self._pan_answer.set()
 
     async def check_pan(self) -> None:
-        """Before the closing line: a PAN changed since its approval is sent for validation again (the portal
-        cleared the approval), and an answer still on its way is waited for."""
-        if "validate_pan" not in self.actions or "validate_pan" in self.skipped or self.pan_ok_for == self.pan_key():
+        """Before the closing line: PAN details refilled since the last request are sent for validation again,
+        and open requests get up to PAN_WAIT for their answers."""
+        current = self.pan_revision()
+        if "validate_pan" not in self.actions or "validate_pan" in self.skipped or self.pan_approved == current:
             return
-        if self.pan_asked_for != self.pan_key():
+        if self.pan_asked != current:
             try:
                 await self.portal("validate_pan")
             except Exception as exc:
                 LOG.info("demo_revalidate_skipped %s", type(exc).__name__)
                 return
-        if not self._pan_answer.is_set():
-            await self._wait(PAN_WAIT, self._pan_answer.wait(), real=True)
+        deadline = time.monotonic() + PAN_WAIT
+        while self.pan_requests and (left := deadline - time.monotonic()) > 0:
+            self._pan_answer.clear()
+            await self._wait(left, self._pan_answer.wait(), real=True)
 
     # --------------------------------------------------------------------------------------------------------
     # The script.
@@ -430,7 +445,7 @@ class ScriptSteps:
         if skipped := [name for name in REQUIRED_ACTIONS if name in self.skipped]:
             found.append("portal steps not done: " + ", ".join(skipped))
         if "validate_pan" in self.actions and "validate_pan" not in self.skipped and \
-                self.pan_ok_for != self.pan_key():
+                self.pan_approved != self.pan_revision():
             found.append("the portal rejected the PAN details" if self.pan_rejected
                          else "the portal has not approved the current PAN details")
         unfilled = [name for name, fact in s.facts.items() if fact.status == "confirmed" and name not in s.filled]

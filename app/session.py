@@ -273,6 +273,8 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
+    # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
+    fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False
     selected_lang: str | None = None
     # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
@@ -303,6 +305,10 @@ class Session:
 
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
+
+    def mark_filled(self, name: str) -> None:
+        self.filled.add(name)
+        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
