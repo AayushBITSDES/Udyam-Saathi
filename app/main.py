@@ -22,7 +22,7 @@ from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
-from .tools import run_demo
+from .demo import DONE_LINE, prewarm, run_demo
 
 # ------------------------------------------------------------------------------------------------------------
 # One client message in, the events for one turn out.
@@ -97,6 +97,67 @@ def media(message: dict) -> tuple[bytes, str]:
         raise BadMessage("The upload could not be read.") from None
 
 
+DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
+
+
+async def demo_message(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
+    """A message while the scripted Demo runs. Talking or typing cuts in: with an AI key the AI answers (and may
+    change the form), then the script carries on; without one the script pauses until ▶. Answers to a box the
+    AI opened are applied with no turn of their own."""
+    event, control = message["type"], session.demo_ctl
+    if event == "readback_yes":
+        await confirm_card(session, send, card_id=required_text(message, "card"), fill=True)
+    elif event == "input_value":
+        box = session.input_box
+        if box is None or message.get("box") != box.id:
+            raise BadMessage("That question has closed. Answer in the chat instead.")
+        try:
+            shown, _ = await apply_input(session, send, box, message.get("value"))
+        except Refused as exc:
+            await send({"type": "input_error", "id": box.id, "message": str(exc)})
+            return
+        await send({"type": "transcript", "text": shown, "input": box.name})
+    elif event == "secure_value":
+        kind, value = required_text(message, "kind"), required_text(message, "value")
+        message.pop("value")
+        session.secure_open = False
+        if control is not None:
+            control.wait_secure = False
+        try:
+            await send(session.store_vault(kind, value))
+        except ValueError:
+            raise BadMessage("Check the secure value and try again.") from None
+        del value
+        await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
+    elif event in ("user_text", "audio"):
+        ai = agent.client is not None and control is not None
+        language_code = ""
+        if event == "audio":
+            if not ai or sarvam is None:
+                raise BadMessage(DEMO_DEAF)
+            audio, mime = media(message)
+            text, language_code = await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+            del audio
+            if not text.strip():
+                raise BadMessage("No speech was detected. Try recording again.")
+        else:
+            text = required_text(message, "text")
+        if ai:
+            await send({"type": "thinking", "on": True})
+            try:
+                await control.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
+            finally:
+                await send({"type": "thinking", "on": False})
+            return
+        await send({"type": "transcript", "text": session.mask_vault(text)})
+        if control is not None and not control.done:
+            await control.pause()  # No AI to answer: the presenter talks, then taps ▶.
+        else:
+            await send(assistant_event(DONE_LINE, "hi"))
+    elif event == "document":  # Never dropped silently: the demo is a script and reads no photos.
+        raise BadMessage(DEMO_DEAF)
+
+
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
     if event == "set_lang":
@@ -116,14 +177,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             await cancel_card(session, send)
             return
     if session.demo:
-        if event == "readback_yes":
-            await confirm_card(session, send, card_id=required_text(message, "card"), fill=True)
-        elif event == "user_text":
-            text = required_text(message, "text")
-            await send({"type": "transcript", "text": text})
-            await send(assistant_event("नया फ़ॉर्म शुरू करने के लिए रीसेट दबाइए।", "hi"))
-        elif event in ("audio", "document"):  # Never dropped silently: the demo is a script and does not listen.
-            raise BadMessage("Demo mode plays a script and does not listen. Tap New conversation to talk.")
+        await demo_message(session, send, agent, sarvam, message)
         return
     if event in ("audio", "document") and sarvam is None:
         await send({"type": "error", "message": "Sarvam key not set"})
@@ -231,14 +285,24 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
+    "demo_resume", "demo_spoken", "demo_audio",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
 LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
+# The scripted Demo's controls: handled as they arrive, never queued behind an answer to someone who cut in.
+DEMO_EVENTS = {"demo_resume", "demo_spoken", "demo_audio"}
+# Talking, typing or pressing the mic during the Demo stops its line and parks the script.
+DEMO_CUT_IN = {"user_text", "audio", "interrupt"}
 PORTAL_JOBS = {"portal_fill", "portal_action"}
 def key(name: str) -> str:
     return os.getenv(name, "").strip()
+
+
+def demo_enabled() -> bool:
+    """DEMO=0 turns the scripted Demo off (for a product built on this code): no button, no script audio."""
+    return key("DEMO") != "0"
 
 
 @asynccontextmanager
@@ -263,6 +327,9 @@ async def lifespan(app: FastAPI):
             if sarvam_key := key("SARVAM_API_KEY"):
                 http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
                 speech = SarvamClient(sarvam_key, http)
+                if demo_enabled():  # The Demo's lines in Sarvam's voice, made once so they play with no wait.
+                    warming = asyncio.create_task(prewarm(speech))
+                    stack.callback(warming.cancel)
             app.state.assistant = Agent(llm, config=settings)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
@@ -298,6 +365,7 @@ def config() -> dict:
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
         "model": settings.model, "portal": portal_mode(), "official": official_configured(),
+        "demo": demo_enabled(),
     }
 
 
@@ -316,7 +384,7 @@ async def run_messages(
 
     async def run_demo_task(turn_send: Send) -> None:
         try:
-            await run_demo(session, turn_send)
+            await run_demo(session, turn_send, speech=sarvam, ai=agent.client is not None)
         except (BadMessage, SarvamError) as exc:
             await turn_send({"type": "error", "message": str(exc)})
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
@@ -334,6 +402,8 @@ async def run_messages(
                 continue
             try:
                 # Checked on the setting, so it holds while Chromium is still starting, before any Demo fill.
+                if message.get("type") == "demo" and not demo_enabled():
+                    raise BadMessage("Demo is off on this server.")
                 if message.get("type") == "demo" and official_configured():
                     raise BadMessage("Demo uses made-up details, so it is off while the official Udyam site is connected.")
                 if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
@@ -475,6 +545,18 @@ async def serve(socket: WebSocket):
                 continue
             if event in BARGE_IN and session.reply is not None:
                 session.reply.cancel()
+            control = session.demo_ctl if session.demo else None
+            if control is not None and event in DEMO_CUT_IN:
+                await control.pause()
+            if event in DEMO_EVENTS:
+                if control is not None:
+                    if event == "demo_resume":
+                        await control.resume()
+                    elif event == "demo_spoken":
+                        control.ack(message.get("id"))
+                    else:
+                        control.set_playing(message.get("playing"))
+                continue
             if event == "interrupt":
                 continue
             if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
@@ -493,6 +575,8 @@ async def serve(socket: WebSocket):
                     session.secure_open = True
                 else:  # The owner closed the secure box without entering a value.
                     session.secure_open = False
+                    if session.demo_ctl is not None:
+                        session.demo_ctl.wait_secure = False
                 continue
             if event == "reset":
                 await listener.stop(notify=False)

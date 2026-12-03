@@ -190,10 +190,11 @@
     state.utterance = null;
   }
 
-  function enqueue(text, lang, audioB64) {
+  // onDone runs when this clip ends on its own (the Demo's line ack), never when stop() cuts it off.
+  function enqueue(text, lang, audioB64, onDone) {
     if (!text && !audioB64) return;
     const norm = window.Udyam?.i18n ? window.Udyam.i18n.normalize(lang) : (lang === "en" ? "en" : "hi");
-    state.queue.push({ text: text || "", lang: norm, audioB64: audioB64 || null });
+    state.queue.push({ text: text || "", lang: norm, audioB64: audioB64 || null, onDone: onDone || null });
     drain();
   }
 
@@ -204,6 +205,9 @@
     state.busy = true;
     playOne(item, token).then(() => {
       if (token !== state.token) return;
+      if (item.onDone) {
+        try { item.onDone(); } catch (_) {}
+      }
       state.busy = false;
       drain();
     });
@@ -297,5 +301,5 @@
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.speech = { stop, enqueue, playNow };
+  window.Udyam.speech = { stop, enqueue, playNow, isBusy: () => state.busy || state.queue.length > 0 };
 })();

@@ -405,6 +405,35 @@
   animation: fade-up 0.2s ease both;
 }
 
+/* The Demo paused for someone who cut in: one tap carries the script on. */
+.demo-continue {
+  position: absolute;
+  left: 50%;
+  bottom: 222px;
+  z-index: 24;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  animation: fade-up 0.2s ease both;
+}
+
+.demo-continue[hidden] {
+  display: none;
+}
+
+/* The typing bar is shorter than the voice bar: sit just above it. */
+.pane-chat:has(.dock[data-mode="text"]) .demo-continue {
+  bottom: 112px;
+}
+
 /* A reply still arriving: a soft caret after the last word. */
 .msg-row.assistant.is-streaming .bubble-text::after {
   content: "▍";

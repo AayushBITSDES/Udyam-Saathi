@@ -1,0 +1,328 @@
+"""The interruptible Demo: the adaptive script, pausing and resuming, the AI cutting in, and script audio."""
+
+import asyncio
+import base64
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import app.main as main
+from app import demo, demo_script
+from app.demo import MOVE_ON, DemoControl, run_demo, script_lines
+from app.fields import build_box
+from app.session import Fact, ReadbackCard, Session
+from app.tools import ToolRunner
+from tests.conftest import calls, function_call, make_agent, say
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+
+
+def lines(events):
+    return [event["text"] for event in events if event["type"] == "assistant"]
+
+
+async def instant(_seconds):
+    return None
+
+
+def run_script(**kwargs):
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    asyncio.run(run_demo(session, send, sleep=kwargs.pop("sleep", instant), **kwargs))
+    return session, events
+
+
+async def start(sleep_for=0.01):
+    """A demo running in the background with short real waits, so a test can cut in."""
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    async def short(_seconds):
+        await asyncio.sleep(sleep_for)
+
+    task = asyncio.create_task(run_demo(session, send, sleep=short))
+    return session, events, task
+
+
+async def until_line(events, words, timeout=5.0):
+    async def look():
+        while not any(words in text for text in lines(events)):
+            await asyncio.sleep(0)
+    await asyncio.wait_for(look(), timeout)
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    monkeypatch.setattr(demo, "AUTO_RESUME", 0.05)
+    monkeypatch.setattr(demo, "POLL", 0.01)
+
+
+def test_demo_keeps_a_value_the_ai_changed():
+    session, events = Session(), []
+    changed = False
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        nonlocal changed
+        if not changed and lines(events) and "ITR" in lines(events)[-1]:
+            changed = True  # Someone said "three women work there", and the AI saved it.
+            session.facts["workers_female"] = Fact("3", "pending")
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    fills = [(event["name"], event["value"]) for event in events if event["type"] == "portal_fill"]
+    assert ("workers_female", "3") in fills and ("workers_female", "2") not in fills
+    assert "Who works here: men and others?" in lines(events)
+    assert session.facts["workers_female"] == Fact("3", "confirmed")
+
+
+def test_script_follows_a_changed_name_and_category():
+    session, events = Session(), []
+    changed = False
+
+    async def send(event):
+        events.append(event)
+
+    async def sleep(_seconds):
+        nonlocal changed
+        if not changed and session.facts.get("name") == Fact("Sunita Devi", "confirmed"):
+            changed = True
+            session.facts["name"] = Fact("Sunita Sharma", "confirmed")
+            session.facts["turnover"] = Fact("150000000", "pending")
+
+    asyncio.run(run_demo(session, send, sleep=sleep))
+    assert any("SUNITA SHARMA" in text for text in lines(events))
+    assert session.facts["pan_name"] == Fact("SUNITA SHARMA", "confirmed")
+    assert "That makes it a Small enterprise." in lines(events)
+
+
+def test_interrupted_step_runs_again():
+    async def scenario():
+        session, events, task = await start()
+        await until_line(events, "आपका नाम")
+        control = session.demo_ctl
+        await control.pause()
+        await asyncio.wait_for(control.parked.wait(), 2)
+        assert "name" not in session.facts
+        assert {"type": "demo_state", "state": "paused"} in events
+        await control.resume()
+        await asyncio.wait_for(task, 20)
+        return session, events
+
+    session, events = asyncio.run(scenario())
+    said = lines(events)
+    assert said.count("आधार पर आपका नाम क्या लिखा है?") == 2
+    assert said.index(MOVE_ON["hi"]) == said.index("आधार पर आपका नाम क्या लिखा है?", 4) - 1
+    assert session.facts["name"] == Fact("Sunita Devi", "confirmed")
+    assert events[-1] == {"type": "demo_state", "state": "done"}
+
+
+def test_auto_resume_waits_for_an_open_card(quick):
+    async def scenario():
+        session, states = Session(), []
+
+        async def send(event):
+            if event["type"] == "demo_state":
+                states.append(event["state"])
+
+        control = DemoControl(session, send, sleep=asyncio.sleep)
+        await control.pause()
+        control.auto = True
+        session.readback_card = ReadbackCard.create("hi", [], [])
+        waiting = asyncio.create_task(control.until_resumed())
+        await asyncio.sleep(0.2)
+        assert not waiting.done() and states[-1] == "waiting"
+        session.readback_card = None
+        await asyncio.wait_for(waiting, 1)
+        return states
+
+    assert asyncio.run(scenario())[-1] == "running"
+
+
+def test_resume_button_closes_open_widgets():
+    async def scenario():
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        control = DemoControl(session, send, sleep=asyncio.sleep)
+        await control.pause()
+        session.readback_card = card = ReadbackCard.create("hi", [], [])
+        session.input_box = box = build_box(session, "gender", "Gender?", [])
+        control.wait_secure = True
+        await control.resume()
+        return control, session, events, card, box
+
+    control, session, events, card, box = asyncio.run(scenario())
+    assert not control.paused and not control.open_widget()
+    assert {"type": "readback_cancelled", "id": card.id} in events
+    assert {"type": "input_closed", "id": box.id} in events
+
+
+def test_line_waits_for_the_browser_ack():
+    async def scenario():
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        async def never(_seconds):
+            await asyncio.Event().wait()
+
+        control = DemoControl(session, send, sleep=never)
+        saying = asyncio.create_task(control.say("नमस्ते"))
+        while not events:
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.05)
+        assert not saying.done()
+        control.ack(events[0]["id"])
+        await asyncio.wait_for(saying, 1)
+        return events[0]
+
+    line = asyncio.run(scenario())
+    assert line["ack"] is True and line["audio_b64"] is None
+
+
+def test_script_switches_to_english():
+    _, events = run_script()
+    switch = events.index({"type": "transcript", "text": "English please."})
+    before = [event["lang"] for event in events[:switch] if event["type"] == "assistant"]
+    after = [event["lang"] for event in events[switch:] if event["type"] == "assistant"]
+    assert set(before) == {"hi"} and set(after) == {"en"} and after
+
+
+def test_hindi_verbs_follow_voice_gender():
+    assert "काम अकेले चलाती हैं या पार्टनर के साथ? पैन बॉक्स खोलता हूँ।" in lines(run_script(gender="male")[1])
+    assert "काम अकेले चलाती हैं या पार्टनर के साथ? पैन बॉक्स खोलती हूँ।" in lines(run_script(gender="female")[1])
+
+
+def test_portal_action_is_refused_in_a_demo_turn():
+    async def send(_event):
+        return None
+
+    runner = ToolRunner(Session(), send, allow_portal=False)
+    assert asyncio.run(runner.run("portal_action", {"action": "add_plant"})).startswith("refused: The demo")
+
+
+def test_ai_answers_an_interruption_and_the_script_resumes(quick):
+    agent, responses = make_agent(
+        calls(function_call("portal_action", action="add_plant")),
+        say("A proprietor uses their own PAN. Without one, apply for it first."),
+    )
+
+    async def scenario():
+        session, events, task = await start()
+        await until_line(events, "ITR")
+        await session.demo_ctl.interrupt(agent, None, "What if she has no PAN?")
+        await asyncio.wait_for(task, 20)
+        return session, events
+
+    session, events = asyncio.run(scenario())
+    note = next(item["content"] for item in responses.calls[0]["input"] if item.get("role") == "developer")
+    assert "Demo walkthrough" in note and "2024–25 का ITR भरा था?" in note
+    outputs = [item for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
+    assert outputs[0]["output"].startswith("refused: The demo walkthrough")
+    said = lines(events)
+    assert "A proprietor uses their own PAN. Without one, apply for it first." in said
+    assert said.count("2024–25 का ITR भरा था?") == 2 and MOVE_ON["hi"] in said
+    assert {"type": "transcript", "text": "What if she has no PAN?"} in events
+    assert [e["action"] for e in events if e["type"] == "portal_action"] == ["generate_otp", "validate_pan", "add_plant"]
+    assert events[-1] == {"type": "demo_state", "state": "done"}
+
+
+def test_slow_ai_moves_on(quick, monkeypatch):
+    monkeypatch.setattr(demo, "FIRST_WORDS", 0.05)
+
+    async def slow(**_kwargs):
+        await asyncio.sleep(10)
+
+    agent = main.Agent(SimpleNamespace(responses=SimpleNamespace(create=slow)))
+
+    async def scenario():
+        session, events, task = await start()
+        await until_line(events, "GST")
+        await session.demo_ctl.interrupt(agent, None, "Hello?")
+        await asyncio.wait_for(task, 20)
+        return events
+
+    said = lines(asyncio.run(scenario()))
+    assert said.count("GST नंबर है?") == 2 and MOVE_ON["hi"] in said
+
+
+def test_keyless_typing_pauses_and_resume_carries_on(ws_client, monkeypatch):
+    async def slow_demo(session, send, **kwargs):
+        async def short(_seconds):
+            await asyncio.sleep(0.05)
+
+        await run_demo(session, send, sleep=short, **kwargs)
+
+    monkeypatch.setattr(main, "run_demo", slow_demo)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "demo"})
+        while socket.receive_json()["type"] != "assistant":
+            pass
+        socket.send_json({"type": "user_text", "text": "Ek minute", "id": "t1"})
+        seen = []
+        while {"type": "transcript", "text": "Ek minute", "id": "t1"} not in seen:
+            seen.append(socket.receive_json())
+        assert {"type": "demo_state", "state": "paused"} in seen
+        assert not any(event["type"] == "assistant" and "रीसेट" in event["text"] for event in seen)
+        socket.send_json({"type": "demo_spoken", "id": "nothing"})
+        socket.send_json({"type": "demo_audio", "playing": False})
+        socket.send_json({"type": "demo_resume"})
+        while (event := socket.receive_json()) != {"type": "demo_state", "state": "running"}:
+            assert event["type"] != "error"
+        socket.send_json({"type": "reset"})
+
+
+def test_script_lines_carry_sarvam_audio_and_ack(monkeypatch):
+    monkeypatch.setattr(demo_script, "_AUDIO", {})
+
+    class Speech:
+        async def tts(self, text, lang):
+            return b"mp3" if "ITR" not in text else b""
+
+    _, events = run_script(speech=Speech(), gender="male")
+    said = [event for event in events if event["type"] == "assistant"]
+    assert said and all(event["ack"] is True and event["id"] for event in said)
+    for event in said:
+        expected = None if "ITR" in event["text"] else base64.b64encode(b"mp3").decode()
+        assert event["audio_b64"] == expected
+
+
+def test_prewarm_covers_every_line_of_the_script():
+    found = asyncio.run(script_lines())
+    texts = [text for text, _ in found]
+    assert len(texts) > 25 and len(texts) == len(set(found))
+    assert MOVE_ON["hi"] in texts and MOVE_ON["en"] in texts and "Sure, English it is." in texts
+
+
+def test_browser_acks_lines_and_offers_continue():
+    speech = (WEB / "speech.js").read_text()
+    drain = speech[speech.index("function drain()"):speech.index("function playOne")]
+    assert drain.index("token !== state.token") < drain.index("item.onDone")  # Only a natural end acks.
+    app = (WEB / "app.js").read_text()
+    assert '"demo_spoken"' in app and '"demo_resume"' in app and '"demo_audio"' in app
+    assert 'id="btn-demo-continue"' in (WEB / "index.html").read_text()
+    recorder = (WEB / "recorder.js").read_text()
+    start = recorder[recorder.index("async function startRecording"):]
+    assert start.index("state.demo && !state.config.llm") < start.index("interruptReply()")
+
+
+def test_demo_can_be_switched_off_for_other_products(ws_client, monkeypatch):
+    monkeypatch.setenv("DEMO", "0")
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["config"]["demo"] is False
+        socket.send_json({"type": "demo"})
+        reply = socket.receive_json()
+    assert reply == {"type": "error", "message": "Demo is off on this server."}
+    assert "cfg.demo === false" in (WEB / "app.js").read_text()

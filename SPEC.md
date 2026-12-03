@@ -30,7 +30,9 @@ app/
                  one client message → one turn (STT, secure values, documents, read-back taps, portal events)
   agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
                  Responses API + tools; stops when the model replies with text
-  tools.py       tool schemas + implementations (operate on Session); the scripted Hindi Demo (no keys needed)
+  tools.py       tool schemas + implementations (operate on Session)
+  demo.py        the scripted Demo (no keys needed): pause/resume and the AI cutting in
+  demo_script.py the Demo's steps (each reads the form first) and the cache of Sarvam audio for its lines
   fields.py      field rules and validators; confirm_card / cancel_card (atomic read-back confirmation);
                  input boxes and tap options (ask_input); OCR fields → a safe note for the model
   session.py     Session: history, facts{name:{value,status}}, vault{kind:value}, readback_card, lang;
@@ -91,10 +93,11 @@ PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web 
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included; past it each message gets an error
+DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 PORT=3000
 ```
 
-`GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser"}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
+`GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
 
 ## Fields
 
@@ -191,6 +194,9 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 - A final transcript becomes an owner turn exactly like a typed one (language hints from Sarvam's detected language), with its `transcript` echoing the utterance id. The first partial transcript cuts off the reply being spoken (barge-in). Neither audio nor transcripts are logged.
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"demo"}` → start the scripted demo
+- `{"type":"demo_spoken","id":str}` → the browser finished speaking that Demo line (see `ack` below). Handled as it arrives.
+- `{"type":"demo_audio","playing":bool}` → while the Demo runs, whether reply audio is playing. Handled as it arrives.
+- `{"type":"demo_resume"}` → ▶ Continue demo: closes any card, box or secure box still open and carries the script on. Handled as it arrives.
 - `{"type":"reset"}` → wipe the session
 - `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize"|"ack"|"view",...}` → browser mode only. `ack`: the phone drew the last frame. `view` (`on`: bool): the portal is in or out of sight. The rest are the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
 
@@ -207,7 +213,9 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed), the browser speaks the final text itself.
   - A read-back card or an input box, if any, follows the final `assistant` (never both in one turn).
 - **Barge-in:** a new `user_text`, `audio` or `input_value`, `interrupt`, or a hands-free partial transcript, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
-- **Without the AI key, and in Demo mode,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
+- **Without the AI key,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
+- **A Demo line** is one `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":str|null,"ack":true}`: `audio_b64` is Sarvam's MP3 for the line (null without a key or if TTS failed; the browser voice reads it). The browser sends `demo_spoken` with the `id` when the line ends on its own (never when cut off).
+- `{"type":"demo_state","state":"running"|"paused"|"waiting"|"done"}`: the Demo is playing, paused for someone who cut in, waiting on a card or box the AI opened, or finished. The browser shows **▶ Continue demo** while paused or waiting.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
 - `{"type":"live_state","on":bool,"reason"?:"off"|"unavailable"|"ended"|"stopped"|"demo"}`: hands-free listening is on or off. `ended` means Sarvam closed the socket (the browser retries once); otherwise the browser falls back to press-to-talk.
@@ -270,4 +278,14 @@ Browser mode only, off by default. The page opens `PORTAL_OFFICIAL_URL` (default
 
 ## Demo mode
 
-The scripted Hindi demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering), GSTIN No (a tap), and her official address added as Unit 1 with `add_plant`. The demo uses fake IDs and the practice OTP `123456`. It speaks through `speechSynthesis` and pauses for the viewer to tap Submit, OK twice and the final OTP. While it runs the mic does not record: the browser shows a notice, and `audio` or `document` sent anyway gets an `error` ("Demo mode plays a script and does not listen…"). Typed text gets a short reply asking for a reset.
+The scripted demo follows Sunita Devi, who cooks for weddings and parties in Kalyan, Maharashtra 421301. Her business is Sunita Catering, a proprietorship with two women workers, ₹50,000 in investment, and ₹3,00,000 in turnover. The portal shows Services and NIC 56210 (Event catering), GSTIN No (a tap), and her official address added as Unit 1 with `add_plant`. Midway she says "English please" and the rest is in English. The demo uses fake IDs and the practice OTP `123456`. It pauses for the viewer to tap Submit, OK twice and the final OTP. `DEMO=0` turns it off.
+
+**Voice.** With a Sarvam key each line is Sarvam's MP3 in the configured voice (first-person Hindi verbs follow its gender). The script's lines are made once at server start and kept in memory (they are fictional); lines built from current values are made when reached. Without a key, or if TTS fails, the browser's `speechSynthesis` reads them. The script waits for each line's `demo_spoken`, with a length-based timeout if none comes.
+
+**Cutting in** (`app/demo.py`, `app/demo_script.py`). The script is a list of steps, each of which reads the form first: a question asks only for fields still missing, a card reads back every pending value, a tap, secure box or portal step is skipped once done. A step can stop only at a wait, so it is never half-applied; after a pause it runs again from its start, after "चलिए, आगे बढ़ते हैं।" / "Let's carry on.". Hands-free stays off during the Demo.
+- Pressing the mic, typing or speaking pauses the script at once (`demo_state` `paused`) and stops its line.
+- With an AI key, what was said or typed (press-to-talk audio goes through speech-to-text) runs one normal model turn. The model gets a note that a walkthrough with a made-up owner is running, what it last said, to reply in a few sentences in the language used, to save any new or corrected detail under the usual rules, and not to ask the next question. `portal_action` is refused in that turn: the script presses its own portal steps. The script never overwrites what the AI saved, and builds its card, category and NIC lines from current values.
+- If the AI has not started answering within 8 s, or fails, its turn is dropped and the script carries on. Otherwise the script waits while a card, input box or secure box the AI opened is still open (`waiting`), then carries on 3 s after the reply audio ends. A follow-up within those 3 s is answered too. `demo_resume` (▶) carries on at once, closing anything still open.
+- Answers to a box the AI opened (`input_value`, `secure_value`) and a Correct tap are applied with no model turn of their own.
+- Without an AI key, typing shows the words and pauses; the mic pauses too. ▶ carries on. `audio` and `document` sent anyway get an `error` ("Demo mode plays a script and does not listen…").
+- After the script ends, a typed or spoken question still gets an AI answer (with a key); without one, a short reply asking for a reset.

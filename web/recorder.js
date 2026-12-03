@@ -79,11 +79,12 @@
   }
 
   async function startRecording() {
-    if (state.demo) {  // The demo is a script: say so rather than record and drop it.
+    if (state.demo && !state.config.llm) {  // No AI to answer: the mic pauses the Demo, ▶ carries it on.
+      interruptReply();
       U.showToast(U.i18n.t("micDemo", state.lang));
       return;
     }
-    interruptReply();
+    interruptReply();  // In the Demo this also pauses the script; the recording is then answered by the AI.
     const tok = newRecording();
     current = tok;
     if (state.config.sarvam) {

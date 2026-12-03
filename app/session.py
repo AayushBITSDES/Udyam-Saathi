@@ -293,6 +293,8 @@ class Session:
     # at that step are listed for the model, which asks the owner to fill them on the portal screen.
     official: bool = False
     on_screen: set[str] = field(default_factory=set)
+    # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
+    demo_ctl: object | None = field(default=None, repr=False)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
