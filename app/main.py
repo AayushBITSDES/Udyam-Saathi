@@ -165,7 +165,9 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             if control is not None:
                 control.pan_result(message["ok"])
         elif portal_event == "otp_verified":
-            session.otp_verified = True
+            session.verify_otp()
+            if control is not None:
+                control.otp_result()
         else:
             raise BadMessage("Unrecognized portal event.")
     elif event == "document":  # Never dropped silently: the demo is a script and reads no photos.
@@ -267,7 +269,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
             else:
-                session.otp_verified = True
+                session.verify_otp()
                 text = PORTAL_EVENTS[portal_event]
         else:
             raise BadMessage("Unrecognized message type.")

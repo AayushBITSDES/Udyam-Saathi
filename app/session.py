@@ -16,6 +16,10 @@ LABELS = {
     "bank_account": "BANK ACCOUNT",
 }
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
+# The Aadhaar block the OTP verifies: a change to either clears the verification.
+OTP_DETAILS = ("aadhaar", "name")
+OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier OTP verification no longer counts. "
+                    "Generate a new OTP; the owner types it on the portal.]")
 
 
 def hidden(kind: str) -> str:
@@ -287,8 +291,12 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
-    # The portal verified the Aadhaar OTP, so it is never requested again.
+    # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
+    # A verified OTP was cleared because a corrected Aadhaar number or name reached the portal.
+    otp_cleared: bool = False
+    # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
+    otp_details: dict[str, str] = field(default_factory=dict, repr=False)
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
     # Reply audio codec: "opus" when the browser said it decodes Ogg Opus (/ws?audio=opus), else "mp3".
@@ -306,9 +314,23 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
-    def mark_filled(self, name: str) -> None:
+    def mark_filled(self, name: str, value: str | None = None) -> bool:
+        """Note a value sent to the portal. Returns True when it cleared the Aadhaar OTP verification: the
+        portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
         self.filled.add(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
+        if name not in OTP_DETAILS or value is None:
+            return False
+        value = str(value).strip()
+        changed = name in self.otp_details and self.otp_details[name] != value
+        self.otp_details[name] = value
+        if changed and self.otp_verified:
+            self.otp_verified, self.otp_cleared = False, True
+            return True
+        return False
+
+    def verify_otp(self) -> None:
+        self.otp_verified, self.otp_cleared = True, False
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)

@@ -27,6 +27,7 @@ NOT_READY = {
 REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
 PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")  # Changing one clears the portal's approval.
 PAN_WAIT = 5.0  # How long the closing step waits for the portal's answer on PAN.
+OTP_WAIT = 12.0  # How long it waits for a fresh Aadhaar OTP, which the portal types itself in the Demo.
 ADDRESS = {
     "address_flat": "12", "address_road": "Station Road", "address_village": "Kalyan", "address_city": "Kalyan",
     "pin": "421301", "state": "Maharashtra", "district": "Thane",
@@ -301,6 +302,26 @@ class ScriptSteps:
             self.pan_approved, self.pan_rejected = None, True
         self._pan_answer.set()
 
+    def otp_result(self) -> None:
+        """The portal posted otp_verified (the session already counts it)."""
+        self._otp_answer.set()
+
+    async def check_otp(self) -> None:
+        """Before the closing line: a corrected Aadhaar number or name cleared the OTP, so ask for a new one
+        (the portal types the mock OTP itself in the Demo) and give it up to OTP_WAIT."""
+        if not self.session.otp_cleared or "generate_otp" not in self.actions or "generate_otp" in self.skipped:
+            return
+        self._otp_answer.clear()
+        try:
+            await self.runner.portal_action("generate_otp")
+        except Exception as exc:
+            LOG.info("demo_otp_again_skipped %s", type(exc).__name__)
+            return
+        deadline = time.monotonic() + OTP_WAIT
+        while self.session.otp_cleared and (left := deadline - time.monotonic()) > 0:
+            self._otp_answer.clear()
+            await self._wait(left, self._otp_answer.wait(), real=True)
+
     async def check_pan(self) -> None:
         """Before the closing line: PAN details refilled since the last request are sent for validation again,
         and open requests get up to PAN_WAIT for their answers."""
@@ -444,6 +465,8 @@ class ScriptSteps:
             found.append("not confirmed yet: " + ", ".join(pending))
         if skipped := [name for name in REQUIRED_ACTIONS if name in self.skipped]:
             found.append("portal steps not done: " + ", ".join(skipped))
+        if s.otp_cleared:
+            found.append("the Aadhaar details changed, so the portal needs a new OTP")
         if "validate_pan" in self.actions and "validate_pan" not in self.skipped and \
                 self.pan_approved != self.pan_revision():
             found.append("the portal rejected the PAN details" if self.pan_rejected
@@ -455,6 +478,7 @@ class ScriptSteps:
         return found
 
     async def finish(self) -> None:
+        await self.check_otp()
         await self.check_pan()
         if self.problems():
             await self.say(NOT_READY)

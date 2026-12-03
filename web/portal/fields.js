@@ -222,6 +222,19 @@ function clearPanVerified() {
   lockPan(false);
 }
 
+// The OTP verified the Aadhaar number and name as they were: a correction to either needs a fresh OTP.
+function clearOtpVerified() {
+  if (!otpVerified) return;
+  otpVerified = false;
+  $("aadhaar-ok").hidden = true;
+  $("sec-aadhaar").classList.remove("verified");
+  $("otp").value = "";
+  $("otp-error").hidden = true;
+  $("otp-box").hidden = true;
+  enableAadhaar(true);
+  updateSubmit();
+}
+
 function netAmounts() {
   const invA = parseAmount($("f-investment").dataset.raw || "");
   const invB = parseAmount($("p-inv-exclusion").value) || 0;
@@ -263,6 +276,7 @@ function updateWorkers() {
 }
 
 function syncDerived(name) {
+  if (name === "aadhaar" || name === "name") clearOtpVerified();
   if (name === "pan") syncPanConsent();
   if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
     clearPanVerified();

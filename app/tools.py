@@ -29,6 +29,7 @@ from .fields import (
 from .lookup import NicError, find_nic, find_pin
 from .session import (
     LABELS,
+    OTP_CLEARED_NOTE,
     VAULT_KINDS,
     Fact,
     ReadbackCard,
@@ -394,10 +395,11 @@ class ToolRunner:
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"{name} must be confirmed before filling.")
                 values[name] = fact.value
+        cleared = False
         for name, value in values.items():
             await self.send({"type": "portal_fill", "name": name, "value": value})
-            self.session.mark_filled(name)
-        return "Sent to the portal: " + ", ".join(values)
+            cleared = self.session.mark_filled(name, value) or cleared
+        return "Sent to the portal: " + ", ".join(values) + (" " + OTP_CLEARED_NOTE if cleared else "")
 
     async def portal_action(self, action: str) -> str:
         if not self.allow_portal:

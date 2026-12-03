@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
 from .sarvam import IFSC_CODE, shield_ids
-from .session import LABELS, VAULT_KINDS, Fact, Send, Session
+from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session
 
 # ------------------------------------------------------------------------------------------------------------
 # Field registry, choices, and format validators matching SPEC.md.
@@ -160,7 +160,8 @@ async def confirm_card(
     if fill:
         for name, value in card.snapshot:
             await send({"type": "portal_fill", "name": name, "value": value})
-            session.mark_filled(name)
+            if session.mark_filled(name, value) and notes is not None:
+                notes.append(OTP_CLEARED_NOTE)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -268,7 +269,7 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
     await send({"type": "portal_fill", "name": name, "value": value})
-    session.mark_filled(name)
+    session.mark_filled(name, value)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:

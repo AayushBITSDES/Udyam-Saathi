@@ -93,6 +93,7 @@ class DemoControl(ScriptSteps):
         self.pan_approved: int | None = None  # The PAN revision the portal last approved.
         self.pan_rejected = False
         self._pan_answer = asyncio.Event()
+        self._otp_answer = asyncio.Event()
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
         self.offered: set[tuple[str, str]] = set()  # Values someone watching gave, already put on a card.
         self.parked = asyncio.Event()
