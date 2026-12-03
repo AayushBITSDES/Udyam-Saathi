@@ -293,7 +293,9 @@ class Session:
     secure_open: bool = False
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
-    # A verified OTP was cleared because a corrected Aadhaar number or name reached the portal.
+    # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
+    otp_requested: bool = False
+    # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
     # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
     otp_details: dict[str, str] = field(default_factory=dict, repr=False)
@@ -315,7 +317,7 @@ class Session:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
     def mark_filled(self, name: str, value: str | None = None) -> bool:
-        """Note a value sent to the portal. Returns True when it cleared the Aadhaar OTP verification: the
+        """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
         self.filled.add(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
@@ -324,10 +326,15 @@ class Session:
         value = str(value).strip()
         changed = name in self.otp_details and self.otp_details[name] != value
         self.otp_details[name] = value
-        if changed and self.otp_verified:
-            self.otp_verified, self.otp_cleared = False, True
+        if changed and (self.otp_verified or self.otp_requested):
+            self.clear_otp()
             return True
         return False
+
+    def clear_otp(self) -> None:
+        """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
+        self.otp_verified = self.otp_requested = False
+        self.otp_cleared = True
 
     def verify_otp(self) -> None:
         self.otp_verified, self.otp_cleared = True, False

@@ -222,17 +222,22 @@ function clearPanVerified() {
   lockPan(false);
 }
 
-// The OTP verified the Aadhaar number and name as they were: a correction to either needs a fresh OTP.
-function clearOtpVerified() {
-  if (!otpVerified) return;
+// An OTP checks the Aadhaar number and name as they were when it was sent. A correction to either drops a
+// verified or pending OTP (one being sent, in the box, or being checked), so only a new OTP verifies them.
+function clearOtp() {
+  otpRound++;
+  if (!otpVerified && !generating && !validating && $("otp-box").hidden) return;
   otpVerified = false;
   $("aadhaar-ok").hidden = true;
   $("sec-aadhaar").classList.remove("verified");
   $("otp").value = "";
+  $("otp").disabled = true;
+  $("btn-validate-otp").disabled = true;
   $("otp-error").hidden = true;
   $("otp-box").hidden = true;
   enableAadhaar(true);
   updateSubmit();
+  post({ type: "otp_cleared" });
 }
 
 function netAmounts() {
@@ -276,7 +281,7 @@ function updateWorkers() {
 }
 
 function syncDerived(name) {
-  if (name === "aadhaar" || name === "name") clearOtpVerified();
+  if (name === "aadhaar" || name === "name") clearOtp();
   if (name === "pan") syncPanConsent();
   if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
     clearPanVerified();

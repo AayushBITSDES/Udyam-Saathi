@@ -35,10 +35,12 @@ RADIOS = frozenset({"itr_filed", "gstin", "social_category", "gender", "divyang"
 SELECTS = frozenset({"organisation_type", "state", "district"})
 # Filled by the page's own on-screen sequence (search + Add Activity) rather than by keystrokes here.
 PAGE_FILLED = frozenset({"nic_code"})
-# The field, or any input in its group, is disabled (the PAN block locks once validated).
+# The field, or any input in its group, is disabled (the Aadhaar and PAN blocks lock once verified), or it
+# already holds a value: a correction. Keystrokes would not replace a masked value (its focus handler puts the
+# raw number back while the box is cleared), so the page sets it with its own fill.
 LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
-    "!!el.querySelector(':disabled')); }"
-RELAYED = frozenset({"otp_sent", "otp_verified", "pan_validated", "submitted"})
+    "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
+RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -333,9 +335,9 @@ class PortalDriver:
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
         if not visible or await self.page.evaluate(LOCKED, selector):
-            # A step the real site has not shown yet, the NIC block, or a field locked after validation (PAN):
-            # the page sets the value itself, and a changed PAN clears its approval. Keystrokes into a locked
-            # field would wait out the timeout and leave the old value, still approved.
+            # A step the real site has not shown yet, the NIC block, a correction, or a field locked after
+            # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
+            # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
             await self.post({"type": "fill", "name": name, "value": value})
             return
         if name in RADIOS:

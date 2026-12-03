@@ -415,6 +415,7 @@ class ToolRunner:
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
             await self.send(event)
+            self.session.otp_requested = True
             if not self.session.demo:  # The scripted demo shows the form itself.
                 await self.send({"type": "show_tab", "tab": "portal"})
             if official:

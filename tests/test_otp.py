@@ -30,6 +30,18 @@ def test_only_a_changed_aadhaar_number_or_name_clears_the_verification():
     assert session.otp_verified and not session.otp_cleared
 
 
+def test_a_pending_otp_is_dropped_too_and_the_portal_has_the_last_word():
+    session = Session()
+    session.mark_filled("aadhaar", "234567890124")
+    session.otp_requested = True  # Sent, not typed yet.
+    assert session.mark_filled("aadhaar", "234567890125")
+    assert not session.otp_requested and session.otp_cleared
+    session.verify_otp()  # A stale verification that was already on its way...
+    asyncio.run(main.handle(session, None, SimpleNamespace(client=None), None,
+                            {"type": "portal_event", "event": "otp_cleared"}))  # ...and the page's word after it.
+    assert not session.otp_verified and session.otp_cleared
+
+
 def test_a_corrected_aadhaar_number_asks_for_a_new_otp():
     async def go():
         session, sent = Session(), []
@@ -157,3 +169,70 @@ def test_real_chromium_wants_a_new_otp_after_an_aadhaar_correction(live_server, 
         return pan, verified()
 
     assert asyncio.run(run()) == ("no_otp", 2)
+
+
+def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_server, monkeypatch):
+    """An OTP sent for one Aadhaar number and name never verifies another: not from the box, and not while its
+    check is already under way."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        async def send_bytes(_frame):
+            return None
+
+        def relayed(kind):
+            return sum(1 for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == kind)
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
+            page = driver.page
+            page.set_default_timeout(5000)
+            await driver.fill("aadhaar", "234567890126")
+            await driver.fill("aadhaar", "234567890124")  # A correction replaces the masked number, never appends.
+            await page.wait_for_function("document.getElementById('f-aadhaar').dataset.raw === '234567890124'")
+            await driver.fill("name", "Sunita Devi")
+            # 1. The OTP is in the box when the name changes.
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await driver.fill("name", "Sunita Devi Patil")
+            await page.wait_for_selector("#otp-box", state="hidden")
+            await page.evaluate("() => { document.getElementById('otp').value = '482913'; return validateOtp(); }")
+            assert await page.evaluate("otpVerified") is False
+            # 2. Its check is under way (the postback) when the owner edits the Aadhaar number.
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await page.evaluate("""() => {
+                document.getElementById('otp').value = '482913';
+                validateOtp();
+                const el = document.getElementById('f-aadhaar');
+                el.value = '234567890125';
+                el.dispatchEvent(new Event('input'));
+            }""")
+            await asyncio.sleep(0.8)
+            assert await page.evaluate("otpVerified") is False
+            assert await page.is_hidden("#aadhaar-ok")
+            # 3. A new OTP for the current details verifies them.
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            await page.wait_for_selector("#aadhaar-ok:not([hidden])")
+            for _ in range(50):
+                if relayed("otp_verified"):
+                    break
+                await asyncio.sleep(0.05)
+            await driver.close()
+            await browser.close()
+        return relayed("otp_cleared"), relayed("otp_verified")
+
+    assert asyncio.run(run()) == (2, 1)
