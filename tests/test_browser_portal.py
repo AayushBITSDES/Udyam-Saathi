@@ -762,7 +762,13 @@ def test_a_reset_waits_for_a_form_still_opening(ws_client, monkeypatch):
 
 
 def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkeypatch):
-    first_page, launching, launch = FakePage(), asyncio.Event(), asyncio.Event()
+    first_page, launching, launch, reset_seen = FakePage(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    stop = main.Listener.stop
+
+    async def saw_reset(self, notify=True):
+        if not notify:
+            reset_seen.set()
+        return await stop(self, notify=notify)
 
     async def fake_open(host, base, send, send_bytes, kind=None):  # Practice browser opens once, then falls back.
         if first_page.closed:
@@ -774,10 +780,11 @@ def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkey
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setenv("PORTAL_TARGET", "practice")
     monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.Listener, "stop", saw_reset)
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("read_back", names=["name"])),
-        say("Please check."), say("Okay."),
+        say("Please check."), say("Okay."), say("Hi."),
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -790,6 +797,7 @@ def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkey
         socket.send_json({"type": "portal_reopen"})
         client.portal.call(launching.wait)
         socket.send_json({"type": "reset"})
+        client.portal.call(reset_seen.wait)
         client.portal.call(launch.set)
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
         after = send_turn(socket, "user_text", text="hello")
