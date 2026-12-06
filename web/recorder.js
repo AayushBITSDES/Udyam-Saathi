@@ -79,6 +79,7 @@
   }
 
   async function startRecording() {
+    if (state.currentSecureKind || state.activeTab === "portal") return;
     if (state.demo) {  // The demo is a script: say so rather than record and drop it.
       U.showToast(U.i18n.t("micDemo", state.lang));
       return;

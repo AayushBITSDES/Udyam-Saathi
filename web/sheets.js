@@ -86,6 +86,7 @@
 
     const k = langKey() === "hi" ? "hi" : "en";
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
+    U.recorder.cancelRecording();
     state.currentSecureKind = kind;
     el.secureSheet.dataset.variant = meta.variant;
     el.secureTitle.textContent = tr(`${meta.i18n}Title`, meta.title[k]);

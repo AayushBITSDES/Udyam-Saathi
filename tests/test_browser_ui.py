@@ -328,3 +328,44 @@ def test_official_otp_notification_leaves_the_owner_on_the_form(server):
                 assert await page.evaluate("Udyam.state.activeTab") == "portal"
 
     asyncio.run(run())
+
+@pytest.mark.parametrize("permission_pending", [False, True])
+def test_private_entry_discards_media_capture(server, permission_pending):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            await page.evaluate("Udyam.state.config.sarvam = true; Udyam.recorder.toggleMic()")
+            if not permission_pending:
+                await page.evaluate("window.__grant()")
+                await page.wait_for_function("Udyam.state.recording")
+            await page.evaluate("Udyam.secure.openSecureSheet('aadhaar', '')")
+            if permission_pending:
+                await page.evaluate("window.__grant()")
+            await page.wait_for_function("window.__track.readyState === 'ended'")
+            assert not await page.evaluate("Udyam.state.recording")
+            assert "audio" not in sent_types(page)
+
+    asyncio.run(run())
+
+
+def test_entering_portal_discards_browser_transcript(server):
+    recognition = """
+    window.SpeechRecognition = class extends EventTarget {
+      start() { window.__speech = this; }
+      abort() { window.__aborted = true; }
+    };
+    """
+
+    async def run():
+        async with phone(server, recognition) as page:
+            await page.evaluate("Udyam.state.config.sarvam = false; Udyam.recorder.toggleMic()")
+            await page.evaluate("""() => {
+                const result = Object.assign(new Event("result"), {results: [[{transcript: "test speech"}]]});
+                window.__speech.dispatchEvent(result);
+                Udyam.portal.switchTab("portal");
+                window.__speech.dispatchEvent(result);
+                window.__speech.dispatchEvent(new Event("end"));
+            }""")
+            assert await page.evaluate("window.__aborted === true && !Udyam.state.recording")
+            assert "user_text" not in sent_types(page)
+
+    asyncio.run(run())

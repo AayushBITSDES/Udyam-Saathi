@@ -22,6 +22,7 @@
     el.panePortal.classList.toggle("active", !isChat);
 
     if (!isChat) {
+      U.recorder.cancelRecording();
       if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
       el.portalBadge.hidden = true;
       el.panePortal.classList.add("highlight-pulse");
@@ -75,14 +76,27 @@
 
   function onFrameLoad() {
     if (!frameIsPortal()) return;
+    // Wide layouts also let the owner enter the iframe directly from chat.
+    const doc = el.portalFrame.contentDocument;
+    doc.addEventListener("focusin", cancelPortalRecording);
+    doc.addEventListener("pointerdown", cancelPortalRecording, true);
     state.portalReady = true;
     flushPortalQueue();
+  }
+
+  function cancelPortalRecording() {
+    U.recorder.cancelRecording();
   }
 
   function bindFrame() {
     if (frameBound) return;
     frameBound = true;
     el.portalFrame.addEventListener("load", onFrameLoad);
+    el.panePortal.addEventListener("focusin", cancelPortalRecording);
+    el.panePortal.addEventListener("pointerdown", cancelPortalRecording, true);
+    window.addEventListener("blur", () => {
+      if (state.portalWindow) cancelPortalRecording();
+    });
     onFrameLoad();
   }
 

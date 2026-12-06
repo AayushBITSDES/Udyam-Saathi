@@ -208,6 +208,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
   - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed) or none decoded, the browser speaks the final text itself, and "Listen again" does the same.
   - A read-back card or an input box, if any, follows the final `assistant` (never both in one turn).
+- Opening secure entry or moving into the portal discards any press-to-talk capture in progress, including pending mic permission and late browser transcripts. Returning to chat requires a fresh mic press.
 - **Barge-in:** a new `user_text`, `audio` or `input_value`, `interrupt`, or a hands-free partial transcript, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
 - **Without the AI key, and in Demo mode,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
