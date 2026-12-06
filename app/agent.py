@@ -299,7 +299,7 @@ class Agent:
                     await cancel_card(session, send)
                 text, lang = await reply.finish()
                 if text:
-                    session.history.extend([user, {"role": "assistant", "content": text}])
+                    session.history.extend([user, {"role": "assistant", "content": reply.history_text(text)}])
                 return text, lang
             replay, outputs = [], []
             for item in response.output:
