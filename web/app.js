@@ -55,7 +55,7 @@
     }
   }
 
-  function setDestination(target, statusKey) {
+  function setDestination(target, statusKey, hostname) {
     state.portalTarget = target;
     el.paneChat.inert = el.panePortal.inert = !target;
     const notice = document.getElementById("portal-destination");
@@ -65,7 +65,7 @@
       notice.textContent = U.i18n.t(statusKey, state.lang);
     } else {
       delete notice.dataset.i18n;
-      notice.textContent = target === "official" ? "udyamregistration.gov.in" : "";
+      notice.textContent = target === "official" ? hostname : "";
     }
   }
 
@@ -342,11 +342,15 @@
         break;
 
       case "portal_mode":
-        U.portalView.setMode(msg.mode, msg.target, msg.window === true);
+        if (msg.target === "official" && !msg.hostname) {
+          setDestination(null, "connConnecting");
+          break;
+        }
+        U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
         if (state.portalTarget === null) {
           const target = msg.target === "official" ? "official" : "practice";
-          setDestination(target, target === "practice" ? "practicePortalAria" : null);
-          wsSend({ type: "portal_ready", target });
+          setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
+          wsSend({ type: "portal_ready", target, hostname: msg.hostname });
           U.live.configured();
           U.live.resume();
         }

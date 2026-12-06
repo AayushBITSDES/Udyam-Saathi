@@ -265,10 +265,12 @@
   }
 
   // PORTAL_TARGET=official: the picture is the real registration site, so the bar names it like a browser would.
-  function setTarget(official) {
+  function setTarget(official, hostname) {
     document.getElementById("portal-title").hidden = official;
-    document.getElementById("official-portal-title").hidden = !official;
-    const label = official ? "udyamregistration.gov.in" : U.i18n.t("practicePortalAria", state.lang);
+    const title = document.getElementById("official-portal-title");
+    title.hidden = !official;
+    title.textContent = official ? hostname : "";
+    const label = official ? hostname : U.i18n.t("practicePortalAria", state.lang);
     if (official) delete el.panePortal.dataset.i18nAria;
     else el.panePortal.dataset.i18nAria = "practicePortalAria";
     el.panePortal.setAttribute("aria-label", label);
@@ -289,11 +291,11 @@
   }
 
   // windowed: PORTAL_WINDOW=1, the server's Chromium is its own window, so the phone shows no portal at all.
-  function setMode(mode, target, windowed) {
+  function setMode(mode, target, windowed, hostname) {
     const browser = mode === "browser";
     const external = browser && windowed === true;
     if (browser && !view.box) build();
-    setTarget(browser && target === "official");
+    setTarget(browser && target === "official", hostname);
     view.on = browser && !external;
     state.portalMode = browser ? "browser" : "iframe";
     state.portalWindow = external;

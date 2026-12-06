@@ -7,6 +7,7 @@ import os
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -481,6 +482,7 @@ async def serve(socket: WebSocket):
 
     destination_ready = not official_configured()
     effective_target: str | None = None
+    hostname: str | None = None
 
     async def send(event: dict) -> None:
         if event["type"] == "error":
@@ -506,7 +508,7 @@ async def serve(socket: WebSocket):
             session.on_screen.add(name)
 
     async def start_portal() -> None:
-        nonlocal effective_target
+        nonlocal effective_target, hostname
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
         official = portal_target() == "official"
@@ -527,6 +529,8 @@ async def serve(socket: WebSocket):
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
+            hostname = urlsplit(driver.page.url).hostname
+            mode["hostname"] = hostname
         if driver is not None and portal_window():
             mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
         effective_target = mode.get("target", "practice")
@@ -570,7 +574,8 @@ async def serve(socket: WebSocket):
                 await send({"type": "error", "message": "Unrecognized message type."})
                 continue
             if event == "portal_ready":
-                if effective_target is not None and message.get("target") == effective_target:
+                if (effective_target is not None and message.get("target") == effective_target
+                        and message.get("hostname") == hostname and (effective_target != "official" or hostname)):
                     destination_ready = True
                 continue
             if not destination_ready and event not in ("set_lang", "demo"):
