@@ -505,6 +505,8 @@ def _queue_rounds(responses, rounds: tuple) -> None:
 @example([_turn("owner", "Sunita Devi", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])], *([ [("read_back", ["name"])] ] * 11)), _turn("owner", "Yes", [("fill_portal", ["name"])], card="omit")])
 @example([_turn("portal", {"event": "pan_validated", "ok": True}, [("save_field", "gstin", "Exempted"), ("save_field", "state", "Haryana")], card="omit")])
 @example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("portal", {"event": "otp_verified"}, [("confirm_fields", ["name"])], card="current")])
+# A photo of the PAN the owner typed leaves it confirmed, so it still fills.
+@example([_turn("secure", ("pan", PAN)), _turn("doc", ("pan", True)), _turn("owner", "Fill it", [("fill_portal", ["pan"])])])
 @settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(steps=_steps_st())
 def test_only_confirmed_values_reach_the_portal(ws_client, steps):
@@ -534,10 +536,11 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                     vk = DOC_VAULT[doc_kind]
                     speech.fields = {vk: VAULT_SAMPLES[vk]} if has_id else {}
                     oracle.drop_card()
-                    if has_id:
+                    value = normalize_secret(vk, VAULT_SAMPLES[vk])
+                    if has_id and oracle.confirmed.get(vk) != value:  # A photo of a confirmed value leaves it be.
                         oracle.confirmed.pop(vk, None)
-                        oracle.pending[vk] = normalize_secret(vk, VAULT_SAMPLES[vk])
-                    else:
+                        oracle.pending[vk] = value
+                    elif not has_id:
                         oracle.pending.pop(vk, None)
                     msg = {"kind": doc_kind, "b64": B64, "mime": "image/png"}
                 else:
