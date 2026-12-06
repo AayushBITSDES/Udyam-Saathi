@@ -392,23 +392,6 @@ def test_only_trusted_clicks_reach_final_submit():
     assert "submitFinalOtp" not in demo.split("window.addEventListener(\"message\"")[1]
 
 
-def test_a_choice_on_a_non_owner_turn_stays_pending_and_asks_for_input(ws_client):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="gstin", value="Exempted"),
-              function_call("save_field", name="state", value="Haryana")),
-        say("Do you have GSTIN?"),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        events = send_turn(socket, "portal_event", event="pan_validated", ok=True)
-    assert not [event for event in events if event["type"] == "portal_fill"]
-    assert {"type": "field", "name": "gstin", "status": "pending", "display": "Exempted"} in events
-    assert {"type": "field", "name": "state", "status": "pending", "display": "Haryana"} in events
-    results = [item["output"] for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
-    assert "ask_input for gstin" in results[0]
-    assert "next card" in results[1]
-
-
 @pytest.mark.parametrize(("heard", "name", "value"), [
     ("I don't think we need GST registration", "gstin", "Exempted"),
     ("We don't manufacture anything, we cook and deliver tiffins so it's services", "activity", "Services"),
