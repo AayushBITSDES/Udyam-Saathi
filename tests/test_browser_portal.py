@@ -24,14 +24,17 @@ from tests.conftest import calls, function_call, make_agent, say, send_turn
 # forwarded, and a failed launch falls back to the iframe portal.
 
 class FakePage:
-    def __init__(self, hidden=()):
+    def __init__(self, hidden=(), locked=()):
         self.hidden = set(hidden)
+        self.locked = set(locked)
         self.log = []
 
     async def is_visible(self, selector):
         return not any(selector.startswith(h) for h in self.hidden)
 
     async def evaluate(self, script, arg=None):
+        if ":disabled" in script:
+            return arg in self.locked
         if "postMessage" in script:
             self.log.append(("post", arg))
         elif "options" in script:
@@ -90,6 +93,19 @@ def test_fills_are_keystrokes_radios_and_selects():
     assert ("check", '#f-gender input[value="Female"]') in log
     assert ("select_option", "#f-state", ("value", "Maharashtra")) in log
     assert ("post", {"type": "fill", "name": "nic_code", "value": "56210 Event catering"}) in log
+
+
+def test_a_locked_field_is_handed_to_the_page():
+    async def go():
+        page = FakePage(locked={"#f-pan_dob"})
+        driver = driver_for(page)
+        await driver.fill("pan_dob", "13/08/1986")
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "fill", "name": "pan_dob", "value": "13/08/1986"}) in log
+    assert not any(entry[0] in ("fill", "type") for entry in log)
 
 
 def test_a_field_in_a_step_not_shown_yet_is_handed_to_the_page():
@@ -446,29 +462,17 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             # The page can reach its own server only.
             assert await page.evaluate("fetch('https://example.com').then(() => 'out', () => 'blocked')") == "blocked"
             assert await page.evaluate("fetch('/api/portal/data').then(r => r.ok)")
-            await driver.fill("aadhaar", "345678901235")
+            await driver.fill("aadhaar", "234567890124")
             await driver.fill("name", "Sunita Devi")
-            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 1235"  # Typed, then masked on blur.
+            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"  # Typed, then masked on blur.
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
             for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
                 await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
             assert await page.input_value("#otp") == ""
-            await page.evaluate("fillField('aadhaar', '234567890124')")
-            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
-            await page.wait_for_selector("#otp-error:not([hidden])")
-            assert "Generate a new OTP" in await page.inner_text("#otp-error")
-            assert await page.is_hidden("#sec-pan")
-            await driver.action("generate_otp", demo=False)
-            await page.wait_for_function("() => document.getElementById('postback').hidden")
-            assert await page.is_hidden("#aadhaar-error")
             # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
-            await driver.fill("aadhaar", "345678901235")
-            await page.evaluate("fillField('aadhaar', '345678901235')")
-            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
             await driver.action("validate_pan", demo=False)
@@ -501,8 +505,64 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
 
     sent, frames = asyncio.run(run())
     relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
-    assert relayed == ["otp_sent", "otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
     boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
              and event["data"]["type"] == "otp_sent"]
-    assert boxes == ["aadhaar", "aadhaar", "final"]
+    assert boxes == ["aadhaar", "final"]
     assert len(frames) >= 2 and all(frame[12:14] == b"\xff\xd8" for frame in frames)  # JPEGs behind the header.
+
+
+def test_real_chromium_applies_a_pan_correction_before_validating_again(live_server, monkeypatch):
+    """PAN fields lock once validated. A correction still reaches the form (through the page's own fill),
+    clears the approval, and the next validation checks the corrected value."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        async def send_bytes(_frame):
+            return None
+
+        def answers():
+            return [e["data"].get("ok") for e in sent
+                    if e["type"] == "portal_relay" and e["data"]["type"] == "pan_validated"]
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
+            page = driver.page
+            page.set_default_timeout(3000)
+            await driver.fill("aadhaar", "234567890124")
+            await driver.fill("name", "Sunita Devi")
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            await page.wait_for_selector("#sec-pan:not([hidden])")
+            for name, value in PAN_FIELDS:
+                await driver.fill(name, value)
+            await driver.action("validate_pan", demo=False)
+            await page.wait_for_selector("#sec-rest:not([hidden])", timeout=10000)
+            assert await page.is_disabled("#f-pan_dob")  # Locked once validated.
+            await driver.fill("pan_dob", "13/08/1986")  # The correction.
+            await page.wait_for_function("document.getElementById('f-pan_dob').value === '13/08/1986'")
+            await page.wait_for_selector("#pan-ok", state="hidden")  # The old approval is gone.
+            assert not await page.is_disabled("#f-pan_dob")
+            await driver.action("validate_pan", demo=False)
+            await page.wait_for_function("!document.getElementById('pan-ok').hidden", timeout=10000)
+            for _ in range(50):
+                if len(answers()) == 2:
+                    break
+                await asyncio.sleep(0.05)
+            await driver.close()
+            await browser.close()
+        return answers()
+
+    assert asyncio.run(run()) == [True, True]

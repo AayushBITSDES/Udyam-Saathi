@@ -222,6 +222,24 @@ function clearPanVerified() {
   lockPan(false);
 }
 
+// An OTP checks the Aadhaar number and name as they were when it was sent. A correction to either drops a
+// verified or pending OTP (one being sent, in the box, or being checked), so only a new OTP verifies them.
+function clearOtp() {
+  otpRound++;
+  if (!otpVerified && !generating && !validating && $("otp-box").hidden) return;
+  otpVerified = false;
+  $("aadhaar-ok").hidden = true;
+  $("sec-aadhaar").classList.remove("verified");
+  $("otp").value = "";
+  $("otp").disabled = true;
+  $("btn-validate-otp").disabled = true;
+  $("otp-error").hidden = true;
+  $("otp-box").hidden = true;
+  enableAadhaar(true);
+  updateSubmit();
+  post({ type: "otp_cleared" });
+}
+
 function netAmounts() {
   const invA = parseAmount($("f-investment").dataset.raw || "");
   const invB = parseAmount($("p-inv-exclusion").value) || 0;
@@ -263,6 +281,7 @@ function updateWorkers() {
 }
 
 function syncDerived(name) {
+  if (name === "aadhaar" || name === "name") clearOtp();
   if (name === "pan") syncPanConsent();
   if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
     clearPanVerified();
@@ -380,7 +399,6 @@ async function fillField(name, value) {
   await pause(visible ? 180 : 0);
   if (token !== epoch) return;
 
-  if (name === "aadhaar" && otpVerified) return;
   const text = String(value).trim();
   if (spec.kind === "select") {
     el.dataset.raw = chooseOption(el, text, name === "district");
@@ -394,10 +412,6 @@ async function fillField(name, value) {
       : text;
     await typeValue(el, typed, token);
     if (token !== epoch) return;
-    if (name === "aadhaar" && otpVerified) {
-      applyDisplay(name);
-      return;
-    }
     el.dataset.raw = typed;
     normalize(name);
     applyDisplay(name);
