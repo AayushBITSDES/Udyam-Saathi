@@ -16,7 +16,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
-from .fields import Refused, apply_input, cancel_card, confirm_card, confirmed_values, document_note
+from .fields import Refused, apply_input, cancel_card, confirm_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
@@ -540,6 +540,8 @@ async def serve(socket: WebSocket):
                     driver.enqueue(event)
         elif reopen:
             session.official = False
+        if reopen and session.official != confirmed_on_official:  # Confirmed for the other kind of form. Before
+            session.recheck_all()  # any await below, so no fill in between can reach the new form unchecked.
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
@@ -552,11 +554,8 @@ async def serve(socket: WebSocket):
             if reopen:
                 session.filled.clear()
                 session.on_screen.clear()
-                if session.official != confirmed_on_official:  # Confirmed for the other kind of form.
-                    session.recheck_all()
                 for name, value in confirmed_values(session):
-                    await send({"type": "portal_fill", "name": name, "value": value})
-                    session.mark_filled(name, value)
+                    await send_fill(session, send, name, value)
                 if driver is not None:
                     for event in pending:
                         if event.get("type") != "portal_fill":

@@ -18,6 +18,8 @@ from app.browser_portal import (
     open_driver,
 )
 from app.fields import FIELDS
+from app.session import Fact, Session
+from app.tools import ToolRunner
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
@@ -644,9 +646,22 @@ def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, m
     async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails.
         return None if first_page.closed else Official(first_page, FakeCdp(), send, send_bytes=send_bytes)
 
+    modes, modes_at_recheck = [], []
+    send_json, recheck_all = main.WebSocket.send_json, main.Session.recheck_all
+
+    async def counted_send(socket, data, mode="text"):
+        modes.extend([data["type"]] if data.get("type") == "portal_mode" else [])
+        await send_json(socket, data, mode)
+
+    def counted_recheck(session):
+        modes_at_recheck.append(len(modes))
+        recheck_all(session)
+
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setattr(main, "OfficialDriver", Official)
     monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.WebSocket, "send_json", counted_send)
+    monkeypatch.setattr(main.Session, "recheck_all", counted_recheck)
     agent, responses = make_agent(
         say("Got it."), say("Checking."), calls(function_call("fill_portal", names=["aadhaar"])), say("OK."),
         calls(function_call("read_back", names=["aadhaar"])), say("Please check."), say("Filled."),
@@ -667,6 +682,22 @@ def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, m
     assert not [event for event in after if event["type"] == "portal_fill"]
     assert "needs the owner's check" in refused
     assert {"type": "portal_fill", "name": "aadhaar", "value": "234567890124"} in rechecked
+    assert modes_at_recheck == [1]  # Rechecked before the phone hears of the new form, so no fill slips between.
+
+
+def test_a_fill_under_way_stops_when_the_form_changes_kind():
+    session = Session()
+    session.facts["business_name"] = Fact("Sunita Catering", "confirmed")
+    session.store_vault("aadhaar", "234567890124")
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+        session.recheck_all()  # The owner reopens on the other kind of form while this fill is on its way.
+
+    reply = asyncio.run(ToolRunner(session, send).run("fill_portal", {"names": ["business_name", "aadhaar"]}))
+    assert [event["name"] for event in sent if event["type"] == "portal_fill"] == ["business_name"]
+    assert "aadhaar" not in session.filled and "Not sent" in reply
 
 
 # ------------------------------------------------------------------------------------------------------------

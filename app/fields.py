@@ -159,9 +159,7 @@ async def confirm_card(
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
         for name, value in card.snapshot:
-            await send({"type": "portal_fill", "name": name, "value": value})
-            if session.mark_filled(name, value) and notes is not None:
-                notes.append(OTP_CLEARED_NOTE)
+            await send_fill(session, send, name, value, notes)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -279,11 +277,21 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
     return values
 
 
+async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
+    """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
+    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    if (name, value) not in confirmed_values(session):
+        return False
+    await send({"type": "portal_fill", "name": name, "value": value})
+    if session.mark_filled(name, value) and notes is not None:
+        notes.append(OTP_CLEARED_NOTE)
+    return True
+
+
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send({"type": "portal_fill", "name": name, "value": value})
-    session.mark_filled(name, value)
+    await send_fill(session, send, name, value)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
