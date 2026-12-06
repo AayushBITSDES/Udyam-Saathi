@@ -48,7 +48,9 @@
       typeInstead: "Type instead", startMic: "Start voice recording", stopMic: "Stop voice recording",
       toggleAudio: "Toggle spoken replies", backToVoice: "Back to voice", sendMessage: "Send message",
       backLabel: "Back", practicePortalAria: "Udyam practice portal",
-      portalHeading: "Udyam Registration", portalPractice: "· practice form"
+      portalHeading: "Udyam Registration", portalPractice: "· practice form",
+      portalClosedNotice: "The form closed. Reopen it to refill your confirmed details.",
+      reopenForm: "Reopen form"
     },
     hi: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चैट", form: "फ़ॉर्म",
@@ -90,7 +92,9 @@
       typeInstead: "लिखकर बताएं", startMic: "आवाज़ रिकॉर्ड करना शुरू करें", stopMic: "आवाज़ रिकॉर्ड करना बंद करें",
       toggleAudio: "बोलकर जवाब चालू या बंद करें", backToVoice: "वापस बोलने पर आएं", sendMessage: "संदेश भेजें",
       backLabel: "वापस", practicePortalAria: "उद्यम अभ्यास पोर्टल",
-      portalHeading: "उद्यम रजिस्ट्रेशन", portalPractice: "· अभ्यास फ़ॉर्म"
+      portalHeading: "उद्यम रजिस्ट्रेशन", portalPractice: "· अभ्यास फ़ॉर्म",
+      portalClosedNotice: "फ़ॉर्म बंद हो गया है। अपनी पक्की की गई जानकारी फिर से भरने के लिए इसे दोबारा खोलें।",
+      reopenForm: "फ़ॉर्म दोबारा खोलें"
     },
     gu: {
       appTitle: "ઉદ્યમ સાથી", portal: "પોર્ટલ", chat: "ચેટ", form: "ફોર્મ",
@@ -132,7 +136,9 @@
       typeInstead: "લખીને જણાવો", startMic: "અવાજ રેકોર્ડ કરવાનું શરૂ કરો", stopMic: "અવાજ રેકોર્ડ કરવાનું બંધ કરો",
       toggleAudio: "બોલીને જવાબ ચાલુ કે બંધ કરો", backToVoice: "પાછા બોલવા પર આવો", sendMessage: "સંદેશ મોકલો",
       backLabel: "પાછા", practicePortalAria: "ઉદ્યમ પ્રેક્ટિસ પોર્ટલ",
-      portalHeading: "ઉદ્યમ રજિસ્ટ્રેશન", portalPractice: "· પ્રેક્ટિસ ફોર્મ"
+      portalHeading: "ઉદ્યમ રજિસ્ટ્રેશન", portalPractice: "· પ્રેક્ટિસ ફોર્મ",
+      portalClosedNotice: "ફોર્મ બંધ થઈ ગયું છે. તમારી પુષ્ટિ કરેલી વિગતો ફરી ભરવા માટે તેને ફરી ખોલો.",
+      reopenForm: "ફોર્મ ફરી ખોલો"
     },
     bn: {
       appTitle: "উদ্যম সাথী", portal: "পোর্টাল", chat: "চ্যাট", form: "ফর্ম",
@@ -174,7 +180,9 @@
       typeInstead: "লিখে জানান", startMic: "ভয়েস রেকর্ডিং শুরু করুন", stopMic: "ভয়েস রেকর্ডিং বন্ধ করুন",
       toggleAudio: "বলে উত্তর চালু বা বন্ধ করুন", backToVoice: "আবার কথা বলায় ফিরুন", sendMessage: "বার্তা পাঠান",
       backLabel: "পিছনে", practicePortalAria: "উদ্যম অনুশীলন পোর্টাল",
-      portalHeading: "উদ্যম নিবন্ধন", portalPractice: "· অনুশীলন ফর্ম"
+      portalHeading: "উদ্যম নিবন্ধন", portalPractice: "· অনুশীলন ফর্ম",
+      portalClosedNotice: "ফর্মটি বন্ধ হয়ে গেছে। আপনার নিশ্চিত করা তথ্য আবার ভরতে এটি পুনরায় খুলুন।",
+      reopenForm: "ফর্ম আবার খুলুন"
     },
     mr: {
       appTitle: "उद्यम साथी", portal: "पोर्टल", chat: "चॅट", form: "फॉर्म",
@@ -216,7 +224,9 @@
       typeInstead: "लिहून सांगा", startMic: "आवाज रेकॉर्डिंग सुरू करा", stopMic: "आवाज रेकॉर्डिंग थांबवा",
       toggleAudio: "बोलून उत्तर चालू किंवा बंद करा", backToVoice: "पुन्हा बोलण्याकडे जा", sendMessage: "संदेश पाठवा",
       backLabel: "मागे", practicePortalAria: "उद्यम सराव पोर्टल",
-      portalHeading: "उद्यम नोंदणी", portalPractice: "· सराव फॉर्म"
+      portalHeading: "उद्यम नोंदणी", portalPractice: "· सराव फॉर्म",
+      portalClosedNotice: "फॉर्म बंद झाला आहे. तुमची खात्री केलेली माहिती पुन्हा भरण्यासाठी तो पुन्हा उघडा.",
+      reopenForm: "फॉर्म पुन्हा उघडा"
     },
     pa: {
       appTitle: "ਉਦਯਮ ਸਾਥੀ", portal: "ਪੋਰਟਲ", chat: "ਚੈਟ", form: "ਫਾਰਮ",
@@ -258,7 +268,9 @@
       typeInstead: "ਲਿਖ ਕੇ ਦੱਸੋ", startMic: "ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰਨਾ ਸ਼ੁਰੂ ਕਰੋ", stopMic: "ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰਨਾ ਬੰਦ ਕਰੋ",
       toggleAudio: "ਬੋਲ ਕੇ ਜਵਾਬ ਚਾਲੂ ਜਾਂ ਬੰਦ ਕਰੋ", backToVoice: "ਵਾਪਸ ਬੋਲਣ 'ਤੇ ਆਓ", sendMessage: "ਸੁਨੇਹਾ ਭੇਜੋ",
       backLabel: "ਪਿੱਛੇ", practicePortalAria: "ਉਦਯਮ ਅਭਿਆਸ ਪੋਰਟਲ",
-      portalHeading: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ", portalPractice: "· ਅਭਿਆਸ ਫਾਰਮ"
+      portalHeading: "ਉਦਯਮ ਰਜਿਸਟ੍ਰੇਸ਼ਨ", portalPractice: "· ਅਭਿਆਸ ਫਾਰਮ",
+      portalClosedNotice: "ਫਾਰਮ ਬੰਦ ਹੋ ਗਿਆ ਹੈ। ਆਪਣੇ ਪੱਕੇ ਕੀਤੇ ਵੇਰਵੇ ਦੁਬਾਰਾ ਭਰਨ ਲਈ ਇਸਨੂੰ ਮੁੜ ਖੋਲ੍ਹੋ।",
+      reopenForm: "ਫਾਰਮ ਮੁੜ ਖੋਲ੍ਹੋ"
     }
   });
 })();
@@ -310,7 +322,9 @@
       typeInstead: "ಬದಲಿಗೆ ಟೈಪ್ ಮಾಡಿ", startMic: "ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ಪ್ರಾರಂಭಿಸಿ", stopMic: "ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲಿಸಿ",
       toggleAudio: "ಧ್ವನಿ ಉತ್ತರಗಳನ್ನು ಆನ್ ಅಥವಾ ಆಫ್ ಮಾಡಿ", backToVoice: "ಮತ್ತೆ ಧ್ವನಿಗೆ ಹಿಂತಿರುಗಿ", sendMessage: "ಸಂದೇಶ ಕಳುಹಿಸಿ",
       backLabel: "ಹಿಂದೆ", practicePortalAria: "ಉದ್ಯಮ್ ಅಭ್ಯಾಸ ಪೋರ್ಟಲ್",
-      portalHeading: "ಉದ್ಯಮ್ ನೋಂದಣಿ", portalPractice: "· ಅಭ್ಯಾಸ ಫಾರ್ಮ್"
+      portalHeading: "ಉದ್ಯಮ್ ನೋಂದಣಿ", portalPractice: "· ಅಭ್ಯಾಸ ಫಾರ್ಮ್",
+      portalClosedNotice: "ಫಾರ್ಮ್ ಮುಚ್ಚಿದೆ. ನಿಮ್ಮ ಖಚಿತಪಡಿಸಿದ ವಿವರಗಳನ್ನು ಮತ್ತೆ ತುಂಬಲು ಅದನ್ನು ಮತ್ತೆ ತೆರೆಯಿರಿ.",
+      reopenForm: "ಫಾರ್ಮ್ ಮತ್ತೆ ತೆರೆಯಿರಿ"
     },
     te: {
       appTitle: "ఉద్యమ్ సాథి", portal: "పోర్టల్", chat: "చాట్", form: "ఫారమ్",
@@ -352,7 +366,9 @@
       typeInstead: "టైప్ చేయండి", startMic: "వాయిస్ రికార్డింగ్ ప్రారంభించండి", stopMic: "వాయిస్ రికార్డింగ్ ఆపండి",
       toggleAudio: "మాటలతో సమాధానాలు ఆన్ లేదా ఆఫ్ చేయండి", backToVoice: "తిరిగి మాట్లాడటానికి వెళ్ళండి", sendMessage: "సందేశం పంపండి",
       backLabel: "వెనుకకు", practicePortalAria: "ఉద్యమ్ ప్రాక్టీస్ పోర్టల్",
-      portalHeading: "ఉద్యమ్ నమోదు", portalPractice: "· ప్రాక్టీస్ ఫారమ్"
+      portalHeading: "ఉద్యమ్ నమోదు", portalPractice: "· ప్రాక్టీస్ ఫారమ్",
+      portalClosedNotice: "ఫారమ్ మూసివేయబడింది. మీరు నిర్ధారించిన వివరాలను మళ్లీ నింపడానికి దాన్ని మళ్లీ తెరవండి.",
+      reopenForm: "ఫారమ్ మళ్లీ తెరవండి"
     },
     ta: {
       appTitle: "உத்யம் சாத்தி", portal: "போர்டல்", chat: "அரட்டை", form: "படிவம்",
@@ -394,7 +410,9 @@
       typeInstead: "தட்டச்சு செய்யவும்", startMic: "குரல் பதிவைத் தொடங்கு", stopMic: "குரல் பதிவை நிறுத்து",
       toggleAudio: "பேசும் பதில்களை மாற்று", backToVoice: "மீண்டும் குரலுக்குச் செல்", sendMessage: "செய்தி அனுப்பு",
       backLabel: "பின்செல்", practicePortalAria: "உத்யம் பயிற்சி போர்டல்",
-      portalHeading: "உத்யம் பதிவு", portalPractice: "· பயிற்சிப் படிவம்"
+      portalHeading: "உத்யம் பதிவு", portalPractice: "· பயிற்சிப் படிவம்",
+      portalClosedNotice: "படிவம் மூடப்பட்டது. நீங்கள் உறுதிசெய்த விவரங்களை மீண்டும் நிரப்ப அதைத் திரும்பத் திறக்கவும்.",
+      reopenForm: "படிவத்தை மீண்டும் திற"
     },
     ml: {
       appTitle: "ഉദ്യം സാഥി", portal: "പോർട്ടൽ", chat: "ചാറ്റ്", form: "ഫോം",
@@ -436,7 +454,9 @@
       typeInstead: "പകരം ടൈപ്പ് ചെയ്യുക", startMic: "വോയ്സ് റെക്കോർഡിംഗ് തുടങ്ങുക", stopMic: "വോയ്സ് റെക്കോർഡിംഗ് നിർത്തുക",
       toggleAudio: "ശബ്ദ മറുപടികൾ ഓൺ/ഓഫ് ചെയ്യുക", backToVoice: "വീണ്ടും ശബ്ദത്തിലേക്ക് മടങ്ങുക", sendMessage: "സന്ദേശം അയയ്ക്കുക",
       backLabel: "പിന്നിലേക്ക്", practicePortalAria: "ഉദ്യം പരിശീലന പോർട്ടൽ",
-      portalHeading: "ഉദ്യം രജിസ്ട്രേഷൻ", portalPractice: "· പരിശീലന ഫോം"
+      portalHeading: "ഉദ്യം രജിസ്ട്രേഷൻ", portalPractice: "· പരിശീലന ഫോം",
+      portalClosedNotice: "ഫോം അടച്ചു. നിങ്ങൾ ഉറപ്പിച്ച വിവരങ്ങൾ വീണ്ടും പൂരിപ്പിക്കാൻ അത് വീണ്ടും തുറക്കുക.",
+      reopenForm: "ഫോം വീണ്ടും തുറക്കുക"
     }
   });
 })();

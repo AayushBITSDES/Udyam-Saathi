@@ -326,6 +326,13 @@
 
       case "portal_mode":
         if (U.portalView) U.portalView.setMode(msg.mode, msg.target, msg.window === true);
+        U.messages.markPortalReopened();
+        break;
+
+      case "portal_closed":
+        state.awaitingOtp = false;
+        U.secure.closeOtpSheet();
+        U.messages.appendPortalClosed();
         break;
 
       case "portal_relay":

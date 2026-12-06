@@ -16,7 +16,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
-from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .fields import Refused, apply_input, cancel_card, confirm_card, confirmed_values, document_note
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
@@ -162,6 +162,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         portal_event = required_text(message, "event")
         if portal_event == "pan_validated":
             pan_validated_note(message)  # Checks the shape.
+            session.validate_pan(message["ok"])
             if control is not None:
                 control.pan_result(message["ok"])
         elif portal_event == "otp_verified":
@@ -271,6 +272,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 raise BadMessage("Unrecognized portal event.")
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
+                session.validate_pan(message["ok"])
             else:
                 session.verify_otp()
                 text = PORTAL_EVENTS[portal_event]
@@ -304,7 +306,7 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
-    "demo_resume", "demo_spoken", "demo_audio",
+    "portal_reopen", "demo_resume", "demo_spoken", "demo_audio",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
 LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
@@ -501,7 +503,19 @@ async def serve(socket: WebSocket):
         else:
             session.on_screen.add(name)
 
-    async def start_portal() -> None:
+    def portal_closed() -> None:
+        portal["driver"] = None
+        session.clear_portal_approvals()
+
+    async def start_portal(*, reopen: bool = False) -> None:
+        if reopen:
+            if portal["driver"] is not None:
+                await portal["driver"].close()
+                portal["driver"] = None
+            portal["pending"] = []
+            session.clear_portal_approvals(reopened=True)
+            if (ctl := session.demo_ctl) is not None:
+                ctl.reset_portal_approvals()
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
         official = portal_target() == "official"
@@ -514,11 +528,17 @@ async def serve(socket: WebSocket):
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver
+            driver.on_unexpected_close = portal_closed
             if isinstance(driver, OfficialDriver):
                 session.official = True
                 driver.report = placed
-            for event in pending:
-                driver.enqueue(event)
+            else:
+                session.official = False
+            if not reopen:
+                for event in pending:
+                    driver.enqueue(event)
+        elif reopen:
+            session.official = False
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
@@ -528,6 +548,16 @@ async def serve(socket: WebSocket):
             await send(mode)
             if driver is not None and not mode.get("window"):
                 await driver.start_screencast()
+            if reopen:
+                session.filled.clear()
+                session.on_screen.clear()
+                for name, value in confirmed_values(session):
+                    await send({"type": "portal_fill", "name": name, "value": value})
+                    session.mark_filled(name, value)
+                if driver is not None:
+                    for event in pending:
+                        if event.get("type") != "portal_fill":
+                            driver.enqueue(event)
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
 
@@ -583,6 +613,10 @@ async def serve(socket: WebSocket):
                 if portal["driver"] is not None:
                     with suppress(Exception):
                         await portal["driver"].owner_input(message)
+                continue
+            if event == "portal_reopen":
+                if portal_mode() == "browser" and (portal_task is None or portal_task.done()):
+                    portal_task = asyncio.create_task(start_portal(reopen=True))
                 continue
             if event in LIVE_EVENTS:
                 if event == "live_audio":

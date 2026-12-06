@@ -265,6 +265,20 @@ def clean_value(box: InputBox, value: str) -> str:
     raise Refused("Unknown input.")
 
 
+def confirmed_values(session: Session) -> list[tuple[str, str]]:
+    """Confirmed fields and confirmed vault values in form order, for refilling a reopened portal page."""
+    values: list[tuple[str, str]] = []
+    for name in FIELDS:
+        if name in VAULT_KINDS:
+            if name in session.vault and name not in session.vault_pending:
+                values.append((name, session.vault[name]))
+        else:
+            fact = session.facts.get(name)
+            if fact is not None and fact.status == "confirmed":
+                values.append((name, fact.value))
+    return values
+
+
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
