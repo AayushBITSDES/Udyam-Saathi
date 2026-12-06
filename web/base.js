@@ -347,6 +347,7 @@
     awaitingOtp: false,
     portalReady: false,
     portalQueue: [],
+    portalTarget: null, // Set once this socket has announced its destination.
     portalMode: "iframe", // "browser" when the server runs the portal page (PORTAL_MODE=browser)
     portalWindow: false, // PORTAL_WINDOW=1: that page is its own Chromium window, not shown in the phone
     currentSecureKind: null,

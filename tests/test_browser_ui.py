@@ -297,3 +297,20 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
     assert short_err == "Invalid OTP. Please enter the correct OTP."
     assert alpha_err == "Invalid OTP. Please enter the correct OTP."
     assert errors == []
+
+def test_destination_is_visible_before_inputs_unlock(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            for mode, target in [("browser", "official"), ("iframe", "practice")]:
+                await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+                assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                await page.evaluate(emit, {"type": "portal_mode", "mode": mode, "target": target})
+                assert not await page.locator("#pane-chat").evaluate("el => el.inert")
+                notice = page.locator("#portal-destination")
+                assert await notice.is_visible()
+                assert ("udyamregistration.gov.in" if target == "official" else "practice") in await notice.inner_text()
+            assert await page.locator("#official-portal-title").is_hidden()
+            assert await page.locator("#portal-title").evaluate("el => !el.hidden")
+
+    asyncio.run(run())

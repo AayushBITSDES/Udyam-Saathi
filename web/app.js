@@ -55,6 +55,20 @@
     }
   }
 
+  function setDestination(target, statusKey) {
+    state.portalTarget = target;
+    el.paneChat.inert = el.panePortal.inert = !target;
+    const notice = document.getElementById("portal-destination");
+    notice.hidden = !statusKey && target !== "official";
+    if (statusKey) {
+      notice.dataset.i18n = statusKey;
+      notice.textContent = U.i18n.t(statusKey, state.lang);
+    } else {
+      delete notice.dataset.i18n;
+      notice.textContent = target === "official" ? "udyamregistration.gov.in" : "";
+    }
+  }
+
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
@@ -109,7 +123,6 @@
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
-      if (U.live) U.live.resume();
     });
 
     ws.addEventListener("message", (event) => {
@@ -129,6 +142,7 @@
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
+      setDestination(null, "connReconnecting");
       U.messages.setThinking(false);
       setConnStatus("closed");
       if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
@@ -181,7 +195,10 @@
 
     switch (msg.type) {
       case "hello":
+        setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
+        if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
         if (msg.config) applyConfig(msg.config);
+        if (state.portalTarget) U.live.resume();
         // Demo works from the server's first hello on (hidden instead when the official site is connected).
         [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
         break;
@@ -314,7 +331,14 @@
         break;
 
       case "portal_mode":
-        if (U.portalView) U.portalView.setMode(msg.mode, msg.target, msg.window === true);
+        U.portalView.setMode(msg.mode, msg.target, msg.window === true);
+        if (state.portalTarget === null) {
+          const target = msg.target === "official" ? "official" : "practice";
+          setDestination(target, target === "practice" ? "practicePortalAria" : null);
+          wsSend({ type: "portal_ready", target });
+          U.live.configured();
+          U.live.resume();
+        }
         break;
 
       case "portal_relay":

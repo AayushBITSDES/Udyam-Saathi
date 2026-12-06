@@ -151,6 +151,48 @@ def test_demo_is_refused_while_the_official_site_is_configured(ws_client, monkey
     assert error["type"] == "error" and "Demo" in error["message"]
 
 
+@pytest.mark.parametrize("target", ["official", "practice"])
+def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, target):
+    from app import main
+    from tests.conftest import send_turn
+
+    release = threading.Event()
+
+    class ReadyDriver(OfficialDriver):
+        def __init__(self):
+            pass
+
+        async def start_screencast(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def delayed_open(*args):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return ReadyDriver() if target == "official" else None
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", delayed_open)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        socket.send_json({"type": "portal_ready", "target": target})
+        socket.send_json({"type": "secure_value", "kind": "aadhaar", "value": "234567890124", "id": "early"})
+        assert socket.receive_json()["id"] == "early"
+        release.set()
+        mode = socket.receive_json()
+        assert mode["type"] == "portal_mode" and mode.get("target", "practice") == target
+        socket.send_json({"type": "portal_ready", "target": "practice" if target == "official" else "official"})
+        socket.send_json({"type": "user_text", "text": "hello"})
+        assert socket.receive_json()["type"] == "error"
+        socket.send_json({"type": "portal_ready", "target": target})
+        events = send_turn(socket, "user_text", text="hello")
+        assert any(e["type"] == "transcript" and e["text"] == "hello" for e in events)
+        assert not any(e["type"] == "portal_fill" for e in events)
+
+
 class StuckContext:
     """A browser context whose page never loads: it times out, or hangs until the session gives up."""
 

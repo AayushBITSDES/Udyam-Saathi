@@ -231,6 +231,7 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
+    "portal_ready",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
 LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
@@ -389,6 +390,9 @@ async def serve(socket: WebSocket):
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
     portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
 
+    destination_ready = not official_configured()
+    effective_target: str | None = None
+
     async def send(event: dict) -> None:
         if event["type"] == "error":
             session.note_sent("error")
@@ -413,6 +417,7 @@ async def serve(socket: WebSocket):
             session.on_screen.add(name)
 
     async def start_portal() -> None:
+        nonlocal effective_target
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
         official = portal_target() == "official"
@@ -435,6 +440,7 @@ async def serve(socket: WebSocket):
             mode["target"] = "official"
         if driver is not None and portal_window():
             mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
+        effective_target = mode.get("target", "practice")
         with suppress(Exception):
             await send(mode)
             if driver is not None and not mode.get("window"):
@@ -473,6 +479,15 @@ async def serve(socket: WebSocket):
             event = message.get("type") if isinstance(message, dict) else None
             if not isinstance(event, str) or event not in CLIENT_EVENTS:
                 await send({"type": "error", "message": "Unrecognized message type."})
+                continue
+            if event == "portal_ready":
+                if effective_target is not None and message.get("target") == effective_target:
+                    destination_ready = True
+                continue
+            if not destination_ready and event not in ("set_lang", "demo"):
+                await with_message_id(send, message_id(message))({
+                    "type": "error", "message": "Wait for the portal destination before entering details.",
+                })
                 continue
             if event in BARGE_IN and session.reply is not None:
                 session.reply.cancel()

@@ -263,10 +263,13 @@
 
   // PORTAL_TARGET=official: the picture is the real registration site, so the bar names it like a browser would.
   function setTarget(official) {
-    const title = document.getElementById("portal-title");
-    if (official && title) title.textContent = "udyamregistration.gov.in";
-    if (official) el.panePortal.setAttribute("aria-label", "Udyam registration site");
-    if (official && view.box) view.box.setAttribute("aria-label", "Udyam registration site");
+    document.getElementById("portal-title").hidden = official;
+    document.getElementById("official-portal-title").hidden = !official;
+    const label = official ? "udyamregistration.gov.in" : U.i18n.t("practicePortalAria", state.lang);
+    if (official) delete el.panePortal.dataset.i18nAria;
+    else el.panePortal.dataset.i18nAria = "practicePortalAria";
+    el.panePortal.setAttribute("aria-label", label);
+    if (view.box) view.box.setAttribute("aria-label", label);
   }
 
   // The Android frame's status-bar clock (window mode only).
