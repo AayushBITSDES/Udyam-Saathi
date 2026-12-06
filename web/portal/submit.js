@@ -54,29 +54,31 @@ async function generateOtp(demoFill) {
   }
   err.hidden = true;
   const token = epoch;
+  const round = otpRound;
+  function gone() { return token !== epoch || round !== otpRound || otpVerified; }
   generating = true;
   await postbackWait("btn-generate-otp");
   generating = false;
-  if (token !== epoch || otpVerified) return;
+  if (gone()) return;
   $("otp-box").hidden = false;
   post({ type: "otp_sent", box: "aadhaar" });
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
   await revealBox($("otp-box"), $("otp"));
-  if (token !== epoch || otpVerified) return;
+  if (gone()) return;
   if (demoFill) {
     await delay(1500);
-    if (token !== epoch || otpVerified) return;
+    if (gone()) return;
     await typeValue($("otp"), "123456", token);
-    if (token !== epoch || otpVerified) return;
+    if (gone()) return;
     await delay(1000);
-    if (token !== epoch || otpVerified) return;
+    if (gone()) return;
     await validateOtp();
   }
 }
 
 async function validateOtp() {
-  if (validating || otpVerified) return;
+  if (validating || otpVerified || $("otp-box").hidden) return; // No OTP sent for the current details.
   const err = $("otp-error");
   const val = $("otp").value.trim();
   if (!/^\d{6}$/.test(val)) {
@@ -86,10 +88,11 @@ async function validateOtp() {
   }
   err.hidden = true;
   const token = epoch;
+  const round = otpRound;
   validating = true;
   await postbackWait("btn-validate-otp");
   validating = false;
-  if (token !== epoch) return;
+  if (token !== epoch || round !== otpRound) return; // The Aadhaar details changed meanwhile.
   otpVerified = true;
   $("sec-aadhaar").classList.add("verified");
   $("aadhaar-ok").hidden = false;
@@ -357,6 +360,7 @@ function showCertificate() {
 function resetAll() {
   epoch++;
   queue.length = 0;
+  otpRound++;
   otpVerified = false;
   panVerified = false;
   generating = false;

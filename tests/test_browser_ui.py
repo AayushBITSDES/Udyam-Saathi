@@ -305,11 +305,19 @@ def test_destination_is_visible_before_inputs_unlock(server):
             for mode, target in [("browser", "official"), ("iframe", "practice")]:
                 await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
                 assert await page.locator("#pane-chat").evaluate("el => el.inert")
-                await page.evaluate(emit, {"type": "portal_mode", "mode": mode, "target": target})
+                mode_event = {"type": "portal_mode", "mode": mode, "target": target}
+                if target == "official":
+                    await page.evaluate(emit, mode_event)
+                    assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                    mode_event["hostname"] = "registration.example"
+                await page.evaluate(emit, mode_event)
+                if target == "official":
+                    assert await page.locator("#official-portal-title").text_content() == "registration.example"
+                    assert await page.locator("#pane-portal").get_attribute("aria-label") == "registration.example"
                 assert not await page.locator("#pane-chat").evaluate("el => el.inert")
                 notice = page.locator("#portal-destination")
                 assert await notice.is_visible()
-                assert ("udyamregistration.gov.in" if target == "official" else "practice") in await notice.inner_text()
+                assert ("registration.example" if target == "official" else "practice") in await notice.inner_text()
             assert await page.locator("#official-portal-title").is_hidden()
             assert await page.locator("#portal-title").evaluate("el => !el.hidden")
 
@@ -320,7 +328,7 @@ def test_official_otp_notification_leaves_the_owner_on_the_form(server):
         async with phone(server) as page:
             emit = "(msg) => Udyam.ws.emit(msg)"
             await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
-            await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "official"})
+            await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": "registration.example"})
             await page.evaluate("Udyam.portal.switchTab('portal')")
             for notification in ({"type": "otp_sent"}, {"type": "otp_sent", "box": "aadhaar"}):
                 await page.evaluate(emit, {"type": "portal_relay", "data": notification})
