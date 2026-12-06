@@ -403,3 +403,30 @@ def test_portal_closed_shows_reopen_button_and_sends_portal_reopen(server):
     assert disabled_on_click and all_ten
     assert {"type": "portal_reopen"} in sent
     assert errors == []
+
+def test_a_fallback_from_the_official_site_names_the_practice_form_again(server):
+    async def run():
+        async with phone(server) as page:
+            label = """() => ({
+              title: document.querySelector(".browser-url").innerText.trim(),
+              pane: document.getElementById("pane-portal").getAttribute("aria-label"),
+              box: document.querySelector(".portal-view").getAttribute("aria-label"),
+            })"""
+            await page.evaluate("window.Udyam.portal.switchTab('portal')")  # innerText reads only what shows.
+            official_mode = "window.Udyam.portalView.setMode('browser', 'official', false, 'udyamregistration.gov.in')"
+            await page.evaluate(official_mode)
+            official = await page.evaluate(label)
+            await page.evaluate("window.Udyam.portalView.setMode('iframe', 'practice', false)")
+            practice = await page.evaluate(label)
+            await page.evaluate(official_mode)
+            await page.evaluate("window.Udyam.ui.applyLang('hi')")  # A language change keeps the official name.
+            official_hi = await page.evaluate(label)
+            return official, practice, official_hi, page.errors
+
+    official, practice, official_hi, errors = asyncio.run(run())
+    assert official == {"title": "udyamregistration.gov.in", "pane": "udyamregistration.gov.in",
+                        "box": "udyamregistration.gov.in"}
+    assert "practice form" in practice["title"] and "gov.in" not in practice["title"]
+    assert practice["pane"] == "Udyam practice portal"
+    assert official_hi == official
+    assert not errors

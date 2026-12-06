@@ -193,7 +193,6 @@
     view.box.className = "portal-view";
     view.box.tabIndex = 0;
     view.box.setAttribute("role", "application");
-    view.box.setAttribute("aria-label", "Practice portal");
     view.img = document.createElement("img");
     view.img.alt = "";
     view.img.draggable = false;
@@ -282,16 +281,19 @@
   }
 
   // PORTAL_TARGET=official: the picture is the real registration site, so the bar names it like a browser would.
+  // Set both ways on every mode change: after a fallback the practice form must never wear the official name.
   function setTarget(official, hostname) {
     document.getElementById("portal-title").hidden = official;
     const title = document.getElementById("official-portal-title");
     title.hidden = !official;
     title.textContent = official ? hostname : "";
     const label = official ? hostname : U.i18n.t("practicePortalAria", state.lang);
-    if (official) delete el.panePortal.dataset.i18nAria;
-    else el.panePortal.dataset.i18nAria = "practicePortalAria";
-    el.panePortal.setAttribute("aria-label", label);
-    if (view.box) view.box.setAttribute("aria-label", label);
+    for (const node of [el.panePortal, view.box]) {
+      if (!node) continue;
+      if (official) delete node.dataset.i18nAria;  // A language change must not put the practice name back.
+      else node.dataset.i18nAria = "practicePortalAria";
+      node.setAttribute("aria-label", label);
+    }
   }
 
   // The Android frame's status-bar clock (window mode only).
