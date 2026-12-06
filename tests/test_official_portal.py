@@ -383,18 +383,26 @@ def test_the_otp_from_the_phone_sheet_goes_into_the_official_form(official_form)
             await tap(driver, P + "chkDecarationA")
             await tap(driver, P + "btnValidateAadhaar")
             await until(lambda: "otp_sent" in relayed())
+            # A form whose Validate lost its official ID: a "Validate" button is there, but nothing is guessed.
+            rename = "([from, to]) => { document.getElementById(from).id = to; }"
+            await page.evaluate(rename, [P[1:] + "btnValidate", "renamed"])
+            await driver.owner_input(otp)
+            await driver.inputs.join()
+            guessed = await page.input_value(P + "txtOtp1")
+            await page.evaluate(rename, ["renamed", P[1:] + "btnValidate"])
             await driver.owner_input(otp)
             await driver.inputs.join()
             await until(lambda: "otp_verified" in relayed())
             typed = await page.input_value(P + "txtOtp1")
             await driver.close()
             await browser.close()
-        return early, typed, relayed(), sent
+        return early, guessed, typed, relayed(), sent
 
-    early, typed, relayed, sent = asyncio.run(run())
+    early, guessed, typed, relayed, sent = asyncio.run(run())
     assert early == ["otp_unplaced"]
+    assert guessed == ""
     assert typed == "123456"
-    assert relayed == ["otp_unplaced", "otp_sent", "otp_verified"]
+    assert relayed == ["otp_unplaced", "otp_sent", "otp_unplaced", "otp_verified"]
     assert "123456" not in str(sent)  # The code goes to the form only, never back to the phone.
 
 

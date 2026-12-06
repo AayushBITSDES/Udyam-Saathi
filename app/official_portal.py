@@ -170,20 +170,11 @@ STEPS_JS = r"""({prefix, form}) => {
   };
 }"""
 
-# The Aadhaar OTP box and its Validate button: by their official IDs, else any shown box named for an OTP and
-# the button that reads exactly "Validate" (never "Validate & Generate OTP" or "PAN Validate").
-OTP_JS = r"""({prefix, tag}) => {
-  const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0;
-  const box = [document.getElementById(prefix + "txtOtp1")].concat(Array.from(document.querySelectorAll("input"))
-    .filter((e) => e.type !== "hidden" && /otp/i.test(e.id + " " + e.name + " " + (e.placeholder || "")))).find(seen);
-  const button = [document.getElementById(prefix + "btnValidate")].concat(
-    Array.from(document.querySelectorAll("input[type=submit], input[type=button], button"))
-      .filter((e) => (e.value || e.textContent || "").trim().toLowerCase() === "validate")).find(seen);
-  if (!box || !button) return false;
-  box.dataset.saathi = tag + "-box";
-  button.dataset.saathi = tag + "-button";
-  return true;
-}"""
+# The Aadhaar OTP box and its Validate button, by their official IDs only: a guessed box or button could belong
+# to another step. Both must be shown and enabled, or the owner types the code on the form.
+OTP_BOX, OTP_BUTTON = PREFIX + "txtOtp1", PREFIX + "btnValidate"
+OTP_SHOWN_JS = """ids => ids.every((id) => { const el = document.getElementById(id);
+  return !!el && !el.disabled && el.getClientRects().length > 0; })"""
 
 IDLE_JS = """() => document.readyState === "complete" && !(window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager
   && Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack())"""
@@ -307,14 +298,11 @@ class OfficialDriver(PortalDriver):
             return
         try:
             await self.idle()
-            self.tags += 1
-            tag = f"otp-{self.tags}"
-            if not await self.page.evaluate(OTP_JS, {"prefix": PREFIX, "tag": tag}):
+            if not await self.page.evaluate(OTP_SHOWN_JS, [OTP_BOX, OTP_BUTTON]):
                 raise LookupError("no OTP box")
-            box = f'[data-saathi="{tag}-box"]'
-            await self.page.fill(box, "")
-            await self.page.type(box, value, delay=TYPE_DELAY_MS)
-            await self.page.click(f'[data-saathi="{tag}-button"]')
+            await self.page.fill(f"#{OTP_BOX}", "")
+            await self.page.type(f"#{OTP_BOX}", value, delay=TYPE_DELAY_MS)
+            await self.page.click(f"#{OTP_BUTTON}")
         except asyncio.CancelledError:
             raise
         except Exception as exc:
