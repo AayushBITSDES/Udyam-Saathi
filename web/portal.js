@@ -173,7 +173,6 @@
     view.box.className = "portal-view";
     view.box.tabIndex = 0;
     view.box.setAttribute("role", "application");
-    view.box.dataset.i18nAria = "practicePortalAria";
     view.img = document.createElement("img");
     view.img.alt = "";
     view.img.draggable = false;
