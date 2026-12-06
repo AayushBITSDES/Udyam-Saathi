@@ -258,6 +258,8 @@ class OfficialDriver(PortalDriver):
         """Taps and keys run in order on their own task: one that opens a dialog does not return until the
         owner answers it, and the answer has to get through meanwhile."""
         kind = message.get("kind")
+        if kind == "otp":
+            return  # Only the practice page accepts the OTP sheet. The owner types on the official form.
         if kind in ("click", "key", "text", "scroll"):
             self.inputs.put_nowait(message)
         elif kind != "dialog":

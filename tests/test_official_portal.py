@@ -338,6 +338,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await tap(driver, P + "chkDecarationA")
             await tap(driver, P + "btnValidateAadhaar")
             await until(lambda: "otp_sent" in relayed())
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "123456"})
+            assert await page.locator(P + "txtOtp1").input_value() == ""
             await tap(driver, P + "txtOtp1")
             await driver.owner_input({"kind": "text", "text": "123456"})
             await driver.inputs.join()

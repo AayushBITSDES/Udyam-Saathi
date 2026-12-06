@@ -314,3 +314,17 @@ def test_destination_is_visible_before_inputs_unlock(server):
             assert await page.locator("#portal-title").evaluate("el => !el.hidden")
 
     asyncio.run(run())
+
+def test_official_otp_notification_leaves_the_owner_on_the_form(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+            await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "official"})
+            await page.evaluate("Udyam.portal.switchTab('portal')")
+            for notification in ({"type": "otp_sent"}, {"type": "otp_sent", "box": "aadhaar"}):
+                await page.evaluate(emit, {"type": "portal_relay", "data": notification})
+                assert await page.locator("#secure-sheet").is_hidden()
+                assert await page.evaluate("Udyam.state.activeTab") == "portal"
+
+    asyncio.run(run())
