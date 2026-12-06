@@ -380,8 +380,7 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
 
     if not pending[vault_kind]:
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
-            session.vault_pending.discard(vault_kind)
-            session.vault.pop(vault_kind, None)
+            session.retire(vault_kind)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
     note.extend(f"{name}: {session.mask_vault(value)}" for name, value in details.items())
     return "\n".join(note)

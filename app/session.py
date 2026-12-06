@@ -269,6 +269,8 @@ class Session:
     lang: str = "en"
     # Secure values read from a photo stay pending until the owner checks the masked value and confirms.
     vault_pending: set[str] = field(default_factory=set)
+    # Values replaced or dropped from the vault stay masked: the owner gave them as secrets this session.
+    retired: list[tuple[str, str]] = field(default_factory=list, repr=False)
     # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
@@ -304,6 +306,8 @@ class Session:
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
+        if self.vault.get(kind) != value:
+            self.retire(kind)
         self.vault[kind] = value
         self.filled.discard(kind)
         self.readback_card = None
@@ -316,9 +320,18 @@ class Session:
             "display": f"XXXX XXXX {value[-4:]}",
         }
 
+    def retire(self, kind: str) -> None:
+        """Take a value out of the vault but keep masking it."""
+        self.vault_pending.discard(kind)
+        if (old := self.vault.pop(kind, None)) and (kind, old) not in self.retired:
+            self.retired.append((kind, old))
+
+    def secrets(self) -> list[tuple[str, str]]:
+        return [*self.vault.items(), *self.retired]
+
     def mask_vault(self, text: str) -> str:
         # Match the stored value however it is spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
-        for kind, value in self.vault.items():
+        for kind, value in self.secrets():
             spans = list(compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()))
             for start, end in reversed(spans):
                 text = text[:start] + hidden(kind) + text[end:]
@@ -326,7 +339,7 @@ class Session:
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
         spans = []
-        for kind, value in self.vault.items():
+        for kind, value in self.secrets():
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()):
                 spans.append((start, end, kind))
         kept, last_end = [], -1
@@ -339,8 +352,9 @@ class Session:
     def mask_prefix(self, text: str, hold: int | None = None) -> str:
         """Masked text that is safe to show now. With secure values stored, the last `hold` characters
         wait (a value may still be arriving), and the cut never falls inside a value."""
-        spans = self.vault_spans(text) if self.vault else []
-        end = len(text) if hold is None or not self.vault else max(0, len(text) - hold)
+        held = hold is not None and bool(self.secrets())
+        spans = self.vault_spans(text)
+        end = max(0, len(text) - hold) if held else len(text)
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start

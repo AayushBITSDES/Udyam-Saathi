@@ -501,6 +501,7 @@ async def run_demo(
     session.facts.clear()
     session.vault.clear()
     session.vault_pending.clear()
+    session.retired.clear()
     session.readback_card = None
     session.last_sent = ""
     session.filled.clear()
