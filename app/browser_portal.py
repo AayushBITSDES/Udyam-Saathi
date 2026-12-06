@@ -333,6 +333,8 @@ class PortalDriver:
             # A step the real site has not shown yet, or the NIC block: the page keeps the value itself.
             await self.post({"type": "fill", "name": name, "value": value})
             return
+        if name == "aadhaar" and await self.page.is_disabled(selector):
+            return
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
             if await self.page.is_visible(radio):

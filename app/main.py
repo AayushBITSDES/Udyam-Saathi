@@ -20,7 +20,7 @@ from .fields import Refused, apply_input, cancel_card, confirm_card, document_no
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
-from .session import LABELS, Send, Session, assistant_event
+from .session import LABELS, AadhaarLocked, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
 from .tools import run_demo
 
@@ -106,6 +106,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     if event == "demo":
         if session.demo:
             raise BadMessage("Reset to replay Demo mode.")
+        if session.otp_verified:
+            raise AadhaarLocked()
         await run_demo(session, send)
         return
     if event == "portal_event":
@@ -338,11 +340,13 @@ async def run_messages(
                 if message.get("type") == "demo" and official_configured():
                     raise BadMessage("Demo uses made-up details, so it is off while the official Udyam site is connected.")
                 if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
+                    if session.otp_verified:
+                        raise AadhaarLocked()
                     session.demo = True
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
                 else:
                     await handle(session, turn_send, agent, sarvam, message)
-            except (BadMessage, SarvamError) as exc:
+            except (AadhaarLocked, BadMessage, SarvamError) as exc:
                 await turn_send({"type": "error", "message": str(exc)})
             except OpenAIError:
                 LOG.info("ai_failed")

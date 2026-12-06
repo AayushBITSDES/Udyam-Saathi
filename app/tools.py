@@ -33,6 +33,7 @@ from .lookup import NicError, find_nic, find_pin
 from .session import (
     LABELS,
     VAULT_KINDS,
+    AadhaarLocked,
     Fact,
     ReadbackCard,
     Send,
@@ -198,6 +199,8 @@ class ToolRunner:
             raise Refused("Provide a secure field kind and a prompt.")
         if self.pending_card is not None or self.pending_input is not None:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
+        if kind == "aadhaar" and self.session.otp_verified:
+            raise Refused(str(AadhaarLocked()))
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
                 SECURE_WORDS[kind], self.heard, re.I):

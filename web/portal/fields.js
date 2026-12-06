@@ -380,6 +380,7 @@ async function fillField(name, value) {
   await pause(visible ? 180 : 0);
   if (token !== epoch) return;
 
+  if (name === "aadhaar" && otpVerified) return;
   const text = String(value).trim();
   if (spec.kind === "select") {
     el.dataset.raw = chooseOption(el, text, name === "district");
@@ -393,6 +394,10 @@ async function fillField(name, value) {
       : text;
     await typeValue(el, typed, token);
     if (token !== epoch) return;
+    if (name === "aadhaar" && otpVerified) {
+      applyDisplay(name);
+      return;
+    }
     el.dataset.raw = typed;
     normalize(name);
     applyDisplay(name);

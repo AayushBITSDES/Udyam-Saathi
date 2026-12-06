@@ -345,6 +345,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await driver.inputs.join()
             await tap(driver, P + "btnValidate")
             await until(lambda: "otp_verified" in relayed())
+            await fill("aadhaar", "345678901235")
+            assert await value(P + "txtadharno") == "234567890124"
             # The held type of organisation goes in by itself, and its postback redraws the PAN block.
             await until(lambda: _is(value(P + "ddlTypeofOrg"), "1"))
             await fill("pan", "abcde1234f")

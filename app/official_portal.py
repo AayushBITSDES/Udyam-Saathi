@@ -310,6 +310,8 @@ class OfficialDriver(PortalDriver):
         super().enqueue(event)
 
     async def fill(self, name: str, value: str) -> None:
+        if name == "aadhaar" and self.step >= 2:
+            return
         if self.latest.get(name, value) != value:
             return  # Superseded by a newer value for this field.
         if name in ON_SCREEN or name not in CONTROLS:
@@ -345,6 +347,8 @@ class OfficialDriver(PortalDriver):
             await self.page.select_option(target, value=found["option"])
         elif kind == "text":
             if not value or (found.get("max") and len(value) > found["max"]):
+                return False
+            if found.get("readonly") and name == "aadhaar":
                 return False
             if found.get("readonly"):  # A calendar box: set it the way its picker does.
                 await self.page.eval_on_selector(target, "(el, v) => { el.value = v; "

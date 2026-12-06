@@ -286,6 +286,7 @@ const STATES = [
 let epoch = 0;
 let stage = 0; // 0: only Aadhaar shows, 1: PAN too, 2: the whole form (as on the real site)
 let otpVerified = false;
+let otpAadhaar = "";
 let panVerified = false;
 let generating = false;
 let validating = false;

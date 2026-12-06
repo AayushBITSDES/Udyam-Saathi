@@ -40,9 +40,10 @@ function revealBox(box, inputEl) {
 }
 
 async function generateOtp(demoFill) {
-  if (generating || otpVerified) return;
+  if (generating || validating || otpVerified) return;
   const err = $("aadhaar-error");
-  if (aadhaarDigits().length !== 12) {
+  const requestedAadhaar = aadhaarDigits();
+  if (requestedAadhaar.length !== 12) {
     err.hidden = false;
     err.textContent = "Please enter a valid 12 digit Aadhaar Number.";
     return;
@@ -58,6 +59,7 @@ async function generateOtp(demoFill) {
   await postbackWait("btn-generate-otp");
   generating = false;
   if (token !== epoch || otpVerified) return;
+  otpAadhaar = requestedAadhaar;
   $("otp-box").hidden = false;
   post({ type: "otp_sent", box: "aadhaar" });
   $("otp").disabled = false;
@@ -76,7 +78,7 @@ async function generateOtp(demoFill) {
 }
 
 async function validateOtp() {
-  if (validating || otpVerified) return;
+  if (generating || validating || otpVerified) return;
   const err = $("otp-error");
   const val = $("otp").value.trim();
   if (!/^\d{6}$/.test(val)) {
@@ -90,6 +92,11 @@ async function validateOtp() {
   await postbackWait("btn-validate-otp");
   validating = false;
   if (token !== epoch) return;
+  if (!otpAadhaar || aadhaarDigits() !== otpAadhaar) {
+    err.hidden = false;
+    err.textContent = "The Aadhaar number changed. Generate a new OTP for this number.";
+    return;
+  }
   otpVerified = true;
   $("sec-aadhaar").classList.add("verified");
   $("aadhaar-ok").hidden = false;
@@ -358,6 +365,7 @@ function resetAll() {
   epoch++;
   queue.length = 0;
   otpVerified = false;
+  otpAadhaar = "";
   panVerified = false;
   generating = false;
   validating = false;

@@ -261,6 +261,11 @@ OFFICIAL_NOTE = (
 )
 
 
+class AadhaarLocked(Exception):
+    def __init__(self):
+        super().__init__("Aadhaar is already verified. To use a different number, start a New conversation.")
+
+
 @dataclass
 class Session:
     history: list[dict] = field(default_factory=list)
@@ -304,13 +309,18 @@ class Session:
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
-        self.vault[kind] = value
-        self.filled.discard(kind)
-        self.readback_card = None
-        if confirmed:
-            self.vault_pending.discard(kind)
+        if kind == "aadhaar" and self.otp_verified:
+            if self.vault.get(kind) != value:
+                raise AadhaarLocked()
+            confirmed = kind not in self.vault_pending
         else:
-            self.vault_pending.add(kind)
+            self.vault[kind] = value
+            self.filled.discard(kind)
+            self.readback_card = None
+            if confirmed:
+                self.vault_pending.discard(kind)
+            else:
+                self.vault_pending.add(kind)
         return {
             "type": "field", "name": kind, "status": "confirmed" if confirmed else "pending",
             "display": f"XXXX XXXX {value[-4:]}",

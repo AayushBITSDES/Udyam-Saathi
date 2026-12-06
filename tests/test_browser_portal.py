@@ -446,17 +446,27 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             # The page can reach its own server only.
             assert await page.evaluate("fetch('https://example.com').then(() => 'out', () => 'blocked')") == "blocked"
             assert await page.evaluate("fetch('/api/portal/data').then(r => r.ok)")
-            await driver.fill("aadhaar", "234567890124")
+            await driver.fill("aadhaar", "345678901235")
             await driver.fill("name", "Sunita Devi")
-            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"  # Typed, then masked on blur.
+            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 1235"  # Typed, then masked on blur.
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
             for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
                 await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
             assert await page.input_value("#otp") == ""
+            await driver.fill("aadhaar", "234567890124")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            await page.wait_for_selector("#otp-error:not([hidden])")
+            assert "Generate a new OTP" in await page.inner_text("#otp-error")
+            assert await page.is_hidden("#sec-pan")
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_function("() => otpAadhaar === aadhaarDigits()")
             # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
+            await driver.fill("aadhaar", "345678901235")
+            await page.evaluate("fillField('aadhaar', '345678901235')")
+            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
             await driver.action("validate_pan", demo=False)
@@ -489,8 +499,8 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
 
     sent, frames = asyncio.run(run())
     relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
-    assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    assert relayed == ["otp_sent", "otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
     boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
              and event["data"]["type"] == "otp_sent"]
-    assert boxes == ["aadhaar", "final"]
+    assert boxes == ["aadhaar", "aadhaar", "final"]
     assert len(frames) >= 2 and all(frame[12:14] == b"\xff\xd8" for frame in frames)  # JPEGs behind the header.

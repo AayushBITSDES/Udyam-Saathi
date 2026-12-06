@@ -375,10 +375,13 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = None
             continue
         await send(field)
+        if id_kind == "aadhaar" and session.otp_verified:
+            note.append("[Aadhaar is already verified.]")
+            continue
         note.append(f"[{LABELS[id_kind]} ✓ read from photo. The owner sees it masked on screen; "
                     "call read_back for it and ask them to check it before confirming.]")
 
-    if not pending[vault_kind]:
+    if not pending[vault_kind] and not (vault_kind == "aadhaar" and session.otp_verified):
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
             session.vault_pending.discard(vault_kind)
             session.vault.pop(vault_kind, None)
