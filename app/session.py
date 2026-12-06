@@ -23,15 +23,16 @@ def hidden(kind: str) -> str:
 
 
 def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
-    """Find pattern in text with separators removed; yield (start, end) spans of the original text."""
+    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
+    overlap, so a value written next to a similar one is found at every place it could be."""
     keep = [
         (i, str(unicodedata.decimal(c)) if c.isdecimal() else c.upper())
         for i, c in enumerate(text)
         if i >= start and (c.isdecimal() or (letters and c.isascii() and c.isalpha()))
     ]
     joined = "".join(c for _, c in keep)
-    for match in re.finditer(pattern, joined):
-        yield keep[match.start()][0], keep[match.end() - 1][0] + 1
+    for match in re.finditer(f"(?=({pattern}))", joined):
+        yield keep[match.start(1)][0], keep[match.end(1) - 1][0] + 1
 
 
 # ------------------------------------------------------------------------------------------------------------

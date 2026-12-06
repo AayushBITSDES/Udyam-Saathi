@@ -140,6 +140,10 @@ class _Voice(ScriptedSpeech):
 # Review: a replaced account number that starts the current one must not leave the current one's last digits.
 @example(case=({**SEED, "bank_account_alt": "900000000"}, {**SEED, "bank_account_alt": "900000000"},
                [("secure", "bank_account_alt"), ("secure", "bank_account"), ("chat", None)]))
+# Found by this property: side by side, the current account number also matches across the boundary.
+@example(case=({**SEED, "bank_account": "1000000001", "bank_account_alt": "100000000"},
+                {**SEED, "bank_account": "1000000001", "bank_account_alt": "100000000"},
+                [("secure", "bank_account_alt"), ("photo", ("passbook", ("aadhaar",))), ("chat", None)]))
 def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
     values, written, steps = case
     agent, responses = make_agent()
