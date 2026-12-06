@@ -202,6 +202,13 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 - `{"type":"secure_cancel"}` → the owner closed the secure box without entering a value
 - A final transcript becomes an owner turn exactly like a typed one (language hints from Sarvam's detected language), with its `transcript` echoing the utterance id. The first partial transcript cuts off the reply being spoken (barge-in). Neither audio nor transcripts are logged.
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
+- `{"type":"live_played","id":str,"ms":int}` → duplex mode only: the browser cut reply `id` after `ms` of audio. The history keeps only the sentences heard (a sentence cut midway keeps its first words and "…").
+
+**Duplex mode** (`app/duplex.py`, on when hands-free runs with a Sarvam key and `LIVE_DUPLEX` is not 0; `/api/config` adds `"live_engine":"sarvam","live_duplex":bool`). The same cascade, made to listen while it talks:
+- Reply audio streams as raw PCM from Sarvam's TTS stream (`linear16`, 24 kHz) the moment it is made: `{"type":"live_out_audio","id","seq","rate","b64"}`, then `{"type":"live_out_done","id"}`; the final `assistant` carries `audio:"live"`. The browser plays it gaplessly (`web/liveplayer.js`).
+- Speech over an audible reply sends `{"type":"live_out_duck","id","on":true}` (volume to 30%). A backchannel ("haan", "hmm", "accha"… per language, under 2 s of speech) leaves the reply playing and starts no turn; anything else stops it with `{"type":"live_out_clear","id"}`. The browser no longer stops on `live_partial`. A yes that starts within 1 s of the end of a reply while a card is waiting is still an answer to that card.
+- Turns end after 600 ms of silence (`LIVE_DUPLEX_SILENCE_MS`). An utterance that sounds unfinished (a trailing connector, comma or digits being read out) waits 0.9 s more and merges with what follows; speech that resumes before any reply audio cancels that reply and merges the words into one turn.
+- If no answer audio has started 0.6 s after the owner finished, a short cached acknowledgement in the reply language ("जी।", "Okay.") plays first (`ack-` ids; `LIVE_DUPLEX_ACK=0` turns it off).
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"demo_spoken","id":str}` → the browser finished speaking that Demo line (see `ack` below). Handled as it arrives.
 - `{"type":"demo_audio","playing":bool}` → while the Demo runs, whether reply audio is playing. Handled as it arrives.
