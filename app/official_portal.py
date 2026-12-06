@@ -19,7 +19,7 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
@@ -33,6 +33,7 @@ TYPE_DELAY_MS = 35
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
+Moved = Callable[[str | None], Awaitable[None]]
 
 # Our field: (the official control ID where the page's own scripts name it, the words its label starts with).
 CONTROLS = {
@@ -211,6 +212,11 @@ class OfficialDriver(PortalDriver):
         self.url = official_url()
         self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
+        # The host the owner's phone last acknowledged showing. Playwright's route check sees only the first
+        # URL of a redirect, so Reset or a postback can land on another host: nothing is typed there, and
+        # `moved` tells the session to lock input until the phone shows and acknowledges the new host.
+        self.acknowledged: str | None = None
+        self.moved: Moved | None = None
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -241,7 +247,21 @@ class OfficialDriver(PortalDriver):
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
+        page.on("framenavigated", driver.on_navigated)
         return driver
+
+    def hostname(self) -> str | None:
+        return urlsplit(self.page.url).hostname
+
+    def on_acknowledged_host(self) -> bool:
+        return self.acknowledged is not None and self.hostname() == self.acknowledged
+
+    def on_navigated(self, frame) -> None:
+        if frame is self.page.main_frame and self.moved is not None:
+            host = urlsplit(frame.url).hostname
+            if host != self.acknowledged:
+                self.acknowledged = None
+                asyncio.ensure_future(self.moved(host))
 
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
@@ -271,7 +291,8 @@ class OfficialDriver(PortalDriver):
         while True:
             message = await self.inputs.get()
             try:
-                await PortalDriver.owner_input(self, message)
+                if self.on_acknowledged_host():
+                    await PortalDriver.owner_input(self, message)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -310,6 +331,9 @@ class OfficialDriver(PortalDriver):
     async def fill(self, name: str, value: str) -> None:
         if self.latest.get(name, value) != value:
             return  # Superseded by a newer value for this field.
+        if not self.on_acknowledged_host():
+            self.held[name] = value  # Typed once the phone acknowledges the host the page is on.
+            return
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
             return
@@ -392,7 +416,7 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
-        if self.held and any(STEP.get(name, 3) <= self.step for name in self.held):
+        if self.held and self.on_acknowledged_host() and any(STEP.get(name, 3) <= self.step for name in self.held):
             for name, value in list(self.held.items()):
                 if STEP.get(name, 3) <= self.step:
                     self.jobs.put_nowait({"type": "portal_fill", "name": name, "value": value})
