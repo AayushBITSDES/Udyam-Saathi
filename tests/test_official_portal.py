@@ -14,7 +14,7 @@ import pytest
 
 from app.browser_portal import PortalDriver
 from app.fields import FIELDS
-from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, portal_target, typed
+from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, official_url, origin, portal_target, typed
 from app.session import Fact, Session
 from app.tools import ToolRunner
 
@@ -74,7 +74,9 @@ def test_the_model_hears_which_fields_the_owner_fills_on_screen():
 class StillPage:
     """A page that never changes: enough for the driver's bookkeeping."""
 
-    url = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
+    @property
+    def url(self):
+        return official_url()
 
     async def evaluate(self, script, arg=None):
         return None
@@ -90,7 +92,7 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         driver = OfficialDriver(StillPage(), None, send)
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
-        driver.acknowledged = "udyamregistration.gov.in"
+        driver.acknowledged = True
         driver.held = {"pan": "ABCDE1234F", "mobile": "9876543210"}
         await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Already registered: not this submission.
         await driver.advance({"otp_sent": True})
@@ -127,7 +129,7 @@ def test_a_held_or_queued_old_value_never_overwrites_a_correction():
         driver = OfficialDriver(page, None, send)
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
-        driver.acknowledged = "udyamregistration.gov.in"
+        driver.acknowledged = True
         driver.held = {"mobile": "9000000001"}  # Held before the form showed the mobile box.
         driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9000000002"})  # The correction.
         await driver.advance({"otp_verified": True, "pan_validated": True})  # Releases the held old number.
@@ -180,6 +182,7 @@ def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, targe
 
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setenv("PORTAL_OFFICIAL_URL", "https://registration.example:8443/fixture")
     monkeypatch.setattr(main, "open_driver", delayed_open)
     with ws_client() as client, client.websocket_connect("/ws") as socket:
         assert socket.receive_json()["type"] == "hello"
@@ -203,25 +206,31 @@ def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, targe
         assert not any(e["type"] == "portal_fill" for e in events)
 
 
-def test_a_page_that_leaves_its_host_locks_input_until_it_is_back(ws_client, monkeypatch):
+@pytest.mark.parametrize("start, away", [
+    ("https://udyamregistration.gov.in/UdyamRegistration.aspx", "https://elsewhere.example/form"),
+    ("https://udyamregistration.gov.in/UdyamRegistration.aspx", "http://udyamregistration.gov.in/UdyamRegistration.aspx"),
+    ("https://udyamregistration.gov.in:8443/UdyamRegistration.aspx", None),  # Loaded off the origin.
+])
+def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledged(ws_client, monkeypatch, start, away):
     from types import SimpleNamespace
 
     from app import main
     from tests.conftest import send_turn
 
     official = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
-    steps = [threading.Event(), threading.Event()]
+    moves = [away, official] if away else [official]
+    steps = [threading.Event() for _ in moves]
     drivers = []
 
     class MovingDriver(OfficialDriver):
         def __init__(self):
-            self.page = SimpleNamespace(url=official, main_frame=SimpleNamespace(url=official))
-            self.acknowledged, self.at = None, "udyamregistration.gov.in"
+            self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
+            self.acknowledged, self.at, self.held = False, origin(start), {}
             drivers.append(self)
 
         async def start_screencast(self):
-            async def later():  # Reset's redirect, say, lands somewhere else; then the page comes back.
-                for step, url in zip(steps, ("https://elsewhere.example/form", official)):
+            async def later():  # A redirect, say, then the way back.
+                for step, url in zip(steps, moves):
                     while not step.is_set():
                         await asyncio.sleep(0.01)
                     self.page.url = self.page.main_frame.url = url
@@ -234,26 +243,33 @@ def test_a_page_that_leaves_its_host_locks_input_until_it_is_back(ws_client, mon
     async def opened(*args):
         return MovingDriver()
 
+    def locked():
+        for host in ("udyamregistration.gov.in", "elsewhere.example", None):  # Nothing unlocks it here.
+            socket.send_json({"type": "portal_ready", "target": "official", "hostname": host})
+            socket.send_json({"type": "user_text", "text": "hello"})
+            assert socket.receive_json()["type"] == "error"
+        assert not drivers[0].acknowledged and not drivers[0].on_acknowledged_host()
+
+    monkeypatch.delenv("PORTAL_OFFICIAL_URL", raising=False)
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setenv("PORTAL_TARGET", "official")
     monkeypatch.setattr(main, "open_driver", opened)
     with ws_client() as client, client.websocket_connect("/ws") as socket:
         assert socket.receive_json()["type"] == "hello"
-        assert socket.receive_json()["hostname"] == "udyamregistration.gov.in"
-        socket.send_json({"type": "portal_ready", "target": "official", "hostname": "udyamregistration.gov.in"})
-        steps[0].set()
+        if away:
+            assert socket.receive_json()["hostname"] == "udyamregistration.gov.in"
+            socket.send_json({"type": "portal_ready", "target": "official", "hostname": "udyamregistration.gov.in"})
+            steps[0].set()
         mode = socket.receive_json()
         assert mode["type"] == "portal_mode" and mode["hostname"] is None
-        for host in ("udyamregistration.gov.in", "elsewhere.example"):  # Neither unlocks it while away.
-            socket.send_json({"type": "portal_ready", "target": "official", "hostname": host})
-            socket.send_json({"type": "user_text", "text": "hello"})
-            assert socket.receive_json()["type"] == "error"
-        assert drivers[0].acknowledged == "udyamregistration.gov.in" and not drivers[0].on_acknowledged_host()
-        steps[1].set()
+        locked()
+        steps[-1].set()
         assert socket.receive_json()["hostname"] == "udyamregistration.gov.in"
+        assert not drivers[0].acknowledged  # Back on the form, but not acknowledged yet.
         socket.send_json({"type": "portal_ready", "target": "official", "hostname": "udyamregistration.gov.in"})
         events = send_turn(socket, "user_text", text="hello")
         assert any(e["type"] == "transcript" and e["text"] == "hello" for e in events)
+        assert drivers[0].on_acknowledged_host()
 
 
 class StuckContext:
@@ -388,7 +404,7 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
                 await driver.jobs.join()
 
             driver.report = lambda name, ok: report.append((name, ok))
-            driver.acknowledged = driver.hostname()
+            driver.acknowledged = True
             page = driver.page
             value = page.input_value
             assert await page.evaluate("window.tracked === undefined")  # Other hosts are blocked.
@@ -492,13 +508,13 @@ def test_real_chromium_types_nothing_on_a_host_the_owner_did_not_acknowledge(off
             driver = await OfficialDriver.open(browser, "", send)
             driver.report = lambda name, ok: report.append((name, ok))
             driver.moved = on_moved
-            driver.acknowledged = driver.hostname()
+            driver.acknowledged = True
             form = driver.url
             driver.url = driver.url.replace("/official.html", "/elsewhere")
             driver.enqueue({"type": "portal_reset"})
             await driver.jobs.join()
-            await until(lambda: moved == ["localhost"])
-            assert driver.acknowledged == "127.0.0.1"
+            await until(lambda: moved == [False])
+            assert not driver.acknowledged
 
             driver.enqueue({"type": "portal_fill", "name": "aadhaar", "value": "2345 6789 0124"})
             await driver.jobs.join()
@@ -510,8 +526,11 @@ def test_real_chromium_types_nothing_on_a_host_the_owner_did_not_acknowledge(off
             assert await driver.page.input_value(P + "txtownername") == ""
             assert report == [] and driver.held == {"aadhaar": "2345 6789 0124"}
 
-            await driver.page.goto(form)  # Back on the acknowledged host: the held fill goes in there.
-            await until(lambda: moved == ["localhost", "127.0.0.1"])
+            await driver.page.goto(form)  # Back on the form: still nothing until the phone acknowledges it.
+            await until(lambda: moved == [False, True])
+            await asyncio.sleep(1.5)
+            assert await driver.page.input_value(P + "txtadharno") == "" and driver.held
+            driver.acknowledged = True
             await until(lambda: _is(driver.page.input_value(P + "txtadharno"), "234567890124"))
             await driver.close()
             await browser.close()

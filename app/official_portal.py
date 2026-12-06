@@ -34,7 +34,7 @@ TYPE_DELAY_MS = 35
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
-Moved = Callable[[str | None], Awaitable[None]]
+Moved = Callable[[bool], Awaitable[None]]
 
 # Our field: (the official control ID where the page's own scripts name it, the words its label starts with).
 CONTROLS = {
@@ -195,6 +195,17 @@ def official_url() -> str:
     return os.getenv("PORTAL_OFFICIAL_URL", "").strip() or OFFICIAL_URL
 
 
+def origin(url: str) -> tuple:
+    """Scheme, host and port: a page is the configured form only on exactly its origin."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return scheme, parts.hostname, port or {"http": 80, "https": 443}.get(scheme)
+
+
 def typed(name: str, value: str) -> str:
     """The value as the official box accepts it: number boxes filter out spaces and commas."""
     value = value.strip()
@@ -213,12 +224,13 @@ class OfficialDriver(PortalDriver):
         self.url = official_url()
         self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
-        # The host the owner's phone acknowledged showing; it never changes. Playwright's route check sees only
-        # the first URL of a redirect, so Reset or a postback can land on another host. Nothing is typed and no
-        # tap reaches the page there, and `moved` locks the session's input until the page is back.
-        self.acknowledged: str | None = None
+        # Only PORTAL_OFFICIAL_URL's origin is ever the form. Playwright's route check sees only the first URL of
+        # a redirect, so a load, Reset or postback can land elsewhere: nothing is typed and no tap reaches the page
+        # there, and `moved` locks the session's input. Every change of origin, the way back included, clears the
+        # phone's acknowledgement, so nothing goes in until the phone acknowledges the form afresh.
+        self.acknowledged = False
         self.moved: Moved | None = None
-        self.at = urlsplit(page.url).hostname
+        self.at = origin(page.url)
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -235,12 +247,11 @@ class OfficialDriver(PortalDriver):
 
     @classmethod
     async def start(cls, context, base_url: str, send: Send, send_bytes: SendBytes | None):
-        parts = urlsplit(official_url())
-        origin = f"{parts.scheme}://{parts.netloc}/"
+        allowed = origin(official_url())
 
         async def official_only(route):
             # The form and its own scripts only: no analytics, social widgets or translation plugins.
-            if route.request.url.startswith(origin):
+            if origin(route.request.url) == allowed:
                 await route.continue_()
             else:
                 await route.abort()
@@ -254,18 +265,18 @@ class OfficialDriver(PortalDriver):
         page.on("framenavigated", driver.on_navigated)
         return driver
 
-    def hostname(self) -> str | None:
-        return urlsplit(self.page.url).hostname
+    def on_origin(self) -> bool:
+        return origin(self.page.url) == origin(official_url())
 
     def on_acknowledged_host(self) -> bool:
-        return self.acknowledged is not None and self.hostname() == self.acknowledged
+        return self.acknowledged and self.on_origin()
 
     def on_navigated(self, frame) -> None:
-        if frame is self.page.main_frame and self.moved is not None:
-            host = urlsplit(frame.url).hostname
-            if host != self.at:
-                self.at = host
-                asyncio.ensure_future(self.moved(host))
+        if frame is not self.page.main_frame or (at := origin(frame.url)) == self.at:
+            return
+        self.at, self.acknowledged = at, False
+        if self.moved is not None:
+            asyncio.ensure_future(self.moved(at == origin(official_url())))
 
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
@@ -345,7 +356,7 @@ class OfficialDriver(PortalDriver):
                 raise
             placed = False
         if not self.on_acknowledged_host():
-            self.held[name] = value  # Typed when the page is back on the acknowledged host.
+            self.held[name] = value  # Typed once the phone acknowledges the form again.
             return
         if placed:
             self.held.pop(name, None)
