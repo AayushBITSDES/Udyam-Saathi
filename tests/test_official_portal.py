@@ -63,6 +63,26 @@ def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
     assert [event.get("action", event.get("tab")) for event in sent] == ["generate_otp", "portal", "validate_pan"]
 
 
+def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
+    from app.agent import Agent
+    from app.main import handle
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session = Session(official=True)
+    session.store_vault("aadhaar", "234567890124")
+    session.mark_filled("name", "Sunita Devi")
+    asyncio.run(handle(session, send, Agent(None), None,
+                       {"type": "portal_event", "event": "otp_verified", "revision": {}}))
+    assert not session.otp_verified
+    errors = [e["message"] for e in sent if e["type"] == "error"]
+    assert len(errors) == 1 and "New conversation" in errors[0]
+    assert {e["type"] for e in sent} == {"thinking", "error"}  # No model turn.
+
+
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
     session = Session(official=True, on_screen={"nic_code", "email"})
     state = session.turn_state()
@@ -418,8 +438,8 @@ async def _is(pending, expected):
     return await pending == expected
 
 
-@pytest.mark.parametrize("first_sent", [False, True])
-def test_real_chromium_only_a_press_that_sent_nothing_gives_way_to_the_next(official_form, first_sent):
+@pytest.mark.parametrize("corrected", [False, True])
+def test_real_chromium_a_retry_after_a_refused_press_counts_only_for_unchanged_details(official_form, corrected):
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -443,19 +463,14 @@ def test_real_chromium_only_a_press_that_sent_nothing_gives_way_to_the_next(offi
 
             await fill("aadhaar", "234567890124", "number-v1")
             await fill("name", "Sunita Devi", "name-v1")
-            if first_sent:
-                await tap(driver, P + "chkDecarationA")
-                await tap(driver, P + "btnValidateAadhaar")  # Sent: this OTP may still arrive.
-                await until(lambda: "otp_sent" in relayed())
-            else:
-                await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: refused.
-                await until(lambda: "dialog" in relayed())
-                await driver.owner_input({"kind": "dialog", "ok": True})
-                await driver.inputs.join()
-                assert await driver.page.is_hidden(P + "otpBlock")
-                await tap(driver, P + "chkDecarationA")
-
-            await fill("aadhaar", "345678901235", "number-v2")  # A correction, then another request.
+            await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: refused, nothing sent.
+            await until(lambda: "dialog" in relayed())
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await driver.inputs.join()
+            assert await driver.page.is_hidden(P + "otpBlock")
+            await tap(driver, P + "chkDecarationA")
+            if corrected:
+                await fill("aadhaar", "345678901235", "number-v2")
             await tap(driver, P + "btnValidateAadhaar")
             await until(lambda: "otp_sent" in relayed())
             await tap(driver, P + "txtOtp1")
@@ -467,6 +482,7 @@ def test_real_chromium_only_a_press_that_sent_nothing_gives_way_to_the_next(offi
             await browser.close()
         return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
 
-    # After a press that sent something, the site's success can't say which OTP it was: ambiguous.
-    expected = {} if first_sent else {"aadhaar": "number-v2", "name": "name-v1"}
+    # The refused press can't be ruled out, so after a correction the success is ambiguous: the conversation
+    # asks for a New conversation. The same details pressed again still verify.
+    expected = {} if corrected else {"aadhaar": "number-v1", "name": "name-v1"}
     assert asyncio.run(run())["revision"] == expected

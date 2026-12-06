@@ -227,7 +227,6 @@ class OfficialDriver(PortalDriver):
         self.report: Report = lambda _name, _placed: None
         self.applied_revisions: dict[str, str] = {}
         self.challenge_revision: dict | None = None
-        self.challenge_sent = False  # Some request left the page since the first press of this challenge.
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -260,12 +259,7 @@ class OfficialDriver(PortalDriver):
         driver = cls(page, cdp, send, context, send_bytes)
         await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
-        page.on("request", driver.on_request)
         return driver
-
-    def on_request(self, request) -> None:
-        if self.challenge_revision is not None and request.resource_type in ("document", "xhr", "fetch"):
-            self.challenge_sent = True
 
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
@@ -297,10 +291,11 @@ class OfficialDriver(PortalDriver):
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
             return
         revision = {name: token for name, token in self.applied_revisions.items() if revision.get(name) == token}
-        # Nothing at all left the page since the earlier press: the form refused it (an unticked declaration,
-        # say), so this press replaces it. Once any request has gone out, the earlier one may be live, and if
-        # two different requests overlap, the site's success alone cannot identify which one won.
-        if self.challenge_revision is None or not self.challenge_sent:
+        # A press is seen before the site acts on it, and nothing on the page proves the site dropped it: even a
+        # press it refused could still send later. So once two presses differ, the site's success cannot say
+        # which details its OTP was for. That stays ambiguous until Reset, and the conversation asks the owner
+        # to start a New conversation instead of accepting it.
+        if self.challenge_revision is None:
             self.challenge_revision = revision
         elif self.challenge_revision != revision:
             self.challenge_revision = {}
@@ -325,7 +320,7 @@ class OfficialDriver(PortalDriver):
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
-            self.challenge_revision, self.challenge_sent = None, False
+            self.challenge_revision = None
             self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")

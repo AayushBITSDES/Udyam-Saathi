@@ -26,7 +26,6 @@
   function digitsOnly(e) { if (e.key.length === 1 && !/[0-9]/.test(e.key)) e.preventDefault(); }
   function generateOtp() {
     if (!$("chkDecarationA").checked) { alert("Please tick the declaration."); return; }
-    fetch("official.html?otp=1");  // The site's request for the OTP.
     $("otpBlock").hidden = false;
   }
   function validateOtp() { if ($("txtOtp1").value === "123456") $("panBlock").hidden = false; }
