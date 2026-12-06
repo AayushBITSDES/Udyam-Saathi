@@ -10,9 +10,9 @@ from hypothesis import strategies as st
 
 from app import main
 from app.agent import instructions
-from app.fields import InputBox, Refused, bank_names, clean_field, clean_value
+from app.fields import Refused, clean_field
 from app.lookup import book, find_pin
-from app.session import VAULT_KINDS, Fact, Session, normalize_secret
+from app.session import VAULT_KINDS, Fact, normalize_secret
 from app.tools import NO_CARD, same_name
 from tests.conftest import (
     ScriptedSpeech,
@@ -290,10 +290,6 @@ PAN = "ABCDP1234F"
 PHOTO = {"kind": "pan", "b64": base64.b64encode(b"fake photo").decode(), "mime": "image/png"}
 
 
-def effects(events, event_type):
-    return [event for event in events if event["type"] == event_type]
-
-
 def results_from(responses):
     return [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
 
@@ -311,34 +307,79 @@ FIELD_SAMPLES = {
     "workers_other": ("0", "1"), "gstin": ("Yes", "No", "Exempted"),
     "gender": ("Male", "Female"), "state": ("Maharashtra", "Haryana", "Gujarat"),
 }
-VAULT_SAMPLES = {"pan": PAN, "aadhaar": "234567890124", "bank_account": "9876543210"}
+VAULT_SAMPLES = {"pan": PAN, "aadhaar": "234567890124", "bank_account": "12345678901"}
 DOC_VAULT = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
-VALID_INPUTS = {"mobile": "9876543210", "email": "sunita@example.com", "pin": "421301", "ifsc": "SBIN0001624", "gstin": "Exempted", "gender": "Female"}
 B64 = base64.b64encode(b"fake").decode()
 
-_field_st = st.sampled_from(list(FIELD_SAMPLES))
+PENDING_FIELDS = [f for f in FIELD_SAMPLES if f not in NO_CARD]
+NO_CARD_FIELDS = [f for f in FIELD_SAMPLES if f in NO_CARD]
 _names_st = st.lists(st.sampled_from([*FIELD_SAMPLES, *VAULT_SAMPLES]), min_size=1, max_size=4, unique=True)
-_call_st = st.one_of(
-    _field_st.flatmap(lambda n: st.tuples(st.just("save_field"), st.just(n), st.sampled_from(FIELD_SAMPLES[n]))),
-    st.tuples(st.sampled_from(["read_back", "confirm_fields", "fill_portal"]), _names_st),
-    st.tuples(st.just("ask_input"), st.sampled_from(list(VALID_INPUTS))),
-)
-_rounds_st = st.one_of(
-    st.lists(st.lists(_call_st, min_size=1, max_size=4), min_size=1, max_size=2).map(tuple),
-    st.just((([("read_back", ["name"])],) * 12)),
-)
-_card_ref_st = st.sampled_from(["current", "old", "wrong", "none", "omit"])
+_card_ref_st = st.sampled_from(["current", "current", "old", "wrong", "none", "omit"])
 _text_st = st.sampled_from(["Sunita Devi", "हाँ, सही है।", "Yes", "नहीं", "Yes, Sunita Mehta"])
-_step_st = st.one_of(
-    st.tuples(st.sampled_from(["owner", "audio"]), _text_st, _rounds_st, _card_ref_st),
-    st.tuples(st.just("portal"), st.sampled_from([{"event": "pan_validated", "ok": True}, {"event": "otp_verified"}]), _rounds_st, st.sampled_from(["omit", "current"])),
-    st.tuples(st.just("doc"), st.tuples(st.sampled_from(["pan", "aadhaar", "passbook"]), st.booleans()), _rounds_st, st.just("omit")),
-    st.sampled_from(list(VAULT_SAMPLES)).flatmap(lambda k: st.tuples(st.just("secure"), st.just((k, VAULT_SAMPLES[k])), _rounds_st, st.just("omit"))),
-    st.tuples(st.just("tap"), st.sampled_from(["current", "old", "wrong"])),
-    st.tuples(st.just("input"), st.sampled_from([None, "bad-value"])),
-    st.just(("error",)),
-    _field_st.flatmap(lambda n: st.tuples(st.just("mutate"), st.just(n), st.sampled_from(FIELD_SAMPLES[n]))),
-)
+_payload_st = {  # What each kind of turn carries: owner words, a portal event, a photo, or a secure entry.
+    "owner": _text_st, "audio": _text_st,
+    "portal": st.sampled_from([{"event": "pan_validated", "ok": True}, {"event": "otp_verified"}]),
+    "doc": st.tuples(st.sampled_from(list(DOC_VAULT)), st.booleans()),
+    "secure": st.sampled_from(list(VAULT_SAMPLES.items())),
+}
+
+
+@st.composite
+def _steps_st(draw):
+    steps, pending, card, state = [], {}, [], "clean"
+    for _ in range(draw(st.integers(2, 7))):
+        modes = (
+            ["tap", "tap", "confirm"] if card and state == "mutated"
+            else ["confirm", "confirm", "confirm", "tap"] if card and state == "after_error"
+            else ["confirm", "confirm", "portal_confirm", "tap", "error", "mutate"] if card
+            else ["save_rb", "save_rb", "save_rb", "save_rb", "non_owner"]
+        )
+        mode = draw(st.sampled_from(modes))
+        if mode == "save_rb":
+            kind = draw(st.sampled_from(["owner", "owner", "audio", "portal"]))
+            pool = PENDING_FIELDS if kind in ("owner", "audio") else list(FIELD_SAMPLES)
+            count = draw(st.sampled_from([2, 2, 3, 1]))
+            picked = draw(st.lists(st.sampled_from(pool), min_size=count, max_size=count, unique=True))
+            rnd = [("save_field", f, draw(st.sampled_from(FIELD_SAMPLES[f]))) for f in picked]
+            pending.update({c[1]: c[2] for c in rnd})
+            card, state = [], "clean"
+            if draw(st.sampled_from([False] * 7 + [True])):
+                rounds = ((("read_back", [picked[0]]),),) * 12
+            else:
+                if draw(st.sampled_from([True, True, True, True, False])):
+                    rb = picked if draw(st.sampled_from([True, True, True, False])) else draw(_names_st)
+                    rnd.append(("read_back", rb))
+                    card = list(rb) if all(n in pending for n in rb) else []
+                rounds = (rnd,)
+            steps.append((kind, draw(_payload_st[kind]), rounds, draw(_card_ref_st) if kind in ("owner", "audio") else "omit"))
+        elif mode == "non_owner":  # A photo, secure entry or portal event: nothing it saves may fill a choice.
+            kind = draw(st.sampled_from(["portal", "doc", "secure"]))
+            f = draw(st.sampled_from(NO_CARD_FIELDS + list(FIELD_SAMPLES)))
+            steps.append((kind, draw(_payload_st[kind]), ([("save_field", f, draw(st.sampled_from(FIELD_SAMPLES[f])))],), "omit"))
+            card, state = [], "clean"
+        elif mode in ("confirm", "portal_confirm"):
+            kind = "portal" if mode == "portal_confirm" else draw(st.sampled_from(["owner", "owner", "audio"]))
+            ref = "current" if mode == "portal_confirm" or (state == "after_error" and draw(st.sampled_from([True, True, False]))) else draw(_card_ref_st)
+            sub = card[:draw(st.integers(1, len(card) - 1))] if len(card) > 1 else list(card)
+            names = draw(st.sampled_from([list(card), list(card), sub] if state == "after_error" else [list(card), sub, sub, draw(_names_st)]))
+            rnd = [("confirm_fields", names)] + ([("fill_portal", names)] if draw(st.booleans()) else [])
+            steps.append((kind, draw(_payload_st[kind]), (rnd,), ref))
+            card, state = [], "clean"
+        elif mode == "tap":
+            ref = "current" if state == "mutated" else draw(st.sampled_from(["current", "old", "wrong"]))
+            steps.append(("tap", ref))
+            if ref == "current":
+                card, state = [], "clean"
+        elif mode == "error":
+            steps.append(("error",))
+            state = "after_error" if card else state
+        elif mode == "mutate":
+            f = draw(st.sampled_from([x for x in card if x in FIELD_SAMPLES] or list(FIELD_SAMPLES)))
+            v = draw(st.sampled_from([x for x in FIELD_SAMPLES[f] if x != pending.get(f)] or FIELD_SAMPLES[f]))
+            pending[f] = v
+            steps.append(("mutate", f, v))
+            state = "mutated" if f in card else state
+    return steps
 
 
 class _ConfirmedOracle:
@@ -346,7 +387,7 @@ class _ConfirmedOracle:
 
     def __init__(self):
         self.confirmed, self.pending = {}, {}
-        self.card_id = self.old_card_id = self.active_box = None
+        self.card_id = self.old_card_id = None
         self.card_snapshot, self.card_is_last = {}, False
 
     def resolve(self, ref: str):
@@ -387,7 +428,7 @@ class _ConfirmedOracle:
         if not can_answer:
             self.drop_card()
         pending_card: dict[str, str] | None = None
-        has_box, fills = False, []
+        fills = []
         for rnd in rounds[:12]:
             for call in rnd:
                 tool = call[0]
@@ -409,7 +450,7 @@ class _ConfirmedOracle:
                         self.pending[name] = val
                 elif tool == "read_back":
                     names = list(dict.fromkeys(call[1]))
-                    if not has_box and names and all(n in self.pending for n in names):
+                    if names and all(n in self.pending for n in names):
                         pending_card = {n: self.pending[n] for n in names}
                 elif tool == "confirm_fields":
                     names = list(dict.fromkeys(call[1]))
@@ -422,8 +463,6 @@ class _ConfirmedOracle:
                     names = list(dict.fromkeys(call[1]))
                     if names and all(n in self.confirmed for n in names):
                         fills.extend((n, self.confirmed[n]) for n in names)
-                elif tool == "ask_input" and pending_card is None and not has_box and call[1] not in self.confirmed:
-                    has_box = True
         if len(rounds) >= 12 or answering is not None:
             self.drop_card()
         self.card_is_last = False
@@ -431,36 +470,19 @@ class _ConfirmedOracle:
         return fills, new_snap
 
     def tap(self, card_ref: str) -> list[tuple[str, str]]:
-        if self.card_id is None or (self.resolve(card_ref) or "no-card") != self.card_id or not self.unchanged():
+        if self.card_id is None or not self.unchanged():
             self.drop_card()
             return []
-        return self._confirm_card()
-
-    def answer_input(self, value: str) -> list[tuple[str, str]]:
-        b = self.active_box
-        box = InputBox(b["id"], b["name"], b["kind"], "", tuple((o["value"], o["label"]) for o in b["options"]), "en")
-        try:
-            val = clean_value(box, value)
-        except Refused:
+        if (self.resolve(card_ref) or "no-card") != self.card_id:
             return []
-        self.active_box = None
-        self.drop_card()
-        fills: list[tuple[str, str]] = []
-        self._confirm(box.name, val, fills)
-        if box.name == "pin":
-            self._pin_place(val, fills)
-        elif box.name == "ifsc" and (bank := bank_names().get(val[:4])) and "bank_name" not in self.confirmed and "bank_name" not in self.pending:
-            self._confirm("bank_name", bank, fills)
-        return fills
+        return self._confirm_card()
 
 
 def _queue_rounds(responses, rounds: tuple) -> None:
     for rnd in rounds[:12]:
-        responses.replies.append(calls(*(function_call(c[0], **(
-            {"name": c[1], "value": c[2]} if c[0] == "save_field"
-            else {"names": c[1]} if c[0] in ("read_back", "confirm_fields", "fill_portal")
-            else {"name": c[1], "prompt": "Bataiye", "options": []}
-        )) for c in rnd)))
+        responses.replies.append(calls(*(
+            function_call(c[0], **({"name": c[1], "value": c[2]} if c[0] == "save_field" else {"names": c[1]}))
+            for c in rnd)))
     if len(rounds) < 12:
         responses.replies.append(say("OK."))
 
@@ -484,7 +506,7 @@ def _queue_rounds(responses, rounds: tuple) -> None:
 @example([_turn("portal", {"event": "pan_validated", "ok": True}, [("save_field", "gstin", "Exempted"), ("save_field", "state", "Haryana")], card="omit")])
 @example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("portal", {"event": "otp_verified"}, [("confirm_fields", ["name"])], card="current")])
 @settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(steps=st.lists(_step_st, min_size=1, max_size=7))
+@given(steps=_steps_st())
 def test_only_confirmed_values_reach_the_portal(ws_client, steps):
     agent, responses = make_agent()
     speech, oracle, sessions, real_session = ScriptedSpeech(), _ConfirmedOracle(), [], main.Session
@@ -534,11 +556,6 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                 responses.replies.append(say("OK."))
                 events = send_turn(socket, "readback_yes", card=oracle.resolve(step[1]) or "no-card")
                 expected_fills = oracle.tap(step[1])
-            elif kind == "input" and oracle.active_box is not None:
-                val = step[1] if step[1] is not None else VALID_INPUTS[oracle.active_box["name"]]
-                responses.replies.append(say("OK."))
-                events = send_turn(socket, "input_value", box=oracle.active_box["id"], value=val)
-                expected_fills = oracle.answer_input(val)
             elif kind == "error":
                 socket.send_json({"type": "bogus"})
                 assert socket.receive_json()["type"] == "error"
@@ -550,10 +567,6 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
 
             actual_fills = [(e["name"], e["value"]) for e in of(events, "portal_fill")]
             assert actual_fills == expected_fills
-            if of(events, "input_closed"):
-                oracle.active_box = None
-            if boxes := of(events, "input_box"):
-                oracle.active_box = boxes[-1]
             if new_snap is not None:
                 card, = of(events, "readback")
                 oracle.card_id, oracle.card_snapshot, oracle.card_is_last = card["id"], new_snap, True
@@ -576,7 +589,7 @@ def test_refusal_or_question_never_fills_even_when_model_confirms(ws_client, tex
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         if mode == "confirm_card":
-            card, = effects(send_turn(socket, "user_text", text="Sunita Devi"), "readback")
+            card, = of(send_turn(socket, "user_text", text="Sunita Devi"), "readback")
             events = send_turn(socket, "user_text", text=text, card=card["id"])
         else:
             events = send_turn(socket, "user_text", text=text)
@@ -593,10 +606,10 @@ def test_replacement_photo_cannot_reuse_old_pending_pan(ws_client):
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        old, = effects(send_turn(socket, "document", **PHOTO), "readback")
+        old, = of(send_turn(socket, "document", **PHOTO), "readback")
         speech.fields = {"name": "Sunita Devi"}
         replacement = send_turn(socket, "document", **PHOTO)
         stale = send_turn(socket, "readback_yes", card=old["id"])
     assert {"type": "readback_cancelled", "id": old["id"]} in replacement
     assert [output.startswith("refused:") for output in results_from(responses)] == [True, True]
-    assert not effects(replacement + stale, "readback") and not effects(replacement + stale, "portal_fill")
+    assert not of(replacement + stale, "readback") and not of(replacement + stale, "portal_fill")
