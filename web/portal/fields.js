@@ -237,7 +237,7 @@ function clearOtp() {
   $("otp-box").hidden = true;
   enableAadhaar(true);
   updateSubmit();
-  post({ type: "otp_cleared" });
+  post({ type: "otp_cleared", revision: challengeRevisions });
 }
 
 function netAmounts() {

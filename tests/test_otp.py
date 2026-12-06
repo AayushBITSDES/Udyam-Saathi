@@ -57,6 +57,9 @@ def test_late_otp_cannot_verify_an_unfilled_replacement_or_a_return_to_the_first
         assert len(responses.calls) == 5
         send_turn(sock, "portal_event", event="otp_verified", revision={"aadhaar": new})
         assert "verified" in responses.calls[-1]["input"][-1]["content"]
+        sock.send_json({"type": "portal_event", "event": "otp_cleared", "revision": {"aadhaar": old}})
+        send_turn(sock, "secure_value", kind="aadhaar", value=replacement)
+        assert "New conversation" in sock.receive_json()["message"]
 
 
 def test_a_corrected_aadhaar_number_asks_for_a_new_otp():

@@ -246,7 +246,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
 - parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"|"validate_pan"|"add_plant","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP.
-- portal → parent: `{"type":"otp_sent","box":"aadhaar"|"final"}` (Generate/Resend or Submit pressed), `{"type":"otp_cleared"}` (the Aadhaar number or name changed, dropping a verified or pending OTP), `{"type":"otp_verified","revision":{"aadhaar":str,"name"?:str}}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"no_otp"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
+- portal → parent: `{"type":"otp_sent","box":"aadhaar"|"final"}` (Generate/Resend or Submit pressed), `{"type":"otp_cleared","revision":{...}}` (the Aadhaar number or name changed, dropping a verified or pending OTP), `{"type":"otp_verified","revision":{"aadhaar":str,"name"?:str}}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"no_otp"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
 
 The parent forwards the event types to the server as `portal_event`, with the result fields for `pan_validated`. The certificate fields stay in the browser and feed the chat's certificate and next-steps cards.
 

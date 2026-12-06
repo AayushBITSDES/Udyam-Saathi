@@ -131,7 +131,7 @@
       }
     } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_cleared" });
+      U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });

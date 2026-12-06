@@ -193,7 +193,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         if message.get("event") == "otp_sent":
             return
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
-            session.clear_otp()
+            if session.matches_otp_revision(message.get("revision")):
+                session.clear_otp()
             return
         if message.get("event") == "submitted":
             # The iframe sends the certificate details directly to the chat page.

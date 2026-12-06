@@ -353,9 +353,12 @@ class Session:
             event["revision"] = self.otp_revisions[name]
         return event
 
+    def matches_otp_revision(self, revision: object) -> bool:
+        return ("aadhaar" in self.vault and "aadhaar" not in self.vault_pending
+                and "aadhaar" in self.otp_revisions and revision == self.otp_revisions)
+
     def verify_otp(self, revision: object) -> bool:
-        if ("aadhaar" not in self.vault or "aadhaar" in self.vault_pending
-                or "aadhaar" not in self.otp_revisions or revision != self.otp_revisions):
+        if not self.matches_otp_revision(revision):
             return False
         self.otp_verified, self.otp_cleared = True, False
         return True
