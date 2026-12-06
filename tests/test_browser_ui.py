@@ -377,3 +377,29 @@ def test_entering_portal_discards_browser_transcript(server):
             assert "user_text" not in sent_types(page)
 
     asyncio.run(run())
+
+
+def test_portal_closed_shows_reopen_button_and_sends_portal_reopen(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_closed' })")
+            notice = await page.locator(".portal-closed-text").inner_text()
+            btn = page.locator(".portal-reopen-btn")
+            btn_text = await btn.inner_text()
+            await btn.click()
+            disabled_on_click = await btn.is_disabled()
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', window: true })")
+            strings = await page.evaluate("() => window.Udyam.strings")
+            langs = await page.evaluate("() => window.Udyam.i18n.LANGS")
+            all_ten = all(strings[c].get("portalClosedNotice") and strings[c].get("reopenForm") for c in langs)
+            return notice, btn_text, disabled_on_click, all_ten, await page.evaluate("window.__sent"), page.errors
+
+    notice, btn_text, disabled_on_click, all_ten, sent, errors = asyncio.run(run())
+    assert "closed" in notice.lower() and btn_text == "Reopen form"
+    assert disabled_on_click and all_ten
+    assert {"type": "portal_reopen"} in sent
+    assert errors == []

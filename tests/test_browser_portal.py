@@ -3,6 +3,7 @@ and a Chromium are installed) the same flow against a real browser."""
 
 import asyncio
 import base64
+from contextlib import suppress
 import os
 
 import pytest
@@ -17,7 +18,10 @@ from app.browser_portal import (
     open_driver,
 )
 from app.fields import FIELDS
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from app.official_portal import official_url
+from app.session import Fact, Session
+from app.tools import ToolRunner
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Phase F with a fake browser: fills go through the driver, the server can never press Submit, owner input is
@@ -28,6 +32,27 @@ class FakePage:
         self.hidden = set(hidden)
         self.locked = set(locked)
         self.log = []
+        self.handlers = {}
+        self.closed = False
+
+    @property
+    def url(self):  # Always on the configured official form.
+        return official_url()
+
+    def on(self, event, handler):
+        self.handlers.setdefault(event, []).append(handler)
+
+    def remove_listener(self, event, handler):
+        if event in self.handlers:
+            self.handlers[event] = [h for h in self.handlers[event] if h is not handler]
+
+    def is_closed(self):
+        return self.closed
+
+    async def close(self):
+        self.closed = True
+        for handler in list(self.handlers.get("close", ())):
+            handler(self)
 
     async def is_visible(self, selector):
         return not any(selector.startswith(h) for h in self.hidden)
@@ -322,6 +347,42 @@ def test_a_session_that_ends_while_chromium_starts_frees_its_slot(monkeypatch):
     assert run(go()) == 0
 
 
+def test_reset_drops_queued_fills_and_cancels_the_running_one():
+    class BlockedPage(FakePage):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def type(self, selector, text, **kwargs):
+            self.log.append(("type_start", selector, text))
+            if selector == "#f-name":
+                self.started.set()
+                await self.release.wait()
+            self.log.append(("type_done", selector, text))
+
+    async def go():
+        page = BlockedPage()
+        driver = driver_for(page)
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await page.started.wait()
+        driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"})
+        driver.enqueue({"type": "portal_reset"})
+        page.release.set()
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        driver.enqueue({"type": "portal_fill", "name": "address_city", "value": "Pune"})
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "reset"}) in log
+    assert not any("#f-business_name" in str(entry) or "Sunita Catering" in str(entry) for entry in log)
+    reset_at = log.index(("post", {"type": "reset"}))
+    assert not any("Sunita Devi" in str(entry) for entry in log[reset_at + 1:])
+    assert ("type_done", "#f-address_city", "Pune") in log[reset_at + 1:]
+
+
 class FakeDriver:
     def __init__(self):
         self.jobs, self.inputs, self.closed = [], [], False
@@ -382,6 +443,30 @@ def test_a_reset_before_chromium_is_ready_drops_the_old_fills(ws_client, monkeyp
     assert not [job for job in fake.jobs if isinstance(job, dict) and job["type"] == "portal_fill"]
 
 
+def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
+    fake, launching, ready = FakeDriver(), asyncio.Event(), asyncio.Event()
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        launching.set()
+        await ready.wait()
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        client.portal.call(launching.wait)
+        try:
+            socket.send_json({"type": "reset"})
+            events = send_turn(socket, "user_text", text="Female")
+            expected = next(e for e in events if e["type"] == "portal_fill" and e["name"] == "gender")
+        finally:
+            client.portal.call(ready.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+    assert expected in fake.jobs
+
+
 def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
     class NoChromium(BrowserHost):
         async def get(self):
@@ -405,6 +490,378 @@ def test_iframe_is_the_default_and_sends_no_portal_mode(ws_client, monkeypatch):
         assert socket.receive_json()["config"]["portal"] == "iframe"
         events = send_turn(socket, "user_text", text="Hello")
     assert "portal_mode" not in [event["type"] for event in events]
+
+
+def test_closed_page_stops_worker_and_tells_the_owner():
+    async def go():
+        page = FakePage()
+        sent = []
+        driver = driver_for(page, sent)
+        await page.close()
+        await asyncio.sleep(0.02)
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await asyncio.sleep(0.02)
+        worker_done = driver.worker.done()
+        await driver.close()
+        return sent, page.log, worker_done
+
+    sent, log, worker_done = run(go())
+    assert {"type": "portal_closed"} in sent
+    assert log == []
+    assert worker_done
+
+
+def test_context_and_browser_disconnect_notify_and_relaunch():
+    class FakeContext:
+        def __init__(self, browser):
+            self.browser = browser
+            self.handlers = {}
+            self.closed = False
+
+        def on(self, event, handler):
+            self.handlers.setdefault(event, []).append(handler)
+
+        def remove_listener(self, event, handler):
+            if event in self.handlers:
+                self.handlers[event] = [h for h in self.handlers[event] if h is not handler]
+
+        async def close(self):
+            self.closed = True
+
+    class FakeBrowser:
+        def __init__(self):
+            self.handlers = {}
+            self.connected = True
+
+        def on(self, event, handler):
+            self.handlers.setdefault(event, []).append(handler)
+
+        def remove_listener(self, event, handler):
+            if event in self.handlers:
+                self.handlers[event] = [h for h in self.handlers[event] if h is not handler]
+
+        def is_connected(self):
+            return self.connected
+
+        async def close(self):
+            self.connected = False
+
+        def disconnect(self):
+            self.connected = False
+            for handler in list(self.handlers.get("disconnected", ())):
+                handler(self)
+
+    async def go():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        browser = FakeBrowser()
+        ctx = FakeContext(browser)
+        driver = PortalDriver(FakePage(), FakeCdp(), send, context=ctx)
+        browser.disconnect()
+        await asyncio.sleep(0.02)
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await asyncio.sleep(0.02)
+        return sent, ctx.closed, driver.worker.done()
+
+    sent, ctx_closed, worker_done = run(go())
+    assert sent == [{"type": "portal_closed"}]
+    assert ctx_closed and worker_done
+
+
+def test_reopen_refills_confirmed_values_only_and_clears_otp_and_pan(ws_client, monkeypatch):
+    import base64
+    from tests.conftest import ScriptedSpeech
+
+    pages = [FakePage(), FakePage()]
+    drivers = []
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        page = pages.pop(0)
+        driver = PortalDriver(page, FakeCdp(), send, send_bytes=send_bytes)
+        drivers.append(driver)
+        return driver
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    speech = ScriptedSpeech(fields={"pan": "ABCDE1234F"})
+    agent, _ = make_agent(
+        calls(function_call("fill_portal", names=["aadhaar"])), say("Enter name."),
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])), say("Check name?"),
+        calls(function_call("confirm_fields", names=["name"])), say("Enter gender."),
+        calls(function_call("save_field", name="gender", value="Female")), say("Saved gender."),
+        calls(function_call("save_field", name="business_name", value="Sunita Catering")), say("Check business?"),
+        say("Check PAN from photo."),
+        say("OTP done."),
+        say("PAN done."),
+        say("Checking."),
+        calls(function_call("portal_action", action="generate_otp")), say("Enter OTP again."),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()  # hello
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        events = send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        cards = send_turn(socket, "user_text", text="Sunita Devi")
+        card_id = next(e["id"] for e in cards if e["type"] == "readback")
+        events += send_turn(socket, "user_text", text="haan sahi hai", card=card_id)
+        send_turn(socket, "user_text", text="mahila")  # Confirms gender via NO_CARD owner turn.
+        send_turn(socket, "user_text", text="Sunita Catering")  # Pending regular field.
+        send_turn(socket, "document", kind="pan", b64=base64.b64encode(b"img").decode(), mime="image/jpeg")  # Pending vault.
+        # The portal verifies the OTP for the Aadhaar details it was sent for (their identity revisions).
+        revision = {e["name"]: e["revision"] for e in events if e["type"] == "portal_fill" and "revision" in e}
+        send_turn(socket, "portal_event", event="otp_verified", revision=revision)
+        send_turn(socket, "portal_event", event="pan_validated", ok=True)
+
+        client.portal.call(drivers[0].page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        after_close = send_turn(socket, "user_text", text="check")
+        assert {"type": "portal_closed"} in after_close
+
+        socket.send_json({"type": "portal_reopen"})
+        reopen_events = []
+        while len(reopen_events) < 4:
+            reopen_events.append(socket.receive_json())
+        client.portal.call(asyncio.sleep, 0.05)
+
+        turn_events = send_turn(socket, "user_text", text="ab kya karein")
+
+    assert reopen_events[0] == {"type": "portal_mode", "mode": "browser"}
+    refilled = {(e["name"], e["value"]) for e in reopen_events if e["type"] == "portal_fill"}
+    assert refilled == {("name", "Sunita Devi"), ("gender", "Female"), ("aadhaar", "234567890124")}
+    assert any("gender" in str(entry) and "Female" in str(entry) for entry in drivers[1].page.log)
+    assert not any("business_name" in str(entry) or "ABCDE1234F" in str(entry) for entry in drivers[1].page.log)
+    ai_view = next(e["text"] for e in turn_events if e["type"] == "ai_view")
+    assert "Aadhaar OTP verification and PAN validation have to be done again" in ai_view
+    assert {"type": "portal_action", "action": "generate_otp"} in turn_events
+
+
+def test_reopen_falls_back_to_iframe_when_launch_fails(ws_client, monkeypatch):
+    first_page = FakePage()
+    calls_count = [0]
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        calls_count[0] += 1
+        if calls_count[0] == 1:
+            return PortalDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+        return None
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="gender", value="Male")), say("ठीक है।"),
+        say("Checking."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        send_turn(socket, "user_text", text="purush")
+        client.portal.call(first_page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        assert {"type": "portal_closed"} in send_turn(socket, "user_text", text="check")
+        socket.send_json({"type": "portal_reopen"})
+        mode = socket.receive_json()
+        fill = socket.receive_json()
+    assert mode == {"type": "portal_mode", "mode": "iframe"}
+    assert fill == {"type": "portal_fill", "name": "gender", "value": "Male"}
+
+
+def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, monkeypatch):
+    class Official(PortalDriver):
+        report = moved = None
+
+        def on_origin(self):
+            return True
+
+    first_page = FakePage()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails.
+        return None if first_page.closed else Official(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    modes, modes_at_recheck = [], []
+    send_json, recheck_all = main.WebSocket.send_json, main.Session.recheck_all
+
+    async def counted_send(socket, data, mode="text"):
+        modes.extend([data["type"]] if data.get("type") == "portal_mode" else [])
+        await send_json(socket, data, mode)
+
+    def counted_recheck(session):
+        modes_at_recheck.append(len(modes))
+        recheck_all(session)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "OfficialDriver", Official)
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.WebSocket, "send_json", counted_send)
+    monkeypatch.setattr(main.Session, "recheck_all", counted_recheck)
+    agent, responses = make_agent(
+        say("Got it."), say("Checking."), calls(function_call("fill_portal", names=["aadhaar"])), say("OK."),
+        calls(function_call("read_back", names=["aadhaar"])), say("Please check."), say("Filled."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        mode = socket.receive_json()
+        assert mode == {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": mode["hostname"]}
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": mode["hostname"]})
+        send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        client.portal.call(first_page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        assert {"type": "portal_closed"} in send_turn(socket, "user_text", text="check")
+        socket.send_json({"type": "portal_reopen"})
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        after = send_turn(socket, "user_text", text="ab kya")  # Neither the refill nor a later fill_portal.
+        refused = str(responses.calls[-1]["input"][-1])
+        card = next(e for e in send_turn(socket, "user_text", text="check it") if e["type"] == "readback")
+        rechecked = send_turn(socket, "readback_yes", card=card["id"])  # A fresh check fills the new form.
+    assert not [event for event in after if event["type"] == "portal_fill"]
+    assert "needs the owner's check" in refused
+    assert any(e["type"] == "portal_fill" and (e["name"], e["value"]) == ("aadhaar", "234567890124") for e in rechecked)
+    assert modes_at_recheck == [1]  # Rechecked before the phone hears of the new form, so no fill slips between.
+
+
+def test_a_reopen_waits_for_a_confirmation_under_way(ws_client, monkeypatch):
+    first_page, resume = FakePage(), asyncio.Event()
+    send_json = main.WebSocket.send_json
+
+    async def paused_send(socket, data, mode="text"):  # The card's first field is confirmed, then the turn waits.
+        await send_json(socket, data, mode)
+        if data.get("type") == "field" and data.get("name") == "name" and data.get("status") == "confirmed":
+            await resume.wait()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails.
+        return None if first_page.closed else main.OfficialDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.WebSocket, "send_json", paused_send)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name", "aadhaar"])),
+        say("Please check."), say("Okay."), say("Next."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+            client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        mode = socket.receive_json()
+        assert mode["target"] == "official"
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": mode["hostname"]})
+        events = send_turn(socket, "document", kind="aadhaar", mime="image/png", b64="AAAA")
+        card = next(event for event in events if event["type"] == "readback")
+        socket.send_json({"type": "readback_yes", "card": card["id"]})
+        while socket.receive_json().get("status") != "confirmed":
+            pass
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})  # Pressed while the confirmation is still under way.
+        client.portal.call(resume.set)
+        while socket.receive_json() != {"type": "portal_mode", "mode": "iframe"}:
+            pass
+        socket.send_json({"type": "portal_ready", "target": "practice"})  # The phone acknowledges the new form.
+        after = send_turn(socket, "user_text", text="ab kya")  # Queued behind the reopen, so it has finished.
+    assert not [event for event in after if event["type"] == "portal_fill"]
+
+
+def test_a_reset_waits_for_a_form_still_opening(ws_client, monkeypatch):
+    first_page, launching, launch = FakePage(), asyncio.Event(), asyncio.Event()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails slowly.
+        if first_page.closed:
+            launching.set()
+            await launch.wait()
+            return None
+        return main.OfficialDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name", "aadhaar"])),
+        say("Please check."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+            client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        mode = socket.receive_json()
+        assert mode["target"] == "official"
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": mode["hostname"]})
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})
+        client.portal.call(launching.wait)
+        document = {"type": "document", "kind": "aadhaar", "mime": "image/png", "b64": "AAAA"}
+        socket.send_json({"type": "reset"})
+        socket.send_json(document)  # Before the new form is known: refused, never carded for the old one.
+        client.portal.call(asyncio.sleep, 0.05)  # Time for a turn that did not wait to reach its card.
+        client.portal.call(launch.set)
+        seen = []
+        while (event := socket.receive_json()) != {"type": "thinking", "on": False}:
+            seen.append(event["type"])
+            if event["type"] == "portal_mode":
+                socket.send_json({"type": "portal_ready", "target": "practice"})
+                socket.send_json(document)
+    assert seen.index("error") < seen.index("portal_mode") < seen.index("readback")  # The card is for the open form.
+
+
+def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkeypatch):
+    first_page, launching, launch, reset_seen = FakePage(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    stop = main.Listener.stop
+
+    async def saw_reset(self, notify=True):
+        if not notify:
+            reset_seen.set()
+        return await stop(self, notify=notify)
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # Practice browser opens once, then falls back.
+        if first_page.closed:
+            launching.set()
+            await launch.wait()
+            return None
+        return main.PortalDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "practice")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.Listener, "stop", saw_reset)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])),
+        say("Please check."), say("Okay."), say("Hi."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        events = send_turn(socket, "user_text", text="Sunita Devi")
+        card = next(event for event in events if event["type"] == "readback")
+        assert any(event.get("type") == "portal_fill" for event in send_turn(socket, "readback_yes", card=card["id"]))
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})
+        client.portal.call(launching.wait)
+        socket.send_json({"type": "reset"})
+        client.portal.call(reset_seen.wait)
+        client.portal.call(launch.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        after = send_turn(socket, "user_text", text="hello")
+    assert not [event for event in after if event["type"] == "portal_fill"]
+
+
+def test_a_fill_under_way_stops_when_the_form_changes_kind():
+    session = Session()
+    session.facts["business_name"] = Fact("Sunita Catering", "confirmed")
+    session.store_vault("aadhaar", "234567890124")
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+        session.recheck_all()  # The owner reopens on the other kind of form while this fill is on its way.
+
+    reply = asyncio.run(ToolRunner(session, send).run("fill_portal", {"names": ["business_name", "aadhaar"]}))
+    assert [event["name"] for event in sent if event["type"] == "portal_fill"] == ["business_name"]
+    assert "aadhaar" not in session.filled and "Not sent" in reply
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -566,3 +1023,147 @@ def test_real_chromium_applies_a_pan_correction_before_validating_again(live_ser
         return answers()
 
     assert asyncio.run(run()) == [True, True]
+
+
+def test_real_chromium_reset_discards_queued_fills_and_clears_the_form(live_server, monkeypatch):
+    """Pending fills must not land after a Reset, and the page's inputs must be empty afterwards."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        async def send(_event):
+            return None
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send)
+            page = driver.page
+            driver.enqueue({"type": "portal_fill", "name": "aadhaar", "value": "234567890124"})
+            driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi Rameshwar Enterprise"})
+            driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"})
+            driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9876543210"})
+            await asyncio.sleep(0.15)  # Let the first fill start typing while the rest sit in the queue.
+            driver.enqueue({"type": "portal_reset"})
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(driver.jobs.join(), timeout=0.6)
+            await page.evaluate("() => new Promise(r => setTimeout(r, 20))")
+            after_reset = {
+                field: await page.input_value(f"#f-{field}")
+                for field in ("aadhaar", "name", "business_name", "mobile")
+            }
+            driver.enqueue({"type": "portal_fill", "name": "name", "value": "Asha"})
+            await asyncio.wait_for(driver.jobs.join(), timeout=5.0)
+            after_new = await page.input_value("#f-name")
+            await driver.close()
+            await browser.close()
+        return after_reset, after_new
+
+    after_reset, after_new = asyncio.run(run())
+    assert after_reset == {"aadhaar": "", "name": "", "business_name": "", "mobile": ""}
+    assert after_new == "Asha"
+
+
+def test_real_chromium_closed_page_notifies_and_reopen_refills_without_otp(live_server, ws_client, monkeypatch):
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    # Verify a real Chromium binary can launch before running the WebSocket flow.
+    async def check_chromium():
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            await browser.close()
+
+    asyncio.run(check_chromium())
+
+    real_open = main.open_driver
+    drivers = []
+
+    async def capture_open(*args, **kwargs):
+        driver = await real_open(*args, **kwargs)
+        if driver is not None:
+            drivers.append(driver)
+        return driver
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_BASE_URL", live_server)
+    monkeypatch.setattr(main, "open_driver", capture_open)
+
+    agent, _ = make_agent(
+        calls(function_call("fill_portal", names=["aadhaar"])), say("Enter your name."),
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])), say("Please check your name."),
+        calls(function_call("confirm_fields", names=["name"]),
+              function_call("portal_action", action="generate_otp")), say("Enter the OTP."),
+        say("OTP verified."),
+        say("Checking."),
+    )
+    import json
+
+    def recv_json(sock):
+        while True:
+            msg = sock.receive()
+            if "text" in msg:
+                return json.loads(msg["text"])
+
+    def turn(sock, message_type, **message):
+        sock.send_json({"type": message_type, **message})
+        events = []
+        while True:
+            reply = recv_json(sock)
+            events.append(reply)
+            if reply == {"type": "thinking", "on": False}:
+                return events
+
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        recv_json(socket)  # hello
+        assert recv_json(socket)["mode"] == "browser"
+        turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        cards = turn(socket, "user_text", text="Sunita Devi")
+        card_id = next(e["id"] for e in cards if e["type"] == "readback")
+        turn(socket, "user_text", text="haan sahi hai", card=card_id)
+
+        async def verify_first_page():
+            page = drivers[0].page
+            await page.wait_for_selector("#otp-box:not([hidden])", timeout=10000)
+            await drivers[0].owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            await page.wait_for_selector("#aadhaar-ok:not([hidden])", timeout=10000)
+            return await page.input_value("#f-name")
+
+        assert client.portal.call(verify_first_page) == "Sunita Devi"
+        turn(socket, "portal_event", event="otp_verified")
+
+        # Close the real Chromium page directly and assert the closed notice arrives.
+        client.portal.call(drivers[0].page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        after_close = turn(socket, "user_text", text="check")
+        assert {"type": "portal_closed"} in after_close
+
+        # Reopen and verify the new page DOM has the confirmed values back and OTP is NOT verified.
+        socket.send_json({"type": "portal_reopen"})
+        while True:
+            ev = recv_json(socket)
+            if ev.get("type") == "portal_mode":
+                assert ev == {"type": "portal_mode", "mode": "browser"}
+                break
+
+        async def inspect_reopened_page():
+            page = drivers[1].page
+            await page.wait_for_function(
+                "() => document.getElementById('f-name').value === 'Sunita Devi' "
+                "&& document.getElementById('f-aadhaar').value === 'XXXX XXXX 0124'",
+                timeout=10000,
+            )
+            return await page.input_value("#f-name"), await page.input_value("#f-aadhaar"), await page.is_hidden("#aadhaar-ok")
+
+        name_val, aadhaar_val, otp_hidden = client.portal.call(inspect_reopened_page)
+        assert name_val == "Sunita Devi"
+        assert aadhaar_val == "XXXX XXXX 0124"
+        assert otp_hidden is True

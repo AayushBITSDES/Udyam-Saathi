@@ -201,6 +201,7 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 - `{"type":"demo_resume"}` → ▶ Continue demo: closes any card, box or secure box still open and carries the script on. Handled as it arrives.
 - `{"type":"reset"}` → wipe the session
 - `{"type":"portal_input","kind":"click"|"scroll"|"text"|"key"|"resize"|"ack"|"view",...}` → browser mode only. `ack`: the phone drew the last frame. `view` (`on`: bool): the portal is in or out of sight. The rest are the owner's own tap (`x`,`y` in page CSS pixels), scroll (`x`,`y`,`dy`), typed text (`text`, at most 64 characters per message), key (`key`: Backspace, Tab, Enter, Escape, arrows, Delete) or view size (`w` 320 to 1280, `h` 480 to 2000). Handled as it arrives, never queued behind a turn. Anything else is ignored.
+- `{"type":"portal_reopen"}` → browser mode only. Opens a fresh portal page in the same mode (or falls back to the iframe if opening fails), clears any prior OTP verification and PAN approval, and refills every confirmed field and entered secure value. Handled as it arrives.
 
 **Server → client**
 
@@ -237,7 +238,8 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"portal_fill","name":str,"value":str}`
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
-- `{"type":"portal_mode","mode":"browser"|"iframe","window"?:true}`: browser mode only (`window` with `PORTAL_WINDOW=1`), once per socket, after Chromium has (or has not) opened the portal for this session; on the official site, again whenever the page leaves the configured origin (without `hostname`) or comes back to it. `iframe` means it fell back.
+- `{"type":"portal_mode","mode":"browser"|"iframe","window"?:true}`: browser mode only (`window` with `PORTAL_WINDOW=1`), once per socket, after Chromium has (or has not) opened the portal for this session, and again after `portal_reopen`; on the official site, again whenever the page leaves the configured origin (without `hostname`) or comes back to it. `iframe` means it fell back.
+- `{"type":"portal_closed"}`: browser mode only, sent when the server-side portal page closes or its browser/context disconnects; the chat shows a notice with a "Reopen form" button.
 - **Binary message** (browser mode only): one screencast frame of the portal page. A 12-byte header of three big-endian uint32 (width and height in CSS pixels, scroll y), then a JPEG. Frames start only after `portal_mode`; the next one comes only after the browser sends `ack` for this one.
 - `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_cleared`, `otp_verified`, `pan_validated`, `submitted`, the same shapes as the iframe's below). The browser handles it exactly as an iframe message, including sending `portal_event` back.
 - `{"type":"thinking","on":bool}`

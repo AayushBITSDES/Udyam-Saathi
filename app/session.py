@@ -304,6 +304,10 @@ class Session:
     otp_requested: bool = False
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
+    # The portal validated the PAN details on the current page.
+    # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
+    reverify_otp: bool = False
+    reverify_pan: bool = False
     # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
     otp_details: dict[str, str] = field(default_factory=dict, repr=False)
     otp_revisions: dict[str, str] = field(default_factory=dict, repr=False)
@@ -360,7 +364,29 @@ class Session:
         if not self.matches_otp_revision(revision):
             return False
         self.otp_verified, self.otp_cleared = True, False
+        self.otp_requested = False
+        self.reverify_otp = False
         return True
+
+    def validate_pan(self, ok: bool) -> None:
+        if ok:
+            self.reverify_pan = False
+
+    def clear_portal_approvals(self, *, reopened: bool = False) -> None:
+        """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
+        if self.otp_verified or self.otp_requested:
+            self.otp_cleared = True
+        self.otp_verified = False
+        self.otp_requested = False
+        if reopened:
+            self.reverify_otp = True
+            self.reverify_pan = True
+
+    def recheck_all(self) -> None:
+        """The form changed between official and practice: every confirmed detail needs the owner's check
+        again before it may fill the new form."""
+        self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
+        self.vault_pending.update(self.vault)
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
@@ -433,12 +459,22 @@ class Session:
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())
         vault = ", ".join(
-            f"[{LABELS[kind]} ✓{' from photo, pending' if kind in self.vault_pending else ''}]"
+            f"[{LABELS[kind]} ✓{', pending the owner check' if kind in self.vault_pending else ''}]"
             for kind in VAULT_KINDS if kind in self.vault
         )
         language = language_note(
             self.lang, self.lang_style, picker=self.selected_lang, stt_language=self.stt_language,
             locked=self.lang_lock,
+        )
+        reverify = []
+        if self.reverify_otp:
+            reverify.append("Aadhaar OTP verification")
+        if self.reverify_pan:
+            reverify.append("PAN validation")
+        reverify_note = (
+            f"\nThe form was reopened on a fresh page with no verification or approval: "
+            f"{' and '.join(reverify)} {'have' if len(reverify) > 1 else 'has'} to be done again."
+            if reverify else ""
         )
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
@@ -447,6 +483,7 @@ class Session:
             f"{language}\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
             + (OFFICIAL_NOTE if self.official else "")
+            + reverify_note
             + (f"\nThe portal had no box for {', '.join(sorted(self.on_screen))} where it was filled: ask the owner "
                "to fill these on the portal screen themselves." if self.on_screen else "")
         )

@@ -132,6 +132,13 @@ class DemoControl(ScriptSteps):
             await self.send({"type": "input_closed", "id": box.id})
         self.wait_secure = self.session.secure_open = False
 
+    def reset_portal_approvals(self) -> None:
+        """A reopened page has no PAN approval yet; clear prior approvals so check_pan validates again."""
+        self.pan_requests.clear()
+        self.pan_asked = None
+        self.pan_approved = None
+        self.pan_rejected = False
+
     def ack(self, line_id: object) -> None:
         if isinstance(line_id, str) and (event := self._acks.get(line_id)) is not None:
             event.set()

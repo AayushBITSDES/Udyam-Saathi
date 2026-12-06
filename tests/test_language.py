@@ -458,6 +458,8 @@ def test_every_static_ui_key_has_all_ten_languages():
         for key in keys:
             pattern = rf"\b{re.escape(key)}:"
             assert re.search(pattern, strings_js) or re.search(pattern, base_js), (lang, key)
+    for key in ("portalClosedNotice", "reopenForm"):
+        assert len(re.findall(rf"\b{key}:", strings_js)) == 10
 
 
 

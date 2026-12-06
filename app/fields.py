@@ -161,9 +161,7 @@ async def confirm_card(
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
         for name, value in card.snapshot:
-            await send(session.portal_fill(name, value))
-            if session.mark_filled(name, value) and notes is not None:
-                notes.append(OTP_CLEARED_NOTE)
+            await send_fill(session, send, name, value, notes)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -263,11 +261,35 @@ def clean_value(box: InputBox, value: str) -> str:
     raise Refused("Unknown input.")
 
 
+def confirmed_values(session: Session) -> list[tuple[str, str]]:
+    """Confirmed fields and confirmed vault values in form order, for refilling a reopened portal page."""
+    values: list[tuple[str, str]] = []
+    for name in FIELDS:
+        if name in VAULT_KINDS:
+            if name in session.vault and name not in session.vault_pending:
+                values.append((name, session.vault[name]))
+        else:
+            fact = session.facts.get(name)
+            if fact is not None and fact.status == "confirmed":
+                values.append((name, fact.value))
+    return values
+
+
+async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
+    """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
+    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    if (name, value) not in confirmed_values(session):
+        return False
+    await send(session.portal_fill(name, value))
+    if session.mark_filled(name, value) and notes is not None:
+        notes.append(OTP_CLEARED_NOTE)
+    return True
+
+
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send(session.portal_fill(name, value))
-    session.mark_filled(name, value)
+    await send_fill(session, send, name, value)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:

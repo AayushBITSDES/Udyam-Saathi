@@ -102,6 +102,40 @@ class StillPage:
         return None
 
 
+class ClosingPage(StillPage):
+    """A page the owner can close: the driver listens for it."""
+
+    def __init__(self):
+        self.handlers = []
+
+    def on(self, event, handler):
+        self.handlers.append(handler)
+
+    def remove_listener(self, event, handler):
+        return None
+
+    async def close(self):
+        for handler in self.handlers:
+            handler(self)
+
+
+def test_an_unexpected_close_stops_the_watcher_and_typist():
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    async def go():
+        page = ClosingPage()
+        driver = OfficialDriver(page, None, send)
+        await page.close()
+        await asyncio.sleep(0.05)
+        return driver.watcher.done(), driver.typist.done(), driver.worker.done()
+
+    assert asyncio.run(go()) == (True, True, True)
+    assert {"type": "portal_closed"} in sent
+
+
 def test_steps_relay_once_in_order_and_release_held_fills():
     sent = []
 

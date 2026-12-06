@@ -18,6 +18,7 @@ from .fields import (
     clean_field,
     confirm,
     confirm_card,
+    send_fill,
 )
 from .lookup import NicError, find_nic, find_pin
 from .session import (
@@ -378,18 +379,19 @@ class ToolRunner:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
                 if name in self.session.vault_pending:
-                    raise Refused(f"{name} came from a photo. Call read_back and wait for the owner to confirm first.")
+                    raise Refused(f"{name} needs the owner's check. Call read_back and wait for them to confirm first.")
                 values[name] = self.session.vault[name]
             else:
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"{name} must be confirmed before filling.")
                 values[name] = fact.value
-        cleared = False
-        for name, value in values.items():
-            await self.send(self.session.portal_fill(name, value))
-            cleared = self.session.mark_filled(name, value) or cleared
-        return "Sent to the portal: " + ", ".join(values) + (" " + OTP_CLEARED_NOTE if cleared else "")
+        notes: list[str] = []
+        sent = [name for name, value in values.items() if await send_fill(self.session, self.send, name, value, notes)]
+        reply = "Sent to the portal: " + ", ".join(sent)
+        if unsent := [name for name in values if name not in sent]:
+            reply += f". Not sent, the owner must check them again first: {', '.join(unsent)}."
+        return reply + (" " + OTP_CLEARED_NOTE if notes else "")
 
     async def portal_action(self, action: str) -> str:
         if not self.allow_portal:

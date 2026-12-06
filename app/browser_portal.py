@@ -110,6 +110,9 @@ class BrowserHost:
 
     async def get(self):
         async with self.lock:
+            if self.browser is not None and callable(getattr(self.browser, "is_connected", None)):
+                if not self.browser.is_connected():
+                    await self.close()
             if self.browser is None and not self.failed:
                 try:
                     from playwright.async_api import async_playwright
@@ -190,11 +193,80 @@ class PortalDriver:
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
         self.jobs: asyncio.Queue = asyncio.Queue()
+        self.current: asyncio.Task | None = None
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
         self.pump = FramePump(send_bytes or self._no_bytes)
         self.casting = False
+        self.closed = False
+        self._closing_task: asyncio.Task | None = None
         self.on_close: Callable[[], None] | None = None
+        self.on_unexpected_close: Callable[[], None] | None = None
+        self._browser = getattr(context, "browser", None) if context is not None else None
+        self._disconnect_cb = lambda *_args: self._schedule_close()
+        self._attach_close_listeners()
+
+    def _attach_close_listeners(self) -> None:
+        if hasattr(self.page, "on"):
+            self.page.on("close", self._disconnect_cb)
+        if self.context is not None and hasattr(self.context, "on"):
+            self.context.on("close", self._disconnect_cb)
+        if self._browser is not None and hasattr(self._browser, "on"):
+            self._browser.on("disconnected", self._disconnect_cb)
+
+    def _detach_close_listeners(self) -> None:
+        for obj, event in ((self.page, "close"), (self.context, "close"), (self._browser, "disconnected")):
+            if obj is not None and hasattr(obj, "remove_listener"):
+                with suppress(Exception):
+                    obj.remove_listener(event, self._disconnect_cb)
+
+    def _page_closed(self) -> bool:
+        if callable(getattr(self.page, "is_closed", None)) and self.page.is_closed():
+            return True
+        if self._browser is not None and callable(getattr(self._browser, "is_connected", None)):
+            if not self._browser.is_connected():
+                return True
+        return False
+
+    def _schedule_close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self.casting = False
+        self.pump.stop()
+        self._detach_close_listeners()
+        if self.worker is not asyncio.current_task():
+            self.worker.cancel()
+        if self._closing_task is None or self._closing_task.done():
+            self._closing_task = asyncio.create_task(self._finish_unexpected_close())
+
+    def side_tasks(self) -> tuple[asyncio.Task, ...]:
+        """Tasks a subclass runs beside the fill worker. Every close stops them."""
+        return ()
+
+    async def _stop_side_tasks(self) -> None:
+        for task in self.side_tasks():
+            if task is not asyncio.current_task():
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _finish_unexpected_close(self) -> None:
+        with suppress(asyncio.CancelledError, Exception):
+            if self.worker is not asyncio.current_task():
+                await self.worker
+        await self._stop_side_tasks()
+        with suppress(Exception):
+            if self.context is not None:
+                await asyncio.wait_for(self.context.close(), 5)
+        if self.on_close is not None:
+            self.on_close()
+            self.on_close = None
+        if self.on_unexpected_close is not None:
+            self.on_unexpected_close()
+            self.on_unexpected_close = None
+        with suppress(Exception):
+            await self.send({"type": "portal_closed"})
 
     @staticmethod
     async def _no_bytes(_frame: bytes) -> None:
@@ -302,18 +374,31 @@ class PortalDriver:
 
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
+        if self.closed or self._page_closed():
+            self._schedule_close()
+            return
+        if event.get("type") == "portal_reset":
+            # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
+            while not self.jobs.empty():
+                self.jobs.get_nowait()
+                self.jobs.task_done()
+            if self.current is not None and not self.current.done():
+                self.current.cancel()
         self.jobs.put_nowait(event)
 
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
+            self.current = asyncio.create_task(self.apply(event))
             try:
-                await self.apply(event)
+                await self.current
             except asyncio.CancelledError:
-                raise
+                if asyncio.current_task().cancelling():
+                    raise
             except Exception as exc:
                 LOG.info("portal_job_failed %s", type(exc).__name__)
             finally:
+                self.current = None
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
@@ -389,6 +474,9 @@ class PortalDriver:
 
     # The owner's own taps and keys on the picture of the portal.
     async def owner_input(self, message: dict) -> None:
+        if self.closed or self._page_closed():
+            self._schedule_close()
+            return
         kind = message.get("kind")
         num = lambda key, low, high: max(low, min(high, float(message.get(key) or 0)))  # noqa: E731
         if kind == "ack":  # The phone drew the last frame.
@@ -432,7 +520,16 @@ class PortalDriver:
                     await self._screencast()
 
     async def close(self) -> None:
+        await self._stop_side_tasks()
+        self.closed = True
+        self.casting = False
+        self._detach_close_listeners()
         self.pump.stop()
+        self.on_unexpected_close = None
+        if self._closing_task is not None and not self._closing_task.done():
+            self._closing_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await self._closing_task
         if self.on_close is not None:
             self.on_close()
             self.on_close = None

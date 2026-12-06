@@ -347,7 +347,9 @@
           break;
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
-        // Sent again when the official page comes back to its host after leaving it: acknowledge it again.
+        U.messages.markPortalReopened();
+        // Sent again when the official page comes back to its host after leaving it, or on a reopened page:
+        // acknowledge it again.
         const first = state.portalTarget === null;
         const target = msg.target === "official" ? "official" : "practice";
         setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
@@ -356,6 +358,12 @@
           U.live.configured();
           U.live.resume();
         }
+        break;
+
+      case "portal_closed":
+        state.awaitingOtp = false;
+        U.secure.closeOtpSheet();
+        U.messages.appendPortalClosed();
         break;
 
       case "portal_relay":
