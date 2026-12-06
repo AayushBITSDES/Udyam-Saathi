@@ -511,14 +511,15 @@ async def serve(socket: WebSocket):
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
-        confirmed_on_official = session.official
+        started_session = session
+        confirmed_on_official = started_session.official
         if reopen:
             if portal["driver"] is not None:
                 await portal["driver"].close()
                 portal["driver"] = None
             portal["pending"] = []
-            session.clear_portal_approvals(reopened=True)
-            if (ctl := session.demo_ctl) is not None:
+            started_session.clear_portal_approvals(reopened=True)
+            if (ctl := started_session.demo_ctl) is not None:
                 ctl.reset_portal_approvals()
         port = (socket.scope.get("server") or ("", 3000))[1]
         base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
@@ -538,12 +539,13 @@ async def serve(socket: WebSocket):
                 driver.report = placed
             else:
                 session.official = False
-            if not reopen:
+            if not reopen and session is started_session:
                 for event in pending:
                     driver.enqueue(event)
         elif reopen:
             session.official = False
-        switched = reopen and session.official != confirmed_on_official  # Confirmed for the other kind of form.
+        same_session = session is started_session
+        switched = reopen and same_session and session.official != confirmed_on_official  # Confirmed for the other kind of form.
         if switched:  # Before any await below, so no fill in between can reach the new form unchecked.
             session.recheck_all()
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
@@ -560,7 +562,7 @@ async def serve(socket: WebSocket):
                     await send({"type": "input_closed", "id": box.id})
             if driver is not None and not mode.get("window"):
                 await driver.start_screencast()
-            if reopen:
+            if reopen and session is started_session:
                 session.filled.clear()
                 session.on_screen.clear()
                 for name, value in confirmed_values(session):
@@ -571,20 +573,26 @@ async def serve(socket: WebSocket):
                             driver.enqueue(event)
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
+    reopen_task: asyncio.Task | None = None
 
     async def reopen_portal() -> None:  # Runs on the turn worker: no turn is halfway through a confirmation.
-        nonlocal portal_task
+        nonlocal portal_task, reopen_task
         if portal_mode() == "browser" and (portal_task is None or portal_task.done()):
-            portal_task = asyncio.create_task(start_portal(reopen=True))
-            await asyncio.shield(portal_task)  # A Reset cancels the worker, never a half-opened form.
+            portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
+            await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
     usage = {"turns": 0}
 
-    def worker():
+    def worker(wait_for: asyncio.Task | None = None):
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
-        return queue, asyncio.create_task(
-            run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
-        )
+
+        async def run() -> None:
+            if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
+                with suppress(Exception):
+                    await asyncio.shield(wait_for)
+            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
+
+        return queue, asyncio.create_task(run())
 
     queue, task = worker()
 
@@ -654,7 +662,7 @@ async def serve(socket: WebSocket):
                 session = Session(photos=photos, audio=audio, official=session.official)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
-                queue, task = worker()
+                queue, task = worker(reopen_task)
                 listener = listener_for(session)
                 if portal["pending"] is not None:  # Fills waiting for the browser portal belong to the old session.
                     portal["pending"].clear()

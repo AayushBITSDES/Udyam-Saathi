@@ -725,6 +725,77 @@ def test_a_reopen_waits_for_a_confirmation_under_way(ws_client, monkeypatch):
     assert not [event for event in after if event["type"] == "portal_fill"]
 
 
+def test_a_reset_waits_for_a_form_still_opening(ws_client, monkeypatch):
+    first_page, launching, launch = FakePage(), asyncio.Event(), asyncio.Event()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails slowly.
+        if first_page.closed:
+            launching.set()
+            await launch.wait()
+            return None
+        return main.OfficialDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name", "aadhaar"])),
+        say("Please check."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+            client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json()["target"] == "official"
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})
+        client.portal.call(launching.wait)
+        socket.send_json({"type": "reset"})
+        socket.send_json({"type": "document", "kind": "aadhaar", "mime": "image/png", "b64": "AAAA"})
+        client.portal.call(asyncio.sleep, 0.05)  # Time for a turn that did not wait to reach its card.
+        client.portal.call(launch.set)
+        seen = []
+        while (event := socket.receive_json()) != {"type": "thinking", "on": False}:
+            seen.append(event["type"])
+    assert seen.index("portal_mode") < seen.index("readback")  # The new card is for the form now open.
+
+
+def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkeypatch):
+    first_page, launching, launch = FakePage(), asyncio.Event(), asyncio.Event()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # Practice browser opens once, then falls back.
+        if first_page.closed:
+            launching.set()
+            await launch.wait()
+            return None
+        return main.PortalDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "practice")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name"])),
+        say("Please check."), say("Okay."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        events = send_turn(socket, "user_text", text="Sunita Devi")
+        card = next(event for event in events if event["type"] == "readback")
+        assert any(event.get("type") == "portal_fill" for event in send_turn(socket, "readback_yes", card=card["id"]))
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})
+        client.portal.call(launching.wait)
+        socket.send_json({"type": "reset"})
+        client.portal.call(launch.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        after = send_turn(socket, "user_text", text="hello")
+    assert not [event for event in after if event["type"] == "portal_fill"]
+
+
 def test_a_fill_under_way_stops_when_the_form_changes_kind():
     session = Session()
     session.facts["business_name"] = Fact("Sunita Catering", "confirmed")
