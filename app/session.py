@@ -486,8 +486,8 @@ def normalize_secret(kind: str, value: str) -> str:
     raise ValueError("Invalid secure value")
 
 
-def assistant_event(text: str, lang: str, *, reply_id: str | None = None) -> dict:
-    event = {"type": "assistant", "text": text, "lang": lang, "audio_b64": None}
+def assistant_event(text: str, lang: str, audio_b64: str | None = None, *, reply_id: str | None = None) -> dict:
+    event = {"type": "assistant", "text": text, "lang": lang, "audio_b64": audio_b64}
     if reply_id:
         event["id"] = reply_id
     return event

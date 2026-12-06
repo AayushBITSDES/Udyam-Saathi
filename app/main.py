@@ -327,7 +327,7 @@ PORTAL_JOBS = {"portal_fill", "portal_action"}
 
 def demo_enabled() -> bool:
     """DEMO=0 turns the scripted Demo off (for a product built on this code): no button, no script audio."""
-    return key("DEMO") != "0"
+    return env("DEMO") != "0"
 
 
 @asynccontextmanager
