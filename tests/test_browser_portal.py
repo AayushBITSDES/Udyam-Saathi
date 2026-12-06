@@ -438,6 +438,30 @@ def test_a_reset_before_chromium_is_ready_drops_the_old_fills(ws_client, monkeyp
     assert not [job for job in fake.jobs if isinstance(job, dict) and job["type"] == "portal_fill"]
 
 
+def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
+    fake, launching, ready = FakeDriver(), asyncio.Event(), asyncio.Event()
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        launching.set()
+        await ready.wait()
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        client.portal.call(launching.wait)
+        try:
+            socket.send_json({"type": "reset"})
+            events = send_turn(socket, "user_text", text="Female")
+            expected = next(e for e in events if e["type"] == "portal_fill" and e["name"] == "gender")
+        finally:
+            client.portal.call(ready.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+    assert expected in fake.jobs
+
+
 def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
     class NoChromium(BrowserHost):
         async def get(self):

@@ -539,7 +539,7 @@ async def serve(socket: WebSocket):
                 driver.report = placed
             else:
                 session.official = False
-            if not reopen and session is started_session:
+            if not reopen:
                 for event in pending:
                     driver.enqueue(event)
         elif reopen:
