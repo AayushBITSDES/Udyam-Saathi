@@ -81,20 +81,23 @@ def _session(draw):
     def long_id(extra: int) -> str:
         return (aadhaar() if draw(st.booleans()) else draw(_digits(12, "2-9"))) + draw(_digits(extra))
 
-    account_length = draw(st.integers(9, 18))
+    def account():
+        length = draw(st.integers(9, 18))
+        return long_id(length - 12) if length > 12 else draw(_digits(length, "1-9"))
+
+    pan = st.from_regex(r"[A-Z]{5}[0-9]{4}[A-Z]", fullmatch=True)
     values = {
-        "aadhaar": aadhaar(),
-        "vid": _with_check_digit(long_id(3)),
-        "pan": draw(st.from_regex(r"[A-Z]{5}[0-9]{4}[A-Z]", fullmatch=True)),
-        "bank_account": long_id(account_length - 12) if account_length > 12 else draw(_digits(account_length, "1-9")),
+        "aadhaar": aadhaar(), "vid": _with_check_digit(long_id(3)), "pan": draw(pan), "bank_account": account(),
         "otp": draw(_digits(6)),
+        # Typed in the secure box only, so a photo can stage a different value over it.
+        "aadhaar_alt": aadhaar(), "pan_alt": draw(pan), "bank_account_alt": account(),
     }
     assume(not any(a in b for a in values.values() for b in values.values() if a is not b))
     written = {kind: draw(_written(value)) for kind, value in values.items()}
     on_card = st.lists(st.sampled_from([*ALL_IDS, "bank_account"]), min_size=1)
     step = st.one_of(
         st.tuples(st.just("photo"), st.tuples(st.sampled_from(["aadhaar", "pan", "passbook"]), on_card)),
-        st.tuples(st.just("secure"), st.sampled_from(VAULT_KINDS)),
+        st.tuples(st.just("secure"), st.sampled_from([*VAULT_KINDS, *(f"{kind}_alt" for kind in VAULT_KINDS)])),
         st.tuples(st.sampled_from(["chat", "tool", "portal"]), st.none()),
     )
     return values, written, draw(st.lists(step, min_size=1, max_size=6))
@@ -128,16 +131,20 @@ class _Voice(ScriptedSpeech):
 # Found by this property: a photo of the Aadhaar the owner typed, then a photo without one, lost the typed value.
 @example(case=(SEED, SEED, [("secure", "aadhaar"), ("photo", ("aadhaar", ("aadhaar",))),
                             ("photo", ("aadhaar", ("vid",))), ("chat", None)]))
+# Review: a photo showing a different Aadhaar than the typed one must not unmask the typed one.
+@example(case=({**SEED, "aadhaar_alt": "234123412346"}, {**SEED, "aadhaar_alt": "2341 2341 2346"},
+               [("secure", "aadhaar_alt"), ("photo", ("aadhaar", ("aadhaar",))), ("chat", None)]))
 def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
     values, written, steps = case
     agent, responses = make_agent()
     voice = _Voice(fields={"name": "Sunita Devi", "bank_account": values["bank_account"]})
     voice.spoken = []
-    events, typed = [], {}  # typed: kinds the owner confirmed in the secure box, in order.
+    events, known = [], {}  # Every value that has been in the vault, in order: all stay masked.
     with ws_client(agent, voice) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         for op, arg in steps:
-            echo = " ".join(written[kind] for kind in typed)
+            echo = " ".join(written[key] for key in known)
+            spoken = len(voice.spoken)
             responses.replies = {
                 "tool": [calls(function_call("fill_portal", names=list(VAULT_KINDS)),
                                function_call("read_back", names=list(VAULT_KINDS)),
@@ -149,7 +156,7 @@ def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
                 voice.fields["address"] = f"Station Road, Kalyan PIN 421301; {ids}"
                 new = send_turn(socket, "document", kind=arg[0], b64=PHOTO, mime="image/png")
             elif op == "secure":
-                new = send_turn(socket, "secure_value", kind=arg, value=values[arg])
+                new = send_turn(socket, "secure_value", kind=arg.removesuffix("_alt"), value=values[arg])
             elif op == "portal":
                 echoes = " ".join(written.values())
                 new = send_turn(socket, "portal_event", event="pan_validated", ok=False, reason=echoes)
@@ -157,11 +164,16 @@ def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
             else:
                 new = send_turn(socket, "user_text", text=f"Mera number {echo or 'baad mein'}")
             for event in new:
-                if event["type"] == "field" and event["name"] in VAULT_KINDS:
+                if event["type"] == "field" and event["name"] in VAULT_KINDS and op in ("photo", "secure"):
+                    key = arg if op == "secure" else event["name"]
                     # A photo stages only an ID it really holds, never a fragment of a longer number.
-                    assert event["display"].endswith(values[event["name"]][-4:])
-                    if event["status"] == "confirmed":  # A later photo can drop a value it only staged.
-                        typed[event["name"]] = True
+                    assert event["display"].endswith(values[key][-4:])
+                    known[key] = True
+            if op == "chat" and echo:  # Each echoed value is masked whole: no digit group shows or is spoken.
+                texts = [" ".join(e["text"] for e in new if e["type"] == kind)
+                         for kind in ("transcript", "assistant_delta", "assistant")]
+                texts.append(" ".join(voice.spoken[spoken:]))
+                assert all("HIDDEN" in text and not re.search(r"[0-9]", text) for text in texts), texts
             events += new
 
     assert all(request["store"] is False for request in responses.calls)
