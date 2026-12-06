@@ -635,6 +635,32 @@ def test_reopen_falls_back_to_iframe_when_launch_fails(ws_client, monkeypatch):
     assert fill == {"type": "portal_fill", "name": "gender", "value": "Male"}
 
 
+def test_reopen_refills_only_the_kind_of_form_the_details_were_confirmed_on(ws_client, monkeypatch):
+    class Official(PortalDriver):
+        report = None
+
+    first_page = FakePage()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails.
+        return None if first_page.closed else Official(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "OfficialDriver", Official)
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(say("Got it."), say("Checking."), say("OK."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser", "target": "official"}
+        send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        client.portal.call(first_page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        assert {"type": "portal_closed"} in send_turn(socket, "user_text", text="check")
+        socket.send_json({"type": "portal_reopen"})
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        after = send_turn(socket, "user_text", text="ab kya")
+    assert not [event for event in after if event["type"] == "portal_fill"]
+
+
 # ------------------------------------------------------------------------------------------------------------
 # Phase F against a real Chromium: keystroke fills, the owner's forwarded taps, and Submit guarded. Skipped
 # unless Python Playwright and a Chromium are installed (not in CI). Locally: pip install -r requirements-
