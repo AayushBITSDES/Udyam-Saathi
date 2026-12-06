@@ -535,12 +535,12 @@ async def serve(socket: WebSocket):
             mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
         if isinstance(driver, OfficialDriver):
             async def moved(new: str | None) -> None:
-                """The page landed on another host: input waits until the phone shows and acknowledges it."""
-                nonlocal hostname, destination_ready
-                if new != hostname:
-                    hostname, destination_ready = new, False
-                    with suppress(Exception):
-                        await send({**mode, "hostname": new})
+                """The page left the acknowledged host, or came back. Away, input stays locked and the phone shows
+                no destination: another host is never acknowledged. Back, the phone acknowledges it again."""
+                nonlocal destination_ready
+                destination_ready = False
+                with suppress(Exception):
+                    await send({**mode, "hostname": new if new == hostname else None})
             driver.moved = moved
         effective_target = mode.get("target", "practice")
         with suppress(Exception):
@@ -584,7 +584,8 @@ async def serve(socket: WebSocket):
                 continue
             if event == "portal_ready":
                 if (effective_target is not None and message.get("target") == effective_target
-                        and message.get("hostname") == hostname and (effective_target != "official" or hostname)):
+                        and message.get("hostname") == hostname and (effective_target != "official" or hostname)
+                        and (not isinstance(portal["driver"], OfficialDriver) or portal["driver"].hostname() == hostname)):
                     destination_ready = True
                     if isinstance(portal["driver"], OfficialDriver):
                         portal["driver"].acknowledged = hostname

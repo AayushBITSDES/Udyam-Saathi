@@ -19,6 +19,7 @@ import asyncio
 import logging
 import os
 import re
+import secrets
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -212,11 +213,12 @@ class OfficialDriver(PortalDriver):
         self.url = official_url()
         self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
-        # The host the owner's phone last acknowledged showing. Playwright's route check sees only the first
-        # URL of a redirect, so Reset or a postback can land on another host: nothing is typed there, and
-        # `moved` tells the session to lock input until the phone shows and acknowledges the new host.
+        # The host the owner's phone acknowledged showing; it never changes. Playwright's route check sees only
+        # the first URL of a redirect, so Reset or a postback can land on another host. Nothing is typed and no
+        # tap reaches the page there, and `moved` locks the session's input until the page is back.
         self.acknowledged: str | None = None
         self.moved: Moved | None = None
+        self.at = urlsplit(page.url).hostname
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -224,7 +226,9 @@ class OfficialDriver(PortalDriver):
         # correction can never be overwritten by the value it replaced.
         self.latest: dict[str, str] = {}
         self.dialog = None
-        self.tags = 0  # Each lookup tags its control afresh, so a redraw can't leave a stale match.
+        # Each lookup tags its control afresh, so a redraw can't leave a stale match; the count starts at random,
+        # so a page on another host can't carry a matching tag.
+        self.tags = secrets.randbelow(1 << 30)
         self.inputs: asyncio.Queue = asyncio.Queue()
         self.typist = asyncio.create_task(self._type())
         self.watcher = asyncio.create_task(self._watch())
@@ -259,8 +263,8 @@ class OfficialDriver(PortalDriver):
     def on_navigated(self, frame) -> None:
         if frame is self.page.main_frame and self.moved is not None:
             host = urlsplit(frame.url).hostname
-            if host != self.acknowledged:
-                self.acknowledged = None
+            if host != self.at:
+                self.at = host
                 asyncio.ensure_future(self.moved(host))
 
     async def on_dialog(self, dialog) -> None:
@@ -331,13 +335,18 @@ class OfficialDriver(PortalDriver):
     async def fill(self, name: str, value: str) -> None:
         if self.latest.get(name, value) != value:
             return  # Superseded by a newer value for this field.
-        if not self.on_acknowledged_host():
-            self.held[name] = value  # Typed once the phone acknowledges the host the page is on.
-            return
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
             return
-        placed = await self.place(name, value)
+        try:
+            placed = await self.place(name, value)
+        except Exception:
+            if self.on_acknowledged_host():
+                raise
+            placed = False
+        if not self.on_acknowledged_host():
+            self.held[name] = value  # Typed when the page is back on the acknowledged host.
+            return
         if placed:
             self.held.pop(name, None)
             self.report(name, True)
@@ -351,6 +360,8 @@ class OfficialDriver(PortalDriver):
         control, label = CONTROLS[name]
         value = typed(name, value)
         await self.idle()
+        if not self.on_acknowledged_host():
+            return False
         self.tags += 1
         tag = f"{name}-{self.tags}"
         found = await self.page.evaluate(LOCATE_JS, {"id": PREFIX + control if control else "", "label": label,
@@ -373,7 +384,11 @@ class OfficialDriver(PortalDriver):
                                                  "el.dispatchEvent(new Event('change', { bubbles: true })); }", value)
             else:
                 await self.page.fill(target, "")
-                await self.page.type(target, value, delay=TYPE_DELAY_MS)
+                for key in value:  # Each key goes to the tagged box, which a page on another host lacks.
+                    if not self.on_acknowledged_host():
+                        return False
+                    await self.page.type(target, key)
+                    await asyncio.sleep(TYPE_DELAY_MS / 1000)
                 await self.page.press(target, "Tab")
         else:
             return False
