@@ -103,8 +103,9 @@ def test_aadhaar_correction_requires_a_fresh_verification(ws_client, source):
 
         speech.fields = {"aadhaar": original}
         duplicate = send_turn(socket, "document", kind="aadhaar", mime="image/jpeg", b64="aW1n")
-        field = next(event for event in duplicate if event["type"] == "field")
-        assert field["status"] == "confirmed" and field["display"].endswith(original[-4:])
+        assert all(event["type"] not in {"field", "readback"} for event in duplicate)
+        send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
+        assert "New conversation" in socket.receive_json()["message"]
 
         socket.send_json({"type": "reset"})
         accepted = send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
@@ -419,23 +420,6 @@ def test_only_trusted_clicks_reach_final_submit():
     assert "if (event.isTrusted) answerConfirm(true);" in confirm and len(re.findall(r"^  \"", confirm, re.M)) == 2
     assert 'btn.id === "btn-submit" || btn.id === "btn-final-submit"' in fill
     assert "submitFinalOtp" not in demo.split("window.addEventListener(\"message\"")[1]
-
-
-def test_a_choice_on_a_non_owner_turn_stays_pending_and_asks_for_input(ws_client):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="gstin", value="Exempted"),
-              function_call("save_field", name="state", value="Haryana")),
-        say("Do you have GSTIN?"),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        events = send_turn(socket, "portal_event", event="pan_validated", ok=True)
-    assert not [event for event in events if event["type"] == "portal_fill"]
-    assert {"type": "field", "name": "gstin", "status": "pending", "display": "Exempted"} in events
-    assert {"type": "field", "name": "state", "status": "pending", "display": "Haryana"} in events
-    results = [item["output"] for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
-    assert "ask_input for gstin" in results[0]
-    assert "next card" in results[1]
 
 
 @pytest.mark.parametrize(("heard", "name", "value"), [

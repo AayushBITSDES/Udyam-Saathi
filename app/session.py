@@ -27,15 +27,16 @@ def hidden(kind: str) -> str:
 
 
 def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
-    """Find pattern in text with separators removed; yield (start, end) spans of the original text."""
+    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
+    overlap, so a value written next to a similar one is found at every place it could be."""
     keep = [
         (i, str(unicodedata.decimal(c)) if c.isdecimal() else c.upper())
         for i, c in enumerate(text)
         if i >= start and (c.isdecimal() or (letters and c.isascii() and c.isalpha()))
     ]
     joined = "".join(c for _, c in keep)
-    for match in re.finditer(pattern, joined):
-        yield keep[match.start()][0], keep[match.end() - 1][0] + 1
+    for match in re.finditer(f"(?=({pattern}))", joined):
+        yield keep[match.start(1)][0], keep[match.end(1) - 1][0] + 1
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -278,6 +279,8 @@ class Session:
     lang: str = "en"
     # Secure values read from a photo stay pending until the owner checks the masked value and confirms.
     vault_pending: set[str] = field(default_factory=set)
+    # Values replaced or dropped from the vault stay masked: the owner gave them as secrets this session.
+    retired: list[tuple[str, str]] = field(default_factory=list, repr=False)
     # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
@@ -364,10 +367,12 @@ class Session:
                 raise AadhaarLocked()
             confirmed = kind not in self.vault_pending
         else:
-            if kind == "aadhaar" and self.vault.get(kind) != value:
-                self.otp_revisions[kind] = secrets.token_hex(16)
-                if self.otp_verified or self.otp_requested:
-                    self.clear_otp()
+            if self.vault.get(kind) != value:
+                self.retire(kind)
+                if kind == "aadhaar":
+                    self.otp_revisions[kind] = secrets.token_hex(16)
+                    if self.otp_verified or self.otp_requested:
+                        self.clear_otp()
             self.vault[kind] = value
             self.filled.discard(kind)
             self.readback_card = None
@@ -380,31 +385,38 @@ class Session:
             "display": f"XXXX XXXX {value[-4:]}",
         }
 
+    def retire(self, kind: str) -> None:
+        """Take a value out of the vault but keep masking it."""
+        self.vault_pending.discard(kind)
+        if (old := self.vault.pop(kind, None)) and (kind, old) not in self.retired:
+            self.retired.append((kind, old))
+
+    def secrets(self) -> list[tuple[str, str]]:
+        return [*self.vault.items(), *self.retired]
+
     def mask_vault(self, text: str) -> str:
-        # Match the stored value however it is spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
-        for kind, value in self.vault.items():
-            spans = list(compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()))
-            for start, end in reversed(spans):
-                text = text[:start] + hidden(kind) + text[end:]
-        return text
+        return self.mask_prefix(text)
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
-        spans = []
-        for kind, value in self.vault.items():
-            for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()):
+        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
+        Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
+        spans: list[tuple[int, int, str]] = []
+        for start, end, kind in sorted(
+            (start, end, kind) for kind, value in self.secrets()
+            for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
+        ):
+            if spans and start < spans[-1][1]:
+                spans[-1] = (spans[-1][0], max(end, spans[-1][1]), spans[-1][2])
+            else:
                 spans.append((start, end, kind))
-        kept, last_end = [], -1
-        for start, end, kind in sorted(spans):
-            if start >= last_end:
-                kept.append((start, end, kind))
-                last_end = end
-        return kept
+        return spans
 
     def mask_prefix(self, text: str, hold: int | None = None) -> str:
         """Masked text that is safe to show now. With secure values stored, the last `hold` characters
         wait (a value may still be arriving), and the cut never falls inside a value."""
-        spans = self.vault_spans(text) if self.vault else []
-        end = len(text) if hold is None or not self.vault else max(0, len(text) - hold)
+        held = hold is not None and bool(self.secrets())
+        spans = self.vault_spans(text)
+        end = max(0, len(text) - hold) if held else len(text)
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start

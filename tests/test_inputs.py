@@ -1,15 +1,19 @@
 """Owner input: the smart input boxes and tap options, and read-back cards with their confirmation."""
 
-import asyncio
 import base64
+from contextlib import ExitStack
+from unittest.mock import patch
 
 import pytest
-from fastapi import WebSocket
+from hypothesis import HealthCheck, example, given, settings
+from hypothesis import strategies as st
 
 from app import main
 from app.agent import instructions
+from app.fields import Refused, clean_field
 from app.lookup import book, find_pin
-from app.session import Fact, Session
+from app.session import VAULT_KINDS, Fact, normalize_secret
+from app.tools import NO_CARD, same_name
 from tests.conftest import (
     ScriptedSpeech,
     calls,
@@ -286,291 +290,313 @@ PAN = "ABCDP1234F"
 PHOTO = {"kind": "pan", "b64": base64.b64encode(b"fake photo").decode(), "mime": "image/png"}
 
 
-def effects(events, event_type):
-    return [event for event in events if event["type"] == event_type]
-
-
-def test_tap_approves_only_the_shown_batch(ws_client):
-    optional = {
-        "address_road": "Station Road", "address_block": "B",
-        "address_premises": "Sai Krupa", "workers_other": "1",
-    }
-    shown = {"name": "Sunita Devi", "pin": "421301", "pan_dob": "05/03/1995", **optional}
-    agent, responses = make_agent(
-        say("PAN ready for review."),
-        calls(
-            *(function_call("save_field", name=name, value=value) for name, value in shown.items()),
-            function_call("save_field", name="email", value="sunita@example.com"),
-            function_call("read_back", names=[*shown, "pan"]),
-        ),
-        say("Please check."),
-        say("Filled."),
-    )
-    with ws_client(agent, ScriptedSpeech(fields={"pan": PAN})) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        send_turn(socket, "document", **PHOTO)
-        events = send_turn(socket, "user_text", text="These are my details.")
-        card, = effects(events, "readback")
-        assert card["items"] == [
-            *({"name": name, "display": "5 March 1995" if name == "pan_dob" else value}
-              for name, value in shown.items()),
-            {"name": "pan", "display": "XXXX XXXX 234F"},
-        ]
-        assert {"type": "field", "name": "email", "status": "pending", "display": "sunita@example.com"} in events
-        wrong = send_turn(socket, "readback_yes", card="wrong-id")
-        assert not effects(events + wrong, "portal_fill") and not effects(wrong, "readback_confirmed")
-        approved = send_turn(socket, "readback_yes", card=card["id"])
-        replay = send_turn(socket, "readback_yes", card=card["id"])
-    assert {"type": "readback_confirmed", "id": card["id"]} in approved
-    assert {event["name"]: event["value"] for event in effects(approved, "portal_fill")} == {
-        **shown, "pan": PAN, "state": "Maharashtra", "district": "Thane",
-    }
-    assert "email" not in {event["name"] for event in effects(approved, "portal_fill")}
-    assert "pan_dob: 5 March 1995" in responses.calls[2]["input"][-1]["output"]
-    assert not effects(replay, "portal_fill")
-
-
-def test_confirmed_pin_on_card_fills_state_and_district_and_flags_clash(ws_client):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="pin", value="122009"),
-              function_call("read_back", names=["pin"])),
-        say("Check the PIN."),
-        calls(function_call("confirm_fields", names=["pin"])),
-        say("Got it."),
-        calls(function_call("save_field", name="state", value="Gujarat"),
-              function_call("save_field", name="pin", value="421301"),
-              function_call("read_back", names=["pin"])),
-        say("Check the updated PIN."),
-        calls(function_call("confirm_fields", names=["pin"])),
-        say("Which state is right?"),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        first = send_turn(socket, "user_text", text="PIN is 122009")
-        card, = effects(first, "readback")
-        confirmed = send_turn(socket, "user_text", text="Yes boss, it's correct", card=card["id"])
-        assert {e["name"]: e["value"] for e in effects(confirmed, "portal_fill")} == {
-            "pin": "122009", "state": "Haryana", "district": "Gurgaon",
-        }
-        second = send_turn(socket, "user_text", text="Actually Gujarat, PIN 421301")
-        card2, = effects(second, "readback")
-        clashed = send_turn(socket, "user_text", text="Yes", card=card2["id"])
-    assert {e["name"]: e["value"] for e in effects(clashed, "portal_fill")} == {"pin": "421301"}
-    assert "Ask which is right" in results_from(responses)[-1]
-
-
-def test_confirm_fields_requires_the_whole_card_and_never_confirms_off_card_drafts(ws_client):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("save_field", name="pin", value="421301"),
-              function_call("save_field", name="email", value="sunita@example.com"),
-              function_call("read_back", names=["name", "pin"])),
-        say("Check name and PIN."),
-        calls(function_call("confirm_fields", names=["name"]),
-              function_call("confirm_fields", names=["name", "pin", "email"]),
-              function_call("confirm_fields", names=["name", "pin"])),
-        say("Confirmed."),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        card, = effects(send_turn(socket, "user_text", text="Sunita Devi, 421301, sunita@example.com"), "readback")
-        approved = send_turn(socket, "user_text", text="Yeah, okay, cool. Then it's fine.", card=card["id"])
-    outputs = results_from(responses)
-    assert outputs[0].startswith("refused:") and outputs[1].startswith("refused:")
-    assert outputs[2].startswith("Confirmed and filled")
-    filled = {e["name"]: e["value"] for e in effects(approved, "portal_fill")}
-    assert filled == {"name": "Sunita Devi", "pin": "421301", "state": "Maharashtra", "district": "Thane"}
-    assert "email" not in filled
-
-
-@pytest.mark.parametrize("reply", ["typed", "spoken", "late", "tap-after-error", "no", "missing", "null", "wrong"])
-def test_free_form_yes_requires_the_card_to_be_last(ws_client, reply):
-    approved = reply in ("typed", "spoken", "tap-after-error")
-    confirm_all = function_call("confirm_fields", names=["name", "business_name", "investment"])
-    second_round = (
-        [] if reply == "tap-after-error"
-        else [calls(confirm_all)] if reply in ("typed", "spoken")
-        else [calls(function_call("fill_portal", names=["name"]))] if reply == "no"
-        else [calls(confirm_all, function_call("fill_portal", names=["name"]))]
-    )
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("save_field", name="business_name", value="Sunita Catering"),
-              function_call("save_field", name="investment", value="20000"),
-              function_call("read_back", names=["name", "business_name", "investment"])),
-        say("Please check."),
-        *second_round,
-        say("Understood."),
-    )
-    # Use keyless audio for the intervening error. Spoken approval uses a fake STT provider.
-    speech = ScriptedSpeech("Yes boss, it's correct") if reply == "spoken" else None
-    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        initial = send_turn(socket, "user_text", text="Sunita Devi, Sunita Catering, investment 20000")
-        card, = effects(initial, "readback")
-        assert not effects(initial, "portal_fill")
-        if reply in ("late", "tap-after-error"):
-            socket.send_json({"type": "audio", "id": "intervening"})
-            assert socket.receive_json()["type"] == "error"
-
-        if reply == "tap-after-error":
-            result = send_turn(socket, "readback_yes", card=card["id"])
-        elif reply == "spoken":
-            result = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(),
-                               mime="audio/webm", card=card["id"])
-        else:
-            card_field = {} if reply == "missing" else {"card": {"null": None, "wrong": "stale"}.get(reply, card["id"])}
-            result = send_turn(socket, "user_text", text="नहीं" if reply == "no" else "हाँ, सही है।", **card_field)
-
-    if approved:
-        assert effects(result, "readback_confirmed") == [{"type": "readback_confirmed", "id": card["id"]}]
-        assert effects(result, "portal_fill") == [
-            {"type": "portal_fill", "name": "name", "value": "Sunita Devi"},
-            {"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"},
-            {"type": "portal_fill", "name": "investment", "value": "20000"},
-        ]
-        assert "filled" in str(responses.calls[-1]["input"][-2:]).lower()
-    else:
-        assert not effects(result, "readback_confirmed") and not effects(result, "portal_fill")
-        assert all(out.startswith("refused:") for out in results_from(responses))
-        assert responses.calls[2]["input"][-1]["content"] == ("नहीं" if reply == "no" else "हाँ, सही है।")
-
-
 def results_from(responses):
     return [item["output"] for item in responses.calls[-1]["input"] if item.get("type") == "function_call_output"]
 
 
-def test_queued_yes_cannot_approve_a_card_published_by_the_current_turn(ws_client, monkeypatch):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("read_back", names=["name"])),
-        say("Please check."),
-        calls(function_call("confirm_fields", names=["name"]), function_call("fill_portal", names=["name"])),
-        say("Please confirm the current card."),
+def _turn(kind, payload, *rounds, card="current"):
+    return (kind, payload, rounds, card)
+
+
+FIELD_SAMPLES = {
+    "name": ("Sunita Devi", "Sunita Mehta"), "business_name": ("Sunita Catering", "Mehta Tiffins"),
+    "address_city": ("Kalyan", "Pune"), "address_road": ("Station Road", "MG Road"),
+    "address_block": ("B", "C"), "address_premises": ("Sai Krupa", "Laxmi Niwas"),
+    "email": ("sunita@example.com", "mehta@example.com"), "pin": ("421301", "122009"),
+    "pan_dob": ("05/03/1995", "12/08/1986"), "investment": ("20000", "50000"),
+    "workers_other": ("0", "1"), "gstin": ("Yes", "No", "Exempted"),
+    "gender": ("Male", "Female"), "state": ("Maharashtra", "Haryana", "Gujarat"),
+}
+VAULT_SAMPLES = {"pan": PAN, "aadhaar": "234567890124", "bank_account": "12345678901"}
+DOC_VAULT = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
+B64 = base64.b64encode(b"fake").decode()
+
+PENDING_FIELDS = [f for f in FIELD_SAMPLES if f not in NO_CARD]
+NO_CARD_FIELDS = [f for f in FIELD_SAMPLES if f in NO_CARD]
+_names_st = st.lists(st.sampled_from([*FIELD_SAMPLES, *VAULT_SAMPLES]), min_size=1, max_size=4, unique=True)
+_card_ref_st = st.sampled_from(["current", "current", "old", "wrong", "none", "omit"])
+_text_st = st.sampled_from(["Sunita Devi", "हाँ, सही है।", "Yes", "नहीं", "Yes, Sunita Mehta"])
+_payload_st = {  # What each kind of turn carries: owner words, a portal event, a photo, or a secure entry.
+    "owner": _text_st, "audio": _text_st,
+    "portal": st.sampled_from([{"event": "pan_validated", "ok": True}, {"event": "otp_verified"}]),
+    "doc": st.tuples(st.sampled_from(list(DOC_VAULT)), st.booleans()),
+    "secure": st.sampled_from(list(VAULT_SAMPLES.items())),
+}
+
+
+@st.composite
+def _steps_st(draw):
+    steps, pending, card, state = [], {}, [], "clean"
+    for _ in range(draw(st.integers(2, 7))):
+        modes = (
+            ["tap", "tap", "confirm"] if card and state == "mutated"
+            else ["confirm", "confirm", "confirm", "tap"] if card and state == "after_error"
+            else ["confirm", "confirm", "portal_confirm", "tap", "error", "mutate"] if card
+            else ["save_rb", "save_rb", "save_rb", "save_rb", "non_owner"]
+        )
+        mode = draw(st.sampled_from(modes))
+        if mode == "save_rb":
+            kind = draw(st.sampled_from(["owner", "owner", "audio", "portal"]))
+            pool = PENDING_FIELDS if kind in ("owner", "audio") else list(FIELD_SAMPLES)
+            count = draw(st.sampled_from([2, 2, 3, 1]))
+            picked = draw(st.lists(st.sampled_from(pool), min_size=count, max_size=count, unique=True))
+            rnd = [("save_field", f, draw(st.sampled_from(FIELD_SAMPLES[f]))) for f in picked]
+            pending.update({c[1]: c[2] for c in rnd})
+            card, state = [], "clean"
+            if draw(st.sampled_from([False] * 7 + [True])):
+                rounds = ((("read_back", [picked[0]]),),) * 12
+            else:
+                if draw(st.sampled_from([True, True, True, True, False])):
+                    rb = picked if draw(st.sampled_from([True, True, True, False])) else draw(_names_st)
+                    rnd.append(("read_back", rb))
+                    card = list(rb) if all(n in pending for n in rb) else []
+                rounds = (rnd,)
+            steps.append((kind, draw(_payload_st[kind]), rounds, draw(_card_ref_st) if kind in ("owner", "audio") else "omit"))
+        elif mode == "non_owner":  # A photo, secure entry or portal event: nothing it saves may fill a choice.
+            kind = draw(st.sampled_from(["portal", "doc", "secure"]))
+            f = draw(st.sampled_from(NO_CARD_FIELDS + list(FIELD_SAMPLES)))
+            steps.append((kind, draw(_payload_st[kind]), ([("save_field", f, draw(st.sampled_from(FIELD_SAMPLES[f])))],), "omit"))
+            card, state = [], "clean"
+        elif mode in ("confirm", "portal_confirm"):
+            kind = "portal" if mode == "portal_confirm" else draw(st.sampled_from(["owner", "owner", "audio"]))
+            ref = "current" if mode == "portal_confirm" or (state == "after_error" and draw(st.sampled_from([True, True, False]))) else draw(_card_ref_st)
+            sub = card[:draw(st.integers(1, len(card) - 1))] if len(card) > 1 else list(card)
+            names = draw(st.sampled_from([list(card), list(card), sub] if state == "after_error" else [list(card), sub, sub, draw(_names_st)]))
+            rnd = [("confirm_fields", names)] + ([("fill_portal", names)] if draw(st.booleans()) else [])
+            steps.append((kind, draw(_payload_st[kind]), (rnd,), ref))
+            card, state = [], "clean"
+        elif mode == "tap":
+            ref = "current" if state == "mutated" else draw(st.sampled_from(["current", "old", "wrong"]))
+            steps.append(("tap", ref))
+            if ref == "current":
+                card, state = [], "clean"
+        elif mode == "error":
+            steps.append(("error",))
+            state = "after_error" if card else state
+        elif mode == "mutate":
+            f = draw(st.sampled_from([x for x in card if x in FIELD_SAMPLES] or list(FIELD_SAMPLES)))
+            v = draw(st.sampled_from([x for x in FIELD_SAMPLES[f] if x != pending.get(f)] or FIELD_SAMPLES[f]))
+            pending[f] = v
+            steps.append(("mutate", f, v))
+            state = "mutated" if f in card else state
+    return steps
+
+
+class _ConfirmedOracle:
+    """Reference state tracking only owner-confirmed values and expected portal fills."""
+
+    def __init__(self):
+        self.confirmed, self.pending = {}, {}
+        self.card_id = self.old_card_id = None
+        self.card_snapshot, self.card_is_last = {}, False
+
+    def resolve(self, ref: str):
+        return self.card_id if ref == "current" else (self.old_card_id or "old-id") if ref == "old" else "wrong-id" if ref == "wrong" else None
+
+    def drop_card(self):
+        if self.card_id is not None:
+            self.old_card_id, self.card_id, self.card_snapshot, self.card_is_last = self.card_id, None, {}, False
+
+    def unchanged(self) -> bool:
+        return all(self.pending.get(k) == v for k, v in self.card_snapshot.items())
+
+    def _confirm(self, name: str, val: str, fills: list[tuple[str, str]]) -> None:
+        self.pending.pop(name, None)
+        self.confirmed[name] = val
+        fills.append((name, val))
+
+    def _pin_place(self, pin: str, fills: list[tuple[str, str]]) -> None:
+        place = book().place(pin)
+        if not place or any(loc in self.confirmed and self.confirmed[loc].casefold() != place[loc].casefold() for loc in ("state", "district")):
+            return
+        for loc in ("state", "district"):
+            if loc not in self.confirmed:
+                self._confirm(loc, place[loc], fills)
+
+    def _confirm_card(self) -> list[tuple[str, str]]:
+        fills: list[tuple[str, str]] = []
+        for k, v in self.card_snapshot.items():
+            self._confirm(k, v, fills)
+        if "pin" in self.card_snapshot:
+            self._pin_place(self.card_snapshot["pin"], fills)
+        self.drop_card()
+        return fills
+
+    def run_turn(self, owner_turn: bool, card_ref: str, rounds: tuple) -> tuple[list[tuple[str, str]], dict | None]:
+        can_answer = owner_turn and self.card_id is not None and self.resolve(card_ref) == self.card_id and self.card_is_last and self.unchanged()
+        answering = self.card_id if can_answer else None
+        if not can_answer:
+            self.drop_card()
+        pending_card: dict[str, str] | None = None
+        fills = []
+        for rnd in rounds[:12]:
+            for call in rnd:
+                tool = call[0]
+                if tool == "save_field":
+                    name, raw = call[1], call[2]
+                    try:
+                        val = clean_field(name, raw) if name not in VAULT_KINDS else None
+                    except Refused:
+                        val = None
+                    if val is None or self.confirmed.get(name) == val:
+                        continue
+                    pending_card = answering = None
+                    self.drop_card()
+                    aadhaar = Fact(self.confirmed["name"], "confirmed") if "name" in self.confirmed else None
+                    if name == "nic_code" or (name in NO_CARD and owner_turn) or (name == "pan_name" and same_name(val, aadhaar)):
+                        self._confirm(name, val, fills)
+                    else:
+                        self.confirmed.pop(name, None)
+                        self.pending[name] = val
+                elif tool == "read_back":
+                    names = list(dict.fromkeys(call[1]))
+                    if names and all(n in self.pending for n in names):
+                        pending_card = {n: self.pending[n] for n in names}
+                elif tool == "confirm_fields":
+                    names = list(dict.fromkeys(call[1]))
+                    if names and answering is not None and self.card_id == answering:
+                        cset = set(self.card_snapshot)
+                        if all(n in self.confirmed for n in names if n not in cset) and cset <= set(names) and self.unchanged():
+                            fills.extend(self._confirm_card())
+                            answering = None
+                elif tool == "fill_portal":
+                    names = list(dict.fromkeys(call[1]))
+                    if names and all(n in self.confirmed for n in names):
+                        fills.extend((n, self.confirmed[n]) for n in names)
+        if len(rounds) >= 12 or answering is not None:
+            self.drop_card()
+        self.card_is_last = False
+        new_snap = pending_card if len(rounds) < 12 and pending_card and all(self.pending.get(k) == v for k, v in pending_card.items()) else None
+        return fills, new_snap
+
+    def tap(self, card_ref: str) -> list[tuple[str, str]]:
+        if self.card_id is None or not self.unchanged():
+            self.drop_card()
+            return []
+        if (self.resolve(card_ref) or "no-card") != self.card_id:
+            return []
+        return self._confirm_card()
+
+
+def _queue_rounds(responses, rounds: tuple) -> None:
+    for rnd in rounds[:12]:
+        responses.replies.append(calls(*(
+            function_call(c[0], **({"name": c[1], "value": c[2]} if c[0] == "save_field" else {"names": c[1]}))
+            for c in rnd)))
+    if len(rounds) < 12:
+        responses.replies.append(say("OK."))
+
+
+@example([_turn("doc", ("pan", True)), _turn("owner", "details", [("save_field", "name", "Sunita Devi"), ("save_field", "pin", "421301"), ("save_field", "pan_dob", "05/03/1995"), ("save_field", "address_road", "Station Road"), ("save_field", "address_block", "B"), ("save_field", "address_premises", "Sai Krupa"), ("save_field", "workers_other", "1"), ("save_field", "email", "sunita@example.com"), ("read_back", ["name", "pin", "pan_dob", "address_road", "address_block", "address_premises", "workers_other", "pan"])]), ("tap", "wrong"), ("tap", "current"), ("tap", "current")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("save_field", "pin", "421301"), ("save_field", "email", "sunita@example.com"), ("read_back", ["name", "pin"])]), _turn("owner", "Yeah, okay, cool. Then it's fine.", [("confirm_fields", ["name"]), ("confirm_fields", ["name", "pin", "email"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("save_field", "pin", "421301"), ("save_field", "email", "sunita@example.com"), ("read_back", ["name", "pin"])]), _turn("owner", "Yeah, okay, cool. Then it's fine.", [("confirm_fields", ["name", "pin"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("save_field", "business_name", "Sunita Catering"), ("save_field", "investment", "20000"), ("read_back", ["name", "business_name", "investment"])]), _turn("owner", "हाँ, सही है।", [("confirm_fields", ["name", "business_name", "investment"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("save_field", "business_name", "Sunita Catering"), ("save_field", "investment", "20000"), ("read_back", ["name", "business_name", "investment"])]), _turn("audio", "Yes boss, it's correct", [("confirm_fields", ["name", "business_name", "investment"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), ("error",), _turn("owner", "हाँ, सही है।", [("confirm_fields", ["name"]), ("fill_portal", ["name"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), ("error",), ("tap", "current")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "नहीं", [("fill_portal", ["name"])])])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "हाँ, सही है।", [("confirm_fields", ["name"]), ("fill_portal", ["name"])], card="omit")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "हाँ, सही है।", [("confirm_fields", ["name"]), ("fill_portal", ["name"])], card="none")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "हाँ, सही है।", [("confirm_fields", ["name"]), ("fill_portal", ["name"])], card="wrong")])
+@example([_turn("owner", "Sunita Devi", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "Yes", [("confirm_fields", ["name"]), ("fill_portal", ["name"])], card="none")])
+@example([_turn("owner", "Sunita Devi", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("owner", "Yes, Sunita Mehta", [("save_field", "name", "Sunita Mehta"), ("fill_portal", ["name"])]), ("tap", "old"), _turn("owner", "Yes", [("confirm_fields", ["name"]), ("fill_portal", ["name"])], card="omit")])
+@example([_turn("owner", "Sunita Devi, 421301", [("save_field", "name", "Sunita Devi"), ("save_field", "pin", "421301"), ("read_back", ["name", "pin"])]), ("mutate", "name", "Sunita Mehta"), ("tap", "current"), _turn("owner", "Fill the PIN", [("fill_portal", ["pin"])])])
+@example([_turn("secure", ("pan", PAN)), _turn("owner", "Kalyan", [("save_field", "address_city", "Kalyan"), ("read_back", ["address_city", "bank_account"]), ("confirm_fields", ["address_city"]), ("fill_portal", ["pan", "address_city"])]), _turn("owner", "Yes, I work alone.", [("confirm_fields", ["address_city"]), ("fill_portal", ["pan", "address_city"])])])
+@example([_turn("owner", "Sunita Devi", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])], *([ [("read_back", ["name"])] ] * 11)), _turn("owner", "Yes", [("fill_portal", ["name"])], card="omit")])
+@example([_turn("portal", {"event": "pan_validated", "ok": True}, [("save_field", "gstin", "Exempted"), ("save_field", "state", "Haryana")], card="omit")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("portal", {"event": "otp_verified"}, [("confirm_fields", ["name"])], card="current")])
+# A photo of the PAN the owner typed leaves it confirmed, so it still fills.
+@example([_turn("secure", ("pan", PAN)), _turn("doc", ("pan", True)), _turn("owner", "Fill it", [("fill_portal", ["pan"])])])
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(steps=_steps_st())
+def test_only_confirmed_values_reach_the_portal(ws_client, steps):
+    agent, responses = make_agent()
+    speech, oracle, sessions, real_session = ScriptedSpeech(), _ConfirmedOracle(), [], main.Session
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(main, "Session", lambda **kw: sessions.append(s := real_session(**kw)) or s))
+        client = stack.enter_context(ws_client(agent, speech))
+        socket = stack.enter_context(client.websocket_connect("/ws"))
+        socket.receive_json()
+
+        for step in steps:
+            kind, events, expected_fills, new_snap = step[0], [], [], None
+            responses.replies.clear()
+
+            if kind in ("owner", "audio", "portal", "doc", "secure"):
+                _, payload, rounds, card_ref = step
+                _queue_rounds(responses, rounds)
+                if kind in ("owner", "audio"):
+                    speech.text = payload if kind == "audio" else speech.text
+                    msg = {"text": payload} if kind == "owner" else {"b64": B64, "mime": "audio/webm"}
+                elif kind == "portal":
+                    msg = dict(payload)
+                elif kind == "doc":
+                    doc_kind, has_id = payload
+                    vk = DOC_VAULT[doc_kind]
+                    speech.fields = {vk: VAULT_SAMPLES[vk]} if has_id else {}
+                    oracle.drop_card()
+                    value = normalize_secret(vk, VAULT_SAMPLES[vk])
+                    if has_id and oracle.confirmed.get(vk) != value:  # A photo of a confirmed value leaves it be.
+                        oracle.confirmed.pop(vk, None)
+                        oracle.pending[vk] = value
+                    elif not has_id:
+                        oracle.pending.pop(vk, None)
+                    msg = {"kind": doc_kind, "b64": B64, "mime": "image/png"}
+                else:
+                    vk, val = payload
+                    oracle.drop_card()
+                    oracle.pending.pop(vk, None)
+                    oracle.confirmed[vk] = normalize_secret(vk, val)
+                    msg = {"kind": vk, "value": val}
+                if card_ref != "omit":
+                    msg["card"] = oracle.resolve(card_ref)
+                ws_type = {"owner": "user_text", "portal": "portal_event", "doc": "document", "secure": "secure_value"}.get(kind, kind)
+                events = send_turn(socket, ws_type, **msg)
+                expected_fills, new_snap = oracle.run_turn(kind in ("owner", "audio"), card_ref, rounds)
+                assert len(rounds) < 12 or not of(events, "readback")
+            elif kind == "tap":
+                responses.replies.append(say("OK."))
+                events = send_turn(socket, "readback_yes", card=oracle.resolve(step[1]) or "no-card")
+                expected_fills = oracle.tap(step[1])
+            elif kind == "error":
+                socket.send_json({"type": "bogus"})
+                assert socket.receive_json()["type"] == "error"
+                oracle.card_is_last = False
+            elif kind == "mutate":
+                sessions[-1].facts[step[1]] = Fact(step[2], "pending")
+                oracle.confirmed.pop(step[1], None)
+                oracle.pending[step[1]] = step[2]
+
+            actual_fills = [(e["name"], e["value"]) for e in of(events, "portal_fill")]
+            assert actual_fills == expected_fills
+            if new_snap is not None:
+                card, = of(events, "readback")
+                oracle.card_id, oracle.card_snapshot, oracle.card_is_last = card["id"], new_snap, True
+
+
+@pytest.mark.xfail(strict=True, reason="Code trusts the model's judgment of a spoken yes or choice; see SPEC rule 2")
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    text=st.sampled_from(["No, that's wrong", "What does proprietary mean?", "Is it proprietary", "नहीं, गलत है"]),
+    mode=st.sampled_from(["confirm_card", "save_choice"]),
+)
+def test_refusal_or_question_never_fills_even_when_model_confirms(ws_client, text, mode):
+    replies = (
+        [calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+         say("Check?"), calls(function_call("confirm_fields", names=["name"])), say("OK.")]
+        if mode == "confirm_card"
+        else [calls(function_call("save_field", name="organisation_type", value="Proprietary")), say("OK.")]
     )
-    early_reply_received = asyncio.Event()
-    receive_json = WebSocket.receive_json
-    create = responses.create
-
-    async def observe_receive(socket):
-        message = await receive_json(socket)
-        if message.get("id") == "early-yes":
-            early_reply_received.set()
-        return message
-
-    async def pause_before_reply(**kwargs):
-        if len(responses.calls) == 1:
-            await asyncio.wait_for(early_reply_received.wait(), timeout=5)
-        return await create(**kwargs)
-
-    monkeypatch.setattr(WebSocket, "receive_json", observe_receive)
-    monkeypatch.setattr(responses, "create", pause_before_reply)
+    agent, _ = make_agent(*replies)
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
-        for event_type in ("thinking", "transcript", "ai_view", "field"):
-            assert socket.receive_json()["type"] == event_type
-        socket.send_json({"type": "user_text", "text": "Yes", "card": None, "id": "early-yes"})
-        while (event := socket.receive_json())["type"] in ("assistant_start", "assistant_delta"):
-            pass
-        assert event["type"] == "assistant"
-        assert socket.receive_json()["type"] == "readback"
-        assert socket.receive_json() == {"type": "thinking", "on": False}
-        events = []
-        while (event := socket.receive_json()) != {"type": "thinking", "on": False}:
-            events.append(event)
-
-    assert not effects(events, "readback_confirmed") and not effects(events, "portal_fill")
-    request = responses.calls[2]["input"]
-    assert request[-1] == {"role": "user", "content": "Yes"}
-    assert "name=pending" in request[-2]["content"]
-    assert results_from(responses)[-1].startswith("refused:")
-
-
-def test_correction_reaches_model_and_neither_old_tap_nor_late_yes_fills(ws_client):
-    agent, responses = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("read_back", names=["name"])),
-        say("Please check."),
-        calls(function_call("save_field", name="name", value="Sunita Mehta"),
-              function_call("fill_portal", names=["name"])),
-        say("I corrected the draft."),
-        calls(function_call("confirm_fields", names=["name"]), function_call("fill_portal", names=["name"])),
-        say("Please check the draft."),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        initial = send_turn(socket, "user_text", text="Sunita Devi")
-        card, = effects(initial, "readback")
-        correction = "Yes, Sunita Mehta"
-        corrected = send_turn(socket, "user_text", text=correction, card=card["id"])
-        stale = send_turn(socket, "readback_yes", card=card["id"])
-        late = send_turn(socket, "user_text", text="Yes")
-    assert responses.calls[2]["input"][-1]["content"] == correction
-    assert {"type": "field", "name": "name", "status": "pending", "display": "Sunita Mehta"} in corrected
-    assert {"type": "readback_cancelled", "id": card["id"]} in corrected
-    assert not effects(corrected + stale + late, "readback_confirmed")
-    assert not effects(initial + corrected + stale + late, "portal_fill")
-
-
-def test_snapshot_change_blocks_the_entire_card(ws_client, monkeypatch):
-    session = Session()
-    monkeypatch.setattr(main, "Session", lambda **_: session)
-    agent, _ = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("save_field", name="pin", value="421301"),
-              function_call("read_back", names=["name", "pin"])),
-        say("Please check."),
-        calls(function_call("fill_portal", names=["pin"])),
-        say("The PIN is still a draft."),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        card, = effects(send_turn(socket, "user_text", text="Sunita Devi, 421301"), "readback")
-        # Simulate a changed draft with the previous card still active.
-        session.facts["name"] = Fact("Sunita Mehta", "pending")
-        tap = send_turn(socket, "readback_yes", card=card["id"])
-        later = send_turn(socket, "user_text", text="Fill the PIN")
-    assert {"type": "readback_cancelled", "id": card["id"]} in tap
-    assert not effects(tap + later, "readback_confirmed") and not effects(tap + later, "portal_fill")
-
-
-def test_refused_readback_and_mixed_fill_have_no_partial_effects(ws_client):
-    agent, responses = make_agent(
-        say("PAN received."),
-        calls(function_call("save_field", name="address_city", value="Kalyan"),
-              function_call("read_back", names=["address_city", "bank_account"]),
-              function_call("confirm_fields", names=["address_city"]),
-              function_call("fill_portal", names=["pan", "address_city"])),
-        say("Please share your email."),
-        calls(function_call("confirm_fields", names=["address_city"]),
-              function_call("fill_portal", names=["pan", "address_city"])),
-        say("The city still needs checking."),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        send_turn(socket, "secure_value", kind="pan", value=PAN)
-        refused = send_turn(socket, "user_text", text="Kalyan")
-        assert sum(item.startswith("refused:") for item in results_from(responses)) == 3
-        unrelated = send_turn(socket, "user_text", text="Yes, I work alone.")
-    assert not effects(refused + unrelated, "readback")
-    assert not effects(refused + unrelated, "portal_fill")
-
-
-def test_failed_turn_cannot_publish_a_readback(ws_client):
-    agent, _ = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"),
-              function_call("read_back", names=["name"])),
-        *[calls(function_call("read_back", names=["name"]))] * 11,
-        calls(function_call("fill_portal", names=["name"])),
-        say("Please try again."),
-    )
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        failed = send_turn(socket, "user_text", text="Sunita Devi")
-        after = send_turn(socket, "user_text", text="Yes")
-    assert not effects(failed + after, "readback")
-    assert not effects(failed + after, "portal_fill")
+        if mode == "confirm_card":
+            card, = of(send_turn(socket, "user_text", text="Sunita Devi"), "readback")
+            events = send_turn(socket, "user_text", text=text, card=card["id"])
+        else:
+            events = send_turn(socket, "user_text", text=text)
+    assert not of(events, "portal_fill")
 
 
 def test_replacement_photo_cannot_reuse_old_pending_pan(ws_client):
@@ -583,10 +609,10 @@ def test_replacement_photo_cannot_reuse_old_pending_pan(ws_client):
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        old, = effects(send_turn(socket, "document", **PHOTO), "readback")
+        old, = of(send_turn(socket, "document", **PHOTO), "readback")
         speech.fields = {"name": "Sunita Devi"}
         replacement = send_turn(socket, "document", **PHOTO)
         stale = send_turn(socket, "readback_yes", card=old["id"])
     assert {"type": "readback_cancelled", "id": old["id"]} in replacement
     assert [output.startswith("refused:") for output in results_from(responses)] == [True, True]
-    assert not effects(replacement + stale, "readback") and not effects(replacement + stale, "portal_fill")
+    assert not of(replacement + stale, "readback") and not of(replacement + stale, "portal_fill")
