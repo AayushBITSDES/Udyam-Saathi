@@ -375,9 +375,7 @@ class Session:
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
         """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
         if self.otp_verified or self.otp_requested:
-            self.otp_cleared = True
-        self.otp_verified = False
-        self.otp_requested = False
+            self.clear_otp()
         if reopened:
             self.reverify_otp = True
             self.reverify_pan = True

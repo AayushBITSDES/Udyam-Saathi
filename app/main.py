@@ -1,7 +1,6 @@
-"""HTTP and WebSocket entry points, and the handler that turns one client message into one turn's events."""
+"""HTTP and WebSocket entry points: config, the portal's data, and one socket per conversation."""
 
 import asyncio
-import base64
 import logging
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -16,295 +15,14 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, env, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
-from .fields import Refused, apply_input, cancel_card, confirm_card, confirmed_values, document_note, send_fill
+from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
-from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
-from .session import LABELS, AadhaarLocked, Send, Session, assistant_event
-from .speech import Listener, Voice, live_enabled
-from .tools import ToolRunner
-from .demo import DONE_LINE, prewarm, run_demo
-
-# ------------------------------------------------------------------------------------------------------------
-# One client message in, the events for one turn out.
-
-PORTAL_EVENTS = {
-    "otp_verified": "[The owner entered the OTP and it was verified.]",
-    "pan_validated": None,  # Formatted below from ok and the optional code.
-}
-PAN_FAILURES = {
-    "missing_fields": "Required PAN details are missing.",
-    "pan_format": "The PAN format is invalid.",
-    "dob_format": "The date of birth format is invalid.",
-    "no_consent": "The owner needs to give PAN consent on the portal.",
-    "no_otp": "The Aadhaar OTP is not verified yet. The owner types it in the OTP box first.",
-    "other": "Validation failed.",
-}
-
-
-class BadMessage(ValueError):
-    pass
-
-
-MAX_TEXT = 4000
-
-
-def required_text(message: dict, name: str) -> str:
-    value = message.get(name)
-    if not isinstance(value, str) or not value.strip():
-        raise BadMessage("This message is missing a required value.")
-    if name != "b64" and len(value) > MAX_TEXT:
-        raise BadMessage("That message is too long. Please send a shorter one.")
-    return value
-
-
-def message_id(message: dict) -> str | None:
-    value = message.get("id")
-    if isinstance(value, str) and 0 < len(value) <= 64:
-        return value
-    return None
-
-
-def with_message_id(send: Send, msg_id: str | None) -> Send:
-    if not msg_id:
-        return send
-
-    async def tagged_send(event: dict) -> None:
-        if event.get("type") in ("transcript", "error", "document_read") and "id" not in event:
-            event = {**event, "id": msg_id}
-        await send(event)
-
-    return tagged_send
-
-
-def pan_validated_note(message: dict) -> str:
-    ok = message.get("ok")
-    if not isinstance(ok, bool):
-        raise BadMessage("PAN validation event is missing ok.")
-    if ok:
-        return "[PAN was validated on the portal.]"
-    code = message.get("code")
-    reason = PAN_FAILURES.get(code, PAN_FAILURES["other"]) if isinstance(code, str) else PAN_FAILURES["other"]
-    return f"[PAN validation failed on the portal: {reason}]"
-
-
-def media(message: dict) -> tuple[bytes, str]:
-    mime = required_text(message, "mime")
-    data = required_text(message, "b64")
-    message.pop("b64")
-    try:
-        return base64.b64decode(data, validate=True), mime
-    except ValueError:
-        raise BadMessage("The upload could not be read.") from None
-
-
-DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
-
-
-async def demo_message(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
-    """A message while the scripted Demo runs. Talking or typing cuts in: with an AI key the AI answers (and may
-    change the form), then the script carries on; without one the script pauses until ▶. Answers to a box the
-    AI opened are applied with no turn of their own."""
-    event, control = message["type"], session.demo_ctl
-    if event == "readback_yes":
-        await confirm_card(session, send, card_id=required_text(message, "card"), fill=True)
-    elif event == "input_value":
-        box = session.input_box
-        if box is None or message.get("box") != box.id:
-            raise BadMessage("That question has closed. Answer in the chat instead.")
-        try:
-            shown, _ = await apply_input(session, send, box, message.get("value"))
-        except Refused as exc:
-            await send({"type": "input_error", "id": box.id, "message": str(exc)})
-            return
-        await send({"type": "transcript", "text": shown, "input": box.name})
-    elif event == "secure_value":
-        kind, value = required_text(message, "kind"), required_text(message, "value")
-        message.pop("value")
-        session.secure_open = False
-        if control is not None:
-            control.wait_secure = False
-        on_portal = kind in session.filled
-        try:
-            await send(session.store_vault(kind, value))
-        except ValueError:
-            raise BadMessage("Check the secure value and try again.") from None
-        del value
-        await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
-        if on_portal:  # A correction to a number already on the portal replaces it there too.
-            await ToolRunner(session, send).fill_portal([kind])
-    elif event in ("user_text", "audio"):
-        ai = agent.client is not None and control is not None
-        language_code = ""
-        if event == "audio":
-            if not ai or sarvam is None:
-                raise BadMessage(DEMO_DEAF)
-            audio, mime = media(message)
-            text, language_code = await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
-            del audio
-            if not text.strip():
-                raise BadMessage("No speech was detected. Try recording again.")
-        else:
-            text = required_text(message, "text")
-        if ai:
-            await send({"type": "thinking", "on": True})
-            try:
-                await control.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
-            finally:
-                await send({"type": "thinking", "on": False})
-            return
-        await send({"type": "transcript", "text": session.mask_vault(text)})
-        if control is not None and not control.done:
-            await control.pause()  # No AI to answer: the presenter talks, then taps ▶.
-        else:
-            await send(assistant_event(DONE_LINE, "hi"))
-    elif event == "portal_event":  # The portal's own result, kept for the script's closing check.
-        portal_event = required_text(message, "event")
-        if portal_event == "pan_validated":
-            pan_validated_note(message)  # Checks the shape.
-            session.validate_pan(message["ok"])
-            if control is not None:
-                control.pan_result(message["ok"])
-        elif portal_event == "otp_verified":
-            if not session.verify_otp(message.get("revision")):
-                return
-            if control is not None:
-                control.otp_result()
-        else:
-            raise BadMessage("Unrecognized portal event.")
-    elif event == "document":  # Never dropped silently: the demo is a script and reads no photos.
-        raise BadMessage(DEMO_DEAF)
-
-
-async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
-    event = message["type"]
-    if event == "set_lang":
-        session.lang = session.selected_lang = normalize_lang(message.get("lang"))
-        session.lang_lock = None
-        return
-    if event == "demo":
-        if session.demo:
-            raise BadMessage("Reset to replay Demo mode.")
-        if session.otp_verified:
-            raise AadhaarLocked()
-        await run_demo(session, send)
-        return
-    if event == "portal_event":
-        if message.get("event") == "otp_sent":
-            return
-        if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
-            if session.matches_otp_revision(message.get("revision")):
-                session.clear_otp()
-            return
-        if message.get("event") == "submitted":
-            # The iframe sends the certificate details directly to the chat page.
-            await cancel_card(session, send)
-            return
-    if session.demo:
-        await demo_message(session, send, agent, sarvam, message)
-        return
-    if event in ("audio", "document") and sarvam is None:
-        await send({"type": "error", "message": "Sarvam key not set"})
-        return
-
-    owner_text = event in ("user_text", "audio", "live_text")
-    language_code = ""
-    await send({"type": "thinking", "on": True})
-    try:
-        if event == "user_text":
-            text = required_text(message, "text")
-        elif event == "live_text":  # A finished hands-free utterance (speech.Listener), already transcribed.
-            text = required_text(message, "text")
-            language_code = str(message.get("language_code") or "")
-        elif event == "audio":
-            audio, mime = media(message)
-            text, language_code = await sarvam.stt(
-                audio, mime, session.lang_lock, keyterms=session.keyterms(),
-            )
-            del audio
-            if not text.strip():
-                raise BadMessage("No speech was detected. Try recording again.")
-        elif event == "secure_value":
-            kind = required_text(message, "kind")
-            value = required_text(message, "value")
-            message.pop("value")
-            session.secure_open = False
-            await cancel_card(session, send)
-            try:
-                await send(session.store_vault(kind, value))
-            except ValueError:
-                raise BadMessage("Check the secure value and try again.") from None
-            del value
-            await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
-            text = f"[Owner typed {LABELS[kind]} in the secure box ✓]"
-        elif event == "document":
-            kind = required_text(message, "kind")
-            if kind not in DOCUMENT_KINDS:
-                raise BadMessage("Choose Aadhaar, PAN or passbook.")
-            image, mime = media(message)
-            if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
-                await send({"type": "input_closed", "id": session.input_box.id})
-                session.input_box = None
-            fields = await sarvam.ocr(image, mime, kind)
-            del image
-            await send({"type": "document_read"})  # Tagged with this upload's id: the photo was read.
-            text = await document_note(session, send, kind, fields)
-            del fields
-        elif event == "input_value":
-            box = session.input_box
-            if box is None or message.get("box") != box.id:
-                if stale := message_id({"id": message.get("box")}):
-                    await send({"type": "input_closed", "id": stale})
-                raise BadMessage("That question has closed. Answer in the chat instead.")
-            try:
-                shown, text = await apply_input(session, send, box, message.get("value"))
-            except Refused as exc:
-                await send({"type": "input_error", "id": box.id, "message": str(exc)})
-                return
-            await send({"type": "transcript", "text": shown, "input": box.name})
-        elif event == "readback_yes":
-            card_id = required_text(message, "card")
-            notes: list[str] = []
-            confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
-            if not confirmed or agent.client is None:
-                return
-            lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
-            text = "\n".join(lines)
-        elif event == "portal_event":
-            portal_event = required_text(message, "event")
-            if portal_event not in PORTAL_EVENTS:
-                raise BadMessage("Unrecognized portal event.")
-            if portal_event == "pan_validated":
-                text = pan_validated_note(message)
-                session.validate_pan(message["ok"])
-            else:
-                if not session.verify_otp(message.get("revision")):
-                    if session.official:
-                        await send({"type": "error", "message": "The verified form details do not match this conversation. Start a New conversation to verify your current details."})
-                    return
-                text = PORTAL_EVENTS[portal_event]
-        else:
-            raise BadMessage("Unrecognized message type.")
-
-        voice = Voice(send, session, sarvam, live=agent.client is not None)
-        try:
-            reply, lang = await agent.turn(
-                session, send, text, owner_text=owner_text, language_code=language_code,
-                card_id=message.get("card") if owner_text else None, voice=voice,
-            )
-            if not voice.used:
-                await voice.say(reply, lang)
-                session.note_sent("assistant")
-            await voice.drain()
-        except BaseException:  # A model error, Reset or a disconnect: nothing of this reply may keep running.
-            await voice.abort()
-            raise
-    finally:
-        await send({"type": "thinking", "on": False})
-
-
-# ------------------------------------------------------------------------------------------------------------
-# HTTP and WebSocket entry points for Udyam Saathi.
+from .sarvam import SarvamClient, SarvamError
+from .session import AadhaarLocked, Send, Session
+from .speech import Listener, live_enabled
+from .demo import prewarm, run_demo
+from .turns import BadMessage, handle, message_id, with_message_id
 
 __all__ = ["app", "document_note", "handle"]
 
@@ -404,7 +122,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
-    reopen_portal=None,
+    reopen_portal,
 ):
     demo_task: asyncio.Task | None = None
 
@@ -438,8 +156,7 @@ async def run_messages(
                     session.demo = True
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
                 elif message.get("type") == "portal_reopen":
-                    if reopen_portal is not None:
-                        await reopen_portal()
+                    await reopen_portal()
                 else:
                     await handle(session, turn_send, agent, sarvam, message)
             except (AadhaarLocked, BadMessage, SarvamError) as exc:

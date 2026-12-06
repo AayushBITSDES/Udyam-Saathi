@@ -13,6 +13,7 @@ from app.demo import MOVE_ON, NOT_READY, DemoControl, run_demo, script_lines
 from app.fields import apply_input, build_box, confirm, confirm_card
 from app.session import Fact, ReadbackCard, Session
 from app.tools import ToolRunner
+from app.turns import demo_message
 from tests.conftest import calls, function_call, make_agent, say
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -227,7 +228,7 @@ def run_with_portal(message, when):
         nonlocal sent
         if not sent and when(events):
             sent = True
-            await main.demo_message(session, send, no_ai, None, dict(message))
+            await demo_message(session, send, no_ai, None, dict(message))
 
     asyncio.run(run_demo(session, send, sleep=sleep))
     return session, events

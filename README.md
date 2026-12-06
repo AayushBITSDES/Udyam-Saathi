@@ -84,7 +84,8 @@ FastAPI app (one session per connection, in memory)
 
 | Module | Responsibility |
 | --- | --- |
-| `app/main.py` | HTTP and WebSocket entry points; one client message to one turn |
+| `app/main.py` | HTTP and WebSocket entry points |
+| `app/turns.py` | One client message to one turn |
 | `app/agent.py` | Model choice and the Responses API turn loop |
 | `app/tools.py` | Tool schemas and implementations |
 | `app/demo.py`, `app/demo_script.py` | The scripted Demo: pause and resume, the AI cutting in; the adaptive steps and their audio |

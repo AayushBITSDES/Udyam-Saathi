@@ -26,8 +26,9 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ```
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker), and handle():
-                 one client message → one turn (STT, secure values, documents, read-back taps, portal events)
+  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
+  turns.py       handle(): one client message → one turn (STT, secure values, documents, read-back taps,
+                 portal events), and the same for a message while the Demo runs
   agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
                  Responses API + tools; stops when the model replies with text
   tools.py       tool schemas + implementations (operate on Session)

@@ -9,9 +9,9 @@ import pytest
 
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
-import app.main as main
 from app import demo_script
 from app.browser_portal import PortalDriver
+from app.turns import demo_message
 from app.demo import NOT_READY, run_demo
 from app.session import Fact, Session
 from app.tools import ToolRunner
@@ -98,7 +98,7 @@ def demo_with_aadhaar_correction(monkeypatch, answers: int):
     corrected, left = False, answers
 
     async def portal_event(**message):
-        await main.demo_message(session, send, no_ai, None, {"type": "portal_event", **message})
+        await demo_message(session, send, no_ai, None, {"type": "portal_event", **message})
 
     async def send(event):
         nonlocal left
@@ -115,7 +115,7 @@ def demo_with_aadhaar_correction(monkeypatch, answers: int):
         if not corrected and session.otp_verified and "gender" in session.facts:
             corrected = True
             message = {"type": "secure_value", "kind": "aadhaar", "value": "234567890125"}
-            await main.demo_message(session, send, no_ai, None, message)
+            await demo_message(session, send, no_ai, None, message)
 
     asyncio.run(run_demo(session, send, sleep=sleep))
     said = [event["text"] for event in events if event["type"] == "assistant"]
