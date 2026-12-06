@@ -160,7 +160,8 @@ def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, targe
 
     class ReadyDriver(OfficialDriver):
         def __init__(self):
-            pass
+            from types import SimpleNamespace
+            self.page = SimpleNamespace(url="https://registration.example:8443/fixture?test=1")
 
         async def start_screencast(self):
             pass
@@ -187,7 +188,12 @@ def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, targe
         socket.send_json({"type": "portal_ready", "target": "practice" if target == "official" else "official"})
         socket.send_json({"type": "user_text", "text": "hello"})
         assert socket.receive_json()["type"] == "error"
-        socket.send_json({"type": "portal_ready", "target": target})
+        hostname = "registration.example" if target == "official" else None
+        assert mode.get("hostname") == hostname
+        socket.send_json({"type": "portal_ready", "target": target, "hostname": "wrong.example"})
+        socket.send_json({"type": "user_text", "text": "hello"})
+        assert socket.receive_json()["type"] == "error"
+        socket.send_json({"type": "portal_ready", "target": target, "hostname": hostname})
         events = send_turn(socket, "user_text", text="hello")
         assert any(e["type"] == "transcript" and e["text"] == "hello" for e in events)
         assert not any(e["type"] == "portal_fill" for e in events)
