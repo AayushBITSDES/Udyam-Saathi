@@ -418,7 +418,8 @@ async def _is(pending, expected):
     return await pending == expected
 
 
-def test_real_chromium_a_rejected_generate_otp_click_does_not_spoil_the_retry(official_form):
+@pytest.mark.parametrize("first_sent", [False, True])
+def test_real_chromium_only_a_press_that_sent_nothing_gives_way_to_the_next(official_form, first_sent):
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -442,14 +443,19 @@ def test_real_chromium_a_rejected_generate_otp_click_does_not_spoil_the_retry(of
 
             await fill("aadhaar", "234567890124", "number-v1")
             await fill("name", "Sunita Devi", "name-v1")
-            await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: the form refuses.
-            await until(lambda: "dialog" in relayed())
-            await driver.owner_input({"kind": "dialog", "ok": True})
-            await driver.inputs.join()
-            assert await driver.page.is_hidden(P + "otpBlock")
+            if first_sent:
+                await tap(driver, P + "chkDecarationA")
+                await tap(driver, P + "btnValidateAadhaar")  # Sent: this OTP may still arrive.
+                await until(lambda: "otp_sent" in relayed())
+            else:
+                await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: refused.
+                await until(lambda: "dialog" in relayed())
+                await driver.owner_input({"kind": "dialog", "ok": True})
+                await driver.inputs.join()
+                assert await driver.page.is_hidden(P + "otpBlock")
+                await tap(driver, P + "chkDecarationA")
 
-            await fill("aadhaar", "345678901235", "number-v2")  # A correction, then a valid request.
-            await tap(driver, P + "chkDecarationA")
+            await fill("aadhaar", "345678901235", "number-v2")  # A correction, then another request.
             await tap(driver, P + "btnValidateAadhaar")
             await until(lambda: "otp_sent" in relayed())
             await tap(driver, P + "txtOtp1")
@@ -461,4 +467,6 @@ def test_real_chromium_a_rejected_generate_otp_click_does_not_spoil_the_retry(of
             await browser.close()
         return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
 
-    assert asyncio.run(run())["revision"] == {"aadhaar": "number-v2", "name": "name-v1"}
+    # After a press that sent something, the site's success can't say which OTP it was: ambiguous.
+    expected = {} if first_sent else {"aadhaar": "number-v2", "name": "name-v1"}
+    assert asyncio.run(run())["revision"] == expected

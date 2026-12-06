@@ -90,9 +90,7 @@ BUTTONS = {  # What the owner presses for each portal action, matched against th
 # is matched against the value by its visible text: the official options carry codes as values and
 # bilingual text ("Proprietary / एकल स्वामित्व").
 # Observe the owner's Generate OTP click before the site's postback. Only opaque tags from successfully
-# placed, still-matching fields cross the browser binding. Direct edits have no matching tag. `outstanding`
-# says whether an earlier request may still be live: an OTP box on screen or a postback in flight. Without
-# either, an earlier click was rejected by the form (an unticked declaration, say) and sent nothing.
+# placed, still-matching fields cross the browser binding. Direct edits have no matching tag.
 CAPTURE_OTP_JS = """document.addEventListener('click', event => {
   const button = event.target.closest('input[type=submit],input[type=button],button,a');
   if (!button || !event.isTrusted) return;
@@ -102,11 +100,7 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
   for (const el of document.querySelectorAll('[data-otp-field]')) {
     if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
   }
-  const prm = window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager;
-  const busy = !!prm && prm.getInstance().get_isInAsyncPostBack();
-  const otpShown = Array.from(document.querySelectorAll('input')).some(e => e.type !== 'hidden'
-    && /otp/i.test(e.id + ' ' + e.name + ' ' + (e.placeholder || '')) && e.getClientRects().length > 0);
-  window.udyamOtpRequest(revision, busy || otpShown);
+  window.udyamOtpRequest(revision);
 }, true);"""
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
@@ -233,6 +227,7 @@ class OfficialDriver(PortalDriver):
         self.report: Report = lambda _name, _placed: None
         self.applied_revisions: dict[str, str] = {}
         self.challenge_revision: dict | None = None
+        self.challenge_sent = False  # Some request left the page since the first press of this challenge.
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -265,7 +260,12 @@ class OfficialDriver(PortalDriver):
         driver = cls(page, cdp, send, context, send_bytes)
         await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
+        page.on("request", driver.on_request)
         return driver
+
+    def on_request(self, request) -> None:
+        if self.challenge_revision is not None and request.resource_type in ("document", "xhr", "fetch"):
+            self.challenge_sent = True
 
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
@@ -293,13 +293,14 @@ class OfficialDriver(PortalDriver):
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
 
-    def capture_challenge(self, source: dict, revision: dict, outstanding: bool = True) -> None:
+    def capture_challenge(self, source: dict, revision: dict) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
             return
         revision = {name: token for name, token in self.applied_revisions.items() if revision.get(name) == token}
-        # No earlier request can be live: this click replaces one the form rejected. Otherwise, if two
-        # different requests overlap, the site's success alone cannot identify which one won.
-        if self.challenge_revision is None or outstanding is not True:
+        # Nothing at all left the page since the earlier press: the form refused it (an unticked declaration,
+        # say), so this press replaces it. Once any request has gone out, the earlier one may be live, and if
+        # two different requests overlap, the site's success alone cannot identify which one won.
+        if self.challenge_revision is None or not self.challenge_sent:
             self.challenge_revision = revision
         elif self.challenge_revision != revision:
             self.challenge_revision = {}
@@ -324,7 +325,7 @@ class OfficialDriver(PortalDriver):
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
-            self.challenge_revision = None
+            self.challenge_revision, self.challenge_sent = None, False
             self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
