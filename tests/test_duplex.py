@@ -1,0 +1,164 @@
+"""Sarvam duplex hands-free mode (app/duplex.py): streamed PCM, backchannels, barge-in, heard-only history."""
+
+import pytest
+
+from app.duplex import heard_text, is_backchannel, looks_unfinished
+from tests.conftest import make_agent, say
+from tests.test_speech import FRAME, LiveSpeech, final, partial, speech_start, turn_done, until
+
+SECONDS = 24000 * 2  # Bytes of PCM per second at 24 kHz.
+
+
+class DuplexSpeech(LiveSpeech):
+    """LiveSpeech that streams PCM like Sarvam's TTS stream: two chunks per sentence."""
+
+    def __init__(self, script, seconds=3.0):
+        super().__init__(script)
+        self.seconds = seconds
+        self.spoken = []
+
+    async def tts_pcm(self, text, lang):
+        self.spoken.append(text)
+        half = int(self.seconds * SECONDS / 2) & ~1
+        yield b"\1\0" * (half // 2)
+        yield b"\1\0" * (half // 2)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("haan", True), ("हम्म।", True), ("हम्", True), ("hmmm", True), ("हूँ", True), ("accha ok", True), ("हाँ जी", True), ("ஆமா", True),
+    ("ruko", False), ("haan lekin naam galat hai", False), ("", False), ("नहीं", False),
+])
+def test_backchannels(text, expected):
+    assert is_backchannel(text) is expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("मेरा बिज़नेस...", True), ("mera naam Sunita aur", True), ("मेरा पिन है चार दो एक", True),
+    ("मेरा नाम सुनीता है।", False), ("kapde silne ka kaam hai", False), ("", False),
+])
+def test_unfinished_utterances(text, expected):
+    assert looks_unfinished(text) is expected
+
+
+def test_heard_text_keeps_whole_sentences_and_cuts_the_one_playing():
+    spoken = [("पहला वाक्य पूरा है।", 1000), ("दूसरा वाक्य आधा सुना गया था यहाँ।", 2000)]
+    assert heard_text(spoken, 500) == "पहला वाक्य …"
+    assert heard_text(spoken, 1000) == "पहला वाक्य पूरा है।"
+    assert heard_text(spoken, 2000) == "पहला वाक्य पूरा है। दूसरा वाक्य आधा …"
+    assert heard_text(spoken, 9000) == "पहला वाक्य पूरा है। दूसरा वाक्य आधा सुना गया था यहाँ।"
+
+
+def start_live(socket):
+    hello = socket.receive_json()
+    socket.send_json({"type": "live_start"})
+    assert socket.receive_json() == {"type": "live_state", "on": True}
+    return hello
+
+
+def frames(socket, n):
+    for _ in range(n):
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+
+
+def test_a_duplex_reply_streams_pcm_and_says_it_plays_live(ws_client):
+    speech = DuplexSpeech({1: [speech_start(), partial("namaste")], 2: [final("namaste, mujhe udyam karna hai")]})
+    agent, _ = make_agent(say("नमस्ते! आपका काम क्या है, थोड़ा बताइए?"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        start_live(socket)
+        frames(socket, 2)
+        events = until(socket, lambda e: e["type"] == "live_out_done")
+    audio = [e for e in events if e["type"] == "live_out_audio"]
+    assert [e["seq"] for e in audio] == [0, 1] and {e["rate"] for e in audio} == {24000}
+    assert next(e for e in events if e["type"] == "assistant")["audio"] == "live"
+    assert "audio_chunk" not in [e["type"] for e in events] and speech.params["silence_duration_ms"] == 600
+
+
+def test_config_says_duplex(ws_client, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "x")
+    with ws_client() as client:
+        config = client.get("/api/config").json()
+    assert config["live_duplex"] is True and config["live_engine"] == "sarvam"
+
+
+def run_reply_then(socket):
+    """Drive one spoken turn whose reply is audible for a few seconds, then return the session events."""
+    start_live(socket)
+    frames(socket, 2)
+    return until(socket, lambda e: e["type"] == "live_out_done")
+
+
+def test_a_backchannel_over_the_reply_only_ducks_it_and_starts_no_turn(ws_client):
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji, udyam ke baare mein batao")],
+        3: [speech_start(), partial("hmm")], 4: [final("हम्म।")],
+    }, seconds=6.0)
+    agent, responses = make_agent(say("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"), say("दूसरा जवाब।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        run_reply_then(socket)
+        frames(socket, 2)
+        events = until(socket, lambda e: e.get("type") == "live_partial" and e.get("done"))
+    kinds = [e["type"] for e in events]
+    assert "live_out_clear" not in kinds and "transcript" not in kinds
+    assert {"type": "live_out_duck", "id": events[kinds.index("live_out_duck")]["id"], "on": False} in events
+    assert len(responses.calls) == 1
+
+
+def test_a_real_interruption_clears_the_reply_and_runs_a_turn(ws_client):
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji, udyam ke baare mein batao")],
+        3: [speech_start(), partial("ruko ek minute")], 4: [final("ruko ek minute, fees kitni hai?")],
+    }, seconds=6.0)
+    agent, responses = make_agent(say("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"), say("कोई फ़ीस नहीं है।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        first = run_reply_then(socket)
+        reply_id = next(e for e in first if e["type"] == "live_out_audio")["id"]
+        frames(socket, 1)
+        cut = until(socket, lambda e: e["type"] == "live_out_clear")
+        assert cut[-1] == {"type": "live_out_clear", "id": reply_id}
+        socket.send_json({"type": "live_played", "id": reply_id, "ms": 1500})
+        frames(socket, 1)
+        second = until(socket, lambda e: e["type"] == "live_out_done")
+    assert next(e for e in second if e["type"] == "transcript")["text"] == "ruko ek minute, fees kitni hai?"
+    # History keeps only what was heard of the cut reply (1.5 s of 6 s).
+    history = responses.calls[1]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said and said[0].endswith("…") and len(said[0]) < len("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।")
+
+
+def test_an_unfinished_utterance_waits_for_the_rest_and_merges(ws_client):
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("mera business")], 2: [final("mera business aur")],
+        3: [speech_start(), partial("kapde")], 4: [final("kapde silne ka hai")],
+    })
+    agent, responses = make_agent(say("बढ़िया, सिलाई का काम।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        start_live(socket)
+        frames(socket, 4)
+        events = until(socket, turn_done)
+    assert next(e for e in events if e["type"] == "transcript")["text"] == "mera business aur kapde silne ka hai"
+    assert len(responses.calls) == 1
+
+
+def test_a_slow_answer_gets_a_short_acknowledgement_first(ws_client, monkeypatch):
+    import asyncio
+
+    import app.duplex as duplex
+
+    monkeypatch.setattr(duplex, "ACK_AFTER_S", 0.05)
+    monkeypatch.setattr(duplex, "ACK_CACHE", {})
+    speech = DuplexSpeech({1: [speech_start(), partial("namaste")], 2: [final("namaste, udyam karna hai")]}, seconds=0.5)
+    agent, responses = make_agent(say("नमस्ते! बताइए।"))
+    create = responses.create
+
+    async def slow(**kwargs):
+        await asyncio.sleep(0.4)
+        return await create(**kwargs)
+
+    responses.create = slow
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        start_live(socket)
+        frames(socket, 2)
+        events = until(socket, lambda e: e["type"] == "live_out_done" and not e["id"].startswith("ack-"))
+    audio_ids = [e["id"] for e in events if e["type"] == "live_out_audio"]
+    assert audio_ids[0].startswith("ack-") and not audio_ids[-1].startswith("ack-")
+    assert speech.spoken[0] in {text for options in duplex.ACKS.values() for text in options}

@@ -32,6 +32,7 @@
       llm: cfg.llm !== false,
       sarvam: cfg.sarvam !== false,
       live: cfg.live === true,
+      live_duplex: cfg.live_duplex === true,
       model: cfg.model || ""
     };
     el.llmBanner.hidden = state.config.llm;
@@ -196,13 +197,31 @@
         if (!U.messages.finishStream(msg.id, text)) {
           U.messages.appendAssistantBubble(text, lang, msg.audio_b64 || null, msg.id);
         }
-        if (msg.audio === "stream") {
+        if (msg.audio === "live") {
+          // Duplex: the words arrive as live_out_audio (web/liveplayer.js); nothing to speak here.
+        } else if (msg.audio === "stream") {
           finals.set(msg.id, { text, lang });
         } else if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null);
         }
         break;
       }
+
+      case "live_out_audio":
+        if (state.audioEnabled) U.livePlayer.push(msg.id, msg.seq, msg.b64, msg.rate);
+        break;
+
+      case "live_out_clear":
+        U.livePlayer.clear(msg.id);
+        break;
+
+      case "live_out_duck":
+        U.livePlayer.duck(Boolean(msg.on));
+        break;
+
+      case "live_out_done":
+        U.livePlayer.done(msg.id);
+        break;
 
       case "audio_chunk":
         U.messages.addBubbleAudio(msg.id, msg.b64);
