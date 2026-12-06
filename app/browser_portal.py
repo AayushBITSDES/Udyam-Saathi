@@ -190,6 +190,7 @@ class PortalDriver:
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
         self.jobs: asyncio.Queue = asyncio.Queue()
+        self.current: asyncio.Task | None = None
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
         self.pump = FramePump(send_bytes or self._no_bytes)
@@ -302,18 +303,28 @@ class PortalDriver:
 
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
+        if event.get("type") == "portal_reset":
+            # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
+            while not self.jobs.empty():
+                self.jobs.get_nowait()
+                self.jobs.task_done()
+            if self.current is not None and not self.current.done():
+                self.current.cancel()
         self.jobs.put_nowait(event)
 
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
+            self.current = asyncio.create_task(self.apply(event))
             try:
-                await self.apply(event)
+                await self.current
             except asyncio.CancelledError:
-                raise
+                if asyncio.current_task().cancelling():
+                    raise
             except Exception as exc:
                 LOG.info("portal_job_failed %s", type(exc).__name__)
             finally:
+                self.current = None
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:

@@ -3,6 +3,7 @@ and a Chromium are installed) the same flow against a real browser."""
 
 import asyncio
 import base64
+from contextlib import suppress
 import os
 
 import pytest
@@ -322,6 +323,42 @@ def test_a_session_that_ends_while_chromium_starts_frees_its_slot(monkeypatch):
     assert run(go()) == 0
 
 
+def test_reset_drops_queued_fills_and_cancels_the_running_one():
+    class BlockedPage(FakePage):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def type(self, selector, text, **kwargs):
+            self.log.append(("type_start", selector, text))
+            if selector == "#f-name":
+                self.started.set()
+                await self.release.wait()
+            self.log.append(("type_done", selector, text))
+
+    async def go():
+        page = BlockedPage()
+        driver = driver_for(page)
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await page.started.wait()
+        driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"})
+        driver.enqueue({"type": "portal_reset"})
+        page.release.set()
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        driver.enqueue({"type": "portal_fill", "name": "address_city", "value": "Pune"})
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "reset"}) in log
+    assert not any("#f-business_name" in str(entry) or "Sunita Catering" in str(entry) for entry in log)
+    reset_at = log.index(("post", {"type": "reset"}))
+    assert not any("Sunita Devi" in str(entry) for entry in log[reset_at + 1:])
+    assert ("type_done", "#f-address_city", "Pune") in log[reset_at + 1:]
+
+
 class FakeDriver:
     def __init__(self):
         self.jobs, self.inputs, self.closed = [], [], False
@@ -566,3 +603,45 @@ def test_real_chromium_applies_a_pan_correction_before_validating_again(live_ser
         return answers()
 
     assert asyncio.run(run()) == [True, True]
+
+
+def test_real_chromium_reset_discards_queued_fills_and_clears_the_form(live_server, monkeypatch):
+    """Pending fills must not land after a Reset, and the page's inputs must be empty afterwards."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        async def send(_event):
+            return None
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send)
+            page = driver.page
+            driver.enqueue({"type": "portal_fill", "name": "aadhaar", "value": "234567890124"})
+            driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi Rameshwar Enterprise"})
+            driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"})
+            driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9876543210"})
+            await asyncio.sleep(0.15)  # Let the first fill start typing while the rest sit in the queue.
+            driver.enqueue({"type": "portal_reset"})
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(driver.jobs.join(), timeout=0.6)
+            await page.evaluate("() => new Promise(r => setTimeout(r, 20))")
+            after_reset = {
+                field: await page.input_value(f"#f-{field}")
+                for field in ("aadhaar", "name", "business_name", "mobile")
+            }
+            driver.enqueue({"type": "portal_fill", "name": "name", "value": "Asha"})
+            await asyncio.wait_for(driver.jobs.join(), timeout=5.0)
+            after_new = await page.input_value("#f-name")
+            await driver.close()
+            await browser.close()
+        return after_reset, after_new
+
+    after_reset, after_new = asyncio.run(run())
+    assert after_reset == {"aadhaar": "", "name": "", "business_name": "", "mobile": ""}
+    assert after_new == "Asha"
