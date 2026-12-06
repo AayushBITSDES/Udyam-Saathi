@@ -454,13 +454,15 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
                 await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
             assert await page.input_value("#otp") == ""
-            await driver.fill("aadhaar", "234567890124")
+            await page.evaluate("fillField('aadhaar', '234567890124')")
+            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
             await page.wait_for_selector("#otp-error:not([hidden])")
             assert "Generate a new OTP" in await page.inner_text("#otp-error")
             assert await page.is_hidden("#sec-pan")
             await driver.action("generate_otp", demo=False)
-            await page.wait_for_function("() => otpAadhaar === aadhaarDigits()")
+            await page.wait_for_function("() => document.getElementById('postback').hidden")
+            assert await page.is_hidden("#aadhaar-error")
             # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
