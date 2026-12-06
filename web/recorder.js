@@ -34,6 +34,7 @@
   function toggleMic() {
     window.Udyam.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (state.recording) {
       stopRecording();
     } else {
@@ -75,6 +76,7 @@
   function interruptReply() {
     window.Udyam.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (state.ws && state.ws.readyState === WebSocket.OPEN) U.ws.send({ type: "interrupt" });
   }
 

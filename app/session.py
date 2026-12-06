@@ -299,6 +299,10 @@ class Session:
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
     reply: object | None = field(default=None, repr=False)
+    # Hands-free duplex (app/duplex.py): on while listening, the last reply that played audio, recent replies.
+    duplex: bool = False
+    last_spoken: object | None = field(default=None, repr=False)
+    spoken: dict = field(default_factory=dict, repr=False)
     # The input box or tap options under the last reply (fields.InputBox), until answered or replaced.
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.

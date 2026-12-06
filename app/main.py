@@ -20,6 +20,7 @@ from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
 from .session import AadhaarLocked, Send, Session
+from .duplex import duplex_enabled
 from .speech import Listener, live_enabled
 from .demo import prewarm, run_demo
 from .turns import BadMessage, handle, message_id, with_message_id
@@ -32,10 +33,11 @@ CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
     "portal_ready", "portal_reopen",
+    "live_played",
     "demo_resume", "demo_spoken", "demo_audio",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
-LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
+LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "live_played"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 # The scripted Demo's controls: handled as they arrive, never queued behind an answer to someone who cut in.
@@ -111,7 +113,7 @@ def config() -> dict:
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
         "model": settings.model, "portal": portal_mode(), "official": official_configured(),
-        "demo": demo_enabled(),
+        "demo": demo_enabled(), "live_engine": "sarvam", "live_duplex": sarvam and live_enabled() and duplex_enabled(),
     }
 
 
@@ -462,6 +464,8 @@ async def serve(socket: WebSocket):
                     await listener.start()
                 elif event == "live_stop":
                     await listener.stop()
+                elif event == "live_played":
+                    listener.played(message.get("id"), message.get("ms"))
                 elif event == "secure_open":
                     session.secure_open = True
                 else:  # The owner closed the secure box without entering a value.

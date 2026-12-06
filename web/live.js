@@ -160,6 +160,7 @@
   function toggleMute() {
     U.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     live.muted = !live.muted;
     if (live.ctx && live.ctx.state === "suspended") live.ctx.resume().catch(() => {});
     render();
@@ -172,7 +173,8 @@
 
   // A partial transcript: the owner is talking, so the reply stops here too.
   function onPartial(msg) {
-    if (msg.text) U.speech.stop();
+    // Duplex mode: the server decides between a backchannel and a real interruption (live_out_clear).
+    if (msg.text && !state.config.live_duplex) U.speech.stop();
     if (U.chat.partial) U.chat.partial(msg.id, msg.text || "", Boolean(msg.done));
   }
 
@@ -218,11 +220,13 @@
     if (el.btnLive) el.btnLive.addEventListener("click", () => setWanted(!live.wanted));
     document.addEventListener("visibilitychange", render);
     // The reply being played shows moving bars, so the owner knows they can talk over it.
-    U.audioQueue.onSpeaking((on) => {
+    const markSpeaking = (on) => {
       el.transcript.querySelectorAll(".msg-row.assistant.is-speaking").forEach((row) => row.classList.remove("is-speaking"));
       const rows = el.transcript.querySelectorAll(".msg-row.assistant[data-reply-id]");
       if (on && rows.length) rows[rows.length - 1].classList.add("is-speaking");
-    });
+    };
+    U.audioQueue.onSpeaking(markSpeaking);
+    U.livePlayer.onSpeaking(markSpeaking);
     render();
   }
 

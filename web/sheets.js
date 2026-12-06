@@ -474,6 +474,7 @@
     if (!state.inputBox || state.inputBox.id !== box.id) return;
     U.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (!U.ws.send({ type: "input_value", box: box.id, value })) return;
     answered(box.id, value);
     if (btn) btn.classList.add("is-chosen");

@@ -369,6 +369,7 @@
     const cardId = card === undefined ? U.readback.activeId() : card;
     window.Udyam.speech.stop();  // The owner is talking: the reply stops at once.
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (!U.ws.send({ type: "user_text", text, id, card: cardId })) return;
     window.Udyam.chat.placeholder(id);
   }
