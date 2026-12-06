@@ -220,56 +220,6 @@
 .send-btn:hover { background: var(--primary-dark); }
 .send-btn:active { transform: scale(0.95); }
 
-/* Document picker bottom sheet + full-screen Secure Entry (05-secure-number.png). */
-.sheet-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  z-index: 50;
-  padding: 12px;
-}
-
-.sheet-backdrop[hidden] { display: none; }
-
-.sheet-card {
-  width: 100%;
-  max-width: 402px;
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 14px 20px 20px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
-  animation: sheet-up 0.18s ease-out;
-}
-
-@keyframes sheet-up {
-  from { transform: translateY(20px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-.sheet-handle {
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--grey);
-  margin: 0 auto 14px;
-}
-
-.sheet-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text); }
-.sheet-sub { margin: 6px 0 14px; font-size: 14px; color: var(--charcoal-80); line-height: 1.4; }
-.sheet-cancel {
-  width: 100%;
-  min-height: 56px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--grey);
-  background: var(--surface);
-  color: var(--charcoal);
-  font-size: 15px;
-  font-weight: 600;
-}
-
 /* Full-screen Secure Entry sheet */
 .secure-fullscreen {
   position: absolute;

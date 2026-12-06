@@ -1,5 +1,3 @@
-/* UI strings by language. Each block below merges into Udyam.strings; t() in base.js falls back to English. */
-
 /* UI strings: English, Hindi, Gujarati, Bengali, Marathi, Punjabi. Merged into Udyam.strings; t() in base.js falls back to English. */
 (function () {
   "use strict";

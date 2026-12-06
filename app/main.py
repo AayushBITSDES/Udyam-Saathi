@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import logging
-import os
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
@@ -14,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from .agent import Agent, llm_config
+from .agent import Agent, env, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .lookup import portal_data
@@ -135,7 +134,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     try:
         if event == "user_text":
             text = required_text(message, "text")
-        elif event == "live_text":  # A finished hands-free utterance (app/live.py), already transcribed.
+        elif event == "live_text":  # A finished hands-free utterance (speech.Listener), already transcribed.
             text = required_text(message, "text")
             language_code = str(message.get("language_code") or "")
         elif event == "audio":
@@ -237,8 +236,6 @@ LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_c
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 PORTAL_JOBS = {"portal_fill", "portal_action"}
-def key(name: str) -> str:
-    return os.getenv(name, "").strip()
 
 
 @asynccontextmanager
@@ -260,7 +257,7 @@ async def lifespan(app: FastAPI):
                 llm = await stack.enter_async_context(
                     AsyncOpenAI(api_key=settings.api_key, base_url=settings.base_url, timeout=45),
                 )
-            if sarvam_key := key("SARVAM_API_KEY"):
+            if sarvam_key := env("SARVAM_API_KEY"):
                 http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
                 speech = SarvamClient(sarvam_key, http)
             app.state.assistant = Agent(llm, config=settings)
@@ -268,7 +265,7 @@ async def lifespan(app: FastAPI):
             app.state.browser = BrowserHost()
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
-            if (llm or speech) and not key("ACCESS_CODE"):
+            if (llm or speech) and not env("ACCESS_CODE"):
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
     finally:
@@ -280,20 +277,20 @@ app = FastAPI(lifespan=lifespan)
 
 def limit(name: str, default: int) -> int:
     try:
-        return max(1, int(key(name) or default))
+        return max(1, int(env(name) or default))
     except ValueError:
         return default
 
 
 def access_ok(code: object) -> bool:
     """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
-    expected = key("ACCESS_CODE")
+    expected = env("ACCESS_CODE")
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
 
 
 @app.get("/api/config")
 def config() -> dict:
-    sarvam = bool(key("SARVAM_API_KEY"))
+    sarvam = bool(env("SARVAM_API_KEY"))
     settings = llm_config()
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
@@ -308,11 +305,9 @@ def portal_lists() -> JSONResponse:
 
 
 async def run_messages(
-    queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None,
-    usage: dict | None = None,
+    queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
 ):
     demo_task: asyncio.Task | None = None
-    usage = usage if usage is not None else {"turns": 0}
 
     async def run_demo_task(turn_send: Send) -> None:
         try:
@@ -414,7 +409,7 @@ async def serve(socket: WebSocket):
 
     async def start_portal() -> None:
         port = (socket.scope.get("server") or ("", 3000))[1]
-        base = os.getenv("PORTAL_BASE_URL", "").strip().rstrip("/") or f"http://127.0.0.1:{port}"
+        base = env("PORTAL_BASE_URL").rstrip("/") or f"http://127.0.0.1:{port}"
         official = portal_target() == "official"
         kind = OfficialDriver if official else PortalDriver
         try:

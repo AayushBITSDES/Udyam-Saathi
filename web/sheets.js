@@ -9,88 +9,39 @@
   const state = U.state;
   const el = U.el;
 
+  // Titles, hints and errors are the i18n keys `${i18n}Title`, `${i18n}Hint` and `${i18n}Err`.
   const SECURE_META = {
     aadhaar: {
-      variant: "number",
-      i18n: "aadhaar",
-      submitKey: "secureSend",
-      title: { en: "Enter your Aadhaar number", hi: "अपना आधार नंबर डालें" },
-      hint: { en: "12 digits (e.g. 2345 6789 1234)", hi: "12 अंक (उदा. 2345 6789 1234)" },
-      placeholder: "2345 6789 1234",
-      inputMode: "numeric",
-      maxLength: 12,
-      uppercase: false,
-      long: false,
-      submit: { en: "Send", hi: "भेजें" },
-      regex: /^\d{12}$/,
-      err: { en: "Please enter exactly 12 digits", hi: "कृपया 12 अंकों का आधार नंबर डालें" }
+      i18n: "aadhaar", placeholder: "2345 6789 1234", inputMode: "numeric", maxLength: 12,
+      uppercase: false, long: false, regex: /^\d{12}$/
     },
     pan: {
-      variant: "number",
-      i18n: "pan",
-      submitKey: "secureSend",
-      title: { en: "Enter your PAN", hi: "अपना पैन नंबर डालें" },
-      hint: { en: "Format: ABCDE1234F (5 letters, 4 digits, 1 letter)", hi: "प्रारूप: ABCDE1234F" },
-      placeholder: "ABCDE1234F",
-      inputMode: "text",
-      maxLength: 10,
-      uppercase: true,
-      long: false,
-      submit: { en: "Send", hi: "भेजें" },
-      regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/,
-      err: { en: "Enter valid 10-character PAN (ABCDE1234F)", hi: "सही 10-अक्षरों वाला PAN डालें" }
+      i18n: "pan", placeholder: "ABCDE1234F", inputMode: "text", maxLength: 10,
+      uppercase: true, long: false, regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/
     },
     bank_account: {
-      variant: "number",
-      i18n: "bank",
-      submitKey: "secureSend",
-      title: { en: "Enter your bank account", hi: "अपना बैंक खाता नंबर डालें" },
-      hint: { en: "9 to 18 digits", hi: "9 से 18 अंक" },
-      placeholder: "123456789012",
-      inputMode: "numeric",
-      maxLength: 18,
-      uppercase: false,
-      long: true,
-      submit: { en: "Send", hi: "भेजें" },
-      regex: /^\d{9,18}$/,
-      err: { en: "Enter 9 to 18 digits", hi: "कृपया 9 से 18 अंकों का खाता नंबर डालें" }
+      i18n: "bank", placeholder: "123456789012", inputMode: "numeric", maxLength: 18,
+      uppercase: false, long: true, regex: /^\d{9,18}$/
     },
     otp: {
-      variant: "number",
-      i18n: "otp",
-      submitKey: "secureSend",
-      title: { en: "Enter the OTP", hi: "OTP डालें" },
-      hint: { en: "6 digits sent to your mobile", hi: "आपके मोबाइल पर आए 6 अंक" },
-      placeholder: "123456",
-      inputMode: "numeric",
-      maxLength: 6,
-      uppercase: false,
-      long: false,
-      submit: { en: "Send", hi: "भेजें" },
-      regex: /^\d{6}$/,
-      err: { en: "Enter the 6-digit OTP", hi: "6 अंकों का OTP डालें" }
+      i18n: "otp", placeholder: "123456", inputMode: "numeric", maxLength: 6,
+      uppercase: false, long: false, regex: /^\d{6}$/
     }
   };
 
-  function langKey() {
-    return U.i18n ? U.i18n.normalize(state.lang) : (state.lang === "en" ? "en" : "hi");
-  }
-
-  function tr(key, fallback) {
-    return (U.i18n ? U.i18n.t(key, langKey()) : fallback) || fallback;
+  function tr(key) {
+    return U.i18n.t(key, state.lang);
   }
 
   function openSecureSheet(kind, promptText) {
     const meta = SECURE_META[kind];
     if (!meta) return;
 
-    const k = langKey() === "hi" ? "hi" : "en";
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
     state.currentSecureKind = kind;
-    el.secureSheet.dataset.variant = meta.variant;
-    el.secureTitle.textContent = tr(`${meta.i18n}Title`, meta.title[k]);
-    el.secureHint.textContent = tr(`${meta.i18n}Hint`, meta.hint[k]);
-    el.btnSecureSubmit.textContent = tr(meta.submitKey, meta.submit[k]);
+    el.secureTitle.textContent = tr(`${meta.i18n}Title`);
+    el.secureHint.textContent = tr(`${meta.i18n}Hint`);
+    el.btnSecureSubmit.textContent = tr("secureSend");
     el.secureInputBox.hidden = false;
     el.securePrefix.hidden = true;
     el.secureDivider.hidden = true;
@@ -136,19 +87,18 @@
     const meta = SECURE_META[kind];
     if (!meta || !el.transcript) return;
     if (U.choices) U.choices.closeAll();
-    const k = langKey() === "hi" ? "hi" : "en";
     const row = document.createElement("div");
     row.className = "msg-row assistant choice-row secure-offer-row";
     row.dataset.secureKind = kind;
     const wrap = document.createElement("div");
     wrap.className = "choice-wrap";
     wrap.setAttribute("role", "group");
-    wrap.setAttribute("aria-label", promptText || tr(`${meta.i18n}Title`, meta.title[k]));
+    wrap.setAttribute("aria-label", promptText || tr(`${meta.i18n}Title`));
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "choice-btn choice-open";
-    openBtn.textContent = `🔒 ${tr(`${meta.i18n}Title`, meta.title[k])}`;
+    openBtn.textContent = `🔒 ${tr(`${meta.i18n}Title`)}`;
     openBtn.addEventListener("click", () => openSecureSheet(kind, promptText));
     wrap.appendChild(openBtn);
 
@@ -157,7 +107,7 @@
       const photoBtn = document.createElement("button");
       photoBtn.type = "button";
       photoBtn.className = "choice-btn";
-      photoBtn.textContent = `📷 ${tr(`${photoKind}Photo`, `${photoKind} photo`)}`;
+      photoBtn.textContent = `📷 ${tr(`${photoKind}Photo`)}`;
       photoBtn.addEventListener("click", () => U.docs.pickFor(photoKind));
       wrap.appendChild(photoBtn);
     }
@@ -195,14 +145,13 @@
     const meta = SECURE_META[kind];
     if (!meta) return;
 
-    const k = langKey() === "hi" ? "hi" : "en";
     let val = el.secureInput.value.replace(/\s+/g, "");
     if (meta.uppercase) {
       val = val.toUpperCase();
     }
 
     if (!meta.regex.test(val)) {
-      el.secureError.textContent = tr(`${meta.i18n}Err`, meta.err[k]);
+      el.secureError.textContent = tr(`${meta.i18n}Err`);
       el.secureError.hidden = false;
       el.secureInput.focus();
       return;
@@ -288,7 +237,6 @@
     if (!m) return;
     U.secure.closeSecureSheet();
     state.currentInput = box;
-    el.secureSheet.dataset.variant = "number";
     el.secureSheet.classList.add("is-open-input");
     el.securePhoto.hidden = true;
     el.secureTitle.textContent = tr(`${m.key}Title`);

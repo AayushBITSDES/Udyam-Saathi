@@ -15,8 +15,8 @@ from app.agent import Agent
 from app.main import app, document_note, handle
 from app.sarvam import (
     SARVAM_LANGS,
-    SARVAM_SPEAKERS,
     SUPPORTED_LANGS,
+    V3_SPEAKERS,
     SarvamClient,
     gender_note,
     normalize_lang,
@@ -27,7 +27,6 @@ from app.session import (
     LANG_NAMES,
     Fact,
     Session,
-    detect_lang,
     explicit_switch,
     owner_lang,
     reply_lang,
@@ -61,7 +60,6 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
     assert code in SUPPORTED_LANGS
     assert SARVAM_LANGS[code] == expected
     assert sarvam_lang(code) == expected
-    assert SARVAM_SPEAKERS[code]
 
     captured = {}
 
@@ -87,7 +85,7 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
     assert captured["tts"]["language_code"] == expected
     assert captured["tts"]["enable_preprocessing"] is True
     if code == "ml":  # No v4 personas for Malayalam yet.
-        assert (captured["tts"]["model"], captured["tts"]["speaker"]) == ("bulbul:v3", SARVAM_SPEAKERS[code])
+        assert (captured["tts"]["model"], captured["tts"]["speaker"]) == ("bulbul:v3", V3_SPEAKERS["male"])
     else:
         assert captured["tts"]["model"] == "bulbul:v4-flash"
         assert captured["tts"]["speaker"].split("_")[1] in (code, "enhi")
@@ -170,8 +168,8 @@ def test_set_lang_unknown_falls_back_to_english_and_ws_works(monkeypatch):
     ("നമസ്കാരം", "ml", "ml"),
     ("50000", "kn", "kn"),
 ])
-def test_detect_lang_handles_all_ten_scripts(sample, current, expected):
-    assert detect_lang(sample, current=current) == expected
+def test_owner_lang_handles_all_ten_scripts(sample, current, expected):
+    assert owner_lang(sample, current=current)[0] == expected
 
 
 @pytest.mark.parametrize(("lang", "native", "romanized"), [

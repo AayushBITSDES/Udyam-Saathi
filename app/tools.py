@@ -8,17 +8,10 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from .fields import (
-    ACTIVITIES,
-    AMOUNTS,
     CHOICES,
-    COUNTS,
     DATES,
     FIELDS,
     INPUT_NAMES,
-    OPTIONAL_FIELDS,
-    ORGANISATIONS,
-    STATES,
-    TEXT_FIELDS,
     WORKERS,
     InputBox,
     Refused,
@@ -67,12 +60,6 @@ CHANGE_WORDS = re.compile(
     r"\b(?:chang(?:e|ed|ing)|correct(?:ion)?|updat(?:e|ed|ing)|replace|wrong|new|instead|meant|"
     r"galat|badal(?:na|na hai)?|गलत|बदल\w*|सुधार)\b", re.I,
 )
-
-__all__ = [
-    "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
-    "ORGANISATIONS", "STATES", "TEXT_FIELDS", "TOOLS", "WORKERS", "Refused", "ToolRunner",
-    "clean_field", "classify", "find_nic",
-]
 
 
 def function(name: str, description: str, /, **properties: dict) -> dict:
@@ -450,11 +437,9 @@ class ToolRunner:
                 return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             return "The official address was added as the first plant/unit on the portal."
-        if action in ("show_portal", "show_chat"):
-            tab = action.removeprefix("show_")
-            await self.send({"type": "show_tab", "tab": tab})
-            # Mode-neutral: with PORTAL_WINDOW=1 the form is its own window and the app has no Portal tab.
-            return "The form is in view for the owner." if tab == "portal" else "The chat is in view."
+        if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
+            await self.send({"type": "show_tab", "tab": "portal"})
+            return "The form is in view for the owner."
         raise Refused("Unknown portal action.")
 
 

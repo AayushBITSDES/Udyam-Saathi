@@ -6,11 +6,7 @@
 
   const pending = [];
 
-  const SECURE_MARKER_LABELS = {
-    aadhaar: { en: "Aadhaar ✓ sent securely", hi: "आधार ✓ सुरक्षित भेजा" },
-    pan: { en: "PAN ✓ sent securely", hi: "पैन ✓ सुरक्षित भेजा" },
-    bank_account: { en: "Bank account ✓ sent securely", hi: "बैंक खाता ✓ सुरक्षित भेजा" }
-  };
+  const MARKER_KEYS = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank" };
 
   const SECRET_TRANSCRIPTS = {
     "[AADHAAR ✓]": "aadhaar",
@@ -40,21 +36,13 @@
     if (el) el.scrollTop = el.scrollHeight;
   }
 
-  function appendOwner(text) {
-    const secretKind = SECRET_TRANSCRIPTS[text];
-    if (secretKind) {
-      appendSecureMarker(secretKind, currentLang());
-      return null;
-    }
+  // One owner bubble: its content, then the time underneath.
+  function ownerBubble(content) {
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row owner";
     const bubble = document.createElement("div");
     bubble.className = "bubble bubble-owner";
-
-    const body = document.createElement("span");
-    body.className = "bubble-text";
-    body.textContent = text;
 
     const meta = document.createElement("div");
     meta.className = "bubble-meta";
@@ -63,7 +51,7 @@
     time.textContent = formatTime();
     meta.appendChild(time);
 
-    bubble.appendChild(body);
+    bubble.appendChild(content);
     bubble.appendChild(meta);
     row.appendChild(bubble);
     transcriptEl().appendChild(row);
@@ -71,18 +59,20 @@
     return bubble;
   }
 
+  function appendOwner(text) {
+    const secretKind = SECRET_TRANSCRIPTS[text];
+    if (secretKind) {
+      appendSecureMarker(secretKind, currentLang());
+      return null;
+    }
+    const body = document.createElement("span");
+    body.className = "bubble-text";
+    body.textContent = text;
+    return ownerBubble(body);
+  }
+
   function appendSecureMarker(kind, lang) {
-    hideWelcome();
-    const labels = SECURE_MARKER_LABELS[kind] || SECURE_MARKER_LABELS.aadhaar;
-    const keyMap = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank" };
-    const i18nKey = keyMap[kind] || "markerAadhaar";
-    const text = (window.Udyam?.i18n?.t(i18nKey, lang)) || (lang === "en" ? labels.en : labels.hi);
-
-    const row = document.createElement("div");
-    row.className = "msg-row owner";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble bubble-owner";
-
+    const text = window.Udyam.i18n.t(MARKER_KEYS[kind] || "markerAadhaar", lang);
     const marker = document.createElement("span");
     marker.className = "bubble-secure-row";
     const icon = document.createElement("img");
@@ -94,19 +84,7 @@
     label.textContent = text;
     marker.appendChild(icon);
     marker.appendChild(label);
-
-    const meta = document.createElement("div");
-    meta.className = "bubble-meta";
-    const time = document.createElement("span");
-    time.className = "bubble-time";
-    time.textContent = formatTime();
-    meta.appendChild(time);
-
-    bubble.appendChild(marker);
-    bubble.appendChild(meta);
-    row.appendChild(bubble);
-    transcriptEl().appendChild(row);
-    scroll();
+    ownerBubble(marker);
   }
 
   function placeholder(id) {
@@ -185,7 +163,7 @@
   }
 
   window.Udyam = window.Udyam || {};
-  window.Udyam.chat = { placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker };
+  window.Udyam.chat = { placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker, formatTime, hideWelcome };
 })();
 
 /* Assistant, system, and error bubbles, plus the text box. Owner bubbles are above. */
@@ -194,16 +172,7 @@
 
   const U = window.Udyam;
   const el = U.el;
-
-  function formatTime() {
-    return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  }
-
-  function hideWelcome() {
-    if (el.welcomeCard && !el.welcomeCard.hidden) {
-      el.welcomeCard.hidden = true;
-    }
-  }
+  const { formatTime, hideWelcome } = U.chat;
 
   function scrollTranscript() {
     el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -372,29 +341,20 @@
     scrollTranscript();
   }
 
-  function appendSystemNote(text) {
+  function appendSystemRow(text, className) {
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row system";
     const bubble = document.createElement("div");
-    bubble.className = "bubble-system";
+    bubble.className = className;
     bubble.textContent = text;
     row.appendChild(bubble);
     el.transcript.appendChild(row);
     scrollTranscript();
   }
 
-  function appendErrorBubble(text) {
-    hideWelcome();
-    const row = document.createElement("div");
-    row.className = "msg-row system";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble-error";
-    bubble.textContent = text;
-    row.appendChild(bubble);
-    el.transcript.appendChild(row);
-    scrollTranscript();
-  }
+  const appendSystemNote = (text) => appendSystemRow(text, "bubble-system");
+  const appendErrorBubble = (text) => appendSystemRow(text, "bubble-error");
 
   function setThinking(on) {
     el.typingIndicator.hidden = !on;

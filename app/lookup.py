@@ -177,11 +177,7 @@ def nic_keywords() -> dict[str, dict]:
 
 @cache
 def nic_titles() -> dict[str, str]:
-    titles = {row[0]: row[1] for row in tsv_rows("nic2008.tsv") if len(row) == 2}
-    return titles or {
-        "56210": "Event catering",
-        **{code: str(entry["title"]) for code, entry in nic_keywords().items() if "title" in entry},
-    }
+    return {row[0]: row[1] for row in tsv_rows("nic2008.tsv") if len(row) == 2}
 
 
 @cache

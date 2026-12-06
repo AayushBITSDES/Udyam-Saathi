@@ -134,13 +134,6 @@ h2 {
   align-items: stretch;
 }
 
-.grid-4 {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  align-items: stretch;
-}
-
 .grid-5 {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

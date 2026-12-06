@@ -23,13 +23,12 @@ from collections.abc import Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import PortalDriver, SendBytes, portal_mode
+from .browser_portal import TYPE_DELAY_MS, PortalDriver, SendBytes, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
 OFFICIAL_URL = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
 PREFIX = "ctl00_ContentPlaceHolder1_"
-TYPE_DELAY_MS = 35
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
@@ -392,11 +391,10 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
-        if self.held and any(STEP.get(name, 3) <= self.step for name in self.held):
-            for name, value in list(self.held.items()):
-                if STEP.get(name, 3) <= self.step:
-                    self.jobs.put_nowait({"type": "portal_fill", "name": name, "value": value})
-                    del self.held[name]
+        for name, value in list(self.held.items()):
+            if STEP.get(name, 3) <= self.step:
+                self.jobs.put_nowait({"type": "portal_fill", "name": name, "value": value})
+                del self.held[name]
 
     async def once(self, key: str, data: dict) -> None:
         if key not in self.relayed:

@@ -43,6 +43,8 @@ DATES = ("pan_dob", "incorporation_date", "start_date")
 PHONE = re.compile(r"\+?[0-9 -]+")
 AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
 EMAIL = re.compile(r"[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}")
+MOBILE = re.compile(r"[6-9][0-9]{9}")
+IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
 TEXT_FIELDS = (
     "name", "pan_name", "pan_dob", "mobile", "email", "business_name",
     "address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city",
@@ -89,7 +91,7 @@ def clean_field(name: str, value: str) -> str:
         PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
     ):
         raise Refused("Use a phone number with 10 to 13 digits.")
-    if name == "ifsc" and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", value):
+    if name == "ifsc" and not IFSC.fullmatch(value):
         raise Refused("Use an 11-character uppercase IFSC with zero in the fifth position.")
     if name == "nic_code":
         try:
@@ -174,12 +176,8 @@ async def confirm_card(
 # owner submits through a validated box, or a tap on an option, is their confirmation: it is saved as confirmed
 # and filled on the portal at once, with no "Please check" card.
 
-BOX_KINDS = {"mobile": "mobile", "email": "email", "pin": "pin", "ifsc": "ifsc"}
-INPUT_NAMES = (*BOX_KINDS, *CHOICES)
-MOBILE = re.compile(r"[6-9][0-9]{9}")
-IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
-# Up to three options show as reply buttons; more open a list picker.
-MAX_BUTTONS = 3
+BOX_NAMES = ("mobile", "email", "pin", "ifsc")
+INPUT_NAMES = (*BOX_NAMES, *CHOICES)
 BANKS = Path(__file__).parent / "data" / "banks.json"
 
 
@@ -231,7 +229,7 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
             pairs.append((found.group(), option.strip()))
         kind = "choice"
     else:
-        kind = BOX_KINDS[name]
+        kind = name
     return InputBox(secrets.token_hex(4), name, kind, prompt.strip(), tuple(pairs), session.lang)
 
 

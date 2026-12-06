@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.fields import CHOICES, FIELDS, Refused, clean_field
+from app.fields import CHOICES, FIELDS, Refused
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, sections
@@ -286,15 +286,6 @@ def test_catalog_matches_official_titles_and_udyam_notes():
                 assert "note" not in hits[0]
 
     asyncio.run(run())
-
-
-def test_excluded_codes_carry_their_note():
-    assert _search("01111")[0]["note"] == "excluded: not covered by Udyam"
-    assert "note" not in _search("01462")[0]
-    trade = _search("47110")[0]
-    assert trade["code"] == "47110"
-    assert trade["activity_hint"] == "Services"
-    assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
 
 
 def test_every_keyword_ranks_its_own_code_first():

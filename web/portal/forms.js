@@ -1,8 +1,9 @@
 /* Practice portal: the form markup (built into the page), field table, demo data and place lists. */
 "use strict";
 
-/* Markup for 7–15: basic details, official address, plant/unit locations. Injected before the
-   other portal scripts run, so index.html stays small. Labels and placeholders follow the real form. */
+/* Markup for 7–27: basic details, official address, plant/unit locations, then the declarations, Submit,
+   the two confirms, the final OTP and the sample certificate. Injected before the other portal scripts run,
+   so index.html stays small. Labels and placeholders follow the real form. */
 (function () {
   function text(id, label, placeholder, extra) {
     const name = id.replace(/^f-/, "");
@@ -81,18 +82,8 @@
     "</div></section>";
 
   document.getElementById("more").insertAdjacentHTML("beforeend", basic + address + plant);
-})();
 
-/* Markup for 16–27, the declarations, Submit, the two confirms, the final OTP and the sample
-   certificate. Injected before the other portal scripts run. */
-(function () {
-  function text(id, label, placeholder, extra) {
-    const name = id.replace(/^f-/, "");
-    return '<div class="row" id="row-' + name + '"><label class="l" for="' + id + '">' + label +
-      '<span class="tick" data-tick="' + name + '">✓</span></label><input id="' + id + '" type="text" ' +
-      'autocomplete="off" spellcheck="false" placeholder="' + placeholder + '"' + (extra || "") + "></div>";
-  }
-  function radios(group, values, checked) {
+  function options(group, values, checked) {
     return values.map(function (v) {
       return '<label><input type="radio" name="' + group + '" value="' + v + '"' + (v === checked ? " checked" : "") +
         "> " + v + "</label>";
@@ -101,17 +92,17 @@
   function survey(n, group, portal, checked) {
     return '<div class="survey-item"><span class="survey-q">' + n + ". Are you interested in getting registered on " +
       portal + '? <span class="i" aria-hidden="true">i</span></span><div class="radios">' +
-      radios(group, ["Yes", "No"], checked) + "</div></div>";
+      options(group, ["Yes", "No"], checked) + "</div></div>";
   }
 
   const other = '<section class="step" id="sec-other">' +
     '<div class="row"><span class="l">16. Previous EM-II/UAM Registration Number, If Any EM-II/UAM</span>' +
-    '<div class="radios">' + radios("p_prev_reg", ["N/A", "EM-II", "Previous UAM"], "N/A") + "</div></div>" +
+    '<div class="radios">' + options("p_prev_reg", ["N/A", "EM-II", "Previous UAM"], "N/A") + "</div></div>" +
 
     '<h3 class="sub-h">17. Status of Enterprise</h3><div class="grid3">' +
     text("f-incorporation_date", "a. Date of Incorporation/registration", "DD/MM/YYYY", ' inputmode="numeric"') +
     '<div class="row"><span class="l">b. Whether production/business commenced</span><div class="radios">' +
-    radios("p_commenced", ["Yes", "No"], "Yes") + "</div></div>" +
+    options("p_commenced", ["Yes", "No"], "Yes") + "</div></div>" +
     text("f-start_date", "Date of commencement", "DD/MM/YYYY", ' inputmode="numeric"') + "</div>" +
 
     '<h3 class="sub-h">18. Bank Details</h3><div class="grid3">' +
@@ -120,7 +111,7 @@
     text("f-bank_account", "Bank Account Number", "Example:- 3047845896", ' inputmode="numeric"') + "</div>" +
 
     '<div class="row" id="row-activity"><span class="l">19. Major Activity of Unit<span class="tick" data-tick="activity">✓</span></span>' +
-    '<div class="radios" id="f-activity" role="radiogroup">' + radios("activity", ["Manufacturing", "Services"]) + "</div></div>" +
+    '<div class="radios" id="f-activity" role="radiogroup">' + options("activity", ["Manufacturing", "Services"]) + "</div></div>" +
 
     '<h3 class="sub-h">20. National Industrial Classification (NIC) Code for Activities(One or more activities can be added)</h3>' +
     '<div class="row" id="row-nic_code"><label class="l" for="p-nic-search">Search NIC Code in Lesser Steps (To Avoid 3 Step Selection of NIC Activities)' +
@@ -129,7 +120,7 @@
     'role="combobox" aria-expanded="false" aria-controls="nic-results">' +
     '<ul id="nic-results" class="nic-results" role="listbox" hidden></ul></div>' +
     '<input type="hidden" id="f-nic_code"></div>' +
-    '<div class="radios" id="nic-type">' + radios("p_nic_activity", ["Manufacturing", "Services", "Trading"]) + "</div>" +
+    '<div class="radios" id="nic-type">' + options("p_nic_activity", ["Manufacturing", "Services", "Trading"]) + "</div>" +
     '<div class="nic-row">' +
     '<div class="row"><label class="l" for="p-nic-2">NIC 2 Digit Code</label><select id="p-nic-2"><option value="">Choose 2 Digit NIC Code</option></select></div>' +
     '<div class="row"><label class="l" for="p-nic-4">NIC 4 Digit Code</label><select id="p-nic-4"><option value="">Choose 4 Digit NIC Code</option></select></div>' +

@@ -40,7 +40,6 @@ def compact_find(text: str, pattern: str, *, letters: bool = False, start: int =
 # message. After that the reply follows the owner: their script, their register (romanized Hindi gets Hinglish
 # back), and any explicit "speak Hindi" request, which sticks.
 
-SUPPORTED = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 LANG_NAMES = {
     "en": "English", "hi": "Hindi", "kn": "Kannada", "gu": "Gujarati", "bn": "Bengali",
     "mr": "Marathi", "te": "Telugu", "ta": "Tamil", "pa": "Punjabi", "ml": "Malayalam",
@@ -284,7 +283,7 @@ class Session:
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
     reply: object | None = field(default=None, repr=False)
-    # The input box or tap options under the last reply (inputs.InputBox), until answered or replaced.
+    # The input box or tap options under the last reply (fields.InputBox), until answered or replaced.
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
@@ -420,13 +419,8 @@ def normalize_secret(kind: str, value: str) -> str:
     raise ValueError("Invalid secure value")
 
 
-def detect_lang(text: str, language_code: str = "", current: str = "hi", *, selected: str | None = None) -> str:
-    """The owner's language for one message: script first, then romanized Hindi vs English, else current."""
-    return owner_lang(text, language_code, current)[0]
-
-
-def assistant_event(text: str, lang: str, audio_b64: str | None = None, *, reply_id: str | None = None) -> dict:
-    event = {"type": "assistant", "text": text, "lang": lang, "audio_b64": audio_b64}
+def assistant_event(text: str, lang: str, *, reply_id: str | None = None) -> dict:
+    event = {"type": "assistant", "text": text, "lang": lang, "audio_b64": None}
     if reply_id:
         event["id"] = reply_id
     return event
