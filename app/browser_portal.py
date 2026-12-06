@@ -240,10 +240,22 @@ class PortalDriver:
         if self._closing_task is None or self._closing_task.done():
             self._closing_task = asyncio.create_task(self._finish_unexpected_close())
 
+    def side_tasks(self) -> tuple[asyncio.Task, ...]:
+        """Tasks a subclass runs beside the fill worker. Every close stops them."""
+        return ()
+
+    async def _stop_side_tasks(self) -> None:
+        for task in self.side_tasks():
+            if task is not asyncio.current_task():
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+
     async def _finish_unexpected_close(self) -> None:
         with suppress(asyncio.CancelledError, Exception):
             if self.worker is not asyncio.current_task():
                 await self.worker
+        await self._stop_side_tasks()
         with suppress(Exception):
             if self.context is not None:
                 await asyncio.wait_for(self.context.close(), 5)
@@ -504,6 +516,7 @@ class PortalDriver:
                     await self._screencast()
 
     async def close(self) -> None:
+        await self._stop_side_tasks()
         self.closed = True
         self.casting = False
         self._detach_close_listeners()

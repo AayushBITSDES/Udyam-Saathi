@@ -403,9 +403,5 @@ class OfficialDriver(PortalDriver):
             self.relayed.add(key)
             await self.send({"type": "portal_relay", "data": data})
 
-    async def close(self) -> None:
-        for task in (self.watcher, self.typist):
-            task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await task
-        await super().close()
+    def side_tasks(self) -> tuple[asyncio.Task, ...]:
+        return self.watcher, self.typist
