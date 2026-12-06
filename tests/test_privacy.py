@@ -140,6 +140,7 @@ def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
     voice = _Voice(fields={"name": "Sunita Devi", "bank_account": values["bank_account"]})
     voice.spoken = []
     events, known = [], {}  # Every value that has been in the vault, in order: all stay masked.
+    typed = {}  # Kind -> key of the value the owner confirmed in the secure box, until a photo replaces it.
     with ws_client(agent, voice) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         for op, arg in steps:
@@ -166,8 +167,13 @@ def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
             for event in new:
                 if event["type"] == "field" and event["name"] in VAULT_KINDS and op in ("photo", "secure"):
                     key = arg if op == "secure" else event["name"]
-                    # A photo stages only an ID it really holds, never a fragment of a longer number.
+                    # A photo stages only an ID it really holds, never a fragment of a longer number, and never
+                    # again a value the owner already confirmed.
                     assert event["display"].endswith(values[key][-4:])
+                    if op == "secure":
+                        typed[event["name"]] = key
+                    else:
+                        assert typed.pop(event["name"], None) != key
                     known[key] = True
             if op == "chat" and echo:  # Each echoed value is masked whole: no digit group shows or is spoken.
                 texts = [" ".join(e["text"] for e in new if e["type"] == kind)
