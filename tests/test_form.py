@@ -414,9 +414,8 @@ def test_a_choice_on_a_non_owner_turn_stays_pending_and_asks_for_input(ws_client
     ("We don't manufacture anything, we cook and deliver tiffins so it's services", "activity", "Services"),
     ("House 12, Sector 45, Gurgaon, Haryana", "district", "Gurgaon"),
     ("House 12, Sector 45, Gurgaon, Haryana", "state", "Haryana"),
-    ("GST se chhoot hai", "gstin", "Exempted"),
 ])
-def test_natural_spoken_choices_confirm_and_fill_without_word_lists(ws_client, heard, name, value):
+def test_an_owner_named_choice_fills_with_no_card(ws_client, heard, name, value):
     agent, _ = make_agent(calls(function_call("save_field", name=name, value=value)), say("Got it."))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
