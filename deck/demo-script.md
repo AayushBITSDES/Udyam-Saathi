@@ -6,9 +6,17 @@ The app opens on a language picker (English, Hindi, Kannada, Gujarati, Bengali, 
 
 ---
 
-## A. Scripted Demo: about 1:52, no keys
+## A. Scripted Demo: about 2 minutes, no keys needed
 
-Press **Watch the demo** on the home screen. Do not type and do not speak. The run is Hindi. Clock starts at that click.
+Press **Watch the demo** on the home screen. The run is Hindi until the address, then Sunita says "English please" and the rest is in English. Clock starts at that click. The times below are from the earlier all-Hindi run: re-time them after one rehearsal on the machine you will use.
+
+**Voice.** With a Sarvam key the lines speak in Sarvam's voice (made once when the server starts). Without one, the browser's voice reads them.
+
+**Cutting in.** You or the visitor can stop it at any point:
+- Tap the mic and speak, or type. The voice stops at once.
+- With an AI key, the AI answers in the language used. If a detail changes ("she has three women workers", "her name is Sunita Sharma"), it saves it, and the script uses the new value from then on. About 3 seconds after the answer it says "चलिए, आगे बढ़ते हैं" and repeats the question it was on. Tap **▶ Continue demo** to carry on sooner. If the AI is slow (8 seconds) the script carries on by itself.
+- Without an AI key, cutting in only pauses. Tap **▶ Continue demo** when you are ready.
+- Keep hands-free off in a meeting room; the Demo uses the mic button only.
 
 There are four **कृपया जाँचें** cards, only for names, the address and numbers. The first two are tapped for you (**सही है ✓**); the last two are confirmed by a spoken **जी** / **हाँ, सब सही है**. Choices (organisation type, ITR, GST, gender, category, divyang) fill as soon as they are answered. Aadhaar, PAN, and bank account are filled in the secure box by the script. The portal OTP is typed inside the mock portal. The run stops before Submit: the owner still presses **Submit & Get Final OTP**, presses **OK** on both questions, enters the OTP shown on the portal, and taps **Final Submit**. The declarations come ticked, as on the real form.
 
@@ -26,7 +34,7 @@ There are four **कृपया जाँचें** cards, only for names, the
 | 1:28–1:46 | NIC 56210 Event catering and 0 male, 2 female, 0 other workers. Card 4 (money, dates, IFSC, NIC, workers) confirmed by **हाँ, सब सही है।** The portal searches 56210, picks the 2/4/5-digit dropdowns and presses Add Activity. |
 | 1:46–1:52 | “फ़ॉर्म तैयार है…” The portal comes forward. Recording of the script ends here. (The scripted pauses add up to about 113 s. Waiting for the owner at the portal OTP adds to that.) |
 
-After 1:52, on camera, press **Submit & Get Final OTP**, **OK** twice, enter the OTP the portal shows, and tap **Final Submit**. The sample certificate appears. Caption the clip **Demo mode: no keys needed**. Do not say the speech recognition or the document reading was live. The voice in Demo mode is the browser’s `speechSynthesis`.
+After 1:52, on camera, press **Submit & Get Final OTP**, **OK** twice, enter the OTP the portal shows, and tap **Final Submit**. The sample certificate appears. Caption the clip **Demo mode: no keys needed**. The script itself does not listen: only what someone says or types when cutting in goes to speech recognition and the AI. Without a Sarvam key the voice is the browser’s `speechSynthesis`.
 
 ---
 

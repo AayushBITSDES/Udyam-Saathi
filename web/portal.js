@@ -112,6 +112,9 @@
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
       if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
+    } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
+      U.secure.closeOtpSheet();
+      U.ws.send({ type: "portal_event", event: "otp_cleared" });
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_verified" });
