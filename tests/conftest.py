@@ -10,13 +10,28 @@ from contextlib import contextmanager
 from itertools import count
 from types import SimpleNamespace
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 
 from app.agent import Agent
 from app.main import app
 
 _call_seq = count()
+
+
+async def _receive(self):
+    # Starlette 0.41's test socket can lose a message sent between its empty check and its new Event, and the
+    # test then waits forever (about 1 in 40,000 sessions). Checking again after making the Event closes the gap.
+    while self._receive_queue.empty():
+        self._queue_event = anyio.Event()
+        if self._receive_queue.empty():
+            await self._queue_event.wait()
+    return self._receive_queue.get()
+
+
+WebSocketTestSession._asgi_receive = _receive
 
 
 def function_call(name, /, **args):
