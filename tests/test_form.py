@@ -11,7 +11,7 @@ from app.fields import CHOICES, FIELDS, Refused
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, sections
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -67,8 +67,9 @@ def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
         async def send(event):
             events.append(event)
 
-        session = Session(otp_verified=True)
+        session = Session()
         session.store_vault("aadhaar", "234567890124")
+        session.otp_verified = True
         runner = ToolRunner(session, send, heard="Yeah, that's correct.")
         assert "already verified" in await runner.run("portal_action", {"action": "generate_otp"})
         assert (await runner.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
@@ -76,10 +77,39 @@ def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
         after_entry = ToolRunner(session, send, heard="[Owner typed AADHAAR in the secure box ✓]")
         assert (await after_entry.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
         changing = ToolRunner(session, send, heard="I typed the wrong Aadhaar number")
-        assert not (await changing.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
-        assert [event["type"] for event in events] == ["secure_box"]
+        assert "New conversation" in await changing.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})
+        assert not events
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize("source", ["secure_value", "document"])
+def test_aadhaar_correction_requires_a_fresh_verification(ws_client, source):
+    original, replacement = "234567890124", "345678901235"
+    speech = ScriptedSpeech(fields={"aadhaar": replacement})
+    agent, _ = make_agent(calls(function_call("fill_portal", names=["aadhaar"])), *[say("Okay.")] * 4)
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        entered = send_turn(socket, "secure_value", kind="aadhaar", value=original)
+        revision = next(e["revision"] for e in entered if e["type"] == "portal_fill")
+        send_turn(socket, "portal_event", event="otp_verified", revision={"aadhaar": revision})
+        if source == "document":
+            rejected = send_turn(socket, source, kind="aadhaar", mime="image/jpeg", b64="aW1n")
+        else:
+            rejected = send_turn(socket, source, kind="aadhaar", value=replacement)
+        error = socket.receive_json()
+        assert error["type"] == "error" and "New conversation" in error["message"]
+        assert all(event["type"] not in {"field", "portal_fill", "ai_view"} for event in rejected)
+        assert replacement not in str([rejected, error])
+
+        speech.fields = {"aadhaar": original}
+        duplicate = send_turn(socket, "document", kind="aadhaar", mime="image/jpeg", b64="aW1n")
+        assert all(event["type"] not in {"field", "readback"} for event in duplicate)
+        send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
+        assert "New conversation" in socket.receive_json()["message"]
+
+        socket.send_json({"type": "reset"})
+        accepted = send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
+        assert any(event["type"] == "field" and event["display"].endswith(replacement[-4:]) for event in accepted)
 
 
 def test_save_field_refuses_non_fields_and_secure_fields():

@@ -504,6 +504,7 @@ def _queue_rounds(responses, rounds: tuple) -> None:
 @example([_turn("secure", ("pan", PAN)), _turn("owner", "Kalyan", [("save_field", "address_city", "Kalyan"), ("read_back", ["address_city", "bank_account"]), ("confirm_fields", ["address_city"]), ("fill_portal", ["pan", "address_city"])]), _turn("owner", "Yes, I work alone.", [("confirm_fields", ["address_city"]), ("fill_portal", ["pan", "address_city"])])])
 @example([_turn("owner", "Sunita Devi", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])], *([ [("read_back", ["name"])] ] * 11)), _turn("owner", "Yes", [("fill_portal", ["name"])], card="omit")])
 @example([_turn("portal", {"event": "pan_validated", "ok": True}, [("save_field", "gstin", "Exempted"), ("save_field", "state", "Haryana")], card="omit")])
+@example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("portal", {"event": "pan_validated", "ok": True}, [("confirm_fields", ["name"])], card="current")])
 @example([_turn("owner", "d", [("save_field", "name", "Sunita Devi"), ("read_back", ["name"])]), _turn("portal", {"event": "otp_verified"}, [("confirm_fields", ["name"])], card="current")])
 # A photo of the PAN the owner typed leaves it confirmed, so it still fills.
 @example([_turn("secure", ("pan", PAN)), _turn("doc", ("pan", True)), _turn("owner", "Fill it", [("fill_portal", ["pan"])])])
@@ -553,7 +554,11 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                     msg["card"] = oracle.resolve(card_ref)
                 ws_type = {"owner": "user_text", "portal": "portal_event", "doc": "document", "secure": "secure_value"}.get(kind, kind)
                 events = send_turn(socket, ws_type, **msg)
-                expected_fills, new_snap = oracle.run_turn(kind in ("owner", "audio"), card_ref, rounds)
+                if kind == "portal" and msg["event"] == "otp_verified":
+                    # This generator sends an unbound result. It cannot start a turn or change an open card.
+                    assert all(event["type"] == "thinking" for event in events)
+                else:
+                    expected_fills, new_snap = oracle.run_turn(kind in ("owner", "audio"), card_ref, rounds)
                 assert len(rounds) < 12 or not of(events, "readback")
             elif kind == "tap":
                 responses.replies.append(say("OK."))

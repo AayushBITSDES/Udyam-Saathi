@@ -63,6 +63,26 @@ def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
     assert [event.get("action", event.get("tab")) for event in sent] == ["generate_otp", "portal", "validate_pan"]
 
 
+def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
+    from app.agent import Agent
+    from app.main import handle
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session = Session(official=True)
+    session.store_vault("aadhaar", "234567890124")
+    session.mark_filled("name", "Sunita Devi")
+    asyncio.run(handle(session, send, Agent(None), None,
+                       {"type": "portal_event", "event": "otp_verified", "revision": {}}))
+    assert not session.otp_verified
+    errors = [e["message"] for e in sent if e["type"] == "error"]
+    assert len(errors) == 1 and "New conversation" in errors[0]
+    assert {e["type"] for e in sent} == {"thinking", "error"}  # No model turn.
+
+
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
     session = Session(official=True, on_screen={"nic_code", "email"})
     state = session.turn_state()
@@ -151,6 +171,54 @@ def test_demo_is_refused_while_the_official_site_is_configured(ws_client, monkey
     assert error["type"] == "error" and "Demo" in error["message"]
 
 
+@pytest.mark.parametrize("target", ["official", "practice"])
+def test_input_waits_for_the_displayed_destination(ws_client, monkeypatch, target):
+    from app import main
+    from tests.conftest import send_turn
+
+    release = threading.Event()
+
+    class ReadyDriver(OfficialDriver):
+        def __init__(self):
+            from types import SimpleNamespace
+            self.page = SimpleNamespace(url="https://registration.example:8443/fixture?test=1")
+
+        async def start_screencast(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def delayed_open(*args):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return ReadyDriver() if target == "official" else None
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", delayed_open)
+    with ws_client() as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        socket.send_json({"type": "portal_ready", "target": target})
+        socket.send_json({"type": "secure_value", "kind": "aadhaar", "value": "234567890124", "id": "early"})
+        assert socket.receive_json()["id"] == "early"
+        release.set()
+        mode = socket.receive_json()
+        assert mode["type"] == "portal_mode" and mode.get("target", "practice") == target
+        socket.send_json({"type": "portal_ready", "target": "practice" if target == "official" else "official"})
+        socket.send_json({"type": "user_text", "text": "hello"})
+        assert socket.receive_json()["type"] == "error"
+        hostname = "registration.example" if target == "official" else None
+        assert mode.get("hostname") == hostname
+        socket.send_json({"type": "portal_ready", "target": target, "hostname": "wrong.example"})
+        socket.send_json({"type": "user_text", "text": "hello"})
+        assert socket.receive_json()["type"] == "error"
+        socket.send_json({"type": "portal_ready", "target": target, "hostname": hostname})
+        events = send_turn(socket, "user_text", text="hello")
+        assert any(e["type"] == "transcript" and e["text"] == "hello" for e in events)
+        assert not any(e["type"] == "portal_fill" for e in events)
+
+
 class StuckContext:
     """A browser context whose page never loads: it times out, or hangs until the session gives up."""
 
@@ -162,6 +230,9 @@ class StuckContext:
 
     async def new_page(self):
         return self
+
+    async def add_init_script(self, *_args):
+        return None
 
     async def expose_binding(self, *_args):
         return None
@@ -273,8 +344,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
             driver = await OfficialDriver.open(browser, "", send)
 
-            async def fill(name, value):  # Through the driver's queue, the way the server sends fills.
-                driver.enqueue({"type": "portal_fill", "name": name, "value": value})
+            async def fill(name, value, revision=None):  # Through the driver's queue, the way the server sends fills.
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value, "revision": revision})
                 await driver.jobs.join()
 
             driver.report = lambda name, ok: report.append((name, ok))
@@ -282,8 +353,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             value = page.input_value
             assert await page.evaluate("window.tracked === undefined")  # Other hosts are blocked.
 
-            await fill("aadhaar", "2345 6789 0124")
-            await fill("name", "Sunita Devi")
+            await fill("aadhaar", "2345 6789 0124", "number-v1")
+            await fill("name", "Sunita Devi", "name-v1")
             await fill("organisation_type", "Proprietary")  # Not shown yet: held, not reported.
             assert await value(P + "txtadharno") == "234567890124"
             assert await value(P + "txtownername") == "Sunita Devi"
@@ -296,11 +367,18 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await tap(driver, P + "chkDecarationA")
             await tap(driver, P + "btnValidateAadhaar")
             await until(lambda: "otp_sent" in relayed())
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "123456"})
+            assert await page.locator(P + "txtOtp1").input_value() == ""
+            await fill("aadhaar", "345678901235", "number-v2")  # The old challenge is already outstanding.
             await tap(driver, P + "txtOtp1")
             await driver.owner_input({"kind": "text", "text": "123456"})
             await driver.inputs.join()
             await tap(driver, P + "btnValidate")
             await until(lambda: "otp_verified" in relayed())
+            result = next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
+            assert result["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
+            await fill("aadhaar", "456789012346")
+            assert await value(P + "txtadharno") == "345678901235"
             # The held type of organisation goes in by itself, and its postback redraws the PAN block.
             await until(lambda: _is(value(P + "ddlTypeofOrg"), "1"))
             await fill("pan", "abcde1234f")
@@ -358,3 +436,53 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
 
 async def _is(pending, expected):
     return await pending == expected
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_real_chromium_a_retry_after_a_refused_press_counts_only_for_unchanged_details(official_form, corrected):
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+
+            async def fill(name, value, revision):
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value, "revision": revision})
+                await driver.jobs.join()
+
+            await fill("aadhaar", "234567890124", "number-v1")
+            await fill("name", "Sunita Devi", "name-v1")
+            await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: refused, nothing sent.
+            await until(lambda: "dialog" in relayed())
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await driver.inputs.join()
+            assert await driver.page.is_hidden(P + "otpBlock")
+            await tap(driver, P + "chkDecarationA")
+            if corrected:
+                await fill("aadhaar", "345678901235", "number-v2")
+            await tap(driver, P + "btnValidateAadhaar")
+            await until(lambda: "otp_sent" in relayed())
+            await tap(driver, P + "txtOtp1")
+            await driver.owner_input({"kind": "text", "text": "123456"})
+            await driver.inputs.join()
+            await tap(driver, P + "btnValidate")
+            await until(lambda: "otp_verified" in relayed())
+            await driver.close()
+            await browser.close()
+        return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
+
+    # The refused press can't be ruled out, so after a correction the success is ambiguous: the conversation
+    # asks for a New conversation. The same details pressed again still verify.
+    expected = {} if corrected else {"aadhaar": "number-v1", "name": "name-v1"}
+    assert asyncio.run(run())["revision"] == expected

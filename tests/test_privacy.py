@@ -315,7 +315,7 @@ LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 
 
 def test_audio_during_demo_gets_an_answer_not_silence(ws_client, monkeypatch):
-    async def quiet_demo(session, send):
+    async def quiet_demo(session, send, **_):
         await send({"type": "assistant", "text": "डेमो", "lang": "hi", "audio_b64": None})
 
     monkeypatch.setattr(main, "run_demo", quiet_demo)

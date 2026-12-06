@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
 from .sarvam import IFSC_CODE, shield_ids
-from .session import LABELS, VAULT_KINDS, Fact, Send, Session
+from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session
 
 # ------------------------------------------------------------------------------------------------------------
 # Field registry, choices, and format validators matching SPEC.md.
@@ -161,8 +161,9 @@ async def confirm_card(
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
         for name, value in card.snapshot:
-            await send({"type": "portal_fill", "name": name, "value": value})
-            session.filled.add(name)
+            await send(session.portal_fill(name, value))
+            if session.mark_filled(name, value) and notes is not None:
+                notes.append(OTP_CLEARED_NOTE)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -265,8 +266,8 @@ def clean_value(box: InputBox, value: str) -> str:
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send({"type": "portal_fill", "name": name, "value": value})
-    session.filled.add(name)
+    await send(session.portal_fill(name, value))
+    session.mark_filled(name, value)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
@@ -373,10 +374,13 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = None
             continue
         await send(field)
+        if id_kind == "aadhaar" and session.otp_verified:
+            note.append("[Aadhaar is already verified.]")
+            continue
         note.append(f"[{LABELS[id_kind]} ✓ read from photo. The owner sees it masked on screen; "
                     "call read_back for it and ask them to check it before confirming.]")
 
-    if not pending[vault_kind]:
+    if not pending[vault_kind] and not (vault_kind == "aadhaar" and session.otp_verified):
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
             session.retire(vault_kind)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")

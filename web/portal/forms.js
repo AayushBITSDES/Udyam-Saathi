@@ -277,6 +277,10 @@ const STATES = [
 let epoch = 0;
 let stage = 0; // 0: only Aadhaar shows, 1: PAN too, 2: the whole form (as on the real site)
 let otpVerified = false;
+let otpRound = 0; // Changes with the Aadhaar number or name: an OTP counts only for the round it was sent in.
+// Opaque server revisions attached to the values actually placed on the form.
+let identityRevisions = {};
+let challengeRevisions = {};
 let panVerified = false;
 let generating = false;
 let validating = false;

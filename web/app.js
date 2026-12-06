@@ -36,7 +36,7 @@
     };
     el.llmBanner.hidden = state.config.llm;
     // The official site is connected: Demo's made-up details must not be typed into it, so there is no Demo.
-    [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.hidden = cfg.official === true; });
+    [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.hidden = cfg.official === true || cfg.demo === false; });
     if (U.live) U.live.configured();
   }
 
@@ -52,6 +52,20 @@
     if (U.progress) U.progress.updateProgressSummary();
     if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
+    }
+  }
+
+  function setDestination(target, statusKey, hostname) {
+    state.portalTarget = target;
+    el.paneChat.inert = el.panePortal.inert = !target;
+    const notice = document.getElementById("portal-destination");
+    notice.hidden = !statusKey && target !== "official";
+    if (statusKey) {
+      notice.dataset.i18n = statusKey;
+      notice.textContent = U.i18n.t(statusKey, state.lang);
+    } else {
+      delete notice.dataset.i18n;
+      notice.textContent = target === "official" ? hostname : "";
     }
   }
 
@@ -109,7 +123,6 @@
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
       state.hasConnectedOnce = true;
-      if (U.live) U.live.resume();
     });
 
     ws.addEventListener("message", (event) => {
@@ -129,6 +142,7 @@
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
+      setDestination(null, "connReconnecting");
       U.messages.setThinking(false);
       setConnStatus("closed");
       if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
@@ -181,7 +195,10 @@
 
     switch (msg.type) {
       case "hello":
+        setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
+        if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
         if (msg.config) applyConfig(msg.config);
+        if (state.portalTarget) U.live.resume();
         // Demo works from the server's first hello on (hidden instead when the official site is connected).
         [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
         break;
@@ -209,11 +226,22 @@
         if (!U.messages.finishStream(msg.id, text)) {
           U.messages.appendAssistantBubble(text, lang, msg.audio_b64 || null, msg.id);
         }
+        // A Demo line: tell the server when it has been spoken, so the script keeps pace with the voice.
+        const ack = msg.ack === true && msg.id ? () => wsSend({ type: "demo_spoken", id: msg.id }) : null;
         if (msg.audio === "stream") {
           finals.set(msg.id, { text, lang });
         } else if (state.audioEnabled) {
-          window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null);
+          window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
+        } else if (ack) {
+          setTimeout(ack, Math.max(1300, (text.length / 13.5) * 1000));
         }
+        break;
+      }
+
+      case "demo_state": {
+        // Paused (someone cut in) or waiting on a box the AI opened: ▶ carries the script on.
+        const btn = document.getElementById("btn-demo-continue");
+        if (btn) btn.hidden = !(state.demo && (msg.state === "paused" || msg.state === "waiting"));
         break;
       }
 
@@ -300,7 +328,7 @@
         break;
 
       case "portal_fill":
-        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value });
+        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value, revision: msg.revision });
         U.portal.markPortalUpdated();
         break;
 
@@ -314,7 +342,18 @@
         break;
 
       case "portal_mode":
-        if (U.portalView) U.portalView.setMode(msg.mode, msg.target, msg.window === true);
+        if (msg.target === "official" && !msg.hostname) {
+          setDestination(null, "connConnecting");
+          break;
+        }
+        U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
+        if (state.portalTarget === null) {
+          const target = msg.target === "official" ? "official" : "practice";
+          setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
+          wsSend({ type: "portal_ready", target, hostname: msg.hostname });
+          U.live.configured();
+          U.live.resume();
+        }
         break;
 
       case "portal_relay":
@@ -343,6 +382,21 @@
         break;
     }
   }
+
+  // While the Demo runs, say when reply audio starts and stops: an answer to someone who cut in is followed by
+  // a few seconds of quiet before the script carries on.
+  let demoPlaying = false;
+  setInterval(() => {
+    if (!state.demo) {
+      demoPlaying = false;
+      return;
+    }
+    const on = U.audioQueue.isSpeaking() || window.Udyam.speech.isBusy();
+    if (on !== demoPlaying) {
+      demoPlaying = on;
+      wsSend({ type: "demo_audio", playing: on });
+    }
+  }, 250);
 
   U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
@@ -396,6 +450,7 @@
     // The server starts a fresh session; keep the language picked on the start screen.
     U.ws.send({ type: "set_lang", lang: state.lang });
     state.demo = false;
+    document.getElementById("btn-demo-continue").hidden = true;
     U.live.configured();
     U.live.resume();
     U.portal.switchTab("chat");
@@ -413,6 +468,12 @@
     });
 
     el.btnReset.addEventListener("click", handleReset);
+
+    document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
+      event.currentTarget.hidden = true;
+      U.audioQueue.unlock();
+      U.ws.send({ type: "demo_resume" });
+    });
 
     el.btnAiView.addEventListener("click", U.aiView.toggle);
     el.btnAiViewClose.addEventListener("click", U.aiView.close);

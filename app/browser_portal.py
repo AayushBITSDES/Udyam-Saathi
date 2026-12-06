@@ -35,7 +35,15 @@ RADIOS = frozenset({"itr_filed", "gstin", "social_category", "gender", "divyang"
 SELECTS = frozenset({"organisation_type", "state", "district"})
 # Filled by the page's own on-screen sequence (search + Add Activity) rather than by keystrokes here.
 PAGE_FILLED = frozenset({"nic_code"})
-RELAYED = frozenset({"otp_sent", "otp_verified", "pan_validated", "submitted"})
+# The field, or any input in its group, is disabled (the Aadhaar and PAN blocks lock once verified), or it
+# already holds a value: a correction. Keystrokes would not replace a masked value (its focus handler puts the
+# raw number back while the box is cleared), so the page sets it with its own fill.
+LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
+    "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
+# The page's queue of fills and actions is empty, so every value sent so far is on the form.
+IDLE = "() => !running && queue.length === 0"
+IDLE_WAIT_MS = 15000
+RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -311,7 +319,7 @@ class PortalDriver:
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
@@ -326,19 +334,25 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+        message = {"type": "fill", "name": name, "value": value}
+        if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
+            await self.post({**message, "revision": revision})
+            return
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
-        if not visible:
-            # A step the real site has not shown yet, or the NIC block: the page keeps the value itself.
-            await self.post({"type": "fill", "name": name, "value": value})
+        if not visible or await self.page.evaluate(LOCKED, selector):
+            # A step the real site has not shown yet, the NIC block, a correction, or a field locked after
+            # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
+            # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
+            await self.post(message)
             return
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
             if await self.page.is_visible(radio):
                 await self.page.check(radio)
             else:
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
@@ -348,10 +362,10 @@ class PortalDriver:
             if option:
                 await self.page.select_option(selector, value=option)
             else:  # Not in the list (another spelling of a district): the page adds it as an option.
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
                                       [selector, value]):
-            await self.post({"type": "fill", "name": name, "value": value})  # Keystrokes would be cut off.
+            await self.post(message)  # Keystrokes would be cut off.
         else:
             await self.page.fill(selector, "")
             await self.page.type(selector, value, delay=TYPE_DELAY_MS)
@@ -360,6 +374,15 @@ class PortalDriver:
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "generate_otp" and not demo:
+            # A correction just sent may still be in the page's queue (its own fill): press only once it has
+            # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
+            # after IDLE_WAIT_MS: the press goes in the same queue instead.
+            try:
+                await self.page.wait_for_function(IDLE, timeout=IDLE_WAIT_MS)
+            except Exception as exc:
+                LOG.info("portal_queue_busy %s", type(exc).__name__)
+                await self.post({"type": "action", "action": action, "demo": False})
+                return
             await self.click("#btn-generate-otp")
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})

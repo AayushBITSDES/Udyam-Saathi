@@ -16,6 +16,10 @@ LABELS = {
     "bank_account": "BANK ACCOUNT",
 }
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
+# The Aadhaar block the OTP verifies: a change to either clears the verification.
+OTP_DETAILS = ("aadhaar", "name")
+OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier OTP verification no longer counts. "
+                    "Generate a new OTP; the owner types it on the portal.]")
 
 
 def hidden(kind: str) -> str:
@@ -261,6 +265,11 @@ OFFICIAL_NOTE = (
 )
 
 
+class AadhaarLocked(Exception):
+    def __init__(self):
+        super().__init__("Aadhaar is already verified. To use a different number, start a New conversation.")
+
+
 @dataclass
 class Session:
     history: list[dict] = field(default_factory=list)
@@ -275,6 +284,8 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
+    # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
+    fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False
     selected_lang: str | None = None
     # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
@@ -287,8 +298,15 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
-    # The portal verified the Aadhaar OTP, so it is never requested again.
+    # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
+    # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
+    otp_requested: bool = False
+    # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
+    otp_cleared: bool = False
+    # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
+    otp_details: dict[str, str] = field(default_factory=dict, repr=False)
+    otp_revisions: dict[str, str] = field(default_factory=dict, repr=False)
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
     # Reply audio codec: "opus" when the browser said it decodes Ogg Opus (/ws?audio=opus), else "mp3".
@@ -297,6 +315,8 @@ class Session:
     # at that step are listed for the model, which asks the owner to fill them on the portal screen.
     official: bool = False
     on_screen: set[str] = field(default_factory=set)
+    # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
+    demo_ctl: object | None = field(default=None, repr=False)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -304,17 +324,64 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
+    def mark_filled(self, name: str, value: str | None = None) -> bool:
+        """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
+        portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
+        self.filled.add(name)
+        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
+        if name not in OTP_DETAILS or value is None:
+            return False
+        value = str(value).strip()
+        changed = name in self.otp_details and self.otp_details[name] != value
+        self.otp_details[name] = value
+        if changed and (self.otp_verified or self.otp_requested):
+            self.clear_otp()
+            return True
+        return False
+
+    def clear_otp(self) -> None:
+        """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
+        self.otp_verified = self.otp_requested = False
+        self.otp_cleared = True
+
+    def portal_fill(self, name: str, value: str) -> dict:
+        event = {"type": "portal_fill", "name": name, "value": value}
+        if name == "name" and self.otp_details.get(name) != value.strip():
+            self.otp_revisions[name] = secrets.token_hex(16)
+        if name in self.otp_revisions:
+            event["revision"] = self.otp_revisions[name]
+        return event
+
+    def matches_otp_revision(self, revision: object) -> bool:
+        return ("aadhaar" in self.vault and "aadhaar" not in self.vault_pending
+                and "aadhaar" in self.otp_revisions and revision == self.otp_revisions)
+
+    def verify_otp(self, revision: object) -> bool:
+        if not self.matches_otp_revision(revision):
+            return False
+        self.otp_verified, self.otp_cleared = True, False
+        return True
+
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
-        if self.vault.get(kind) != value:
-            self.retire(kind)
-        self.vault[kind] = value
-        self.filled.discard(kind)
-        self.readback_card = None
-        if confirmed:
-            self.vault_pending.discard(kind)
+        if kind == "aadhaar" and self.otp_verified and not self.demo:
+            if self.vault.get(kind) != value:
+                raise AadhaarLocked()
+            confirmed = kind not in self.vault_pending
         else:
-            self.vault_pending.add(kind)
+            if self.vault.get(kind) != value:
+                self.retire(kind)
+                if kind == "aadhaar":
+                    self.otp_revisions[kind] = secrets.token_hex(16)
+                    if self.otp_verified or self.otp_requested:
+                        self.clear_otp()
+            self.vault[kind] = value
+            self.filled.discard(kind)
+            self.readback_card = None
+            if confirmed:
+                self.vault_pending.discard(kind)
+            else:
+                self.vault_pending.add(kind)
         return {
             "type": "field", "name": kind, "status": "confirmed" if confirmed else "pending",
             "display": f"XXXX XXXX {value[-4:]}",

@@ -222,6 +222,24 @@ function clearPanVerified() {
   lockPan(false);
 }
 
+// An OTP checks the Aadhaar number and name as they were when it was sent. A correction to either drops a
+// verified or pending OTP (one being sent, in the box, or being checked), so only a new OTP verifies them.
+function clearOtp() {
+  otpRound++;
+  if (!otpVerified && !generating && !validating && $("otp-box").hidden) return;
+  otpVerified = false;
+  $("aadhaar-ok").hidden = true;
+  $("sec-aadhaar").classList.remove("verified");
+  $("otp").value = "";
+  $("otp").disabled = true;
+  $("btn-validate-otp").disabled = true;
+  $("otp-error").hidden = true;
+  $("otp-box").hidden = true;
+  enableAadhaar(true);
+  updateSubmit();
+  post({ type: "otp_cleared", revision: challengeRevisions });
+}
+
 function netAmounts() {
   const invA = parseAmount($("f-investment").dataset.raw || "");
   const invB = parseAmount($("p-inv-exclusion").value) || 0;
@@ -262,7 +280,12 @@ function updateWorkers() {
   $("workers-total").value = (m == null && f == null && o == null) ? "" : String((m || 0) + (f || 0) + (o || 0));
 }
 
-function syncDerived(name) {
+function syncDerived(name, revision) {
+  if (name === "aadhaar" || name === "name") {
+    clearOtp();
+    if (revision) identityRevisions[name] = revision;
+    else delete identityRevisions[name];
+  }
   if (name === "pan") syncPanConsent();
   if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
     clearPanVerified();
@@ -367,7 +390,7 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
-async function fillField(name, value) {
+async function fillField(name, value, revision) {
   if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
@@ -399,7 +422,9 @@ async function fillField(name, value) {
   }
   if (token !== epoch) return;
   if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
-  if ((el.dataset.raw || "") !== prevRaw) syncDerived(name);
+  if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
+    syncDerived(name, revision);
+  }
   updateSubmit();
   await pause(visible ? 320 : 0);
   if (token !== epoch) return;

@@ -88,6 +88,20 @@ BUTTONS = {  # What the owner presses for each portal action, matched against th
 # Finds the control for one field, tags it data-saathi=tag, and says how to fill it. A radio group or a list
 # is matched against the value by its visible text: the official options carry codes as values and
 # bilingual text ("Proprietary / एकल स्वामित्व").
+# Observe the owner's Generate OTP click before the site's postback. Only opaque tags from successfully
+# placed, still-matching fields cross the browser binding. Direct edits have no matching tag.
+CAPTURE_OTP_JS = """document.addEventListener('click', event => {
+  const button = event.target.closest('input[type=submit],input[type=button],button,a');
+  if (!button || !event.isTrusted) return;
+  const caption = (button.value || button.textContent || '').trim().toLowerCase();
+  if (!button.id.endsWith('_btnValidateAadhaar') && !caption.startsWith('validate & generate otp')) return;
+  const revision = {};
+  for (const el of document.querySelectorAll('[data-otp-field]')) {
+    if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
+  }
+  window.udyamOtpRequest(revision);
+}, true);"""
+
 LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
@@ -210,6 +224,8 @@ class OfficialDriver(PortalDriver):
         self.url = official_url()
         self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
+        self.applied_revisions: dict[str, str] = {}
+        self.challenge_revision: dict | None = None
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, str] = {}
@@ -236,9 +252,11 @@ class OfficialDriver(PortalDriver):
 
         await context.route("**/*", official_only)
         page = await context.new_page()
+        await page.add_init_script(CAPTURE_OTP_JS)
         await page.goto(official_url(), wait_until="load")
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
+        await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
         return driver
 
@@ -257,6 +275,8 @@ class OfficialDriver(PortalDriver):
         """Taps and keys run in order on their own task: one that opens a dialog does not return until the
         owner answers it, and the answer has to get through meanwhile."""
         kind = message.get("kind")
+        if kind == "otp":
+            return  # Only the practice page accepts the OTP sheet. The owner types on the official form.
         if kind in ("click", "key", "text", "scroll"):
             self.inputs.put_nowait(message)
         elif kind != "dialog":
@@ -265,6 +285,19 @@ class OfficialDriver(PortalDriver):
             self.dialog = None
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
+
+    def capture_challenge(self, source: dict, revision: dict) -> None:
+        if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
+            return
+        revision = {name: token for name, token in self.applied_revisions.items() if revision.get(name) == token}
+        # A press is seen before the site acts on it, and nothing on the page proves the site dropped it: even a
+        # press it refused could still send later. So once two presses differ, the site's success cannot say
+        # which details its OTP was for. That stays ambiguous until Reset, and the conversation asks the owner
+        # to start a New conversation instead of accepting it.
+        if self.challenge_revision is None:
+            self.challenge_revision = revision
+        elif self.challenge_revision != revision:
+            self.challenge_revision = {}
 
     async def _type(self) -> None:
         while True:
@@ -281,11 +314,13 @@ class OfficialDriver(PortalDriver):
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
+            self.challenge_revision = None
+            self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
 
@@ -306,13 +341,29 @@ class OfficialDriver(PortalDriver):
             self.latest[str(event.get("name", ""))] = str(event.get("value", ""))
         super().enqueue(event)
 
-    async def fill(self, name: str, value: str) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+        if name == "aadhaar" and self.step >= 2:
+            return
         if self.latest.get(name, value) != value:
             return  # Superseded by a newer value for this field.
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
             return
         placed = await self.place(name, value)
+        if placed and revision and name in ("aadhaar", "name"):
+            placed = await self.page.eval_on_selector(
+                f'[data-saathi="{name}-{self.tags}"]',
+                """(el, [name, value, revision]) => {
+                  if (el.value !== value) return false;
+                  el.dataset.otpField = name;
+                  el.dataset.otpRevision = revision;
+                  el.saathiOtpValue = value;
+                  el.addEventListener('input', () => { delete el.dataset.otpField; }, { once: true });
+                  return true;
+                }""", [name, typed(name, value), revision],
+            )
+            if placed:
+                self.applied_revisions[name] = revision
         if placed:
             self.held.pop(name, None)
             self.report(name, True)
@@ -342,6 +393,8 @@ class OfficialDriver(PortalDriver):
             await self.page.select_option(target, value=found["option"])
         elif kind == "text":
             if not value or (found.get("max") and len(value) > found["max"]):
+                return False
+            if found.get("readonly") and name == "aadhaar":
                 return False
             if found.get("readonly"):  # A calendar box: set it the way its picker does.
                 await self.page.eval_on_selector(target, "(el, v) => { el.value = v; "
@@ -383,7 +436,7 @@ class OfficialDriver(PortalDriver):
             await self.once("otp_sent", {"type": "otp_sent"})
         if steps.get("otp_verified"):
             self.step = max(self.step, 2)
-            await self.once("otp_verified", {"type": "otp_verified"})
+            await self.once("otp_verified", {"type": "otp_verified", "revision": self.challenge_revision})
         if steps.get("pan_validated"):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})

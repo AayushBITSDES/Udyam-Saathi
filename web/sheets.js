@@ -38,6 +38,7 @@
     if (!meta) return;
 
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
+    U.recorder.cancelRecording();
     state.currentSecureKind = kind;
     el.secureTitle.textContent = tr(`${meta.i18n}Title`);
     el.secureHint.textContent = tr(`${meta.i18n}Hint`);

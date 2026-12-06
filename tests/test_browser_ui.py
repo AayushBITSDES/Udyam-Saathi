@@ -297,3 +297,83 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
     assert short_err == "Invalid OTP. Please enter the correct OTP."
     assert alpha_err == "Invalid OTP. Please enter the correct OTP."
     assert errors == []
+
+def test_destination_is_visible_before_inputs_unlock(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            for mode, target in [("browser", "official"), ("iframe", "practice")]:
+                await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+                assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                mode_event = {"type": "portal_mode", "mode": mode, "target": target}
+                if target == "official":
+                    await page.evaluate(emit, mode_event)
+                    assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                    mode_event["hostname"] = "registration.example"
+                await page.evaluate(emit, mode_event)
+                if target == "official":
+                    assert await page.locator("#official-portal-title").text_content() == "registration.example"
+                    assert await page.locator("#pane-portal").get_attribute("aria-label") == "registration.example"
+                assert not await page.locator("#pane-chat").evaluate("el => el.inert")
+                notice = page.locator("#portal-destination")
+                assert await notice.is_visible()
+                assert ("registration.example" if target == "official" else "practice") in await notice.inner_text()
+            assert await page.locator("#official-portal-title").is_hidden()
+            assert await page.locator("#portal-title").evaluate("el => !el.hidden")
+
+    asyncio.run(run())
+
+def test_official_otp_notification_leaves_the_owner_on_the_form(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+            await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": "registration.example"})
+            await page.evaluate("Udyam.portal.switchTab('portal')")
+            for notification in ({"type": "otp_sent"}, {"type": "otp_sent", "box": "aadhaar"}):
+                await page.evaluate(emit, {"type": "portal_relay", "data": notification})
+                assert await page.locator("#secure-sheet").is_hidden()
+                assert await page.evaluate("Udyam.state.activeTab") == "portal"
+
+    asyncio.run(run())
+
+@pytest.mark.parametrize("permission_pending", [False, True])
+def test_private_entry_discards_media_capture(server, permission_pending):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            await page.evaluate("Udyam.state.config.sarvam = true; Udyam.recorder.toggleMic()")
+            if not permission_pending:
+                await page.evaluate("window.__grant()")
+                await page.wait_for_function("Udyam.state.recording")
+            await page.evaluate("Udyam.secure.openSecureSheet('aadhaar', '')")
+            if permission_pending:
+                await page.evaluate("window.__grant()")
+            await page.wait_for_function("window.__track.readyState === 'ended'")
+            assert not await page.evaluate("Udyam.state.recording")
+            assert "audio" not in sent_types(page)
+
+    asyncio.run(run())
+
+
+def test_entering_portal_discards_browser_transcript(server):
+    recognition = """
+    window.SpeechRecognition = class extends EventTarget {
+      start() { window.__speech = this; }
+      abort() { window.__aborted = true; }
+    };
+    """
+
+    async def run():
+        async with phone(server, recognition) as page:
+            await page.evaluate("Udyam.state.config.sarvam = false; Udyam.recorder.toggleMic()")
+            await page.evaluate("""() => {
+                const result = Object.assign(new Event("result"), {results: [[{transcript: "test speech"}]]});
+                window.__speech.dispatchEvent(result);
+                Udyam.portal.switchTab("portal");
+                window.__speech.dispatchEvent(result);
+                window.__speech.dispatchEvent(new Event("end"));
+            }""")
+            assert await page.evaluate("window.__aborted === true && !Udyam.state.recording")
+            assert "user_text" not in sent_types(page)
+
+    asyncio.run(run())

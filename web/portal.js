@@ -22,6 +22,7 @@
     el.panePortal.classList.toggle("active", !isChat);
 
     if (!isChat) {
+      U.recorder.cancelRecording();
       if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
       el.portalBadge.hidden = true;
       el.panePortal.classList.add("highlight-pulse");
@@ -75,14 +76,27 @@
 
   function onFrameLoad() {
     if (!frameIsPortal()) return;
+    // Wide layouts also let the owner enter the iframe directly from chat.
+    const doc = el.portalFrame.contentDocument;
+    doc.addEventListener("focusin", cancelPortalRecording);
+    doc.addEventListener("pointerdown", cancelPortalRecording, true);
     state.portalReady = true;
     flushPortalQueue();
+  }
+
+  function cancelPortalRecording() {
+    U.recorder.cancelRecording();
   }
 
   function bindFrame() {
     if (frameBound) return;
     frameBound = true;
     el.portalFrame.addEventListener("load", onFrameLoad);
+    el.panePortal.addEventListener("focusin", cancelPortalRecording);
+    el.panePortal.addEventListener("pointerdown", cancelPortalRecording, true);
+    window.addEventListener("blur", () => {
+      if (state.portalWindow) cancelPortalRecording();
+    });
     onFrameLoad();
   }
 
@@ -111,10 +125,16 @@
     if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
-      if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
+      if (state.portalMode === "browser" && state.portalTarget === "practice" &&
+          (data.box === "final" || (data.box === "aadhaar" && !state.demo))) {
+        U.secure.openOtpSheet(data.box);
+      }
+    } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
+      U.secure.closeOtpSheet();
+      U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_verified" });
+      U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
         switchTab("chat");
@@ -262,11 +282,16 @@
   }
 
   // PORTAL_TARGET=official: the picture is the real registration site, so the bar names it like a browser would.
-  function setTarget(official) {
-    const title = document.getElementById("portal-title");
-    if (official && title) title.textContent = "udyamregistration.gov.in";
-    if (official) el.panePortal.setAttribute("aria-label", "Udyam registration site");
-    if (official && view.box) view.box.setAttribute("aria-label", "Udyam registration site");
+  function setTarget(official, hostname) {
+    document.getElementById("portal-title").hidden = official;
+    const title = document.getElementById("official-portal-title");
+    title.hidden = !official;
+    title.textContent = official ? hostname : "";
+    const label = official ? hostname : U.i18n.t("practicePortalAria", state.lang);
+    if (official) delete el.panePortal.dataset.i18nAria;
+    else el.panePortal.dataset.i18nAria = "practicePortalAria";
+    el.panePortal.setAttribute("aria-label", label);
+    if (view.box) view.box.setAttribute("aria-label", label);
   }
 
   // The Android frame's status-bar clock (window mode only).
@@ -283,11 +308,11 @@
   }
 
   // windowed: PORTAL_WINDOW=1, the server's Chromium is its own window, so the phone shows no portal at all.
-  function setMode(mode, target, windowed) {
+  function setMode(mode, target, windowed, hostname) {
     const browser = mode === "browser";
     const external = browser && windowed === true;
     if (browser && !view.box) build();
-    setTarget(browser && target === "official");
+    setTarget(browser && target === "official", hostname);
     view.on = browser && !external;
     state.portalMode = browser ? "browser" : "iframe";
     state.portalWindow = external;
