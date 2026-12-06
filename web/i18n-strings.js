@@ -47,7 +47,7 @@
       assistantTyping: "Assistant is typing", listening: "Listening...", recording: "Recording...",
       typeInstead: "Type instead", startMic: "Start voice recording", stopMic: "Stop voice recording",
       toggleAudio: "Toggle spoken replies", backToVoice: "Back to voice", sendMessage: "Send message",
-      backLabel: "Back", practicePortalAria: "Udyam practice portal",
+      backLabel: "Back", practicePortalAria: "Udyam practice portal", officialPortalAria: "Udyam registration site",
       portalHeading: "Udyam Registration", portalPractice: "· practice form"
     },
     hi: {
@@ -89,7 +89,7 @@
       assistantTyping: "सहायक लिख रहा है", listening: "सुन रहे हैं...", recording: "बोलें, सुन रहे हैं...",
       typeInstead: "लिखकर बताएं", startMic: "आवाज़ रिकॉर्ड करना शुरू करें", stopMic: "आवाज़ रिकॉर्ड करना बंद करें",
       toggleAudio: "बोलकर जवाब चालू या बंद करें", backToVoice: "वापस बोलने पर आएं", sendMessage: "संदेश भेजें",
-      backLabel: "वापस", practicePortalAria: "उद्यम अभ्यास पोर्टल",
+      backLabel: "वापस", practicePortalAria: "उद्यम अभ्यास पोर्टल", officialPortalAria: "उद्यम रजिस्ट्रेशन साइट",
       portalHeading: "उद्यम रजिस्ट्रेशन", portalPractice: "· अभ्यास फ़ॉर्म"
     },
     gu: {

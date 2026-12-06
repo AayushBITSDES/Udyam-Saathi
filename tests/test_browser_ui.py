@@ -297,3 +297,28 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
     assert short_err == "Invalid OTP. Please enter the correct OTP."
     assert alpha_err == "Invalid OTP. Please enter the correct OTP."
     assert errors == []
+
+
+def test_a_fallback_from_the_official_site_names_the_practice_form_again(server):
+    async def run():
+        async with phone(server) as page:
+            label = """() => ({
+              title: document.getElementById("portal-title").innerText.trim(),
+              pane: document.getElementById("pane-portal").getAttribute("aria-label"),
+            })"""
+            await page.evaluate("window.Udyam.portal.switchTab('portal')")  # innerText reads only what shows.
+            await page.evaluate("window.Udyam.portalView.setMode('browser', 'official', false)")
+            official = await page.evaluate(label)
+            await page.evaluate("window.Udyam.portalView.setMode('iframe', 'practice', false)")
+            practice = await page.evaluate(label)
+            await page.evaluate("window.Udyam.portalView.setMode('browser', 'official', false)")
+            await page.evaluate("window.Udyam.ui.applyLang('hi')")  # A language change keeps the official name.
+            official_hi = await page.evaluate(label)
+            return official, practice, official_hi, page.errors
+
+    official, practice, official_hi, errors = asyncio.run(run())
+    assert official == {"title": "udyamregistration.gov.in", "pane": "Udyam registration site"}
+    assert "practice form" in practice["title"] and "gov.in" not in practice["title"]
+    assert practice["pane"] == "Udyam practice portal"
+    assert official_hi["title"] == "udyamregistration.gov.in" and "अभ्यास" not in official_hi["pane"]
+    assert not errors
