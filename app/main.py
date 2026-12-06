@@ -552,10 +552,9 @@ async def serve(socket: WebSocket):
             if reopen:
                 session.filled.clear()
                 session.on_screen.clear()
-                # Refill only the kind of form the owner confirmed these details for: a closed official form
-                # that reopens as the practice form gets nothing, and the reverse.
-                same_form = session.official == confirmed_on_official
-                for name, value in confirmed_values(session) if same_form else ():
+                if session.official != confirmed_on_official:  # Confirmed for the other kind of form.
+                    session.recheck_all()
+                for name, value in confirmed_values(session):
                     await send({"type": "portal_fill", "name": name, "value": value})
                     session.mark_filled(name, value)
                 if driver is not None:

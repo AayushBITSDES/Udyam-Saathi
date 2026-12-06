@@ -298,7 +298,6 @@ class Session:
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
     # The portal validated the PAN details on the current page.
-    pan_validated: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
     reverify_pan: bool = False
@@ -347,7 +346,6 @@ class Session:
         self.reverify_otp = False
 
     def validate_pan(self, ok: bool) -> None:
-        self.pan_validated = bool(ok)
         if ok:
             self.reverify_pan = False
 
@@ -357,10 +355,15 @@ class Session:
             self.otp_cleared = True
         self.otp_verified = False
         self.otp_requested = False
-        self.pan_validated = False
         if reopened:
             self.reverify_otp = True
             self.reverify_pan = True
+
+    def recheck_all(self) -> None:
+        """The form changed between official and practice: every confirmed detail needs the owner's check
+        again before it may fill the new form."""
+        self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
+        self.vault_pending.update(self.vault)
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
@@ -415,7 +418,7 @@ class Session:
     def turn_state(self) -> str:
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())
         vault = ", ".join(
-            f"[{LABELS[kind]} ✓{' from photo, pending' if kind in self.vault_pending else ''}]"
+            f"[{LABELS[kind]} ✓{', pending the owner check' if kind in self.vault_pending else ''}]"
             for kind in VAULT_KINDS if kind in self.vault
         )
         language = language_note(

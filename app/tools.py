@@ -388,7 +388,7 @@ class ToolRunner:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
                 if name in self.session.vault_pending:
-                    raise Refused(f"{name} came from a photo. Call read_back and wait for the owner to confirm first.")
+                    raise Refused(f"{name} needs the owner's check. Call read_back and wait for them to confirm first.")
                 values[name] = self.session.vault[name]
             else:
                 fact = self.session.facts.get(name)

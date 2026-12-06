@@ -635,7 +635,7 @@ def test_reopen_falls_back_to_iframe_when_launch_fails(ws_client, monkeypatch):
     assert fill == {"type": "portal_fill", "name": "gender", "value": "Male"}
 
 
-def test_reopen_refills_only_the_kind_of_form_the_details_were_confirmed_on(ws_client, monkeypatch):
+def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, monkeypatch):
     class Official(PortalDriver):
         report = None
 
@@ -647,7 +647,10 @@ def test_reopen_refills_only_the_kind_of_form_the_details_were_confirmed_on(ws_c
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setattr(main, "OfficialDriver", Official)
     monkeypatch.setattr(main, "open_driver", fake_open)
-    agent, _ = make_agent(say("Got it."), say("Checking."), say("OK."))
+    agent, responses = make_agent(
+        say("Got it."), say("Checking."), calls(function_call("fill_portal", names=["aadhaar"])), say("OK."),
+        calls(function_call("read_back", names=["aadhaar"])), say("Please check."), say("Filled."),
+    )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         assert socket.receive_json() == {"type": "portal_mode", "mode": "browser", "target": "official"}
@@ -657,8 +660,13 @@ def test_reopen_refills_only_the_kind_of_form_the_details_were_confirmed_on(ws_c
         assert {"type": "portal_closed"} in send_turn(socket, "user_text", text="check")
         socket.send_json({"type": "portal_reopen"})
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
-        after = send_turn(socket, "user_text", text="ab kya")
+        after = send_turn(socket, "user_text", text="ab kya")  # Neither the refill nor a later fill_portal.
+        refused = str(responses.calls[-1]["input"][-1])
+        card = next(e for e in send_turn(socket, "user_text", text="check it") if e["type"] == "readback")
+        rechecked = send_turn(socket, "readback_yes", card=card["id"])  # A fresh check fills the new form.
     assert not [event for event in after if event["type"] == "portal_fill"]
+    assert "needs the owner's check" in refused
+    assert {"type": "portal_fill", "name": "aadhaar", "value": "234567890124"} in rechecked
 
 
 # ------------------------------------------------------------------------------------------------------------
