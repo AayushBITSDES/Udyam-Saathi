@@ -18,7 +18,7 @@ from .agent import Agent, env, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .lookup import portal_data
-from .official_portal import OfficialDriver, official_configured, portal_target
+from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, AadhaarLocked, Send, Session, assistant_event
 from .speech import Listener, Voice, live_enabled
@@ -533,10 +533,20 @@ async def serve(socket: WebSocket):
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
-            hostname = urlsplit(driver.page.url).hostname
-            mode["hostname"] = hostname
+            # The configured form's host, shown only while the page is on exactly its origin.
+            hostname = urlsplit(official_url()).hostname
+            mode["hostname"] = hostname if driver.on_origin() else None
         if driver is not None and portal_window():
             mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
+        if isinstance(driver, OfficialDriver):
+            async def moved(back: bool) -> None:
+                """The page changed origin. Away from the form, input stays locked and the phone shows no
+                destination: another origin is never acknowledged. Back on it, the phone acknowledges it afresh."""
+                nonlocal destination_ready
+                destination_ready = False
+                with suppress(Exception):
+                    await send({**mode, "hostname": hostname if back else None})
+            driver.moved = moved
         effective_target = mode.get("target", "practice")
         with suppress(Exception):
             await send(mode)
@@ -579,8 +589,11 @@ async def serve(socket: WebSocket):
                 continue
             if event == "portal_ready":
                 if (effective_target is not None and message.get("target") == effective_target
-                        and message.get("hostname") == hostname and (effective_target != "official" or hostname)):
+                        and message.get("hostname") == hostname and (effective_target != "official" or hostname)
+                        and (not isinstance(portal["driver"], OfficialDriver) or portal["driver"].on_origin())):
                     destination_ready = True
+                    if isinstance(portal["driver"], OfficialDriver):
+                        portal["driver"].acknowledged = True
                 continue
             if not destination_ready and event not in ("set_lang", "demo"):
                 await with_message_id(send, message_id(message))({
