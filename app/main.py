@@ -398,7 +398,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None,
-    usage: dict | None = None,
+    usage: dict | None = None, reopen_portal=None,
 ):
     demo_task: asyncio.Task | None = None
     usage = usage if usage is not None else {"turns": 0}
@@ -430,6 +430,9 @@ async def run_messages(
                 if message.get("type") == "demo" and not session.demo and (demo_task is None or demo_task.done()):
                     session.demo = True
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
+                elif message.get("type") == "portal_reopen":
+                    if reopen_portal is not None:
+                        await reopen_portal()
                 else:
                     await handle(session, turn_send, agent, sarvam, message)
             except (BadMessage, SarvamError) as exc:
@@ -540,8 +543,9 @@ async def serve(socket: WebSocket):
                     driver.enqueue(event)
         elif reopen:
             session.official = False
-        if reopen and session.official != confirmed_on_official:  # Confirmed for the other kind of form. Before
-            session.recheck_all()  # any await below, so no fill in between can reach the new form unchecked.
+        switched = reopen and session.official != confirmed_on_official  # Confirmed for the other kind of form.
+        if switched:  # Before any await below, so no fill in between can reach the new form unchecked.
+            session.recheck_all()
         mode = {"type": "portal_mode", "mode": "browser" if driver else "iframe"}
         if isinstance(driver, OfficialDriver):
             mode["target"] = "official"
@@ -549,6 +553,11 @@ async def serve(socket: WebSocket):
             mode["window"] = True  # The form fills in its own Chromium window; the phone keeps to the chat.
         with suppress(Exception):
             await send(mode)
+            if switched:  # A card or box shown for the old form must not confirm anything for the new one.
+                await cancel_card(session, send)
+                if (box := session.input_box) is not None:
+                    session.input_box = None
+                    await send({"type": "input_closed", "id": box.id})
             if driver is not None and not mode.get("window"):
                 await driver.start_screencast()
             if reopen:
@@ -563,12 +572,18 @@ async def serve(socket: WebSocket):
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
 
+    async def reopen_portal() -> None:  # Runs on the turn worker: no turn is halfway through a confirmation.
+        nonlocal portal_task
+        if portal_mode() == "browser" and (portal_task is None or portal_task.done()):
+            portal_task = asyncio.create_task(start_portal(reopen=True))
+            await asyncio.shield(portal_task)  # A Reset cancels the worker, never a half-opened form.
+
     usage = {"turns": 0}
 
     def worker():
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
         return queue, asyncio.create_task(
-            run_messages(queue, session, send, agent, socket.app.state.sarvam, usage)
+            run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
         )
 
     queue, task = worker()
@@ -615,10 +630,6 @@ async def serve(socket: WebSocket):
                 if portal["driver"] is not None:
                     with suppress(Exception):
                         await portal["driver"].owner_input(message)
-                continue
-            if event == "portal_reopen":
-                if portal_mode() == "browser" and (portal_task is None or portal_task.done()):
-                    portal_task = asyncio.create_task(start_portal(reopen=True))
                 continue
             if event in LIVE_EVENTS:
                 if event == "live_audio":

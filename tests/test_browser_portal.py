@@ -20,7 +20,7 @@ from app.browser_portal import (
 from app.fields import FIELDS
 from app.session import Fact, Session
 from app.tools import ToolRunner
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Phase F with a fake browser: fills go through the driver, the server can never press Submit, owner input is
@@ -683,6 +683,46 @@ def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, m
     assert "needs the owner's check" in refused
     assert {"type": "portal_fill", "name": "aadhaar", "value": "234567890124"} in rechecked
     assert modes_at_recheck == [1]  # Rechecked before the phone hears of the new form, so no fill slips between.
+
+
+def test_a_reopen_waits_for_a_confirmation_under_way(ws_client, monkeypatch):
+    first_page, resume = FakePage(), asyncio.Event()
+    send_json = main.WebSocket.send_json
+
+    async def paused_send(socket, data, mode="text"):  # The card's first field is confirmed, then the turn waits.
+        await send_json(socket, data, mode)
+        if data.get("type") == "field" and data.get("name") == "name" and data.get("status") == "confirmed":
+            await resume.wait()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):  # The official form opens once, then fails.
+        return None if first_page.closed else main.OfficialDriver(first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.WebSocket, "send_json", paused_send)
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"),
+              function_call("read_back", names=["name", "aadhaar"])),
+        say("Please check."), say("Okay."), say("Next."),
+    )
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+            client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json()["target"] == "official"
+        events = send_turn(socket, "document", kind="aadhaar", mime="image/png", b64="AAAA")
+        card = next(event for event in events if event["type"] == "readback")
+        socket.send_json({"type": "readback_yes", "card": card["id"]})
+        while not (event := socket.receive_json()).get("status") == "confirmed":
+            pass
+        client.portal.call(first_page.close)
+        assert socket.receive_json() == {"type": "portal_closed"}
+        socket.send_json({"type": "portal_reopen"})  # Pressed while the confirmation is still under way.
+        client.portal.call(resume.set)
+        while socket.receive_json() != {"type": "portal_mode", "mode": "iframe"}:
+            pass
+        after = send_turn(socket, "user_text", text="ab kya")  # Queued behind the reopen, so it has finished.
+    assert not [event for event in after if event["type"] == "portal_fill"]
 
 
 def test_a_fill_under_way_stops_when_the_form_changes_kind():
