@@ -36,7 +36,7 @@
 - Test: `tests/test_demo.py`
 
 **Interfaces:**
-- Produces: `run_demo(session, send, *, sleep=asyncio.sleep, speech=None, ai=False) -> None`; `DemoControl` with `pause()`, `resume(force: bool = False) -> Awaitable[None]`, `ack(line_id: str)`, `set_playing(on: bool)`, `interrupt(agent, sarvam, send, text, *, language_code="", card_id=None) -> Awaitable[None]`, attributes `paused`, `done`, `parked: asyncio.Event`, `lang`; `script_lines() -> list[tuple[str, str]]`; `prewarm(speech) -> Awaitable[None]`.
+- Produces: `run_demo(session, send, *, sleep=asyncio.sleep, speech=None) -> None`; `DemoControl` with `pause()`, `resume(force: bool = False) -> Awaitable[None]`, `ack(line_id: str)`, `set_playing(on: bool)`, `interrupt(agent, sarvam, send, text, *, language_code="", card_id=None) -> Awaitable[None]`, attributes `paused`, `done`, `parked: asyncio.Event`, `lang`; `script_lines() -> list[tuple[str, str]]`; `prewarm(speech) -> Awaitable[None]`.
 
 - [ ] Tests: `test_demo_keeps_a_value_the_ai_changed` (a pending `workers_female=3` set mid-run ends up filled as `3`, the workers question omits women), `test_interrupted_step_runs_again` (pause during the name question: name not saved, question asked again after the move-on line), `test_auto_resume_waits_for_an_open_card`, `test_resume_button_closes_open_widgets`, `test_script_switches_to_english` (lines after "English please." have `lang == "en"`), `test_hindi_verbs_follow_voice_gender`, `test_portal_action_is_refused_in_a_demo_turn`.
 - [ ] Implement; run `pytest tests/test_demo.py`; keep the existing keyless demo test green (`fast_demo` passes `**kwargs`).

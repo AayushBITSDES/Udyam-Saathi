@@ -403,7 +403,7 @@ async def run_messages(
 
     async def run_demo_task(turn_send: Send) -> None:
         try:
-            await run_demo(session, turn_send, speech=sarvam, ai=agent.client is not None)
+            await run_demo(session, turn_send, speech=sarvam)
         except (BadMessage, SarvamError) as exc:
             await turn_send({"type": "error", "message": str(exc)})
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):

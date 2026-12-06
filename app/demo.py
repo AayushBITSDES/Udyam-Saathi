@@ -68,12 +68,11 @@ async def prewarm(speech) -> None:
 
 class DemoControl(ScriptSteps):
     def __init__(self, session: Session, send: Send, *, sleep: Callable[[float], Awaitable[None]],
-                 speech=None, ai: bool = False, gender: str | None = None):
+                 speech=None, gender: str | None = None):
         self.session = session
         self.send = send
         self.sleep = sleep
         self.speech = speech
-        self.ai = ai
         self.female = (gender or (voice_gender() if speech is not None else "female")) == "female"
         self.runner = ToolRunner(session, send)
         self.lang = "hi"
@@ -268,7 +267,7 @@ class DemoControl(ScriptSteps):
 
 async def run_demo(
     session: Session, send: Send, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-    speech=None, ai: bool = False, gender: str | None = None,
+    speech=None, gender: str | None = None,
 ) -> None:
     """Start the walkthrough on a fresh form. The control is on the session at once, before any wait."""
     session.history.clear()
@@ -280,7 +279,7 @@ async def run_demo(
     session.filled.clear()
     session.lang = "hi"
     session.demo = True
-    control = session.demo_ctl = DemoControl(session, send, sleep=sleep, speech=speech, ai=ai, gender=gender)
+    control = session.demo_ctl = DemoControl(session, send, sleep=sleep, speech=speech, gender=gender)
     await send({"type": "show_tab", "tab": "chat"})
     await control.state("running")
     await control.run()
