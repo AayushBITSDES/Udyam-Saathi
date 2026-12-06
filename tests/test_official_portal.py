@@ -416,3 +416,49 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
 
 async def _is(pending, expected):
     return await pending == expected
+
+
+def test_real_chromium_a_rejected_generate_otp_click_does_not_spoil_the_retry(official_form):
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+
+            async def fill(name, value, revision):
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value, "revision": revision})
+                await driver.jobs.join()
+
+            await fill("aadhaar", "234567890124", "number-v1")
+            await fill("name", "Sunita Devi", "name-v1")
+            await tap(driver, P + "btnValidateAadhaar", wait=False)  # Declaration unticked: the form refuses.
+            await until(lambda: "dialog" in relayed())
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await driver.inputs.join()
+            assert await driver.page.is_hidden(P + "otpBlock")
+
+            await fill("aadhaar", "345678901235", "number-v2")  # A correction, then a valid request.
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await until(lambda: "otp_sent" in relayed())
+            await tap(driver, P + "txtOtp1")
+            await driver.owner_input({"kind": "text", "text": "123456"})
+            await driver.inputs.join()
+            await tap(driver, P + "btnValidate")
+            await until(lambda: "otp_verified" in relayed())
+            await driver.close()
+            await browser.close()
+        return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
+
+    assert asyncio.run(run())["revision"] == {"aadhaar": "number-v2", "name": "name-v1"}

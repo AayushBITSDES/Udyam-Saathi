@@ -90,7 +90,9 @@ BUTTONS = {  # What the owner presses for each portal action, matched against th
 # is matched against the value by its visible text: the official options carry codes as values and
 # bilingual text ("Proprietary / एकल स्वामित्व").
 # Observe the owner's Generate OTP click before the site's postback. Only opaque tags from successfully
-# placed, still-matching fields cross the browser binding. Direct edits have no matching tag.
+# placed, still-matching fields cross the browser binding. Direct edits have no matching tag. `outstanding`
+# says whether an earlier request may still be live: an OTP box on screen or a postback in flight. Without
+# either, an earlier click was rejected by the form (an unticked declaration, say) and sent nothing.
 CAPTURE_OTP_JS = """document.addEventListener('click', event => {
   const button = event.target.closest('input[type=submit],input[type=button],button,a');
   if (!button || !event.isTrusted) return;
@@ -100,7 +102,11 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
   for (const el of document.querySelectorAll('[data-otp-field]')) {
     if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
   }
-  window.udyamOtpRequest(revision);
+  const prm = window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager;
+  const busy = !!prm && prm.getInstance().get_isInAsyncPostBack();
+  const otpShown = Array.from(document.querySelectorAll('input')).some(e => e.type !== 'hidden'
+    && /otp/i.test(e.id + ' ' + e.name + ' ' + (e.placeholder || '')) && e.getClientRects().length > 0);
+  window.udyamOtpRequest(revision, busy || otpShown);
 }, true);"""
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
@@ -287,12 +293,13 @@ class OfficialDriver(PortalDriver):
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
 
-    def capture_challenge(self, source: dict, revision: dict) -> None:
+    def capture_challenge(self, source: dict, revision: dict, outstanding: bool = True) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
             return
         revision = {name: token for name, token in self.applied_revisions.items() if revision.get(name) == token}
-        # If two different requests overlap, the site's success alone cannot identify which one won.
-        if self.challenge_revision is None:
+        # No earlier request can be live: this click replaces one the form rejected. Otherwise, if two
+        # different requests overlap, the site's success alone cannot identify which one won.
+        if self.challenge_revision is None or outstanding is not True:
             self.challenge_revision = revision
         elif self.challenge_revision != revision:
             self.challenge_revision = {}

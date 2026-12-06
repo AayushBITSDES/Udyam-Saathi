@@ -318,12 +318,8 @@ class PortalDriver:
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
-        if kind == "portal_fill" and "revision" in event:
-            # Place the value and its revision in one queued page operation, just like the iframe.
-            await self.post({"type": "fill", "name": event["name"], "value": event["value"],
-                             "revision": event["revision"]})
-        elif kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")))
+        if kind == "portal_fill":
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
@@ -338,21 +334,25 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+        message = {"type": "fill", "name": name, "value": value}
+        if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
+            await self.post({**message, "revision": revision})
+            return
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
         if not visible or await self.page.evaluate(LOCKED, selector):
             # A step the real site has not shown yet, the NIC block, a correction, or a field locked after
             # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
             # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
-            await self.post({"type": "fill", "name": name, "value": value})
+            await self.post(message)
             return
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
             if await self.page.is_visible(radio):
                 await self.page.check(radio)
             else:
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
@@ -362,10 +362,10 @@ class PortalDriver:
             if option:
                 await self.page.select_option(selector, value=option)
             else:  # Not in the list (another spelling of a district): the page adds it as an option.
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
                                       [selector, value]):
-            await self.post({"type": "fill", "name": name, "value": value})  # Keystrokes would be cut off.
+            await self.post(message)  # Keystrokes would be cut off.
         else:
             await self.page.fill(selector, "")
             await self.page.type(selector, value, delay=TYPE_DELAY_MS)
