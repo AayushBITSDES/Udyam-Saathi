@@ -367,8 +367,8 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = next(iter(values))
 
     for id_kind, value in pending.items():
-        if not value:
-            continue
+        if not value or (session.vault.get(id_kind) == value and id_kind not in session.vault_pending):
+            continue  # Already typed and confirmed: staging it again would let a later photo drop it.
         try:
             field = session.store_vault(id_kind, value, confirmed=False)
         except ValueError:
