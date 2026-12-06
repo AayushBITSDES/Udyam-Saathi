@@ -330,24 +330,21 @@ class Session:
         return [*self.vault.items(), *self.retired]
 
     def mask_vault(self, text: str) -> str:
-        # Match the stored value however it is spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
-        for kind, value in self.secrets():
-            spans = list(compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()))
-            for start, end in reversed(spans):
-                text = text[:start] + hidden(kind) + text[end:]
-        return text
+        return self.mask_prefix(text)
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
-        spans = []
-        for kind, value in self.secrets():
-            for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal()):
+        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
+        Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
+        spans: list[tuple[int, int, str]] = []
+        for start, end, kind in sorted(
+            (start, end, kind) for kind, value in self.secrets()
+            for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
+        ):
+            if spans and start < spans[-1][1]:
+                spans[-1] = (spans[-1][0], max(end, spans[-1][1]), spans[-1][2])
+            else:
                 spans.append((start, end, kind))
-        kept, last_end = [], -1
-        for start, end, kind in sorted(spans):
-            if start >= last_end:
-                kept.append((start, end, kind))
-                last_end = end
-        return kept
+        return spans
 
     def mask_prefix(self, text: str, hold: int | None = None) -> str:
         """Masked text that is safe to show now. With secure values stored, the last `hold` characters

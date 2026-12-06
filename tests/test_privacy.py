@@ -92,7 +92,10 @@ def _session(draw):
         # Typed in the secure box only, so a photo can stage a different value over it.
         "aadhaar_alt": aadhaar(), "pan_alt": draw(pan), "bank_account_alt": account(),
     }
-    assume(not any(a in b for a in values.values() for b in values.values() if a is not b))
+    if len(values["bank_account"]) > 9 and draw(st.booleans()):  # One account number starts the other.
+        values["bank_account_alt"] = values["bank_account"][:draw(st.integers(9, len(values["bank_account"]) - 1))]
+    base = {key: key.removesuffix("_alt") for key in values}
+    assume(not any(a in b for ka, a in values.items() for kb, b in values.items() if base[ka] != base[kb]))
     written = {kind: draw(_written(value)) for kind, value in values.items()}
     on_card = st.lists(st.sampled_from([*ALL_IDS, "bank_account"]), min_size=1)
     step = st.one_of(
@@ -134,6 +137,9 @@ class _Voice(ScriptedSpeech):
 # Review: a photo showing a different Aadhaar than the typed one must not unmask the typed one.
 @example(case=({**SEED, "aadhaar_alt": "234123412346"}, {**SEED, "aadhaar_alt": "2341 2341 2346"},
                [("secure", "aadhaar_alt"), ("photo", ("aadhaar", ("aadhaar",))), ("chat", None)]))
+# Review: a replaced account number that starts the current one must not leave the current one's last digits.
+@example(case=({**SEED, "bank_account_alt": "900000000"}, {**SEED, "bank_account_alt": "900000000"},
+               [("secure", "bank_account_alt"), ("secure", "bank_account"), ("chat", None)]))
 def test_no_secret_reaches_the_model_the_screen_or_the_voice(ws_client, case):
     values, written, steps = case
     agent, responses = make_agent()
