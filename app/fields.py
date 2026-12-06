@@ -159,7 +159,7 @@ async def confirm_card(
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
         for name, value in card.snapshot:
-            await send({"type": "portal_fill", "name": name, "value": value})
+            await send(session.portal_fill(name, value))
             if session.mark_filled(name, value) and notes is not None:
                 notes.append(OTP_CLEARED_NOTE)
         for name, value in card.snapshot:
@@ -268,7 +268,7 @@ def clean_value(box: InputBox, value: str) -> str:
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send({"type": "portal_fill", "name": name, "value": value})
+    await send(session.portal_fill(name, value))
     session.mark_filled(name, value)
 
 

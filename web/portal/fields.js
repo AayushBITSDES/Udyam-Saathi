@@ -280,8 +280,12 @@ function updateWorkers() {
   $("workers-total").value = (m == null && f == null && o == null) ? "" : String((m || 0) + (f || 0) + (o || 0));
 }
 
-function syncDerived(name) {
-  if (name === "aadhaar" || name === "name") clearOtp();
+function syncDerived(name, revision) {
+  if (name === "aadhaar" || name === "name") {
+    clearOtp();
+    if (revision) identityRevisions[name] = revision;
+    else delete identityRevisions[name];
+  }
   if (name === "pan") syncPanConsent();
   if (name === "organisation_type" || name === "pan" || name === "pan_name" || name === "pan_dob") {
     clearPanVerified();
@@ -386,7 +390,7 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
-async function fillField(name, value) {
+async function fillField(name, value, revision) {
   if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
@@ -418,7 +422,9 @@ async function fillField(name, value) {
   }
   if (token !== epoch) return;
   if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
-  if ((el.dataset.raw || "") !== prevRaw) syncDerived(name);
+  if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
+    syncDerived(name, revision);
+  }
   updateSubmit();
   await pause(visible ? 320 : 0);
   if (token !== epoch) return;

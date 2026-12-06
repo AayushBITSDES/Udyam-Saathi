@@ -87,9 +87,11 @@ def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
 def test_aadhaar_correction_requires_a_fresh_verification(ws_client, source):
     original, replacement = "234567890124", "345678901235"
     speech = ScriptedSpeech(fields={"aadhaar": replacement})
-    with ws_client(speech=speech) as client, client.websocket_connect("/ws") as socket:
-        send_turn(socket, "secure_value", kind="aadhaar", value=original)
-        send_turn(socket, "portal_event", event="otp_verified")
+    agent, _ = make_agent(calls(function_call("fill_portal", names=["aadhaar"])), *[say("Okay.")] * 4)
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        entered = send_turn(socket, "secure_value", kind="aadhaar", value=original)
+        revision = next(e["revision"] for e in entered if e["type"] == "portal_fill")
+        send_turn(socket, "portal_event", event="otp_verified", revision={"aadhaar": revision})
         if source == "document":
             rejected = send_turn(socket, source, kind="aadhaar", mime="image/jpeg", b64="aW1n")
         else:

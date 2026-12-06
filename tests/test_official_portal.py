@@ -211,6 +211,9 @@ class StuckContext:
     async def new_page(self):
         return self
 
+    async def add_init_script(self, *_args):
+        return None
+
     async def expose_binding(self, *_args):
         return None
 
@@ -321,8 +324,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
             driver = await OfficialDriver.open(browser, "", send)
 
-            async def fill(name, value):  # Through the driver's queue, the way the server sends fills.
-                driver.enqueue({"type": "portal_fill", "name": name, "value": value})
+            async def fill(name, value, revision=None):  # Through the driver's queue, the way the server sends fills.
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value, "revision": revision})
                 await driver.jobs.join()
 
             driver.report = lambda name, ok: report.append((name, ok))
@@ -330,8 +333,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             value = page.input_value
             assert await page.evaluate("window.tracked === undefined")  # Other hosts are blocked.
 
-            await fill("aadhaar", "2345 6789 0124")
-            await fill("name", "Sunita Devi")
+            await fill("aadhaar", "2345 6789 0124", "number-v1")
+            await fill("name", "Sunita Devi", "name-v1")
             await fill("organisation_type", "Proprietary")  # Not shown yet: held, not reported.
             assert await value(P + "txtadharno") == "234567890124"
             assert await value(P + "txtownername") == "Sunita Devi"
@@ -346,13 +349,16 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await until(lambda: "otp_sent" in relayed())
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "123456"})
             assert await page.locator(P + "txtOtp1").input_value() == ""
+            await fill("aadhaar", "345678901235", "number-v2")  # The old challenge is already outstanding.
             await tap(driver, P + "txtOtp1")
             await driver.owner_input({"kind": "text", "text": "123456"})
             await driver.inputs.join()
             await tap(driver, P + "btnValidate")
             await until(lambda: "otp_verified" in relayed())
-            await fill("aadhaar", "345678901235")
-            assert await value(P + "txtadharno") == "234567890124"
+            result = next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
+            assert result["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
+            await fill("aadhaar", "456789012346")
+            assert await value(P + "txtadharno") == "345678901235"
             # The held type of organisation goes in by itself, and its postback redraws the PAN block.
             await until(lambda: _is(value(P + "ddlTypeofOrg"), "1"))
             await fill("pan", "abcde1234f")

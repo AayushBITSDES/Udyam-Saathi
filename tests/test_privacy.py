@@ -97,7 +97,8 @@ def test_secure_values_stay_out_of_every_model_request(ws_client):
 
         echo = f"Account {bank_echo}, PAN {pan_echo}, Aadhaar {aadhaar_echo}"
         portal_events = send_turn(socket, "portal_event", event="pan_validated", ok=False, reason=echo)
-        otp_events = send_turn(socket, "portal_event", event="otp_verified", otp="654321")
+        revision = next(e["revision"] for e in secure_events if e.get("type") == "portal_fill" and e["name"] == "aadhaar")
+        otp_events = send_turn(socket, "portal_event", event="otp_verified", otp="654321", revision={"aadhaar": revision})
         later_events = send_turn(socket, "user_text", text="PIN 421301")
 
     note = responses.calls[0]["input"][-1]["content"]

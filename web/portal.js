@@ -134,7 +134,7 @@
       U.ws.send({ type: "portal_event", event: "otp_cleared" });
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_verified" });
+      U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
         switchTab("chat");

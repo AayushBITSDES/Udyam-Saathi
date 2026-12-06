@@ -199,7 +199,7 @@ class ToolRunner:
             raise Refused("Provide a secure field kind and a prompt.")
         if self.pending_card is not None or self.pending_input is not None:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
-        if kind == "aadhaar" and self.session.otp_verified:
+        if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
@@ -400,7 +400,7 @@ class ToolRunner:
                 values[name] = fact.value
         cleared = False
         for name, value in values.items():
-            await self.send({"type": "portal_fill", "name": name, "value": value})
+            await self.send(self.session.portal_fill(name, value))
             cleared = self.session.mark_filled(name, value) or cleared
         return "Sent to the portal: " + ", ".join(values) + (" " + OTP_CLEARED_NOTE if cleared else "")
 

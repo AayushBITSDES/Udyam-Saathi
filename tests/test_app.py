@@ -333,8 +333,7 @@ def test_only_owner_can_complete_submission(ws_client):
             function_call("read_back", names=["name"]),
         ),
         say("Please check the name."),
-        calls(function_call("read_back", names=["name"])),
-        say("Check the name."),
+
         say("I can still answer questions."),
     )
 
@@ -348,15 +347,16 @@ def test_only_owner_can_complete_submission(ws_client):
 
         socket.send_json({"type": "portal_event", "event": "otp_sent"})
         verified = send_turn(socket, "portal_event", event="otp_verified", otp="654321")
-        assert "verified" in responses.calls[2]["input"][-1]["content"]
-        card = next(event for event in verified if event["type"] == "readback")
+        assert len(responses.calls) == 2  # An unbound OTP cannot start a verified turn.
+        assert all(event["type"] == "thinking" for event in verified)
+        card = next(event for event in actions if event["type"] == "readback")
 
         socket.send_json({"type": "portal_event", "event": "otp_sent"})
         socket.send_json({"type": "portal_event", "event": "submitted", "urn": "UDYAM-MH-00-0000042"})
         assert socket.receive_json() == {"type": "readback_cancelled", "id": card["id"]}
         stale = send_turn(socket, "readback_yes", card=card["id"])
         assert not any(event["type"] in ("portal_action", "portal_fill", "assistant") for event in stale)
-        assert len(responses.calls) == 4
+        assert len(responses.calls) == 2
         send_turn(socket, "user_text", text="My PIN is 421301")
 
     assert responses.calls[-1]["input"][-1]["content"] == "My PIN is 421301"

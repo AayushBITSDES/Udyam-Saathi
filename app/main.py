@@ -166,7 +166,8 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             if control is not None:
                 control.pan_result(message["ok"])
         elif portal_event == "otp_verified":
-            session.verify_otp()
+            if not session.verify_otp(message.get("revision")):
+                return
             if control is not None:
                 control.otp_result()
         else:
@@ -275,7 +276,10 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
             else:
-                session.verify_otp()
+                if not session.verify_otp(message.get("revision")):
+                    if session.official:
+                        await send({"type": "error", "message": "The verified form details do not match this conversation. Start a New conversation to verify your current details."})
+                    return
                 text = PORTAL_EVENTS[portal_event]
         else:
             raise BadMessage("Unrecognized message type.")

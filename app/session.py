@@ -304,6 +304,7 @@ class Session:
     otp_cleared: bool = False
     # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
     otp_details: dict[str, str] = field(default_factory=dict, repr=False)
+    otp_revisions: dict[str, str] = field(default_factory=dict, repr=False)
     # Photo reading is on (a Sarvam key is set), so the model may offer a document photo (ask_photo).
     photos: bool = False
     # Reply audio codec: "opus" when the browser said it decodes Ogg Opus (/ws?audio=opus), else "mp3".
@@ -341,16 +342,32 @@ class Session:
         self.otp_verified = self.otp_requested = False
         self.otp_cleared = True
 
-    def verify_otp(self) -> None:
+    def portal_fill(self, name: str, value: str) -> dict:
+        event = {"type": "portal_fill", "name": name, "value": value}
+        if name == "name" and self.otp_details.get(name) != value.strip():
+            self.otp_revisions[name] = secrets.token_hex(16)
+        if name in self.otp_revisions:
+            event["revision"] = self.otp_revisions[name]
+        return event
+
+    def verify_otp(self, revision: object) -> bool:
+        if ("aadhaar" not in self.vault or "aadhaar" in self.vault_pending
+                or "aadhaar" not in self.otp_revisions or revision != self.otp_revisions):
+            return False
         self.otp_verified, self.otp_cleared = True, False
+        return True
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
-        if kind == "aadhaar" and self.otp_verified:
+        if kind == "aadhaar" and self.otp_verified and not self.demo:
             if self.vault.get(kind) != value:
                 raise AadhaarLocked()
             confirmed = kind not in self.vault_pending
         else:
+            if kind == "aadhaar" and self.vault.get(kind) != value:
+                self.otp_revisions[kind] = secrets.token_hex(16)
+                if self.otp_verified or self.otp_requested:
+                    self.clear_otp()
             self.vault[kind] = value
             self.filled.discard(kind)
             self.readback_card = None

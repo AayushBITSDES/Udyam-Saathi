@@ -55,6 +55,7 @@ async function generateOtp(demoFill) {
   err.hidden = true;
   const token = epoch;
   const round = otpRound;
+  challengeRevisions = { ...identityRevisions };
   function gone() { return token !== epoch || round !== otpRound || otpVerified; }
   generating = true;
   await postbackWait("btn-generate-otp");
@@ -100,7 +101,7 @@ async function validateOtp() {
   enableAadhaar(false);
   showStage(Math.max(stage, 1));
   updateSubmit();
-  post({ type: "otp_verified" });
+  post({ type: "otp_verified", revision: challengeRevisions });
   $("sec-pan").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
 }
 
@@ -361,6 +362,8 @@ function resetAll() {
   epoch++;
   queue.length = 0;
   otpRound++;
+  identityRevisions = {};
+  challengeRevisions = {};
   otpVerified = false;
   panVerified = false;
   generating = false;
@@ -473,7 +476,7 @@ function init() {
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "fill") {
-      enqueue(function () { return fillField(data.name, data.value); });
+      enqueue(function () { return fillField(data.name, data.value, data.revision); });
       return;
     }
     if (data.type === "action" && data.action === "generate_otp") {

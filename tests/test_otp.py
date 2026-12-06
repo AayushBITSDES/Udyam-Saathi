@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+
 import app.main as main
 from app import demo_script
 from app.browser_portal import PortalDriver
@@ -17,34 +19,49 @@ from app.tools import ToolRunner
 
 def test_only_a_changed_aadhaar_number_or_name_clears_the_verification():
     session = Session()
+    session.store_vault("aadhaar", "234567890124")
     assert not session.mark_filled("aadhaar", "234567890124")  # Not verified yet: nothing to clear.
     session.mark_filled("name", "Sunita Devi")
-    session.verify_otp()
+    assert session.verify_otp(session.otp_revisions.copy())
     assert not session.mark_filled("aadhaar", "234567890124")  # The same number again.
     assert not session.mark_filled("name", " Sunita Devi ")
     assert not session.mark_filled("pan_dob", "13/08/1986")
     assert session.otp_verified and not session.otp_cleared
     assert session.mark_filled("name", "Sunita Devi Patil")
     assert not session.otp_verified and session.otp_cleared
-    session.verify_otp()
+    assert session.verify_otp(session.otp_revisions.copy())
     assert session.otp_verified and not session.otp_cleared
 
 
-def test_a_pending_otp_is_dropped_too_and_the_portal_has_the_last_word():
-    session = Session()
-    session.mark_filled("aadhaar", "234567890124")
-    session.otp_requested = True  # Sent, not typed yet.
-    assert session.mark_filled("aadhaar", "234567890125")
-    assert not session.otp_requested and session.otp_cleared
-    session.verify_otp()  # A stale verification that was already on its way...
-    asyncio.run(main.handle(session, None, SimpleNamespace(client=None), None,
-                            {"type": "portal_event", "event": "otp_cleared"}))  # ...and the page's word after it.
-    assert not session.otp_verified and session.otp_cleared
+@pytest.mark.parametrize("source", ["secure_value", "document"])
+def test_late_otp_cannot_verify_an_unfilled_replacement_or_a_return_to_the_first_number(ws_client, source):
+    original, replacement = "234567890124", "345678901235"
+    place = calls(function_call("fill_portal", names=["aadhaar"]))
+    agent, responses = make_agent(place, say("OTP requested."), say("Updated."), place, say("Placed."), say("Verified."))
+    speech = ScriptedSpeech(fields={"aadhaar": replacement})
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as sock:
+        entered = send_turn(sock, "secure_value", kind="aadhaar", value=original)
+        old = next(e["revision"] for e in entered if e["type"] == "portal_fill")
+        if source == "document":
+            corrected = send_turn(sock, "document", kind="aadhaar", mime="image/jpeg", b64="aW1n")
+        else:
+            corrected = send_turn(sock, "secure_value", kind="aadhaar", value=replacement)
+        assert all(e["type"] != "portal_fill" for e in corrected)
+        for proof in (None, {}, {"aadhaar": old}):
+            ignored = send_turn(sock, "portal_event", event="otp_verified", revision=proof)
+            assert all(e["type"] == "thinking" for e in ignored)
+        restored = send_turn(sock, "secure_value", kind="aadhaar", value=original)
+        new = next(e["revision"] for e in restored if e["type"] == "portal_fill")
+        assert new != old
+        send_turn(sock, "portal_event", event="otp_verified", revision={"aadhaar": old})
+        assert len(responses.calls) == 5
+        send_turn(sock, "portal_event", event="otp_verified", revision={"aadhaar": new})
+        assert "verified" in responses.calls[-1]["input"][-1]["content"]
 
 
 def test_a_corrected_aadhaar_number_asks_for_a_new_otp():
     async def go():
-        session, sent = Session(), []
+        session, sent = Session(demo=True), []
 
         async def send(event):
             sent.append(event)
@@ -54,7 +71,7 @@ def test_a_corrected_aadhaar_number_asks_for_a_new_otp():
         session.facts["name"] = Fact("Sunita Devi", "confirmed")
         assert "OTP" not in await runner.fill_portal(["aadhaar", "name"])
         await runner.portal_action("generate_otp")
-        session.verify_otp()
+        assert session.verify_otp(session.otp_revisions.copy())
         assert "already verified" in await runner.portal_action("generate_otp")
         session.store_vault("aadhaar", "234567890125")  # The owner corrects it in the secure box.
         note = await runner.fill_portal(["aadhaar"])
@@ -63,9 +80,9 @@ def test_a_corrected_aadhaar_number_asks_for_a_new_otp():
         return note, reply, sent
 
     note, reply, sent = asyncio.run(go())
-    assert "Generate a new OTP" in note
+    assert "Sent to the portal" in note
     assert "already verified" not in reply
-    assert {"type": "portal_action", "action": "generate_otp"} in sent
+    assert any(e.get("action") == "generate_otp" for e in sent)
 
 
 def demo_with_aadhaar_correction(monkeypatch, answers: int):
@@ -85,7 +102,7 @@ def demo_with_aadhaar_correction(monkeypatch, answers: int):
         events.append(event)
         if event.get("action") == "generate_otp" and left:
             left -= 1
-            asyncio.ensure_future(portal_event(event="otp_verified"))
+            asyncio.ensure_future(portal_event(event="otp_verified", revision=session.otp_revisions.copy()))
         elif event.get("action") == "validate_pan":
             asyncio.ensure_future(portal_event(event="pan_validated", ok=True))
 
@@ -147,12 +164,12 @@ def test_real_chromium_wants_a_new_otp_after_an_aadhaar_correction(live_server, 
             driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
             page = driver.page
             page.set_default_timeout(5000)
-            await driver.fill("aadhaar", "234567890124")
-            await driver.fill("name", "Sunita Devi")
+            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890124", "revision": "first"})
+            await driver.apply({"type": "portal_fill", "name": "name", "value": "Sunita Devi", "revision": "owner"})
             await driver.action("generate_otp", demo=False)
             await verify()
             assert await page.is_disabled("#f-aadhaar")  # Locked once verified.
-            await driver.fill("aadhaar", "234567890125")  # The correction.
+            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890125", "revision": "next"})
             await page.wait_for_selector("#aadhaar-ok", state="hidden")  # The old verification is gone.
             raw = await page.evaluate("document.getElementById('f-aadhaar').dataset.raw")
             assert raw == "234567890125"
@@ -166,9 +183,9 @@ def test_real_chromium_wants_a_new_otp_after_an_aadhaar_correction(live_server, 
                 await asyncio.sleep(0.05)
             await driver.close()
             await browser.close()
-        return pan, verified()
+        return pan, [e["data"]["revision"] for e in sent if e.get("data", {}).get("type") == "otp_verified"]
 
-    assert asyncio.run(run()) == ("no_otp", 2)
+    assert asyncio.run(run()) == ("no_otp", [{"aadhaar": "first", "name": "owner"}, {"aadhaar": "next", "name": "owner"}])
 
 
 def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_server, monkeypatch):

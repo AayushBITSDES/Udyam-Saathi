@@ -328,7 +328,7 @@
         break;
 
       case "portal_fill":
-        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value });
+        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value, revision: msg.revision });
         U.portal.markPortalUpdated();
         break;
 

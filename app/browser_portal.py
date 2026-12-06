@@ -318,7 +318,11 @@ class PortalDriver:
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
-        if kind == "portal_fill":
+        if kind == "portal_fill" and "revision" in event:
+            # Place the value and its revision in one queued page operation, just like the iframe.
+            await self.post({"type": "fill", "name": event["name"], "value": event["value"],
+                             "revision": event["revision"]})
+        elif kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
