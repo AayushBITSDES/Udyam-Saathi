@@ -356,5 +356,47 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
     assert data[-1]["urn"] == "UDYAM-MH-21-0012345"
 
 
+
+def test_the_otp_from_the_phone_sheet_goes_into_the_official_form(official_form):
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+    # What the phone's OTP sheet sends on Send (the official watcher's otp_sent carries no box: "aadhaar").
+    otp = {"kind": "otp", "box": "aadhaar", "value": "123456"}
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            page = driver.page
+            await driver.owner_input(otp)  # No OTP box on the form yet: nothing typed, the phone is told.
+            await driver.inputs.join()
+            early = relayed()
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await until(lambda: "otp_sent" in relayed())
+            await driver.owner_input(otp)
+            await driver.inputs.join()
+            await until(lambda: "otp_verified" in relayed())
+            typed = await page.input_value(P + "txtOtp1")
+            await driver.close()
+            await browser.close()
+        return early, typed, relayed(), sent
+
+    early, typed, relayed, sent = asyncio.run(run())
+    assert early == ["otp_unplaced"]
+    assert typed == "123456"
+    assert relayed == ["otp_unplaced", "otp_sent", "otp_verified"]
+    assert "123456" not in str(sent)  # The code goes to the form only, never back to the phone.
+
+
 async def _is(pending, expected):
     return await pending == expected
