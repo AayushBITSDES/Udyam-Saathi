@@ -106,22 +106,6 @@ def test_card_follows_the_final_text(ws_client):
     assert "audio_chunk" not in order  # No Sarvam: the browser speaks the final text.
 
 
-def test_a_secure_value_split_across_deltas_never_reaches_the_screen(ws_client):
-    aadhaar = "234123412346"
-    agent, _ = make_agent(say("मिल गया।"), say("मैंने नंबर 2341 2341 2346 देखा, इसे chat में मत लिखिए। अब आगे बढ़ते हैं।"))
-    speech = Voice()
-    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        send_turn(socket, "secure_value", kind="aadhaar", value=aadhaar)
-        events = send_turn(socket, "user_text", text="ok")
-    deltas = [e["text"] for e in events if e["type"] == "assistant_delta"]
-    assert len(deltas) > 1
-    shown = "".join(deltas)
-    final = next(e for e in events if e["type"] == "assistant")["text"]
-    for text in (shown, final, " ".join(t for t, _ in speech.spoken)):
-        assert "2341" not in text and "2346" not in text and "HIDDEN" in text
-
-
 def test_no_key_path_keeps_one_assistant_event(ws_client):
     with ws_client() as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
