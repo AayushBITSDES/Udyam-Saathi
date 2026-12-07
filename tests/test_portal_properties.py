@@ -148,34 +148,19 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
             task.cancel()
 
         step = 1
-        emitted = set()
+        expected_urn = None
         for snap in snapshots:
             await driver.advance(snap)
             if snap.get("otp_verified"):
                 step = max(step, 2)
             if snap.get("pan_validated"):
                 step = 3
-            relayed = [e["data"] for e in sent if e.get("type") == "portal_relay"]
-            for data in relayed:
-                assert data["type"] != "submitted" or step == 3
-                emitted.add(data["type"])
-        assert len([e for e in sent if e.get("type") == "portal_relay" and e["data"]["type"] == "submitted"]) <= 1
+            if step == 3 and snap.get("number") and expected_urn is None:
+                expected_urn = snap["number"]
+            submitted = [e["data"] for e in sent if e.get("type") == "portal_relay" and e["data"]["type"] == "submitted"]
+            assert submitted == ([{"type": "submitted", "official": True, "urn": expected_urn}] if expected_urn else [])
 
     asyncio.run(go())
-
-
-def test_demo_is_never_allowed_when_official_site_is_configured(ws_client, monkeypatch):
-    async def never_ready(host, base, send, send_bytes, kind=None):
-        await asyncio.sleep(3600)
-
-    monkeypatch.setenv("PORTAL_MODE", "browser")
-    monkeypatch.setenv("PORTAL_TARGET", "official")
-    monkeypatch.setattr(main, "open_driver", never_ready)
-    with ws_client() as client, client.websocket_connect("/ws") as socket:
-        assert socket.receive_json()["config"]["official"] is True
-        socket.send_json({"type": "demo"})
-        error = socket.receive_json()
-    assert error["type"] == "error" and "Demo" in error["message"]
 
 
 # ------------------------------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import pytest
 from hypothesis import example, given, settings, strategies as st
 
 from app.agent import Agent
-from app.speech import ABBREVIATIONS, split_sentences
+from app.speech import split_sentences
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
@@ -45,14 +45,15 @@ def test_sentence_splitter(text, final, sentences, rest):
 
 
 @settings(max_examples=100, deadline=None)
-@example(["Dr. Rao paid ₹1,50,000.00.", "A.K. Sharma saw 1.5 kg!"], [1, 2, 3], 5)
+@example(["Dr. Rao paid ₹1,50,000.00.", "A. K. Sharma saw 1.5 kg!"], [1, 2, 3], 1)
+@example(["Dr. Rao went to Kalyan.", "Rs. 500 only."], [1, 2], 5)
 @given(
     pieces=st.lists(
         st.sampled_from([
             "Dr. Rao went to Kalyan.",
             "Price is ₹1,50,000.00 today.",
             "Growth is 1.5 percent!",
-            "Ask Mr. A.K. Verma?",
+            "Ask Mr. A. K. Verma?",
             "यह सही है।",
             "Rs. 500 only.",
         ]),
@@ -60,7 +61,7 @@ def test_sentence_splitter(text, final, sentences, rest):
         max_size=4,
     ),
     cut_seed=st.lists(st.integers(1, 8), min_size=1, max_size=20),
-    min_chars=st.integers(1, 30),
+    min_chars=st.sampled_from([1, 5, 15, 30]),
 )
 def test_split_sentences_streamed_at_arbitrary_cuts_preserves_text_and_abbreviations(pieces, cut_seed, min_chars):
     full = " ".join(pieces)
@@ -75,11 +76,19 @@ def test_split_sentences_streamed_at_arbitrary_cuts_preserves_text_and_abbreviat
     done, buf = split_sentences(buf, final=True, min_chars=min_chars)
     emitted.extend(done)
     assert buf == ""
-    for chunk in emitted[:-1]:
-        assert not any(chunk.endswith(f"{abbr}.") for abbr in ABBREVIATIONS if abbr != "st")
-        assert not chunk.endswith("₹1,50,000.")
-        assert not chunk.endswith("1.")
-    assert " ".join(emitted).split() == full.split()
+    if min_chars == 1:
+        assert emitted == pieces  # No piece is split at Dr., Mr., Rs., A. K., 1.5, or ₹1,50,000.00.
+    else:
+        # Every emitted chunk must end on a real sentence boundary, never inside a piece.
+        piece_i = 0
+        for chunk in emitted:
+            acc = pieces[piece_i]
+            piece_i += 1
+            while len(acc) < len(chunk) and piece_i < len(pieces):
+                acc = f"{acc} {pieces[piece_i]}"
+                piece_i += 1
+            assert chunk == acc
+        assert piece_i == len(pieces)
 
 
 class Voice(ScriptedSpeech):

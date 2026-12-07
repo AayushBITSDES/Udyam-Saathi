@@ -12,7 +12,7 @@ from openai import APIError
 from app import main, speech
 from app.fields import apply_input
 from app.session import Fact, Session
-from app.speech import REPEAT_WINDOW, SAME_SPEECH_WINDOW, Listener, _final_key
+from app.speech import Listener
 from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
@@ -214,8 +214,20 @@ class _FakeConn:
         pass
 
 
+_REPEAT_KEYS = {
+    "Services": "services",
+    "Services!": "services",
+    "Yes": "yes",
+    "Manufacturing": "manufacturing",
+    "हाँ": "हाँ",
+}
+
+
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @example([("vad_start",), ("final", "Services", 0.5), ("reply",), ("vad_start",), ("final", "Services", 0.5)])
+@example([("vad_start",), ("final", "Services", 0.5), ("final", "Services!", 1.0)])
+@example([("vad_start",), ("final", "Services", 0.5), ("reply",), ("final", "Services", 8.0)])
+@example([("vad_start",), ("final", "Services", 0.5), ("reply",), ("final", "Services", 16.0)])
 @example([("card", "c1"), ("vad_start",), ("final", "Yes", 0.5), ("final", "Yes", 1.0), ("card", "c2"), ("vad_start",), ("final", "Yes", 0.5)])
 @given(
     steps=st.lists(
@@ -227,8 +239,8 @@ class _FakeConn:
             st.tuples(st.just("secure"), st.booleans()),
             st.tuples(
                 st.just("final"),
-                st.sampled_from(["Services", "Services!", "Yes", "Manufacturing", "हाँ"]),
-                st.sampled_from([0.2, 2.0, 7.0, 16.0]),
+                st.sampled_from(list(_REPEAT_KEYS)),
+                st.sampled_from([0.5, 2.0, 8.0, 16.0]),
             ),
         ),
         min_size=2,
@@ -254,7 +266,7 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
 
         had_speech = False
         speech_card = None
-        last = ("", 0.0, None, -1)
+        prev_key, prev_at, prev_card, prev_turns = "", 0.0, None, -1
         expected_texts = []
 
         for step in steps:
@@ -279,13 +291,13 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
                 now[0] += dt
                 card = speech_card if had_speech else listener.frame_card
                 await listener._event({"event": "transcript.final", "text": text})
-                key, turns = _final_key(text), len(session.history)
-                prev_key, prev_at, prev_card, prev_turns = last
+                key, turns = _REPEAT_KEYS[text], len(session.history)
                 gap = now[0] - prev_at
-                repeat = bool(key) and key == prev_key and card == prev_card and (
-                    (not had_speech and gap < SAME_SPEECH_WINDOW) or (turns == prev_turns and gap < REPEAT_WINDOW)
+                # Spec windows: drop a bounce <15s without new speech, or <6s before the assistant replied.
+                repeat = key == prev_key and card == prev_card and (
+                    (not had_speech and gap < 15.0) or (turns == prev_turns and gap < 6.0)
                 )
-                last = (key, now[0], card, turns)
+                prev_key, prev_at, prev_card, prev_turns = key, now[0], card, turns
                 had_speech = False
                 if not repeat:
                     expected_texts.append((text, card))
@@ -305,15 +317,15 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
     ("ask_secure", "aadhaar", "I typed the wrong Aadhaar number"),
 ])
 @example([
-    ("confirm_box", "pin", "421301"),
+    ("confirm_box", "pin"),
     ("ask_input", "pin", "[Owner typed change my PIN] Station Road"),
     ("ask_input", "pin", "I need to change my PIN."),
 ])
 @given(
     steps=st.lists(
         st.one_of(
-            st.tuples(st.just("save_confirmed"), st.sampled_from(["gender", "name"]), st.sampled_from(["Male", "Sunita Devi"])),
-            st.tuples(st.just("confirm_box"), st.sampled_from(["pin", "mobile"]), st.sampled_from(["421301", "9876543210"])),
+            st.tuples(st.just("save_confirmed"), st.sampled_from(["gender", "name"])),
+            st.tuples(st.just("confirm_box"), st.sampled_from(["pin", "mobile"])),
             st.tuples(
                 st.just("ask_input"),
                 st.sampled_from(["pin", "mobile"]),
@@ -354,7 +366,7 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
             kind = step[0]
             events.clear()
             if kind == "save_confirmed":
-                _, name, raw_val = step
+                _, name = step
                 val = "Male" if name == "gender" else "Sunita Devi"
                 session.facts[name] = Fact(val, "confirmed")
                 session.filled.add(name)
@@ -362,7 +374,7 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                 assert "already confirmed" in reply
                 assert session.facts[name] == Fact(val, "confirmed")  # Never demoted back to pending.
             elif kind == "confirm_box":
-                _, name, _ = step
+                _, name = step
                 val = "421301" if name == "pin" else "9876543210"
                 session.facts[name] = Fact(val, "confirmed")
                 session.filled.add(name)
@@ -425,14 +437,14 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
 @given(
     steps=st.lists(
         st.one_of(
-            st.tuples(st.just("save_nocard"), st.sampled_from(["gender", "gstin", "state"]), st.booleans()),
+            st.tuples(st.just("save_nocard"), st.sampled_from(["gender", "gstin", "state"])),
             st.tuples(
                 st.just("save_card"),
                 st.sampled_from(["name", "business_name", "investment", "pan_name"]),
                 st.sampled_from(["Sunita Devi", "Sunita Catering", "20000", "SUNITA DEVI", "Sunita Mehta"]),
             ),
-            st.tuples(st.just("read_back"), st.just(None)),
-            st.tuples(st.just("confirm_fields"), st.just(None)),
+            st.tuples(st.just("read_back")),
+            st.tuples(st.just("confirm_fields")),
             st.tuples(st.just("tap"),),
             st.tuples(st.just("input_round"), st.sampled_from(["pin", "ifsc", "mobile"])),
         ),
@@ -461,7 +473,7 @@ def test_confirmed_regular_fields_are_always_filled_on_practice_portal(ws_client
             events = []
 
             if kind == "save_nocard":
-                _, field, _ = step
+                _, field = step
                 responses.replies.extend([
                     calls(function_call("save_field", name=field, value=nocard_vals[field])),
                     say("Saved."),
