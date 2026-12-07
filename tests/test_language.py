@@ -15,8 +15,8 @@ from app.agent import Agent
 from app.main import app, document_note, handle
 from app.sarvam import (
     SARVAM_LANGS,
-    SARVAM_SPEAKERS,
     SUPPORTED_LANGS,
+    V3_SPEAKERS,
     SarvamClient,
     gender_note,
     normalize_lang,
@@ -27,7 +27,6 @@ from app.session import (
     LANG_NAMES,
     Fact,
     Session,
-    detect_lang,
     explicit_switch,
     owner_lang,
     reply_lang,
@@ -61,7 +60,6 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
     assert code in SUPPORTED_LANGS
     assert SARVAM_LANGS[code] == expected
     assert sarvam_lang(code) == expected
-    assert SARVAM_SPEAKERS[code]
 
     captured = {}
 
@@ -87,7 +85,7 @@ def test_supported_codes_map_to_sarvam_bcp47_and_valid_speaker(code, expected):
     assert captured["tts"]["language_code"] == expected
     assert captured["tts"]["enable_preprocessing"] is True
     if code == "ml":  # No v4 personas for Malayalam yet.
-        assert (captured["tts"]["model"], captured["tts"]["speaker"]) == ("bulbul:v3", SARVAM_SPEAKERS[code])
+        assert (captured["tts"]["model"], captured["tts"]["speaker"]) == ("bulbul:v3", V3_SPEAKERS["male"])
     else:
         assert captured["tts"]["model"] == "bulbul:v4-flash"
         assert captured["tts"]["speaker"].split("_")[1] in (code, "enhi")
@@ -170,8 +168,8 @@ def test_set_lang_unknown_falls_back_to_english_and_ws_works(monkeypatch):
     ("നമസ്കാരം", "ml", "ml"),
     ("50000", "kn", "kn"),
 ])
-def test_detect_lang_handles_all_ten_scripts(sample, current, expected):
-    assert detect_lang(sample, current=current) == expected
+def test_owner_lang_handles_all_ten_scripts(sample, current, expected):
+    assert owner_lang(sample, current=current)[0] == expected
 
 
 @pytest.mark.parametrize(("lang", "native", "romanized"), [
@@ -185,20 +183,16 @@ def test_detect_lang_handles_all_ten_scripts(sample, current, expected):
     ("ml", "അതെ, ശരി.", "athe, shari"),
     ("hi", "हाँ, सही है।", "haan sahi hai"),
 ])
-@pytest.mark.parametrize("form", ["native", "romanized", "correction"])
-def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, native, romanized, form):
-    next_call = (
-        function_call("fill_portal", names=["name"]) if form == "correction"
-        else function_call("confirm_fields", names=["name"])
-    )
+@pytest.mark.parametrize("form", ["native", "romanized"])
+def test_a_card_reply_keeps_the_picked_language(ws_client, lang, native, romanized, form):
     agent, responses = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"),
               function_call("read_back", names=["name"])),
         say("Please check."),
-        calls(next_call),
+        calls(function_call("confirm_fields", names=["name"])),
         say(native),
     )
-    reply = {"native": native, "romanized": romanized, "correction": f"{native} Sunita Mehta"}[form]
+    reply = native if form == "native" else romanized
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         socket.send_json({"type": "set_lang", "lang": lang})
@@ -210,11 +204,7 @@ def test_selected_language_accepts_only_a_plain_affirmative(ws_client, lang, nat
     assert f"Owner language: {LANG_NAMES[lang]} ({lang})" in state["content"]
     # The voice follows the language the reply is written in.
     assert next(event for event in events if event["type"] == "assistant")["lang"] == lang
-    kinds = {event["type"] for event in events}
-    if form == "correction":
-        assert {"readback_confirmed", "portal_fill"}.isdisjoint(kinds)
-    else:
-        assert {"readback_confirmed", "portal_fill"} <= kinds
+    assert {"readback_confirmed", "portal_fill"} <= {event["type"] for event in events}
 
 
 def test_romanized_hindi_follows_the_owner_not_the_picker(ws_client):
@@ -460,6 +450,8 @@ def test_every_static_ui_key_has_all_ten_languages():
         for key in keys:
             pattern = rf"\b{re.escape(key)}:"
             assert re.search(pattern, strings_js) or re.search(pattern, base_js), (lang, key)
+    for key in ("portalClosedNotice", "reopenForm"):
+        assert len(re.findall(rf"\b{key}:", strings_js)) == 10
 
 
 

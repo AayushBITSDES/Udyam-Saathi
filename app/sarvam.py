@@ -99,8 +99,6 @@ BASE = "https://api.sarvam.ai"
 LOG = logging.getLogger(__name__)
 SUPPORTED_LANGS = ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml")
 SARVAM_LANGS = {code: f"{code}-IN" for code in SUPPORTED_LANGS}
-# bulbul:v3 fallback speaker per language (the v4 personas live in voices.py).
-SARVAM_SPEAKERS = {code: V3_SPEAKERS["male"] for code in SUPPORTED_LANGS}
 STT_MODEL = "saaras:v4"
 # codemix writes English words in Latin and Indic words in their own script: "मेरा phone number है".
 STT_MODE = "codemix"
@@ -119,11 +117,6 @@ def normalize_lang(lang: str | None) -> str:
 def sarvam_lang(lang: str | None) -> str:
     """Map a session language code to its Sarvam BCP-47 code (default en-IN)."""
     return SARVAM_LANGS[normalize_lang(lang)]
-
-
-def sarvam_speaker(lang: str | None) -> str:
-    """Return the speaker that reads this language with the configured model."""
-    return voice_for(normalize_lang(lang))[1]
 
 
 # Verhoeff tables for recognising Aadhaar and VID in OCR text.
@@ -351,9 +344,9 @@ class SarvamClient:
         body = response.json()
         return body.get("transcript") or "", body.get("language_code") or ""
 
-    def tts_payload(self, text: str, lang: str, model: str | None = None, codec: str = "mp3") -> dict:
+    def tts_payload(self, text: str, lang: str, codec: str = "mp3") -> dict:
         code = normalize_lang(lang)
-        model, speaker = voice_for(code, model or self.tts_model)
+        model, speaker = voice_for(code, self.tts_model)
         payload = {
             "text": text[:TTS_MAX_CHARS],
             "language_code": SARVAM_LANGS[code],
@@ -391,7 +384,7 @@ class SarvamClient:
             return b"".join([chunk async for chunk in response.aiter_bytes()])
 
     async def realtime(self, params: dict):
-        """A realtime speech-to-text socket for hands-free mode (app/live.py)."""
+        """A realtime speech-to-text socket for hands-free mode (speech.Listener)."""
         from .speech import SarvamRealtime
 
         return await SarvamRealtime.open(self.headers, params)

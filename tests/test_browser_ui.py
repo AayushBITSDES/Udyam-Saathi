@@ -129,6 +129,30 @@ def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
     assert not any(msg.get("type") == "secure_value" for msg in sent)  # Never the AI's secure path.
 
 
+
+def test_the_official_sites_otp_opens_the_sheet_and_a_miss_is_shown(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+              window.Udyam.state.portalMode = "browser";
+            }""")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent' })")  # The official watcher: no box.
+            opened = await page.is_visible("#secure-sheet")
+            await page.fill("#secure-input", "654321")
+            await page.click("#btn-secure-submit")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_unplaced' })")
+            toast = await page.text_content("#toast-bar")
+            return opened, toast, await page.evaluate("window.__sent"), page.errors
+
+    opened, toast, sent, errors = asyncio.run(run())
+    assert opened
+    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "654321"} in sent
+    assert "did not reach the form" in toast
+    assert not errors
+
+
 def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
     async def run():
         async with phone(server) as page:
@@ -297,3 +321,167 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
     assert short_err == "Invalid OTP. Please enter the correct OTP."
     assert alpha_err == "Invalid OTP. Please enter the correct OTP."
     assert errors == []
+
+def test_destination_is_visible_before_inputs_unlock(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            for mode, target in [("browser", "official"), ("iframe", "practice")]:
+                await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+                assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                mode_event = {"type": "portal_mode", "mode": mode, "target": target}
+                if target == "official":
+                    await page.evaluate(emit, mode_event)
+                    assert await page.locator("#pane-chat").evaluate("el => el.inert")
+                    mode_event["hostname"] = "registration.example"
+                await page.evaluate(emit, mode_event)
+                if target == "official":
+                    assert await page.locator("#official-portal-title").text_content() == "registration.example"
+                    assert await page.locator("#pane-portal").get_attribute("aria-label") == "registration.example"
+                assert not await page.locator("#pane-chat").evaluate("el => el.inert")
+                notice = page.locator("#portal-destination")
+                assert await notice.is_visible()
+                assert ("registration.example" if target == "official" else "practice") in await notice.inner_text()
+            assert await page.locator("#official-portal-title").is_hidden()
+            assert await page.locator("#portal-title").evaluate("el => !el.hidden")
+
+    asyncio.run(run())
+
+@pytest.mark.parametrize("permission_pending", [False, True])
+def test_private_entry_discards_media_capture(server, permission_pending):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            await page.evaluate("Udyam.state.config.sarvam = true; Udyam.recorder.toggleMic()")
+            if not permission_pending:
+                await page.evaluate("window.__grant()")
+                await page.wait_for_function("Udyam.state.recording")
+            await page.evaluate("Udyam.secure.openSecureSheet('aadhaar', '')")
+            if permission_pending:
+                await page.evaluate("window.__grant()")
+            await page.wait_for_function("window.__track.readyState === 'ended'")
+            assert not await page.evaluate("Udyam.state.recording")
+            assert "audio" not in sent_types(page)
+
+    asyncio.run(run())
+
+
+def test_entering_portal_discards_browser_transcript(server):
+    recognition = """
+    window.SpeechRecognition = class extends EventTarget {
+      start() { window.__speech = this; }
+      abort() { window.__aborted = true; }
+    };
+    """
+
+    async def run():
+        async with phone(server, recognition) as page:
+            await page.evaluate("Udyam.state.config.sarvam = false; Udyam.recorder.toggleMic()")
+            await page.evaluate("""() => {
+                const result = Object.assign(new Event("result"), {results: [[{transcript: "test speech"}]]});
+                window.__speech.dispatchEvent(result);
+                Udyam.portal.switchTab("portal");
+                window.__speech.dispatchEvent(result);
+                window.__speech.dispatchEvent(new Event("end"));
+            }""")
+            assert await page.evaluate("window.__aborted === true && !Udyam.state.recording")
+            assert "user_text" not in sent_types(page)
+
+    asyncio.run(run())
+
+
+def test_portal_closed_shows_reopen_button_and_sends_portal_reopen(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_closed' })")
+            notice = await page.locator(".portal-closed-text").inner_text()
+            btn = page.locator(".portal-reopen-btn")
+            btn_text = await btn.inner_text()
+            await btn.click()
+            disabled_on_click = await btn.is_disabled()
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', window: true })")
+            strings = await page.evaluate("() => window.Udyam.strings")
+            langs = await page.evaluate("() => window.Udyam.i18n.LANGS")
+            all_ten = all(strings[c].get("portalClosedNotice") and strings[c].get("reopenForm") for c in langs)
+            return notice, btn_text, disabled_on_click, all_ten, await page.evaluate("window.__sent"), page.errors
+
+    notice, btn_text, disabled_on_click, all_ten, sent, errors = asyncio.run(run())
+    assert "closed" in notice.lower() and btn_text == "Reopen form"
+    assert disabled_on_click and all_ten
+    assert {"type": "portal_reopen"} in sent
+    assert errors == []
+
+def test_a_fallback_from_the_official_site_names_the_practice_form_again(server):
+    async def run():
+        async with phone(server) as page:
+            label = """() => ({
+              title: document.querySelector(".browser-url").innerText.trim(),
+              pane: document.getElementById("pane-portal").getAttribute("aria-label"),
+              box: document.querySelector(".portal-view").getAttribute("aria-label"),
+            })"""
+            await page.evaluate("window.Udyam.portal.switchTab('portal')")  # innerText reads only what shows.
+            official_mode = "window.Udyam.portalView.setMode('browser', 'official', false, 'udyamregistration.gov.in')"
+            await page.evaluate(official_mode)
+            official = await page.evaluate(label)
+            await page.evaluate("window.Udyam.portalView.setMode('iframe', 'practice', false)")
+            practice = await page.evaluate(label)
+            await page.evaluate(official_mode)
+            await page.evaluate("window.Udyam.ui.applyLang('hi')")  # A language change keeps the official name.
+            official_hi = await page.evaluate(label)
+            return official, practice, official_hi, page.errors
+
+    official, practice, official_hi, errors = asyncio.run(run())
+    assert official == {"title": "udyamregistration.gov.in", "pane": "udyamregistration.gov.in",
+                        "box": "udyamregistration.gov.in"}
+    assert "practice form" in practice["title"] and "gov.in" not in practice["title"]
+    assert practice["pane"] == "Udyam practice portal"
+    assert official_hi == official
+    assert not errors
+
+
+def test_reopen_form_can_be_pressed_while_the_destination_is_locked(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+            mode = {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": "registration.example"}
+            await page.evaluate(emit, mode)
+            await page.evaluate(emit, {**mode, "hostname": None})  # The page left the form: input locks.
+            await page.evaluate("Udyam.portal.switchTab('portal')")
+            await page.evaluate(emit, {"type": "portal_closed"})
+            locked = await page.locator("#pane-chat").evaluate("el => el.inert")
+            await page.click("#btn-portal-reopen", timeout=3000)
+            pressed = await page.is_disabled("#btn-portal-reopen")
+            await page.evaluate(emit, {"type": "portal_closed"})  # The server could not queue it: press again.
+            retry = await page.is_enabled("#btn-portal-reopen")
+            await page.evaluate(emit, mode)
+            hidden = await page.is_hidden("#portal-closed")
+            return locked and pressed and retry, await page.evaluate("window.__sent"), hidden, page.errors
+
+    locked, sent, hidden_after, errors = asyncio.run(run())
+    assert locked  # Registration input stays locked; the recovery action is outside it.
+    assert {"type": "portal_reopen"} in sent
+    assert hidden_after and errors == []
+
+
+def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("Udyam.state.ws.send = () => {}")  # The request goes nowhere.
+            await page.evaluate("Udyam.ws.startDemo()")
+            before = await page.evaluate("Udyam.state.demo")
+            await page.evaluate("Udyam.ws.emit({type: 'error', message: 'Aadhaar is already verified.'})")
+            refused = await page.evaluate("Udyam.state.demo")
+            await page.evaluate("Udyam.ws.emit({type: 'demo_state', state: 'running'})")
+            return before, refused, await page.evaluate("Udyam.state.demo"), page.errors
+
+    before, refused, started, errors = asyncio.run(run())
+    assert not before and not refused  # Nothing changes until the server says the Demo runs.
+    assert started and errors == []

@@ -6,12 +6,13 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from hypothesis import HealthCheck, example, given, settings, strategies as st
 from openai import APIError
 
 from app import main, speech
 from app.fields import apply_input
-from app.session import Fact, Session
+from app.session import AadhaarLocked, Fact, Session
 from app.speech import Listener
 from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
@@ -395,7 +396,12 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                         assert not events
             elif kind == "secure_store":
                 _, sk, sv = step
-                session.store_vault(sk, sv)
+                if session.otp_verified and session.vault.get(sk) != sv:  # A verified Aadhaar is never swapped.
+                    with pytest.raises(AadhaarLocked):
+                        session.store_vault(sk, sv)
+                    assert session.vault.get(sk) != sv
+                else:
+                    session.store_vault(sk, sv)
             elif kind == "ask_secure":
                 _, sk, heard = step
                 entered = sk in session.vault and sk not in session.vault_pending
@@ -404,8 +410,11 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                     assert reply.startswith("refused:")
                     assert not events
                 elif entered and heard == "I typed the wrong Aadhaar number":
-                    assert not reply.startswith("refused:")
-                    assert [e["type"] for e in events] == ["secure_box"]
+                    if session.otp_verified:  # A verified Aadhaar changes only in a New conversation.
+                        assert "New conversation" in reply and not events
+                    else:
+                        assert not reply.startswith("refused:")
+                        assert [e["type"] for e in events] == ["secure_box"]
             elif kind == "set_otp_verified":
                 session.otp_verified = True
             elif kind == "portal_action_otp":

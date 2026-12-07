@@ -232,7 +232,7 @@
 
   function append(msg) {
     if (!msg || typeof msg !== "object" || !el.transcript) return;
-    if (el.welcomeCard && !el.welcomeCard.hidden) el.welcomeCard.hidden = true;
+    U.chat.hideWelcome();
     cancelOpenCards();
 
     const lang = U.i18n.normalize(msg.lang);

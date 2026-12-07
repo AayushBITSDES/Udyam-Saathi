@@ -35,7 +35,15 @@ RADIOS = frozenset({"itr_filed", "gstin", "social_category", "gender", "divyang"
 SELECTS = frozenset({"organisation_type", "state", "district"})
 # Filled by the page's own on-screen sequence (search + Add Activity) rather than by keystrokes here.
 PAGE_FILLED = frozenset({"nic_code"})
-RELAYED = frozenset({"otp_sent", "otp_verified", "pan_validated", "submitted"})
+# The field, or any input in its group, is disabled (the Aadhaar and PAN blocks lock once verified), or it
+# already holds a value: a correction. Keystrokes would not replace a masked value (its focus handler puts the
+# raw number back while the box is cleared), so the page sets it with its own fill.
+LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
+    "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
+# The page's queue of fills and actions is empty, so every value sent so far is on the form.
+IDLE = "() => !running && queue.length === 0"
+IDLE_WAIT_MS = 15000
+RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -102,6 +110,9 @@ class BrowserHost:
 
     async def get(self):
         async with self.lock:
+            if self.browser is not None and callable(getattr(self.browser, "is_connected", None)):
+                if not self.browser.is_connected():
+                    await self.close()
             if self.browser is None and not self.failed:
                 try:
                     from playwright.async_api import async_playwright
@@ -182,11 +193,80 @@ class PortalDriver:
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
         self.jobs: asyncio.Queue = asyncio.Queue()
+        self.current: asyncio.Task | None = None
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
         self.pump = FramePump(send_bytes or self._no_bytes)
         self.casting = False
+        self.closed = False
+        self._closing_task: asyncio.Task | None = None
         self.on_close: Callable[[], None] | None = None
+        self.on_unexpected_close: Callable[[], None] | None = None
+        self._browser = getattr(context, "browser", None) if context is not None else None
+        self._disconnect_cb = lambda *_args: self._schedule_close()
+        self._attach_close_listeners()
+
+    def _attach_close_listeners(self) -> None:
+        if hasattr(self.page, "on"):
+            self.page.on("close", self._disconnect_cb)
+        if self.context is not None and hasattr(self.context, "on"):
+            self.context.on("close", self._disconnect_cb)
+        if self._browser is not None and hasattr(self._browser, "on"):
+            self._browser.on("disconnected", self._disconnect_cb)
+
+    def _detach_close_listeners(self) -> None:
+        for obj, event in ((self.page, "close"), (self.context, "close"), (self._browser, "disconnected")):
+            if obj is not None and hasattr(obj, "remove_listener"):
+                with suppress(Exception):
+                    obj.remove_listener(event, self._disconnect_cb)
+
+    def _page_closed(self) -> bool:
+        if callable(getattr(self.page, "is_closed", None)) and self.page.is_closed():
+            return True
+        if self._browser is not None and callable(getattr(self._browser, "is_connected", None)):
+            if not self._browser.is_connected():
+                return True
+        return False
+
+    def _schedule_close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self.casting = False
+        self.pump.stop()
+        self._detach_close_listeners()
+        if self.worker is not asyncio.current_task():
+            self.worker.cancel()
+        if self._closing_task is None or self._closing_task.done():
+            self._closing_task = asyncio.create_task(self._finish_unexpected_close())
+
+    def side_tasks(self) -> tuple[asyncio.Task, ...]:
+        """Tasks a subclass runs beside the fill worker. Every close stops them."""
+        return ()
+
+    async def _stop_side_tasks(self) -> None:
+        for task in self.side_tasks():
+            if task is not asyncio.current_task():
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _finish_unexpected_close(self) -> None:
+        with suppress(asyncio.CancelledError, Exception):
+            if self.worker is not asyncio.current_task():
+                await self.worker
+        await self._stop_side_tasks()
+        with suppress(Exception):
+            if self.context is not None:
+                await asyncio.wait_for(self.context.close(), 5)
+        if self.on_close is not None:
+            self.on_close()
+            self.on_close = None
+        if self.on_unexpected_close is not None:
+            self.on_unexpected_close()
+            self.on_unexpected_close = None
+        with suppress(Exception):
+            await self.send({"type": "portal_closed"})
 
     @staticmethod
     async def _no_bytes(_frame: bytes) -> None:
@@ -294,24 +374,37 @@ class PortalDriver:
 
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
+        if self.closed or self._page_closed():
+            self._schedule_close()
+            return
+        if event.get("type") == "portal_reset":
+            # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
+            while not self.jobs.empty():
+                self.jobs.get_nowait()
+                self.jobs.task_done()
+            if self.current is not None and not self.current.done():
+                self.current.cancel()
         self.jobs.put_nowait(event)
 
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
+            self.current = asyncio.create_task(self.apply(event))
             try:
-                await self.apply(event)
+                await self.current
             except asyncio.CancelledError:
-                raise
+                if asyncio.current_task().cancelling():
+                    raise
             except Exception as exc:
                 LOG.info("portal_job_failed %s", type(exc).__name__)
             finally:
+                self.current = None
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
@@ -326,19 +419,25 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+        message = {"type": "fill", "name": name, "value": value}
+        if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
+            await self.post({**message, "revision": revision})
+            return
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
-        if not visible:
-            # A step the real site has not shown yet, or the NIC block: the page keeps the value itself.
-            await self.post({"type": "fill", "name": name, "value": value})
+        if not visible or await self.page.evaluate(LOCKED, selector):
+            # A step the real site has not shown yet, the NIC block, a correction, or a field locked after
+            # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
+            # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
+            await self.post(message)
             return
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
             if await self.page.is_visible(radio):
                 await self.page.check(radio)
             else:
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
@@ -348,10 +447,10 @@ class PortalDriver:
             if option:
                 await self.page.select_option(selector, value=option)
             else:  # Not in the list (another spelling of a district): the page adds it as an option.
-                await self.post({"type": "fill", "name": name, "value": value})
+                await self.post(message)
         elif await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
                                       [selector, value]):
-            await self.post({"type": "fill", "name": name, "value": value})  # Keystrokes would be cut off.
+            await self.post(message)  # Keystrokes would be cut off.
         else:
             await self.page.fill(selector, "")
             await self.page.type(selector, value, delay=TYPE_DELAY_MS)
@@ -360,12 +459,24 @@ class PortalDriver:
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "generate_otp" and not demo:
+            # A correction just sent may still be in the page's queue (its own fill): press only once it has
+            # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
+            # after IDLE_WAIT_MS: the press goes in the same queue instead.
+            try:
+                await self.page.wait_for_function(IDLE, timeout=IDLE_WAIT_MS)
+            except Exception as exc:
+                LOG.info("portal_queue_busy %s", type(exc).__name__)
+                await self.post({"type": "action", "action": action, "demo": False})
+                return
             await self.click("#btn-generate-otp")
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})
 
     # The owner's own taps and keys on the picture of the portal.
     async def owner_input(self, message: dict) -> None:
+        if self.closed or self._page_closed():
+            self._schedule_close()
+            return
         kind = message.get("kind")
         num = lambda key, low, high: max(low, min(high, float(message.get(key) or 0)))  # noqa: E731
         if kind == "ack":  # The phone drew the last frame.
@@ -409,7 +520,16 @@ class PortalDriver:
                     await self._screencast()
 
     async def close(self) -> None:
+        await self._stop_side_tasks()
+        self.closed = True
+        self.casting = False
+        self._detach_close_listeners()
         self.pump.stop()
+        self.on_unexpected_close = None
+        if self._closing_task is not None and not self._closing_task.done():
+            self._closing_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await self._closing_task
         if self.on_close is not None:
             self.on_close()
             self.on_close = None

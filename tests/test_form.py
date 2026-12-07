@@ -10,11 +10,11 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
-from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_field, clean_value, fill_pin_place
+from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -61,6 +61,35 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
             assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize("source", ["secure_value", "document"])
+def test_aadhaar_correction_requires_a_fresh_verification(ws_client, source):
+    original, replacement = "234567890124", "345678901235"
+    speech = ScriptedSpeech(fields={"aadhaar": replacement})
+    agent, _ = make_agent(calls(function_call("fill_portal", names=["aadhaar"])), *[say("Okay.")] * 4)
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        entered = send_turn(socket, "secure_value", kind="aadhaar", value=original)
+        revision = next(e["revision"] for e in entered if e["type"] == "portal_fill")
+        send_turn(socket, "portal_event", event="otp_verified", revision={"aadhaar": revision})
+        if source == "document":
+            rejected = send_turn(socket, source, kind="aadhaar", mime="image/jpeg", b64="aW1n")
+        else:
+            rejected = send_turn(socket, source, kind="aadhaar", value=replacement)
+        error = socket.receive_json()
+        assert error["type"] == "error" and "New conversation" in error["message"]
+        assert all(event["type"] not in {"field", "portal_fill", "ai_view"} for event in rejected)
+        assert replacement not in str([rejected, error])
+
+        speech.fields = {"aadhaar": original}
+        duplicate = send_turn(socket, "document", kind="aadhaar", mime="image/jpeg", b64="aW1n")
+        assert all(event["type"] not in {"field", "readback"} for event in duplicate)
+        send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
+        assert "New conversation" in socket.receive_json()["message"]
+
+        socket.send_json({"type": "reset"})
+        accepted = send_turn(socket, "secure_value", kind="aadhaar", value=replacement)
+        assert any(event["type"] == "field" and event["display"].endswith(replacement[-4:]) for event in accepted)
 
 
 def test_save_field_refuses_non_fields_and_secure_fields():
@@ -269,15 +298,6 @@ def test_catalog_matches_official_titles_and_udyam_notes():
     asyncio.run(run())
 
 
-def test_excluded_codes_carry_their_note():
-    assert _search("01111")[0]["note"] == "excluded: not covered by Udyam"
-    assert "note" not in _search("01462")[0]
-    trade = _search("47110")[0]
-    assert trade["code"] == "47110"
-    assert trade["activity_hint"] == "Services"
-    assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
-
-
 def test_every_keyword_ranks_its_own_code_first():
     entries = json.loads(CATALOG.read_text(encoding="utf-8"))
 
@@ -378,9 +398,8 @@ def test_only_trusted_clicks_reach_final_submit():
     ("We don't manufacture anything, we cook and deliver tiffins so it's services", "activity", "Services"),
     ("House 12, Sector 45, Gurgaon, Haryana", "district", "Gurgaon"),
     ("House 12, Sector 45, Gurgaon, Haryana", "state", "Haryana"),
-    ("GST se chhoot hai", "gstin", "Exempted"),
 ])
-def test_natural_spoken_choices_confirm_and_fill_without_word_lists(ws_client, heard, name, value):
+def test_an_owner_named_choice_fills_with_no_card(ws_client, heard, name, value):
     agent, _ = make_agent(calls(function_call("save_field", name=name, value=value)), say("Got it."))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()

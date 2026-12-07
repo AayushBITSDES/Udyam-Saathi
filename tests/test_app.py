@@ -15,7 +15,8 @@ from app.agent import SARVAM_BASE_URL, Agent, llm_config
 from app.fields import OPTIONAL_FIELDS
 from app.session import Session
 from app.speech import Voice
-from app.tools import FIELDS, TOOLS, ToolRunner, run_demo
+from app.demo import run_demo
+from app.tools import FIELDS, TOOLS, ToolRunner
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
@@ -66,7 +67,7 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     tap_returned = Event()
     planned_delays = []
 
-    async def fast_demo(session, send):
+    async def fast_demo(session, send, **kwargs):
         waiting_for_tap = False
 
         async def capture(event):
@@ -84,7 +85,7 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
                     raise TimeoutError("Demo did not confirm the tap from its WebSocket")
                 waiting_for_tap = False
 
-        await run_demo(session, capture, sleep=skip_sleep)
+        await run_demo(session, capture, sleep=skip_sleep, **kwargs)
 
     monkeypatch.setattr(main, "run_demo", fast_demo)
     with ws_client() as client, client.websocket_connect("/ws") as socket:
@@ -103,6 +104,8 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
                 socket.send_json({"type": "readback_yes", "card": tapped})
             if event["type"] == "readback_confirmed" and event["id"] == tapped:
                 tap_returned.set()
+            if event.get("action") == "validate_pan":  # The mock portal approves, as in the browser.
+                socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
             if event == {"type": "show_tab", "tab": "portal"} and any(
                 e["type"] == "portal_fill" and e["name"] == "workers_female" for e in events
             ):
@@ -111,7 +114,11 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
         socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
         socket.send_json({"type": "portal_event", "event": "submitted"})
         socket.send_json({"type": "user_text", "text": "Hello", "id": "demo-message"})
-        assert socket.receive_json() == {"type": "transcript", "text": "Hello", "id": "demo-message"}
+        after = socket.receive_json()
+        while after["type"] == "demo_state":  # The script says it has finished.
+            assert after["state"] == "done"
+            after = socket.receive_json()
+        assert after == {"type": "transcript", "text": "Hello", "id": "demo-message"}
         assert socket.receive_json()["type"] == "assistant"
 
     confirmed, filled, taps, cards = set(), set(), set(), set()
@@ -131,7 +138,7 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     assert len(taps) == 2 and taps <= cards
     # Cards only for names, address and numbers: name, PAN details, business and address, the numbers.
     assert len([event for event in events if event["type"] == "readback"]) == 4
-    assert sum(planned_delays) <= 135
+    assert planned_delays and max(planned_delays) <= 20  # Every wait is bounded, even with no browser ack.
     assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
     assert {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"} in events
     assert [e for e in events if e["type"] == "portal_action"] == [
@@ -326,8 +333,7 @@ def test_only_owner_can_complete_submission(ws_client):
             function_call("read_back", names=["name"]),
         ),
         say("Please check the name."),
-        calls(function_call("read_back", names=["name"])),
-        say("Check the name."),
+
         say("I can still answer questions."),
     )
 
@@ -341,15 +347,16 @@ def test_only_owner_can_complete_submission(ws_client):
 
         socket.send_json({"type": "portal_event", "event": "otp_sent"})
         verified = send_turn(socket, "portal_event", event="otp_verified", otp="654321")
-        assert "verified" in responses.calls[2]["input"][-1]["content"]
-        card = next(event for event in verified if event["type"] == "readback")
+        assert len(responses.calls) == 2  # An unbound OTP cannot start a verified turn.
+        assert all(event["type"] == "thinking" for event in verified)
+        card = next(event for event in actions if event["type"] == "readback")
 
         socket.send_json({"type": "portal_event", "event": "otp_sent"})
         socket.send_json({"type": "portal_event", "event": "submitted", "urn": "UDYAM-MH-00-0000042"})
         assert socket.receive_json() == {"type": "readback_cancelled", "id": card["id"]}
         stale = send_turn(socket, "readback_yes", card=card["id"])
         assert not any(event["type"] in ("portal_action", "portal_fill", "assistant") for event in stale)
-        assert len(responses.calls) == 4
+        assert len(responses.calls) == 2
         send_turn(socket, "user_text", text="My PIN is 421301")
 
     assert responses.calls[-1]["input"][-1]["content"] == "My PIN is 421301"

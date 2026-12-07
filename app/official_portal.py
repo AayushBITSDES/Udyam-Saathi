@@ -7,7 +7,9 @@ practice portal copies the official wording), types it as keystrokes, and waits 
 
 What stays with the owner: the driver never ticks a declaration and never presses a button there.
 Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the
-screencast. The driver only scrolls the button into view. A field the form has not shown yet is held
+screencast. The driver only scrolls the button into view. One exception: the owner types the Aadhaar OTP in
+the phone's OTP sheet, and pressing Send there is their press of the form's Validate. The driver then types
+that code and presses Validate, as it does on the practice portal. A field the form has not shown yet is held
 and tried again once the owner gets past the next step; a field that is on screen but could not be
 placed is reported (`report(name, False)`) so the model asks the owner to fill it there.
 
@@ -19,20 +21,21 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import Callable
+import secrets
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import PortalDriver, SendBytes, portal_mode
+from .browser_portal import TYPE_DELAY_MS, PortalDriver, SendBytes, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
 OFFICIAL_URL = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
 PREFIX = "ctl00_ContentPlaceHolder1_"
-TYPE_DELAY_MS = 35
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
+Moved = Callable[[bool], Awaitable[None]]
 
 # Our field: (the official control ID where the page's own scripts name it, the words its label starts with).
 CONTROLS = {
@@ -89,6 +92,20 @@ BUTTONS = {  # What the owner presses for each portal action, matched against th
 # Finds the control for one field, tags it data-saathi=tag, and says how to fill it. A radio group or a list
 # is matched against the value by its visible text: the official options carry codes as values and
 # bilingual text ("Proprietary / एकल स्वामित्व").
+# Observe the owner's Generate OTP click before the site's postback. Only opaque tags from successfully
+# placed, still-matching fields cross the browser binding. Direct edits have no matching tag.
+CAPTURE_OTP_JS = """document.addEventListener('click', event => {
+  const button = event.target.closest('input[type=submit],input[type=button],button,a');
+  if (!button || !event.isTrusted) return;
+  const caption = (button.value || button.textContent || '').trim().toLowerCase();
+  if (!button.id.endsWith('_btnValidateAadhaar') && !caption.startsWith('validate & generate otp')) return;
+  const revision = {};
+  for (const el of document.querySelectorAll('[data-otp-field]')) {
+    if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
+  }
+  window.udyamOtpRequest(revision);
+}, true);"""
+
 LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
@@ -168,6 +185,16 @@ STEPS_JS = r"""({prefix, form}) => {
   };
 }"""
 
+# The Aadhaar OTP box and its Validate button, by their official IDs only: a guessed box or button could belong
+# to another step. Both must be shown and enabled, or the owner types the code on the form.
+OTP_BOX, OTP_BUTTON = PREFIX + "txtOtp1", PREFIX + "btnValidate"
+OTP_SHOWN_JS = """({ids, tag}) => {
+  const els = ids.map((id) => document.getElementById(id));
+  if (!els.every((el) => !!el && !el.disabled && el.getClientRects().length > 0)) return false;
+  for (const el of els) el.dataset.saathi = tag;
+  return true;
+}"""
+
 IDLE_JS = """() => document.readyState === "complete" && !(window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager
   && Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack())"""
 
@@ -193,6 +220,17 @@ def official_url() -> str:
     return os.getenv("PORTAL_OFFICIAL_URL", "").strip() or OFFICIAL_URL
 
 
+def origin(url: str) -> tuple:
+    """Scheme, host and port: a page is the configured form only on exactly its origin."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return scheme, parts.hostname, port or {"http": 80, "https": 443}.get(scheme)
+
+
 def typed(name: str, value: str) -> str:
     """The value as the official box accepts it: number boxes filter out spaces and commas."""
     value = value.strip()
@@ -211,37 +249,67 @@ class OfficialDriver(PortalDriver):
         self.url = official_url()
         self.form = urlsplit(self.url).path.lower()
         self.report: Report = lambda _name, _placed: None
+        self.applied_revisions: dict[str, str] = {}
+        self.challenge_revision: dict | None = None
+        # Only PORTAL_OFFICIAL_URL's origin is ever the form. Playwright's route check sees only the first URL of
+        # a redirect, so a load, Reset or postback can land elsewhere: nothing is typed and no tap reaches the page
+        # there, and `moved` locks the session's input. Every change of origin, the way back included, clears the
+        # phone's acknowledgement, so nothing goes in until the phone acknowledges the form afresh.
+        self.acknowledged = False
+        self.moved: Moved | None = None
+        self.at = origin(page.url)
+        self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
         self.step = 1
         self.relayed: set[str] = set()
-        self.held: dict[str, str] = {}
+        self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
         # The newest value sent for each field. A held or queued older one is dropped when it comes up, so a
         # correction can never be overwritten by the value it replaced.
         self.latest: dict[str, str] = {}
         self.dialog = None
-        self.tags = 0  # Each lookup tags its control afresh, so a redraw can't leave a stale match.
+        # Each lookup tags its control afresh, so a redraw can't leave a stale match; the count starts at random,
+        # so a page on another host can't carry a matching tag.
+        self.tags = secrets.randbelow(1 << 30)
         self.inputs: asyncio.Queue = asyncio.Queue()
         self.typist = asyncio.create_task(self._type())
         self.watcher = asyncio.create_task(self._watch())
 
     @classmethod
     async def start(cls, context, base_url: str, send: Send, send_bytes: SendBytes | None):
-        parts = urlsplit(official_url())
-        origin = f"{parts.scheme}://{parts.netloc}/"
+        allowed = origin(official_url())
 
         async def official_only(route):
             # The form and its own scripts only: no analytics, social widgets or translation plugins.
-            if route.request.url.startswith(origin):
+            if origin(route.request.url) == allowed:
                 await route.continue_()
             else:
                 await route.abort()
 
         await context.route("**/*", official_only)
         page = await context.new_page()
+        await page.add_init_script(CAPTURE_OTP_JS)
         await page.goto(official_url(), wait_until="load")
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
+        await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
+        page.on("framenavigated", driver.on_navigated)
         return driver
+
+    def on_origin(self) -> bool:
+        return origin(self.page.url) == origin(official_url())
+
+    def on_acknowledged_host(self) -> bool:
+        return self.acknowledged and self.on_origin()
+
+    def on_navigated(self, frame) -> None:
+        if frame is not self.page.main_frame:
+            return
+        self.navigations += 1
+        if (at := origin(frame.url)) == self.at:
+            return
+        self.at, self.acknowledged = at, False
+        if self.moved is not None:
+            asyncio.ensure_future(self.moved(at == origin(official_url())))
 
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
@@ -258,7 +326,7 @@ class OfficialDriver(PortalDriver):
         """Taps and keys run in order on their own task: one that opens a dialog does not return until the
         owner answers it, and the answer has to get through meanwhile."""
         kind = message.get("kind")
-        if kind in ("click", "key", "text", "scroll"):
+        if kind in ("click", "key", "text", "scroll", "otp"):
             self.inputs.put_nowait(message)
         elif kind != "dialog":
             await super().owner_input(message)
@@ -267,11 +335,27 @@ class OfficialDriver(PortalDriver):
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
 
+    def capture_challenge(self, source: dict, revision: dict) -> None:
+        if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
+            return
+        revision = {name: token for name, token in self.applied_revisions.items() if revision.get(name) == token}
+        # A press is seen before the site acts on it, and nothing on the page proves the site dropped it: even a
+        # press it refused could still send later. So once two presses differ, the site's success cannot say
+        # which details its OTP was for. That stays ambiguous until Reset, and the conversation asks the owner
+        # to start a New conversation instead of accepting it.
+        if self.challenge_revision is None:
+            self.challenge_revision = revision
+        elif self.challenge_revision != revision:
+            self.challenge_revision = {}
+
     async def _type(self) -> None:
         while True:
             message = await self.inputs.get()
             try:
-                await PortalDriver.owner_input(self, message)
+                if message.get("kind") == "otp":
+                    await self.enter_otp(message)  # Checks the form's origin itself, and tells the phone if not.
+                elif self.on_acknowledged_host():
+                    await PortalDriver.owner_input(self, message)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -279,14 +363,47 @@ class OfficialDriver(PortalDriver):
             finally:
                 self.inputs.task_done()
 
+    async def enter_otp(self, message: dict) -> None:
+        """The owner's Send in the phone's OTP sheet: their six digits go into the form's OTP box and Validate is
+        pressed. If the form shows no OTP box or button, or typing fails, the phone hears so (never the digits)."""
+        value = str(message.get("value", ""))
+        if message.get("box") != "aadhaar" or not re.fullmatch(r"\d{6}", value):
+            return
+        try:
+            await self.idle()
+            self.tags += 1
+            tag = f"otp-{self.tags}"
+            if not self.on_acknowledged_host() or not await self.page.evaluate(
+                    OTP_SHOWN_JS, {"ids": [OTP_BOX, OTP_BUTTON], "tag": tag}):
+                raise LookupError("no OTP box")
+            box, button = (f'#{OTP_BOX}[data-saathi="{tag}"]', f'#{OTP_BUTTON}[data-saathi="{tag}"]')
+            await self.page.fill(box, "")
+            for key in value:  # As with fills: each key goes to the tagged box, which a page elsewhere lacks.
+                if not self.on_acknowledged_host():
+                    raise LookupError("left the form")
+                await self.page.type(box, key)
+                await asyncio.sleep(TYPE_DELAY_MS / 1000)
+            if not self.on_acknowledged_host():
+                raise LookupError("left the form")
+            await self.page.click(button)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            LOG.info("portal_otp_failed %s", type(exc).__name__)
+            await self.send({"type": "portal_relay", "data": {"type": "otp_unplaced"}})
+            return
+        await self.settle()
+
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
+            self.challenge_revision = None
+            self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
 
@@ -307,26 +424,58 @@ class OfficialDriver(PortalDriver):
             self.latest[str(event.get("name", ""))] = str(event.get("value", ""))
         super().enqueue(event)
 
-    async def fill(self, name: str, value: str) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+        if name == "aadhaar" and self.step >= 2:
+            return
         if self.latest.get(name, value) != value:
             return  # Superseded by a newer value for this field.
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
             return
-        placed = await self.place(name, value)
+        try:
+            placed = await self.place(name, value)
+        except Exception:
+            if self.on_acknowledged_host():
+                raise
+            placed = False
+        if not self.on_acknowledged_host():
+            self.hold(name, value, revision)  # Typed once the phone acknowledges the form again.
+            return
+        if placed and revision and name in ("aadhaar", "name"):
+            placed = await self.page.eval_on_selector(
+                f'[data-saathi="{name}-{self.tags}"]',
+                """(el, [name, value, revision]) => {
+                  if (el.value !== value) return false;
+                  el.dataset.otpField = name;
+                  el.dataset.otpRevision = revision;
+                  el.saathiOtpValue = value;
+                  el.addEventListener('input', () => { delete el.dataset.otpField; }, { once: true });
+                  return true;
+                }""", [name, typed(name, value), revision],
+            )
+            if placed:
+                self.applied_revisions[name] = revision
         if placed:
             self.held.pop(name, None)
             self.report(name, True)
         elif STEP.get(name, 3) > self.step:
-            self.held[name] = value  # The form shows it after a later step: try again then.
+            self.hold(name, value, revision)  # The form shows it after a later step: try again then.
         else:
             self.held.pop(name, None)
             self.report(name, False)
+
+    def hold(self, name: str, value: str, revision: str | None) -> None:
+        job = {"type": "portal_fill", "name": name, "value": value}
+        if revision:
+            job["revision"] = revision
+        self.held[name] = job
 
     async def place(self, name: str, value: str) -> bool:
         control, label = CONTROLS[name]
         value = typed(name, value)
         await self.idle()
+        if not self.on_acknowledged_host():
+            return False
         self.tags += 1
         tag = f"{name}-{self.tags}"
         found = await self.page.evaluate(LOCATE_JS, {"id": PREFIX + control if control else "", "label": label,
@@ -344,12 +493,18 @@ class OfficialDriver(PortalDriver):
         elif kind == "text":
             if not value or (found.get("max") and len(value) > found["max"]):
                 return False
+            if found.get("readonly") and name == "aadhaar":
+                return False
             if found.get("readonly"):  # A calendar box: set it the way its picker does.
                 await self.page.eval_on_selector(target, "(el, v) => { el.value = v; "
                                                  "el.dispatchEvent(new Event('change', { bubbles: true })); }", value)
             else:
                 await self.page.fill(target, "")
-                await self.page.type(target, value, delay=TYPE_DELAY_MS)
+                for key in value:  # Each key goes to the tagged box, which a page on another host lacks.
+                    if not self.on_acknowledged_host():
+                        return False
+                    await self.page.type(target, key)
+                    await asyncio.sleep(TYPE_DELAY_MS / 1000)
                 await self.page.press(target, "Tab")
         else:
             return False
@@ -371,20 +526,28 @@ class OfficialDriver(PortalDriver):
     async def _watch(self) -> None:
         while True:
             await asyncio.sleep(WATCH_EVERY)
+            loads = self.navigations
+            if not self.on_acknowledged_host():
+                continue
             try:
                 steps = await self.page.evaluate(STEPS_JS, {"prefix": PREFIX, "form": self.form})
             except asyncio.CancelledError:
                 raise
             except Exception:  # Mid-navigation: read it next time.
                 continue
-            await self.advance(steps or {})
+            # Only what the acknowledged form itself showed counts: never a page on another host, and never a
+            # read a load cut across.
+            if self.navigations == loads and self.on_acknowledged_host():
+                await self.advance(steps or {})
 
     async def advance(self, steps: dict) -> None:
+        if not self.on_acknowledged_host():
+            return
         if steps.get("otp_sent"):
             await self.once("otp_sent", {"type": "otp_sent"})
         if steps.get("otp_verified"):
             self.step = max(self.step, 2)
-            await self.once("otp_verified", {"type": "otp_verified"})
+            await self.once("otp_verified", {"type": "otp_verified", "revision": self.challenge_revision})
         if steps.get("pan_validated"):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})
@@ -392,20 +555,14 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
-        if self.held and any(STEP.get(name, 3) <= self.step for name in self.held):
-            for name, value in list(self.held.items()):
-                if STEP.get(name, 3) <= self.step:
-                    self.jobs.put_nowait({"type": "portal_fill", "name": name, "value": value})
-                    del self.held[name]
+        for name in list(self.held):
+            if STEP.get(name, 3) <= self.step:
+                self.jobs.put_nowait(self.held.pop(name))
 
     async def once(self, key: str, data: dict) -> None:
         if key not in self.relayed:
             self.relayed.add(key)
             await self.send({"type": "portal_relay", "data": data})
 
-    async def close(self) -> None:
-        for task in (self.watcher, self.typist):
-            task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await task
-        await super().close()
+    def side_tasks(self) -> tuple[asyncio.Task, ...]:
+        return self.watcher, self.typist

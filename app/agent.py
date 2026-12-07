@@ -159,7 +159,7 @@ class Agent:
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        voice: Voice | None = None,
+        voice: Voice | None = None, note: str = "",
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
@@ -184,6 +184,7 @@ class Agent:
                 )
             else:
                 await cancel_card(session, send)
+        card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
 
         voice = voice or Voice(send, session, None, live=True)
 
@@ -268,7 +269,10 @@ class Agent:
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
         *, heard: str, answering_card: str | None = None,
     ) -> tuple[str, str]:
-        runner = ToolRunner(session, send, defer_readback=True, heard=heard, answering_card=answering_card)
+        runner = ToolRunner(
+            session, send, defer_readback=True, heard=heard, answering_card=answering_card,
+            allow_portal=not session.demo,
+        )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
         history = [

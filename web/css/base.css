@@ -262,6 +262,44 @@ button { cursor: pointer; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide-in { from { transform: translateX(100%); } }
 
+#portal-destination {
+  padding: 6px 12px;
+  text-align: center;
+  font-weight: 600;
+  background: var(--surface);
+}
+
+.portal-closed-card {
+  margin: 8px 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--amber-line);
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.portal-closed-card[hidden] { display: none; }
+
+.portal-closed-text { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.45; }
+
+.portal-reopen-btn {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.portal-reopen-btn:hover:not(:disabled) { background: var(--primary-dark); }
+.portal-reopen-btn:disabled { opacity: 0.55; cursor: default; }
+
 /* Portal window */
 .pane-portal {
   position: fixed;

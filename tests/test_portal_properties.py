@@ -28,6 +28,9 @@ class _StuckContext:
     async def new_page(self):
         return self
 
+    async def add_init_script(self, *_args):
+        return None
+
     async def expose_binding(self, *_args):
         return None
 
@@ -146,6 +149,7 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
         driver = OfficialDriver(StillPage(), None, send)
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
+        driver.acknowledged = True  # An unacknowledged page relays nothing: see test_official_portal.py.
 
         step = 1
         expected_urn = None
@@ -338,12 +342,13 @@ def test_official_driver_newest_value_never_overwritten_by_held_or_stale_fill(op
         driver = OfficialDriver(page, None, send)
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
+        driver.acknowledged = True
 
         for op in ops:
             kind = op[0]
             if kind == "hold":
                 _, name, val = op
-                driver.held[name] = val
+                driver.hold(name, val, None)
             elif kind == "enqueue":
                 _, name, val = op
                 driver.enqueue({"type": "portal_fill", "name": name, "value": val})
@@ -411,8 +416,10 @@ def test_real_chromium_newest_value_wins_across_corrections_and_reset(live_serve
             await driver.fill("aadhaar", "987654321098")
             await driver.fill("name", "Old Name")
             await driver.fill("name", "New Name")
-            assert await driver.page.input_value("#f-aadhaar") == "XXXX XXXX 1098"
-            assert await driver.page.input_value("#f-name") == "New Name"
+            # A correction goes through the page's own queued fill, so wait for it to land.
+            await driver.page.wait_for_function(
+                "() => document.getElementById('f-aadhaar').value === 'XXXX XXXX 1098'"
+                " && document.getElementById('f-name').value === 'New Name'", timeout=5000)
             await driver.apply({"type": "portal_reset"})
             await driver.page.wait_for_function("() => document.getElementById('f-name').value === ''")
             await driver.fill("name", "Fresh Owner")

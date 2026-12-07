@@ -24,7 +24,7 @@
   }
 
   function available() {
-    return Boolean(state.config.live && state.config.llm && supported());
+    return Boolean(state.portalTarget && state.config.live && state.config.llm && supported());
   }
 
   function tr(key) {
@@ -37,7 +37,7 @@
 
   // Why audio may not go out right now, or "" when it may.
   function blocked() {
-    if (!live.wanted || !live.running || live.muted || state.demo) return "off";
+    if (!state.portalTarget || !live.wanted || !live.running || live.muted || state.demo) return "off";
     if (!el.secureSheet.hidden && state.currentSecureKind) return "private";
     if (portalFocused()) return "private";
     if (document.visibilityState === "hidden") return "off";

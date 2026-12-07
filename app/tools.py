@@ -1,43 +1,35 @@
-"""The model's form tools, and the scripted Hindi Demo that drives the same runner with fictional data.
+"""The model's form tools (the scripted Demo in demo.py drives the same runner with fictional data).
 Vault contents leave this module only in portal_fill events."""
 
-import asyncio
 import re
 import secrets
-from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from .fields import (
-    ACTIVITIES,
-    AMOUNTS,
     CHOICES,
-    COUNTS,
     DATES,
     FIELDS,
     INPUT_NAMES,
-    OPTIONAL_FIELDS,
-    ORGANISATIONS,
-    STATES,
-    TEXT_FIELDS,
     WORKERS,
     InputBox,
     Refused,
-    apply_input,
     build_box,
     cancel_card,
     clean_field,
     confirm,
     confirm_card,
+    send_fill,
 )
 from .lookup import NicError, find_nic, find_pin
 from .session import (
     LABELS,
+    OTP_CLEARED_NOTE,
     VAULT_KINDS,
+    AadhaarLocked,
     Fact,
     ReadbackCard,
     Send,
     Session,
-    assistant_event,
 )
 
 # ------------------------------------------------------------------------------------------------------------
@@ -67,12 +59,6 @@ CHANGE_WORDS = re.compile(
     r"\b(?:chang(?:e|ed|ing)|correct(?:ion)?|updat(?:e|ed|ing)|replace|wrong|new|instead|meant|"
     r"galat|badal(?:na|na hai)?|गलत|बदल\w*|सुधार)\b", re.I,
 )
-
-__all__ = [
-    "ACTIVITIES", "AMOUNTS", "CHOICES", "COUNTS", "DATES", "FIELDS", "OPTIONAL_FIELDS",
-    "ORGANISATIONS", "STATES", "TEXT_FIELDS", "TOOLS", "WORKERS", "Refused", "ToolRunner",
-    "clean_field", "classify", "find_nic",
-]
 
 
 def function(name: str, description: str, /, **properties: dict) -> dict:
@@ -166,6 +152,7 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
+        allow_portal: bool = True,
     ):
         self.session = session
         self.send = send
@@ -176,6 +163,8 @@ class ToolRunner:
         self.pending_input: InputBox | None = None
         self.pending_secure: dict | None = None
         self.pan_validation_requested = False
+        # False while the scripted Demo runs: the script presses its own portal steps.
+        self.allow_portal = allow_portal
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
@@ -198,6 +187,8 @@ class ToolRunner:
             raise Refused("Provide a secure field kind and a prompt.")
         if self.pending_card is not None or self.pending_input is not None:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
+        if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
+            raise Refused(str(AadhaarLocked()))
         # Already entered: reopen only when the owner's own words this turn are about that number.
         if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
                 SECURE_WORDS[kind], self.heard, re.I):
@@ -388,19 +379,23 @@ class ToolRunner:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
                 if name in self.session.vault_pending:
-                    raise Refused(f"{name} came from a photo. Call read_back and wait for the owner to confirm first.")
+                    raise Refused(f"{name} needs the owner's check. Call read_back and wait for them to confirm first.")
                 values[name] = self.session.vault[name]
             else:
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"{name} must be confirmed before filling.")
                 values[name] = fact.value
-        for name, value in values.items():
-            await self.send({"type": "portal_fill", "name": name, "value": value})
-            self.session.filled.add(name)
-        return "Sent to the portal: " + ", ".join(values)
+        notes: list[str] = []
+        sent = [name for name, value in values.items() if await send_fill(self.session, self.send, name, value, notes)]
+        reply = "Sent to the portal: " + ", ".join(sent)
+        if unsent := [name for name in values if name not in sent]:
+            reply += f". Not sent, the owner must check them again first: {', '.join(unsent)}."
+        return reply + (" " + OTP_CLEARED_NOTE if notes else "")
 
     async def portal_action(self, action: str) -> str:
+        if not self.allow_portal:
+            raise Refused("The demo walkthrough runs portal steps itself. Do not run them.")
         event = {"type": "portal_action", "action": action}
         if self.session.demo:
             event["demo"] = True
@@ -412,6 +407,7 @@ class ToolRunner:
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
             await self.send(event)
+            self.session.otp_requested = True
             if not self.session.demo:  # The scripted demo shows the form itself.
                 await self.send({"type": "show_tab", "tab": "portal"})
             if official:
@@ -450,11 +446,9 @@ class ToolRunner:
                 return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             return "The official address was added as the first plant/unit on the portal."
-        if action in ("show_portal", "show_chat"):
-            tab = action.removeprefix("show_")
-            await self.send({"type": "show_tab", "tab": tab})
-            # Mode-neutral: with PORTAL_WINDOW=1 the form is its own window and the app has no Portal tab.
-            return "The form is in view for the owner." if tab == "portal" else "The chat is in view."
+        if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
+            await self.send({"type": "show_tab", "tab": "portal"})
+            return "The form is in view for the owner."
         raise Refused("Unknown portal action.")
 
 
@@ -488,156 +482,3 @@ async def classify(investment: int, turnover: int) -> str:
         if investment <= max_investment and turnover <= max_turnover:
             return name
     return "Above the Medium limits."
-
-
-# ------------------------------------------------------------------------------------------------------------
-# A local Hindi walkthrough with fictional portal data.
-
-async def run_demo(
-    session: Session, send: Send, *,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> None:
-    session.history.clear()
-    session.facts.clear()
-    session.vault.clear()
-    session.vault_pending.clear()
-    session.retired.clear()
-    session.readback_card = None
-    session.last_sent = ""
-    session.filled.clear()
-    session.lang = "hi"
-    session.demo = True
-    await send({"type": "show_tab", "tab": "chat"})
-    runner = ToolRunner(session, send)
-
-    async def say(text: str) -> None:
-        session.note_sent("assistant")
-        await send(assistant_event(text, "hi"))
-        # Roughly how long the browser takes to speak it, so the screen never runs ahead of the voice.
-        await sleep(max(1.3, len(text) / 13.5 + 0.35))
-
-    async def owner(text: str) -> None:
-        await send({"type": "transcript", "text": text})
-        await send({"type": "ai_view", "text": f"{session.turn_state()}\n\n{text}"})
-        await sleep(0.65)
-
-    async def hear(**fields: str) -> None:
-        """Save what the owner just said. Choices are confirmed and filled at once; the rest wait for a card."""
-        for name, value in fields.items():
-            runner.heard = value  # Each scripted answer is said on its own.
-            await runner.save_field(name, value)
-
-    async def check_step(prompt: str, reply: str = "", *, tap: bool = False, earlier: tuple = (), **fields: str) -> None:
-        """One card for what was heard in this step and any still-pending values from earlier steps."""
-        await hear(**fields)
-        await say(prompt)
-        pending = [name for name in (*earlier, *fields) if getattr(session.facts.get(name), "status", "") == "pending"]
-        await runner.read_back(pending)
-        if tap and session.readback_card is not None:
-            card_id = session.readback_card.id
-            await sleep(0.55)
-            await send({"type": "demo_tap_readback", "id": card_id})
-            await sleep(0.55)
-            # Headless tests have no browser to echo readback_yes back; confirm if still pending.
-            if session.readback_card is not None and session.readback_card.id == card_id:
-                await confirm_card(session, send, card_id=card_id, fill=True)
-            return
-        await sleep(0.45)
-        await owner(reply)
-        await confirm_card(session, send, require_last=True, fill=True)
-
-    async def tap(name: str, prompt: str, value: str) -> None:
-        """Reply buttons under the message; the owner's tap is the confirmation, so no card follows."""
-        await say(prompt)
-        box = build_box(session, name, prompt, [])
-        await runner.send_input(box)
-        await sleep(0.6)
-        await send({"type": "demo_tap_input", "id": box.id, "value": value})
-        await sleep(0.35)
-        shown, _ = await apply_input(session, send, box, value)
-        await send({"type": "transcript", "text": shown, "input": name})
-
-    async def secure(kind: str, value: str, prompt: str, *, fill: bool = True) -> None:
-        await runner.ask_secure(kind, prompt)
-        await sleep(0.9)
-        await send(session.store_vault(kind, value))
-        await owner(f"[{LABELS[kind]} ✓]")
-        if fill:
-            await runner.fill_portal([kind])
-
-    await say("नमस्ते! यह फ़्री उद्यम फ़ॉर्म है, किसी को पैसे मत दीजिए। आप क्या काम करती हैं?")
-    await owner("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।")
-    await say("बढ़िया! आधार, पैन और पासबुक पास रखिए। पहले आधार सुरक्षित बॉक्स में भरते हैं।")
-    await secure("aadhaar", "000000000042", "डेमो का आधार नंबर सुरक्षित बॉक्स में भरा जा रहा है।", fill=False)
-
-    await say("आधार पर आपका नाम क्या लिखा है?")
-    await owner("सुनीता देवी।")
-    await check_step("नाम सुनीता देवी, सही है?", tap=True, name="Sunita Devi")
-    await runner.fill_portal(["aadhaar"])
-    await runner.portal_action("generate_otp")
-    await runner.portal_action("show_portal")
-    await say("पोर्टल के बॉक्स में ओटीपी खुद डालिए, मुझे मत बताइए।")
-    # Chat returns when the portal posts otp_verified. A timer switches away while the OTP box is still on screen.
-
-    await say("काम अकेले चलाती हैं या पार्टनर के साथ? पैन बॉक्स खोलती हूँ।")
-    await owner("मैं अकेली चलाती हूँ।")
-    await secure("pan", "DEMOX0042Z", "डेमो का पैन सुरक्षित बॉक्स में भरा जा रहा है।")
-    await say("पैन पर नाम SUNITA DEVI ही है ना, और जन्म तारीख़?")
-    await owner("हाँ, SUNITA DEVI और 12 अगस्त 1986।")
-    await check_step(  # The PAN name matches the Aadhaar name, so only the date goes on the card.
-        "नाम आधार जैसा ही है। जन्म तारीख़ 12 अगस्त 1986, ठीक है?",
-        tap=True,
-        organisation_type="Proprietary", pan_name="SUNITA DEVI", pan_dob="12/08/1986",
-    )
-    await runner.portal_action("validate_pan")
-
-    await tap("itr_filed", "2024–25 का ITR भरा था?", "No")
-    await tap("gstin", "GST नंबर है?", "No")
-    await tap("gender", "Gender बता दीजिए।", "Female")
-    await say("उद्यम का नाम, मोबाइल, ईमेल और कैटेगरी बताइए।")
-    await owner("सुनीता कैटरिंग, मोबाइल 0000000042, ईमेल sunita.catering@example.com, ओबीसी।")
-    await hear(business_name="Sunita Catering", mobile="0000000042", email="sunita.catering@example.com",
-               social_category="OBC")
-    await tap("divyang", "कैटेगरी भर दी। क्या आप दिव्यांग हैं?", "No")
-    await say("अब काम का पूरा पता और पिन कोड बताइए।")
-    await owner("12, स्टेशन रोड, कल्याण, ठाणे, महाराष्ट्र, 421301।")
-    await check_step(
-        "सुनीता कैटरिंग, 0000000042, यह ईमेल, और पता 12 स्टेशन रोड, कल्याण, पिन 421301। सही है?",
-        "जी।",
-        earlier=("business_name", "mobile", "email"),
-        address_flat="12",
-        address_road="Station Road",
-        address_village="Kalyan",
-        address_city="Kalyan",
-        pin="421301",
-        state="Maharashtra",
-        district="Thane",
-    )
-    # She cooks at this address (said at the start), so it is also the first unit, typed in on screen.
-    await runner.portal_action("add_plant")
-
-    await say("31 मार्च 2025 को मशीनों की क़ीमत और 2024–25 की कुल सेल कितनी थी?")
-    await owner("पचास हज़ार निवेश और तीन लाख की कुल सेल।")
-    await hear(investment="50000", turnover="300000")
-    await say("यानी माइक्रो श्रेणी। काम कब शुरू किया? अकेले का काम है तो दोनों तारीख़ें एक ही रखती हूँ।")
-    await owner("15 मार्च 2024।")
-    await hear(incorporation_date="15/03/2024", start_date="15/03/2024")
-    await say("अब बैंक खाते के लिए सुरक्षित बॉक्स खोलती हूँ।")
-    await secure("bank_account", "0000000000042", "डेमो का खाता नंबर सुरक्षित बॉक्स में भरा जा रहा है।")
-    await say("बैंक का नाम और आईएफ़एससी कोड बताइए।")
-    await owner("स्टेट बैंक ऑफ़ इंडिया, DEMO0504020।")
-    await hear(bank_name="State Bank of India", ifsc="DEMO0504020")
-    await say("शादियों और पार्टियों की कैटरिंग का कोड 56210 है। यहाँ कितनी महिलाएँ, पुरुष या बाकी लोग काम करते हैं?")
-    await owner("दो महिलाएँ, बाकी शून्य।")
-    await check_step(
-        "₹50,000 निवेश, ₹3,00,000 सेल, दोनों तारीख़ें 15 मार्च 2024, IFSC DEMO0504020, कोड 56210, दो महिलाएँ। सब सही?",
-        "हाँ, सब सही है।",
-        earlier=("investment", "turnover", "incorporation_date", "start_date", "ifsc"),
-        activity="Services", nic_code="56210 Event catering",
-        workers_male="0", workers_female="2", workers_other="0",
-    )
-
-    await say(
-        "फ़ॉर्म तैयार है। पोर्टल जांचिए, Submit दबाकर दोनों बार OK कीजिए और ओटीपी खुद डालिए।"
-    )
-    await runner.portal_action("show_portal")

@@ -317,6 +317,15 @@ class SarvamRealtime:
         await self.socket.close()
 
 
+async def close_connection(conn) -> None:
+    """Ends the stream, then closes it, a bounded wait for each. The close is tried even if the end fails."""
+    for step in (lambda: conn.send({"event": "end"}), conn.close):
+        try:
+            await asyncio.wait_for(step(), 2)
+        except Exception:
+            pass
+
+
 class Listener:
     """Per-socket hands-free listening. `submit` queues a finished utterance as an owner turn."""
 
@@ -327,6 +336,7 @@ class Listener:
         self.sarvam = sarvam
         self.conn = None
         self.reader: asyncio.Task | None = None
+        self.restart: asyncio.Task | None = None
         self.utterance: str | None = None
         self.last_sent = 0.0
         # The read-back card the browser showed with the latest audio, and the one showing when this
@@ -389,17 +399,25 @@ class Listener:
             LOG.info("live_send_failed %s", type(exc).__name__)
             await self.stop(reason="ended")
 
+    def destination_changed(self) -> None:
+        """The portal destination changed. Sarvam may still hold speech meant for the old form (even audio it
+        has not reported yet), so a fresh connection replaces the one that heard it."""
+        if self.conn is not None and (self.restart is None or self.restart.done()):
+            self.restart = asyncio.create_task(self._restart())
+
+    async def _restart(self) -> None:
+        await self.stop(notify=False)
+        await self.start()
+
     async def stop(self, *, reason: str = "stopped", notify: bool = True) -> None:
+        if self.restart is not None and self.restart is not asyncio.current_task():
+            self.restart.cancel()  # A Reset or a closed socket: no reconnect after it.
         conn, self.conn = self.conn, None
         reader, self.reader = self.reader, None
-        if conn is not None:
-            try:
-                await asyncio.wait_for(conn.send({"event": "end"}), 2)
-                await asyncio.wait_for(conn.close(), 2)
-            except Exception:
-                pass
         if reader is not None and reader is not asyncio.current_task():
-            reader.cancel()
+            reader.cancel()  # Before the close below: nothing the old connection sends meanwhile is read.
+        if conn is not None:  # Shielded: a Reset that cancels a reconnect mid-close still lets this one finish.
+            await asyncio.shield(close_connection(conn))
         if self.utterance is not None:
             await self._drop()
         self.saw_speech = False

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
 from .sarvam import IFSC_CODE, shield_ids
-from .session import LABELS, VAULT_KINDS, Fact, Send, Session
+from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session
 
 # ------------------------------------------------------------------------------------------------------------
 # Field registry, choices, and format validators matching SPEC.md.
@@ -43,6 +43,8 @@ DATES = ("pan_dob", "incorporation_date", "start_date")
 PHONE = re.compile(r"\+?[0-9 -]+")
 AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
 EMAIL = re.compile(r"[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}")
+MOBILE = re.compile(r"[6-9][0-9]{9}")
+IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
 TEXT_FIELDS = (
     "name", "pan_name", "pan_dob", "mobile", "email", "business_name",
     "address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city",
@@ -89,7 +91,7 @@ def clean_field(name: str, value: str) -> str:
         PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
     ):
         raise Refused("Use a phone number with 10 to 13 digits.")
-    if name == "ifsc" and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", value):
+    if name == "ifsc" and not IFSC.fullmatch(value):
         raise Refused("Use an 11-character uppercase IFSC with zero in the fifth position.")
     if name == "nic_code":
         try:
@@ -159,8 +161,7 @@ async def confirm_card(
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
         for name, value in card.snapshot:
-            await send({"type": "portal_fill", "name": name, "value": value})
-            session.filled.add(name)
+            await send_fill(session, send, name, value, notes)
         for name, value in card.snapshot:
             if name == "pin":
                 extra = await fill_pin_place(session, send, value)
@@ -174,12 +175,8 @@ async def confirm_card(
 # owner submits through a validated box, or a tap on an option, is their confirmation: it is saved as confirmed
 # and filled on the portal at once, with no "Please check" card.
 
-BOX_KINDS = {"mobile": "mobile", "email": "email", "pin": "pin", "ifsc": "ifsc"}
-INPUT_NAMES = (*BOX_KINDS, *CHOICES)
-MOBILE = re.compile(r"[6-9][0-9]{9}")
-IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
-# Up to three options show as reply buttons; more open a list picker.
-MAX_BUTTONS = 3
+BOX_NAMES = ("mobile", "email", "pin", "ifsc")
+INPUT_NAMES = (*BOX_NAMES, *CHOICES)
 BANKS = Path(__file__).parent / "data" / "banks.json"
 
 
@@ -231,7 +228,7 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
             pairs.append((found.group(), option.strip()))
         kind = "choice"
     else:
-        kind = BOX_KINDS[name]
+        kind = name
     return InputBox(secrets.token_hex(4), name, kind, prompt.strip(), tuple(pairs), session.lang)
 
 
@@ -264,11 +261,35 @@ def clean_value(box: InputBox, value: str) -> str:
     raise Refused("Unknown input.")
 
 
+def confirmed_values(session: Session) -> list[tuple[str, str]]:
+    """Confirmed fields and confirmed vault values in form order, for refilling a reopened portal page."""
+    values: list[tuple[str, str]] = []
+    for name in FIELDS:
+        if name in VAULT_KINDS:
+            if name in session.vault and name not in session.vault_pending:
+                values.append((name, session.vault[name]))
+        else:
+            fact = session.facts.get(name)
+            if fact is not None and fact.status == "confirmed":
+                values.append((name, fact.value))
+    return values
+
+
+async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
+    """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
+    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    if (name, value) not in confirmed_values(session):
+        return False
+    await send(session.portal_fill(name, value))
+    if session.mark_filled(name, value) and notes is not None:
+        notes.append(OTP_CLEARED_NOTE)
+    return True
+
+
 async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send({"type": "portal_fill", "name": name, "value": value})
-    session.filled.add(name)
+    await send_fill(session, send, name, value)
 
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
@@ -375,10 +396,13 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = None
             continue
         await send(field)
+        if id_kind == "aadhaar" and session.otp_verified:
+            note.append("[Aadhaar is already verified.]")
+            continue
         note.append(f"[{LABELS[id_kind]} ✓ read from photo. The owner sees it masked on screen; "
                     "call read_back for it and ask them to check it before confirming.]")
 
-    if not pending[vault_kind]:
+    if not pending[vault_kind] and not (vault_kind == "aadhaar" and session.otp_verified):
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
             session.retire(vault_kind)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")

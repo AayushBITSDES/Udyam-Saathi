@@ -46,6 +46,12 @@
         </div>
       </header>
 
+      <div id="portal-destination" role="status" hidden></div>
+      <!-- Outside the panes: the destination lock makes them inert, and reopening must still work. -->
+      <div id="portal-closed" class="portal-closed-card" role="status" hidden>
+        <p class="portal-closed-text" data-i18n="portalClosedNotice">The form closed. Reopen it to refill your confirmed details.</p>
+        <button type="button" id="btn-portal-reopen" class="portal-reopen-btn" data-i18n="reopenForm">Reopen form</button>
+      </div>
       <section id="pane-picker" class="pane pane-picker" aria-label="Select your language" data-i18n-aria="pickerTitle">
         <h2 class="picker-title" data-i18n="pickerTitle">Select your language</h2>
         <p class="picker-sub" data-i18n="pickerSub">Choose your preferred language to continue.</p>
@@ -55,7 +61,7 @@
         </div>
       </section>
 
-      <section id="pane-chat" class="pane pane-chat active" aria-label="Chat" data-i18n-aria="chat">
+      <section inert id="pane-chat" class="pane pane-chat active" aria-label="Chat" data-i18n-aria="chat">
         <div id="progress-card" class="progress-card" hidden>
           <button type="button" id="btn-progress-toggle" class="progress-toggle" aria-expanded="false" aria-controls="progress-body">
             <span class="progress-title" data-i18n="form" data-hi="फ़ॉर्म" data-en="Form">Form</span>
@@ -92,6 +98,10 @@ Feel free to ask me about anything related to your business needs.</p>
         </div>
 
         <div id="toast-bar" class="toast-bar" role="status" aria-live="polite" hidden></div>
+
+        <button type="button" id="btn-demo-continue" class="demo-continue" hidden>
+          <span aria-hidden="true">▶</span> <span data-i18n="demoContinue" data-hi="डेमो जारी रखें" data-en="Continue demo">Continue demo</span>
+        </button>
 
         <footer id="dock" class="dock" data-mode="voice">
           <div class="dock-status voice-only" aria-live="polite">
@@ -180,7 +190,7 @@ Feel free to ask me about anything related to your business needs.</p>
         </nav>
       </div>
 
-      <div id="secure-sheet" class="secure-fullscreen" data-variant="number" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
+      <div id="secure-sheet" class="secure-fullscreen" role="dialog" aria-modal="true" aria-labelledby="secure-title" hidden>
         <header class="secure-header">
           <button type="button" id="btn-secure-cancel" class="secure-back-btn" aria-label="Back" data-i18n-aria="backLabel">
             <img class="secure-back-img" src="assets/figma/icon-arrow-back.svg" alt="" width="24" height="24">
@@ -216,7 +226,7 @@ Feel free to ask me about anything related to your business needs.</p>
       </div>
     </div>
 
-    <section id="pane-portal" class="pane pane-portal" aria-label="Udyam practice portal" data-i18n-aria="practicePortalAria">
+    <section inert id="pane-portal" class="pane pane-portal" aria-label="Udyam practice portal" data-i18n-aria="practicePortalAria">
       <div class="browser-bar">
         <button type="button" id="tab-chat" class="back-btn" aria-controls="pane-chat">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -225,7 +235,7 @@ Feel free to ask me about anything related to your business needs.</p>
         <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="browser-url">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <span id="portal-title"><span data-i18n="portalHeading">Udyam Registration</span> <em data-i18n="portalPractice">· practice form</em></span>
+          <span id="official-portal-title" hidden></span><span id="portal-title"><span data-i18n="portalHeading">Udyam Registration</span> <em data-i18n="portalPractice">· practice form</em></span>
         </span>
       </div>
       <iframe id="portal-frame" src="/portal/" title="Udyam Registration practice portal" data-i18n-title="practicePortalAria"></iframe>

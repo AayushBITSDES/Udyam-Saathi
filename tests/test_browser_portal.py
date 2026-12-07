@@ -1,9 +1,9 @@
-"""Browser mode: the server-side Chromium portal, frame pacing, the owner-only Submit, and (when Playwright
-and a Chromium are installed) the same flow against a real browser."""
+"""Browser mode with a fake browser: the server-side portal driver, frame pacing, the owner-only Submit, and the
+socket's routing to it. The form closing and reopening is in test_portal_reopen.py, a real Chromium in
+test_browser_portal_chromium.py."""
 
 import asyncio
 import base64
-import os
 
 import pytest
 
@@ -17,6 +17,7 @@ from app.browser_portal import (
     open_driver,
 )
 from app.fields import FIELDS
+from app.official_portal import official_url
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
@@ -24,14 +25,38 @@ from tests.conftest import calls, function_call, make_agent, say, send_turn
 # forwarded, and a failed launch falls back to the iframe portal.
 
 class FakePage:
-    def __init__(self, hidden=()):
+    def __init__(self, hidden=(), locked=()):
         self.hidden = set(hidden)
+        self.locked = set(locked)
         self.log = []
+        self.handlers = {}
+        self.closed = False
+
+    @property
+    def url(self):  # Always on the configured official form.
+        return official_url()
+
+    def on(self, event, handler):
+        self.handlers.setdefault(event, []).append(handler)
+
+    def remove_listener(self, event, handler):
+        if event in self.handlers:
+            self.handlers[event] = [h for h in self.handlers[event] if h is not handler]
+
+    def is_closed(self):
+        return self.closed
+
+    async def close(self):
+        self.closed = True
+        for handler in list(self.handlers.get("close", ())):
+            handler(self)
 
     async def is_visible(self, selector):
         return not any(selector.startswith(h) for h in self.hidden)
 
     async def evaluate(self, script, arg=None):
+        if ":disabled" in script:
+            return arg in self.locked
         if "postMessage" in script:
             self.log.append(("post", arg))
         elif "options" in script:
@@ -90,6 +115,19 @@ def test_fills_are_keystrokes_radios_and_selects():
     assert ("check", '#f-gender input[value="Female"]') in log
     assert ("select_option", "#f-state", ("value", "Maharashtra")) in log
     assert ("post", {"type": "fill", "name": "nic_code", "value": "56210 Event catering"}) in log
+
+
+def test_a_locked_field_is_handed_to_the_page():
+    async def go():
+        page = FakePage(locked={"#f-pan_dob"})
+        driver = driver_for(page)
+        await driver.fill("pan_dob", "13/08/1986")
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "fill", "name": "pan_dob", "value": "13/08/1986"}) in log
+    assert not any(entry[0] in ("fill", "type") for entry in log)
 
 
 def test_a_field_in_a_step_not_shown_yet_is_handed_to_the_page():
@@ -259,6 +297,42 @@ def test_hidden_portal_stops_the_screencast_and_showing_it_restarts():
     assert run(go()) == ["Page.startScreencast", "Page.stopScreencast", "Page.startScreencast"]
 
 
+def test_reset_drops_queued_fills_and_cancels_the_running_one():
+    class BlockedPage(FakePage):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def type(self, selector, text, **kwargs):
+            self.log.append(("type_start", selector, text))
+            if selector == "#f-name":
+                self.started.set()
+                await self.release.wait()
+            self.log.append(("type_done", selector, text))
+
+    async def go():
+        page = BlockedPage()
+        driver = driver_for(page)
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await page.started.wait()
+        driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"})
+        driver.enqueue({"type": "portal_reset"})
+        page.release.set()
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        driver.enqueue({"type": "portal_fill", "name": "address_city", "value": "Pune"})
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        await driver.close()
+        return page.log
+
+    log = run(go())
+    assert ("post", {"type": "reset"}) in log
+    assert not any("#f-business_name" in str(entry) or "Sunita Catering" in str(entry) for entry in log)
+    reset_at = log.index(("post", {"type": "reset"}))
+    assert not any("Sunita Devi" in str(entry) for entry in log[reset_at + 1:])
+    assert ("type_done", "#f-address_city", "Pune") in log[reset_at + 1:]
+
+
 class FakeDriver:
     def __init__(self):
         self.jobs, self.inputs, self.closed = [], [], False
@@ -299,6 +373,30 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
     assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
 
 
+def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
+    fake, launching, ready = FakeDriver(), asyncio.Event(), asyncio.Event()
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        launching.set()
+        await ready.wait()
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        client.portal.call(launching.wait)
+        try:
+            socket.send_json({"type": "reset"})
+            events = send_turn(socket, "user_text", text="Female")
+            expected = next(e for e in events if e["type"] == "portal_fill" and e["name"] == "gender")
+        finally:
+            client.portal.call(ready.set)
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+    assert expected in fake.jobs
+
+
 def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
     class NoChromium(BrowserHost):
         async def get(self):
@@ -322,108 +420,3 @@ def test_iframe_is_the_default_and_sends_no_portal_mode(ws_client, monkeypatch):
         assert socket.receive_json()["config"]["portal"] == "iframe"
         events = send_turn(socket, "user_text", text="Hello")
     assert "portal_mode" not in [event["type"] for event in events]
-
-
-# ------------------------------------------------------------------------------------------------------------
-# Phase F against a real Chromium: keystroke fills, the owner's forwarded taps, and Submit guarded. Skipped
-# unless Python Playwright and a Chromium are installed (not in CI). Locally: pip install -r requirements-
-# browser.txt && playwright install chromium (or set PORTAL_CHROMIUM)
-
-PAN_FIELDS = [
-    ("organisation_type", "Proprietary"), ("pan", "ABCDE1234F"), ("pan_name", "SUNITA DEVI"), ("pan_dob", "12/08/1986"),
-]
-REST = [
-    ("itr_filed", "No"), ("gstin", "Exempted"), ("investment", "50000"), ("turnover", "300000"),
-    ("business_name", "Sunita Catering"), ("mobile", "9876543210"), ("email", "s@example.com"),
-    ("social_category", "OBC"), ("gender", "Female"), ("divyang", "No"), ("address_flat", "12"),
-    ("address_village", "Kalyan"), ("address_city", "Kalyan"), ("pin", "421301"), ("state", "Maharashtra"),
-    ("district", "Thane"), ("incorporation_date", "15/03/2024"), ("start_date", "15/03/2024"),
-    ("bank_name", "State Bank of India"), ("ifsc", "SBIN0001624"), ("bank_account", "123456789012"),
-    ("activity", "Services"), ("nic_code", "56210 Event catering"), ("workers_male", "0"), ("workers_female", "2"),
-]
-
-
-async def centre(page, selector):
-    box = await page.locator(selector).bounding_box()
-    return {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
-
-
-async def tap(driver, page, selector):
-    await page.locator(selector).scroll_into_view_if_needed()
-    await driver.owner_input({"kind": "click", **await centre(page, selector)})
-
-
-def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server, monkeypatch):
-    playwright = pytest.importorskip("playwright.async_api")
-    server = live_server
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-
-    async def run():
-        sent, frames = [], []
-
-        async def send(event):
-            sent.append(event)
-
-        async def send_bytes(frame):
-            frames.append(frame)
-
-        async with playwright.async_playwright() as p:
-            try:
-                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
-            except Exception as exc:
-                pytest.skip(f"No Chromium: {type(exc).__name__}")
-            driver = await PortalDriver.open(browser, server, send, send_bytes=send_bytes)
-            await driver.start_screencast()
-            page = driver.page
-            # The page can reach its own server only.
-            assert await page.evaluate("fetch('https://example.com').then(() => 'out', () => 'blocked')") == "blocked"
-            assert await page.evaluate("fetch('/api/portal/data').then(r => r.ok)")
-            await driver.fill("aadhaar", "234567890124")
-            await driver.fill("name", "Sunita Devi")
-            assert await page.input_value("#f-aadhaar") == "XXXX XXXX 0124"  # Typed, then masked on blur.
-            await driver.action("generate_otp", demo=False)
-            await page.wait_for_selector("#otp-box:not([hidden])")
-            for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
-                await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
-            assert await page.input_value("#otp") == ""
-            # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
-            await page.wait_for_selector("#sec-pan:not([hidden])")
-            for name, value in PAN_FIELDS:
-                await driver.fill(name, value)
-            await driver.action("validate_pan", demo=False)
-            await page.wait_for_selector("#sec-rest:not([hidden])", timeout=10000)
-            for name, value in REST:
-                await driver.fill(name, value)
-            await driver.action("add_plant", demo=False)
-            await page.wait_for_function("() => !document.getElementById('btn-submit').disabled", timeout=60000)
-            assert await page.evaluate("document.querySelector('input[name=gstin]:checked').value") == "Exempted"
-            assert await page.input_value("#f-district") == "Thane"
-            for selector in ("#btn-submit", "#confirm-ok", "#btn-final-submit"):
-                with pytest.raises(PermissionError):
-                    await driver.click(selector)
-            assert await page.is_hidden("#confirm")
-            await tap(driver, page, "#btn-submit")
-            await page.wait_for_selector("#confirm:not([hidden])")
-            await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-            await page.wait_for_function("document.getElementById('confirm-text').textContent.includes('get the final OTP?')")
-            assert await page.is_hidden("#final-otp-box")
-            await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-            await page.wait_for_selector("#final-otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "final", "value": "907153"})
-            await page.wait_for_selector("#certificate:not([hidden])", timeout=10000)
-            for _ in range(20):  # The phone acks each frame it draws.
-                await driver.owner_input({"kind": "ack"})
-                await asyncio.sleep(0.05)
-            await driver.close()
-            await browser.close()
-        return sent, frames
-
-    sent, frames = asyncio.run(run())
-    relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
-    assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
-    boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
-             and event["data"]["type"] == "otp_sent"]
-    assert boxes == ["aadhaar", "final"]
-    assert len(frames) >= 2 and all(frame[12:14] == b"\xff\xd8" for frame in frames)  # JPEGs behind the header.

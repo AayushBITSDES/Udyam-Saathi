@@ -21,7 +21,7 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 - **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. A choice fills as soon as the owner gives it as a plain answer ("mahila", "it's proprietary", "I did not file"); a question or a mixed answer gets tap buttons, and a tap on an answer button or a checked box is its own confirmation. A plain yes on a check card can include a few words ("yeah, they look correct").
 - **Photos where they help.** Aadhaar, PAN and a bank passbook or cheque can be sent as a photo instead of typed: from the secure box, the IFSC question, or when the assistant offers one. ID numbers read from a photo stay out of the model and come back masked for the owner to check.
 - **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
-- **Runs with no keys.** Demo mode plays a full scripted Hindi registration.
+- **Runs with no keys.** Demo mode plays a full scripted registration (Hindi, then English). With keys it speaks in Sarvam's voice, and anyone watching can cut in by voice or text: the AI answers, may change a detail, and the script carries on with the change.
 
 ## Quick start
 
@@ -84,9 +84,11 @@ FastAPI app (one session per connection, in memory)
 
 | Module | Responsibility |
 | --- | --- |
-| `app/main.py` | HTTP and WebSocket entry points; one client message to one turn |
+| `app/main.py` | HTTP and WebSocket entry points |
+| `app/turns.py` | One client message to one turn |
 | `app/agent.py` | Model choice and the Responses API turn loop |
-| `app/tools.py` | Tool schemas and implementations; the scripted Demo |
+| `app/tools.py` | Tool schemas and implementations |
+| `app/demo.py`, `app/demo_script.py` | The scripted Demo: pause and resume, the AI cutting in; the adaptive steps and their audio |
 | `app/fields.py` | Field rules, read-back confirmation, input boxes, document notes |
 | `app/session.py` | Session state, the vault and redaction, language detection |
 | `app/speech.py` | Streamed replies with per-sentence TTS; hands-free speech-to-text relay |
@@ -127,7 +129,7 @@ A full Demo sends about 17 frames, roughly 650 KB. The pacing approach follows [
 Add `PORTAL_TARGET=official` to browser mode and the server's Chromium opens the real form at udyamregistration.gov.in instead of the practice one. Udyam Saathi is not part of the government; it types into the public form the way a helper at the owner's side would.
 
 - Fields are found by the form's own control IDs, or by their label text where the ID is not known, and typed key by key. Each fill waits for the site's postback to finish.
-- The driver never ticks a declaration and never presses a button. Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the live picture; the assistant asks for each one.
+- The driver never ticks a declaration and never presses a button. Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the live picture; the assistant asks for each one. The one exception is the Aadhaar OTP: the owner types it in the app's OTP sheet, and Send puts it in the form's OTP box and presses Validate.
 - A field the form has not shown yet waits until the owner gets past the OTP or PAN step. A field the form shows but has no box for (or the NIC code, which the site picks from its own lists) is passed to the model, which asks the owner to fill it on screen.
 - The site's own alerts and "are you sure?" questions appear on the owner's phone, and the owner answers them.
 - Only udyamregistration.gov.in loads; analytics and other hosts are blocked.
@@ -144,6 +146,7 @@ Each WebSocket connection carries its own session and nothing is written to disk
 - **Region.** Host in India (for example AWS `ap-south-1`) to keep speech round trips to Sarvam short.
 - **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per connection) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
+- **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
 - **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.
 - **Health check.** `GET /api/config` returns 200 without calling a model.
 
