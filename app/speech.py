@@ -327,6 +327,7 @@ class Listener:
         self.sarvam = sarvam
         self.conn = None
         self.reader: asyncio.Task | None = None
+        self.restart: asyncio.Task | None = None
         self.utterance: str | None = None
         self.last_sent = 0.0
         # The read-back card the browser showed with the latest audio, and the one showing when this
@@ -337,7 +338,6 @@ class Listener:
         self.starting = False
         self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
         self.last_final: tuple[str, float, str | None, int] = ("", 0.0, None, -1)  # (key, time, card, history_len)
-        self.stale = False  # The utterance under way began before the portal destination changed.
 
     @property
     def on(self) -> bool:
@@ -390,7 +390,19 @@ class Listener:
             LOG.info("live_send_failed %s", type(exc).__name__)
             await self.stop(reason="ended")
 
+    def destination_changed(self) -> None:
+        """The portal destination changed. Sarvam may still hold speech meant for the old form (even audio it
+        has not reported yet), so a fresh connection replaces the one that heard it."""
+        if self.conn is not None and (self.restart is None or self.restart.done()):
+            self.restart = asyncio.create_task(self._restart())
+
+    async def _restart(self) -> None:
+        await self.stop(notify=False)
+        await self.start()
+
     async def stop(self, *, reason: str = "stopped", notify: bool = True) -> None:
+        if self.restart is not None and self.restart is not asyncio.current_task():
+            self.restart.cancel()  # A Reset or a closed socket: no reconnect after it.
         conn, self.conn = self.conn, None
         reader, self.reader = self.reader, None
         if conn is not None:
@@ -403,16 +415,10 @@ class Listener:
             reader.cancel()
         if self.utterance is not None:
             await self._drop()
-        self.saw_speech = self.stale = False
+        self.saw_speech = False
         self.last_final = ("", 0.0, None, -1)
         if conn is not None and notify:
             await self.send({"type": "live_state", "on": False, "reason": reason})
-
-    async def destination_changed(self) -> None:
-        """Speech already under way was meant for the form that is going away: it is dropped when it ends."""
-        if self.utterance is not None or self.saw_speech:
-            self.stale = True
-            await self._drop()
 
     async def _drop(self) -> None:
         utterance, self.utterance = self.utterance, None
@@ -447,7 +453,7 @@ class Listener:
             await self.send({"type": "live_speech", "on": False})
         elif kind == "transcript.partial":
             text = self.session.mask_vault(str(event.get("text") or "")).strip()
-            if not text or self.stale:
+            if not text:
                 return
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
@@ -462,10 +468,10 @@ class Listener:
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
             card = self.card if self.heard_from else self.frame_card
-            had_speech, stale = self.saw_speech, self.stale
-            self.card, self.heard_from, self.saw_speech, self.stale = None, False, False, False
+            had_speech = self.saw_speech
+            self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
-            if not text or stale:
+            if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,

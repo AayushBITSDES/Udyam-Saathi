@@ -298,8 +298,8 @@ async def serve(socket: WebSocket):
                 destination: another origin is never acknowledged. Back on it, the phone acknowledges it afresh."""
                 nonlocal destination_ready
                 destination_ready = False
+                listener.destination_changed()
                 with suppress(Exception):
-                    await listener.destination_changed()
                     await send({**mode, "hostname": hostname if back else None})
             driver.moved = moved
         effective_target = mode.get("target", "practice")
@@ -386,7 +386,9 @@ async def serve(socket: WebSocket):
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
-            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset"):
+            if not destination_ready and event == "live_audio":
+                continue  # Not even to speech-to-text: nothing heard while locked becomes a turn.
+            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset", *LIVE_EVENTS):
                 await with_message_id(send, message_id(message))({"type": "error", "message": LOCKED})
                 continue
             if event in BARGE_IN and session.reply is not None:
@@ -456,7 +458,7 @@ async def serve(socket: WebSocket):
                         # The form on screen is going away. Nothing more goes in until the phone acknowledges the
                         # new one, so a message or speech sent now never reaches a form the owner did not see.
                         destination_ready, effective_target, reopen_wanted = False, None, True
-                        await listener.destination_changed()
+                        listener.destination_changed()
     except WebSocketDisconnect:
         pass
     finally:

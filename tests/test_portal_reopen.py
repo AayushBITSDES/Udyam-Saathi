@@ -443,13 +443,10 @@ def practice_reopen(monkeypatch):
 
 
 def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch):
-
+    """A reopen replaces the speech-to-text connection: whatever it heard for the old form (even a final it sends
+    later, twice) is never read, and audio sent while the destination is locked is dropped without an error."""
     first_page = practice_reopen(monkeypatch)
-    speech = LiveSpeech({
-        1: [speech_start(), partial("Sunita")],
-        2: [final("Sunita Devi")],  # Ends after the new form was acknowledged: begun for the old one.
-        3: [speech_start(), partial("hello"), final("hello")],
-    })
+    speech = LiveSpeech({1: [speech_start(), partial("Sunita")]})
     agent, responses = make_agent(say("Hi."))
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -461,13 +458,19 @@ def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monk
         client.portal.call(first_page.close)
         seen += until(socket, lambda e: e == {"type": "portal_closed"})
         socket.send_json({"type": "portal_reopen"})
-        seen += until(socket, lambda e: e.get("type") == "portal_mode")
+        socket.send_json({"type": "live_audio", "b64": FRAME})  # Locked: dropped, not an error.
+        for _ in range(2):  # The new form, and the new connection, in either order.
+            seen += until(socket, lambda e: e.get("type") == "portal_mode" or e == {"type": "live_state", "on": True})
+        old, new = speech.conns
+        for _ in range(2):
+            old.events_out.put_nowait(final("Sunita Devi"))
+        new.script = {1: [speech_start(), partial("hello"), final("hello")]}
         socket.send_json({"type": "portal_ready", "target": "practice"})
         socket.send_json({"type": "live_audio", "b64": FRAME})
-        socket.send_json({"type": "live_audio", "b64": FRAME})
         seen += until(socket, lambda e: e == {"type": "thinking", "on": False})
-    transcripts = [e["text"] for e in seen if e["type"] == "transcript"]
-    assert transcripts == ["hello"]
+    assert [e["text"] for e in seen if e["type"] == "transcript"] == ["hello"]
+    assert old.closed and new.frames == 1  # Nothing sent while locked reached either connection.
+    assert not any(e["type"] == "error" for e in seen)
     assert "Sunita" not in str(responses.calls)
 
 
