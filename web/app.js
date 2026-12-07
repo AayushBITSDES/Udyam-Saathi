@@ -347,10 +347,12 @@
           break;
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
-        if (state.portalTarget === null) {
-          const target = msg.target === "official" ? "official" : "practice";
-          setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
-          wsSend({ type: "portal_ready", target, hostname: msg.hostname });
+        // Sent again when the official page comes back to its host after leaving it: acknowledge it again.
+        const first = state.portalTarget === null;
+        const target = msg.target === "official" ? "official" : "practice";
+        setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
+        wsSend({ type: "portal_ready", target, hostname: msg.hostname });
+        if (first) {
           U.live.configured();
           U.live.resume();
         }
