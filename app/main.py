@@ -40,6 +40,7 @@ LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_c
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 # The scripted Demo's controls: handled as they arrive, never queued behind an answer to someone who cut in.
 DEMO_EVENTS = {"demo_resume", "demo_spoken", "demo_audio"}
+LOCKED = "Wait for the portal destination before entering details."
 # Talking, typing or pressing the mic during the Demo stops its line and parks the script.
 DEMO_CUT_IN = {"user_text", "audio", "interrupt"}
 PORTAL_JOBS = {"portal_fill", "portal_action"}
@@ -249,8 +250,9 @@ async def serve(socket: WebSocket):
                 await portal["driver"].close()
                 portal["driver"] = None
             portal["pending"] = []
-            # A fresh page is a new destination: the phone acknowledges it again before details go in.
-            destination_ready = not official_configured()
+            # A fresh page is a new destination: the phone acknowledges it before details go in, on the practice
+            # form too, so nothing is applied to a form that is still opening.
+            destination_ready = False
             effective_target = hostname = None
             started_session.clear_portal_approvals(reopened=True)
             if (ctl := started_session.demo_ctl) is not None:
@@ -297,6 +299,7 @@ async def serve(socket: WebSocket):
                 nonlocal destination_ready
                 destination_ready = False
                 with suppress(Exception):
+                    await listener.destination_changed()
                     await send({**mode, "hostname": hostname if back else None})
             driver.moved = moved
         effective_target = mode.get("target", "practice")
@@ -347,7 +350,11 @@ async def serve(socket: WebSocket):
     queue, task = worker()
 
     async def submit(message: dict) -> None:
-        """A finished hands-free utterance joins the queue like a typed message."""
+        """A finished hands-free utterance joins the queue like a typed message, and is refused like one while
+        the destination is locked."""
+        if not destination_ready:
+            await send({"type": "error", "message": LOCKED, "id": message["id"]})
+            return
         try:
             queue.put_nowait(message)
         except asyncio.QueueFull:
@@ -379,13 +386,8 @@ async def serve(socket: WebSocket):
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
-                # The form on screen is going away. Nothing more goes in until the phone acknowledges the new
-                # one, so a message sent now is never applied to a form the owner did not see.
-                destination_ready, effective_target, reopen_wanted = False, None, True
             if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset"):
-                await with_message_id(send, message_id(message))({
-                    "type": "error", "message": "Wait for the portal destination before entering details.",
-                })
+                await with_message_id(send, message_id(message))({"type": "error", "message": LOCKED})
                 continue
             if event in BARGE_IN and session.reply is not None:
                 session.reply.cancel()
@@ -447,6 +449,14 @@ async def serve(socket: WebSocket):
                     if msg_id := message_id(message):
                         err["id"] = msg_id
                     await send(err)
+                    if event == "portal_reopen" and portal["driver"] is None:
+                        await send({"type": "portal_closed"})  # Still closed: the owner can press again.
+                else:
+                    if event == "portal_reopen":
+                        # The form on screen is going away. Nothing more goes in until the phone acknowledges the
+                        # new one, so a message or speech sent now never reaches a form the owner did not see.
+                        destination_ready, effective_target, reopen_wanted = False, None, True
+                        await listener.destination_changed()
     except WebSocketDisconnect:
         pass
     finally:

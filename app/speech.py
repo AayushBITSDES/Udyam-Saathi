@@ -337,6 +337,7 @@ class Listener:
         self.starting = False
         self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
         self.last_final: tuple[str, float, str | None, int] = ("", 0.0, None, -1)  # (key, time, card, history_len)
+        self.stale = False  # The utterance under way began before the portal destination changed.
 
     @property
     def on(self) -> bool:
@@ -402,10 +403,16 @@ class Listener:
             reader.cancel()
         if self.utterance is not None:
             await self._drop()
-        self.saw_speech = False
+        self.saw_speech = self.stale = False
         self.last_final = ("", 0.0, None, -1)
         if conn is not None and notify:
             await self.send({"type": "live_state", "on": False, "reason": reason})
+
+    async def destination_changed(self) -> None:
+        """Speech already under way was meant for the form that is going away: it is dropped when it ends."""
+        if self.utterance is not None or self.saw_speech:
+            self.stale = True
+            await self._drop()
 
     async def _drop(self) -> None:
         utterance, self.utterance = self.utterance, None
@@ -440,7 +447,7 @@ class Listener:
             await self.send({"type": "live_speech", "on": False})
         elif kind == "transcript.partial":
             text = self.session.mask_vault(str(event.get("text") or "")).strip()
-            if not text:
+            if not text or self.stale:
                 return
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
@@ -455,10 +462,10 @@ class Listener:
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
             card = self.card if self.heard_from else self.frame_card
-            had_speech = self.saw_speech
-            self.card, self.heard_from, self.saw_speech = None, False, False
+            had_speech, stale = self.saw_speech, self.stale
+            self.card, self.heard_from, self.saw_speech, self.stale = None, False, False, False
             self.utterance = None
-            if not text:
+            if not text or stale:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,

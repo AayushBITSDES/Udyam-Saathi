@@ -9,6 +9,7 @@ from app.session import Fact, Session
 from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 from tests.test_browser_portal import FakeCdp, FakePage, driver_for, run
+from tests.test_speech import FRAME, LiveSpeech, final, partial, speech_start, until
 
 # ------------------------------------------------------------------------------------------------------------
 # A closed page tells the owner; a reopened one refills only confirmed values and never the other kind of form.
@@ -143,6 +144,7 @@ def test_reopen_refills_confirmed_values_only_and_clears_otp_and_pan(ws_client, 
         while len(reopen_events) < 4:
             reopen_events.append(socket.receive_json())
         client.portal.call(asyncio.sleep, 0.05)
+        socket.send_json({"type": "portal_ready", "target": "practice"})  # The phone acknowledges the new form.
 
         turn_events = send_turn(socket, "user_text", text="ab kya karein")
 
@@ -229,6 +231,7 @@ def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, m
         assert {"type": "portal_closed"} in send_turn(socket, "user_text", text="check")
         socket.send_json({"type": "portal_reopen"})
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        socket.send_json({"type": "portal_ready", "target": "practice"})  # The phone acknowledges the new form.
         after = send_turn(socket, "user_text", text="ab kya")  # Neither the refill nor a later fill_portal.
         refused = str(responses.calls[-1]["input"][-1])
         card = next(e for e in send_turn(socket, "user_text", text="check it") if e["type"] == "readback")
@@ -359,11 +362,15 @@ def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkey
         assert socket.receive_json() == {"type": "portal_closed"}
         socket.send_json({"type": "portal_reopen"})
         client.portal.call(launching.wait)
+        socket.send_json({"type": "user_text", "text": "Sunita", "id": "m1"})  # The new form is still opening.
+        refused = socket.receive_json()
         socket.send_json({"type": "reset"})
         client.portal.call(reset_seen.wait)
         client.portal.call(launch.set)
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
+        socket.send_json({"type": "portal_ready", "target": "practice"})  # The phone acknowledges the new form.
         after = send_turn(socket, "user_text", text="hello")
+    assert refused["type"] == "error" and refused["id"] == "m1"
     assert not [event for event in after if event["type"] == "portal_fill"]
 
 
@@ -420,3 +427,77 @@ def test_a_message_sent_after_reopen_waits_for_the_new_form(ws_client, monkeypat
     assert not any(e.get("type") == "transcript" and e.get("text") == "second" for e in seen)
     assert any(e.get("type") == "transcript" and e.get("text") == "third" for e in seen)
     assert "second" not in str(responses.calls)
+
+
+def practice_reopen(monkeypatch):
+    """Practice browser mode whose first page the test closes."""
+    first_page = FakePage()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        return PortalDriver(FakePage() if first_page.closed else first_page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "practice")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    return first_page
+
+
+def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch):
+
+    first_page = practice_reopen(monkeypatch)
+    speech = LiveSpeech({
+        1: [speech_start(), partial("Sunita")],
+        2: [final("Sunita Devi")],  # Ends after the new form was acknowledged: begun for the old one.
+        3: [speech_start(), partial("hello"), final("hello")],
+    })
+    agent, responses = make_agent(say("Hi."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.receive_json()  # portal_mode
+        socket.send_json({"type": "portal_ready", "target": "practice"})
+        socket.send_json({"type": "live_start"})
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        seen = until(socket, lambda e: e.get("type") == "live_partial" and e.get("text") == "Sunita")
+        client.portal.call(first_page.close)
+        seen += until(socket, lambda e: e == {"type": "portal_closed"})
+        socket.send_json({"type": "portal_reopen"})
+        seen += until(socket, lambda e: e.get("type") == "portal_mode")
+        socket.send_json({"type": "portal_ready", "target": "practice"})
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        seen += until(socket, lambda e: e == {"type": "thinking", "on": False})
+    transcripts = [e["text"] for e in seen if e["type"] == "transcript"]
+    assert transcripts == ["hello"]
+    assert "Sunita" not in str(responses.calls)
+
+
+def test_a_reopen_the_full_queue_drops_leaves_the_form_closed_and_input_open(ws_client, monkeypatch):
+    resume = asyncio.Event()
+    send_json = main.WebSocket.send_json
+
+    async def paused_send(socket, data, mode="text"):  # The first turn holds the worker while the queue fills.
+        await send_json(socket, data, mode)
+        if data.get("type") == "transcript" and data.get("text") == "first":
+            await resume.wait()
+
+    first_page = practice_reopen(monkeypatch)
+    monkeypatch.setattr(main.WebSocket, "send_json", paused_send)
+    agent, _ = make_agent(*[say("Ok.") for _ in range(10)])
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.receive_json()
+        socket.send_json({"type": "portal_ready", "target": "practice"})
+        client.portal.call(first_page.close)
+        until(socket, lambda e: e == {"type": "portal_closed"})
+        socket.send_json({"type": "user_text", "text": "first"})
+        until(socket, lambda e: e.get("type") == "transcript")
+        for n in range(8):
+            socket.send_json({"type": "user_text", "text": f"queued {n}"})
+        socket.send_json({"type": "portal_reopen"})
+        dropped = until(socket, lambda e: e == {"type": "portal_closed"})
+        client.portal.call(resume.set)
+        for _ in range(9):
+            until(socket, lambda e: e == {"type": "thinking", "on": False})
+        after = send_turn(socket, "user_text", text="still open")
+    assert any(e["type"] == "error" and "try again" in e["message"] for e in dropped)
+    assert any(e.get("type") == "transcript" and e.get("text") == "still open" for e in after)

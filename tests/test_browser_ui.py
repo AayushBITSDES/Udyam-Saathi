@@ -458,8 +458,12 @@ def test_reopen_form_can_be_pressed_while_the_destination_is_locked(server):
             await page.evaluate(emit, {"type": "portal_closed"})
             locked = await page.locator("#pane-chat").evaluate("el => el.inert")
             await page.click("#btn-portal-reopen", timeout=3000)
+            pressed = await page.is_disabled("#btn-portal-reopen")
+            await page.evaluate(emit, {"type": "portal_closed"})  # The server could not queue it: press again.
+            retry = await page.is_enabled("#btn-portal-reopen")
             await page.evaluate(emit, mode)
-            return locked, await page.evaluate("window.__sent"), await page.is_hidden("#portal-closed"), page.errors
+            hidden = await page.is_hidden("#portal-closed")
+            return locked and pressed and retry, await page.evaluate("window.__sent"), hidden, page.errors
 
     locked, sent, hidden_after, errors = asyncio.run(run())
     assert locked  # Registration input stays locked; the recovery action is outside it.
