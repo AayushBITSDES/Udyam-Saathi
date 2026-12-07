@@ -443,8 +443,8 @@ def practice_reopen(monkeypatch):
 
 
 def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch):
-    """A reopen replaces the speech-to-text connection: whatever it heard for the old form (even a final it sends
-    later, twice) is never read, and audio sent while the destination is locked is dropped without an error."""
+    """A reopen replaces the speech-to-text connection: whatever it heard for the old form (even finals it sends
+    while its close is still in flight) is never read, and audio sent while the destination is locked is dropped."""
     first_page = practice_reopen(monkeypatch)
     speech = LiveSpeech({1: [speech_start(), partial("Sunita")]})
     agent, responses = make_agent(say("Hi."))
@@ -455,15 +455,23 @@ def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monk
         socket.send_json({"type": "live_start"})
         socket.send_json({"type": "live_audio", "b64": FRAME})
         seen = until(socket, lambda e: e.get("type") == "live_partial" and e.get("text") == "Sunita")
+        old = speech.conns[0]
+        close = old.close
+
+        async def slow_close():  # Sarvam sends two late finals before the close completes.
+            for _ in range(2):
+                old.events_out.put_nowait(final("Sunita Devi"))
+            await asyncio.sleep(0.2)
+            await close()
+
+        old.close = slow_close
         client.portal.call(first_page.close)
         seen += until(socket, lambda e: e == {"type": "portal_closed"})
         socket.send_json({"type": "portal_reopen"})
         socket.send_json({"type": "live_audio", "b64": FRAME})  # Locked: dropped, not an error.
         for _ in range(2):  # The new form, and the new connection, in either order.
             seen += until(socket, lambda e: e.get("type") == "portal_mode" or e == {"type": "live_state", "on": True})
-        old, new = speech.conns
-        for _ in range(2):
-            old.events_out.put_nowait(final("Sunita Devi"))
+        new = speech.conns[1]
         new.script = {1: [speech_start(), partial("hello"), final("hello")]}
         socket.send_json({"type": "portal_ready", "target": "practice"})
         socket.send_json({"type": "live_audio", "b64": FRAME})
@@ -485,6 +493,7 @@ def test_a_reopen_the_full_queue_drops_leaves_the_form_closed_and_input_open(ws_
 
     first_page = practice_reopen(monkeypatch)
     monkeypatch.setattr(main.WebSocket, "send_json", paused_send)
+    monkeypatch.setenv("MAX_TURNS", "10")
     agent, _ = make_agent(*[say("Ok.") for _ in range(10)])
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -502,5 +511,10 @@ def test_a_reopen_the_full_queue_drops_leaves_the_form_closed_and_input_open(ws_
         for _ in range(9):
             until(socket, lambda e: e == {"type": "thinking", "on": False})
         after = send_turn(socket, "user_text", text="still open")
+        socket.send_json({"type": "user_text", "text": "over the limit"})
+        capped = until(socket, lambda e: e.get("type") == "error")
+        socket.send_json({"type": "portal_reopen"})  # At the turn limit, a reopen still reopens.
+        reopened = until(socket, lambda e: e.get("type") in ("portal_mode", "error"))
     assert any(e["type"] == "error" and "try again" in e["message"] for e in dropped)
+    assert "limit" in capped[-1]["message"] and reopened[-1]["type"] == "portal_mode"
     assert any(e.get("type") == "transcript" and e.get("text") == "still open" for e in after)

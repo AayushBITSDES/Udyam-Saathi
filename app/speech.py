@@ -405,14 +405,14 @@ class Listener:
             self.restart.cancel()  # A Reset or a closed socket: no reconnect after it.
         conn, self.conn = self.conn, None
         reader, self.reader = self.reader, None
+        if reader is not None and reader is not asyncio.current_task():
+            reader.cancel()  # Before the close below: nothing the old connection sends meanwhile is read.
         if conn is not None:
             try:
                 await asyncio.wait_for(conn.send({"event": "end"}), 2)
                 await asyncio.wait_for(conn.close(), 2)
             except Exception:
                 pass
-        if reader is not None and reader is not asyncio.current_task():
-            reader.cancel()
         if self.utterance is not None:
             await self._drop()
         self.saw_speech = False

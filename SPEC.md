@@ -93,7 +93,7 @@ PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtur
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
-MAX_TURNS=300          # messages per connection, Resets included; past it each message gets an error
+MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 PORT=3000
 ```
@@ -219,7 +219,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - Opening secure entry or moving into the portal discards any press-to-talk capture in progress, including pending mic permission and late browser transcripts. Returning to chat requires a fresh mic press.
 - **Barge-in:** a new `user_text`, `audio` or `input_value`, `interrupt`, or a hands-free partial transcript, cuts off the reply being streamed or spoken: the model stream closes, unsent audio is dropped, `assistant` carries the text so far (that is what the history keeps), any card from that turn is dropped, and `audio_end` follows. A message during tool calls, before any text, waits its turn as before.
 - **Without the AI key,** a reply is one `{"type":"assistant","text":str,"lang":str,"audio_b64":null}`.
-- **A Demo line** is one `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":str|null,"ack":true}`: `audio_b64` is Sarvam's MP3 for the line (null without a key or if TTS failed; the browser voice reads it). The browser sends `demo_spoken` with the `id` when the line ends on its own (never when cut off).
+- **A Demo line** is one `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":str|null,"ack":true}`: `text` has known vault values masked (also in its audio and in what the AI is told the Demo was saying); `audio_b64` is Sarvam's MP3 for the line (null without a key or if TTS failed; the browser voice reads it). The browser sends `demo_spoken` with the `id` when the line ends on its own (never when cut off).
 - `{"type":"demo_state","state":"running"|"paused"|"waiting"|"done"}`: the Demo is playing, paused for someone who cut in, waiting on a card or box the AI opened, or finished. The browser shows **▶ Continue demo** while paused or waiting. The phone enters Demo mode (hands-free off) on the first `demo_state`, not when it asks, so a refused request leaves it as it was.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.

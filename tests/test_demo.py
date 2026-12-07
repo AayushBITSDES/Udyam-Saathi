@@ -419,8 +419,18 @@ def test_resume_button_closes_open_widgets():
 
 
 def test_line_waits_for_the_browser_ack():
+    """A line waits for the browser to say it was spoken, and a vault value in it is masked before it is spoken,
+    shown or kept for the model (also when the model input is built from a raw note)."""
+    agent, responses = make_agent(say("Ok."))
+    spoken = []
+
+    class Speech:
+        async def tts(self, text, lang):
+            spoken.append(text)
+
     async def scenario():
         session, events = Session(), []
+        session.vault["pan"] = "ABCDE1234F"
 
         async def send(event):
             events.append(event)
@@ -428,18 +438,21 @@ def test_line_waits_for_the_browser_ack():
         async def never(_seconds):
             await asyncio.Event().wait()
 
-        control = DemoControl(session, send, sleep=never)
-        saying = asyncio.create_task(control.say("नमस्ते"))
+        control = DemoControl(session, send, sleep=never, speech=Speech(), gender="female")
+        saying = asyncio.create_task(control.say("PAN ABCDE1234F"))
         while not events:
             await asyncio.sleep(0)
         await asyncio.sleep(0.05)
         assert not saying.done()
         control.ack(events[0]["id"])
         await asyncio.wait_for(saying, 1)
-        return events[0]
+        await agent.turn(session, send, "hello", note=" [It was saying: PAN ABCDE1234F]")
+        return events[0], control
 
-    line = asyncio.run(scenario())
+    line, control = asyncio.run(scenario())
     assert line["ack"] is True and line["audio_b64"] is None
+    assert "ABCDE1234F" not in str([line["text"], spoken, control.last_line, control.note(), responses.calls])
+    assert spoken == [line["text"]]
 
 
 def test_script_switches_to_english():

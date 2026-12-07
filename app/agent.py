@@ -184,7 +184,7 @@ class Agent:
                 )
             else:
                 await cancel_card(session, send)
-        card_note += note  # The scripted Demo explains who cut in and what it was saying.
+        card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
 
         voice = voice or Voice(send, session, None, live=True)
 

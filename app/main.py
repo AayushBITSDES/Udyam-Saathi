@@ -140,8 +140,9 @@ async def run_messages(
         while True:
             message = await queue.get()
             turn_send = with_message_id(send, message_id(message))
-            usage["turns"] += 1
-            if usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
+            reopen = message.get("type") == "portal_reopen"  # A browser step, not a model turn: never capped.
+            usage["turns"] += not reopen
+            if not reopen and usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
                 await turn_send({"type": "error", "message": "This conversation has reached its limit. Reload to start again."})
                 message.clear()
                 continue
@@ -156,7 +157,7 @@ async def run_messages(
                         raise AadhaarLocked()
                     session.demo = True
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
-                elif message.get("type") == "portal_reopen":
+                elif reopen:
                     await reopen_portal()
                 else:
                     await handle(session, turn_send, agent, sarvam, message)

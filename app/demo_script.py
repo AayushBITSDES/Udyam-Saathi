@@ -114,7 +114,7 @@ class ScriptSteps:
         return name in self.session.vault if name in VAULT_KINDS else name in self.session.facts
 
     async def say(self, text: dict[str, str] | str) -> None:
-        text, lang = self.pick(text), self.lang
+        text, lang = self.session.mask_vault(self.pick(text)), self.lang  # Before it is spoken, shown or noted.
         self.session.lang = lang
         audio = None
         if self.speech is not None:
@@ -135,7 +135,7 @@ class ScriptSteps:
             self._acks.pop(line_id, None)
 
     async def owner(self, text: dict[str, str] | str) -> None:
-        text = self.pick(text)
+        text = self.session.mask_vault(self.pick(text))
         await self.send({"type": "transcript", "text": text})
         await self.send({"type": "ai_view", "text": f"{self.session.turn_state()}\n\n{text}"})
         await self._wait(0.65)
