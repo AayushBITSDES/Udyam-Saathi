@@ -7,6 +7,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import example, given, settings, strategies as st
 
 from app.agent import Agent
 from app.speech import split_sentences
@@ -41,6 +42,53 @@ REPLY = "अच्छा, tiffin service! बढ़िया। बस दस �
 ])
 def test_sentence_splitter(text, final, sentences, rest):
     assert split_sentences(text, final=final) == (sentences, rest)
+
+
+@settings(max_examples=100, deadline=None)
+@example(["Dr. Rao paid ₹1,50,000.00.", "A. K. Sharma saw 1.5 kg!"], [1, 2, 3], 1)
+@example(["Dr. Rao went to Kalyan.", "Rs. 500 only."], [1, 2], 5)
+@given(
+    pieces=st.lists(
+        st.sampled_from([
+            "Dr. Rao went to Kalyan.",
+            "Price is ₹1,50,000.00 today.",
+            "Growth is 1.5 percent!",
+            "Ask Mr. A. K. Verma?",
+            "यह सही है।",
+            "Rs. 500 only.",
+        ]),
+        min_size=1,
+        max_size=4,
+    ),
+    cut_seed=st.lists(st.integers(1, 8), min_size=1, max_size=20),
+    min_chars=st.sampled_from([1, 5, 15, 30]),
+)
+def test_split_sentences_streamed_at_arbitrary_cuts_preserves_text_and_abbreviations(pieces, cut_seed, min_chars):
+    full = " ".join(pieces)
+    emitted, buf, pos, idx = [], "", 0, 0
+    while pos < len(full):
+        step = cut_seed[idx % len(cut_seed)]
+        idx += 1
+        buf += full[pos:pos + step]
+        pos += step
+        done, buf = split_sentences(buf, final=False, min_chars=min_chars)
+        emitted.extend(done)
+    done, buf = split_sentences(buf, final=True, min_chars=min_chars)
+    emitted.extend(done)
+    assert buf == ""
+    if min_chars == 1:
+        assert emitted == pieces  # No piece is split at Dr., Mr., Rs., A. K., 1.5, or ₹1,50,000.00.
+    else:
+        # Every emitted chunk must end on a real sentence boundary, never inside a piece.
+        piece_i = 0
+        for chunk in emitted:
+            acc = pieces[piece_i]
+            piece_i += 1
+            while len(acc) < len(chunk) and piece_i < len(pieces):
+                acc = f"{acc} {pieces[piece_i]}"
+                piece_i += 1
+            assert chunk == acc
+        assert piece_i == len(pieces)
 
 
 class Voice(ScriptedSpeech):

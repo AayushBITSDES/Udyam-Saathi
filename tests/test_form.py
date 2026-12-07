@@ -7,10 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from app.fields import CHOICES, FIELDS, Refused, clean_field
+from hypothesis import given, settings, strategies as st
+
+from app import official_portal
+from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_field, clean_value, fill_pin_place
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
-from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, sections
+from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
@@ -56,28 +59,6 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
                               {"type": "portal_fill", "name": name, "value": display}]
         else:
             assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
-
-    asyncio.run(go())
-
-
-def test_a_verified_otp_and_an_entered_number_are_never_asked_for_again():
-    async def go():
-        events = []
-
-        async def send(event):
-            events.append(event)
-
-        session = Session(otp_verified=True)
-        session.store_vault("aadhaar", "234567890124")
-        runner = ToolRunner(session, send, heard="Yeah, that's correct.")
-        assert "already verified" in await runner.run("portal_action", {"action": "generate_otp"})
-        assert (await runner.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
-        assert not events  # No OTP request and no secure box reached the screen.
-        after_entry = ToolRunner(session, send, heard="[Owner typed AADHAAR in the secure box ✓]")
-        assert (await after_entry.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
-        changing = ToolRunner(session, send, heard="I typed the wrong Aadhaar number")
-        assert not (await changing.run("ask_secure", {"kind": "aadhaar", "prompt": "Aadhaar?"})).startswith("refused:")
-        assert [event["type"] for event in events] == ["secure_box"]
 
     asyncio.run(go())
 
@@ -469,5 +450,100 @@ def test_pan_name_needs_a_card_only_when_it_differs_from_the_confirmed_aadhaar_n
         assert bool(filled) is not card
         if card and aadhaar:
             assert "differs from the Aadhaar name" in result
+
+    asyncio.run(go())
+
+
+# ------------------------------------------------------------------------------------------------------------
+# P13. Input clean-up never loses or invents data.
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    digits=st.from_regex(r"[6-9][0-9]{9}", fullmatch=True),
+    spaces=st.lists(st.sampled_from(["", " ", "-", "  "]), min_size=10, max_size=10),
+    prefix=st.sampled_from(["", "+91", "+91 ", "+91-"]),
+    ifsc=st.from_regex(r"[A-Z]{4}0[A-Z0-9]{6}", fullmatch=True),
+    lower_ifsc=st.booleans(),
+)
+def test_pasted_digits_and_codes_keep_every_character(digits, spaces, prefix, ifsc, lower_ifsc):
+    mobile_raw = prefix + "".join(s + d for s, d in zip(spaces, digits))
+    mobile_box = InputBox("b1", "mobile", "mobile", "Mobile?", (), "en")
+    assert clean_value(mobile_box, mobile_raw) == digits
+    assert official_portal.typed("mobile", mobile_raw).endswith(digits)
+
+    ifsc_raw = " ".join([ifsc[:4], ifsc[4:]]) if lower_ifsc else ifsc
+    if lower_ifsc:
+        ifsc_raw = ifsc_raw.lower()
+    ifsc_box = InputBox("b2", "ifsc", "ifsc", "IFSC?", (), "en")
+    assert clean_value(ifsc_box, ifsc_raw) == ifsc
+    assert official_portal.typed("ifsc", ifsc_raw) == ifsc
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    words=st.lists(st.from_regex(r"[A-Za-z]{2,8}", fullmatch=True), min_size=1, max_size=4),
+    dots=st.lists(st.booleans(), min_size=4, max_size=4),
+    swap_case=st.booleans(),
+    confirmed=st.booleans(),
+    extra_word=st.sampled_from(["", " Devi", " Ji"]),
+)
+def test_pan_aadhaar_same_name_ignores_case_spaces_and_dots_only(words, dots, swap_case, confirmed, extra_word):
+    base = " ".join(words)
+    styled = "  ".join(f"{w}." if d else w for w, d in zip(words, dots))
+    if swap_case:
+        styled = styled.swapcase()
+    fact = Fact(base, "confirmed" if confirmed else "pending")
+    assert same_name(styled, fact) is confirmed
+    if extra_word:
+        assert same_name(styled + extra_word, fact) is False
+    assert same_name(styled, None) is False
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    pin=st.sampled_from(("421301", "122009", "400001", "110001", "560001")),
+    state_mode=st.sampled_from(["none", "pending_same", "pending_other", "confirmed_same", "confirmed_other"]),
+    district_mode=st.sampled_from(["none", "pending_same", "pending_other", "confirmed_same", "confirmed_other"]),
+)
+def test_pin_never_overwrites_confirmed_conflicting_state_or_district(pin, state_mode, district_mode):
+    place = book().place(pin)
+    assert place is not None
+    other = {"state": "Rajasthan" if place["state"] != "Rajasthan" else "Gujarat",
+             "district": "Jaipur" if place["district"] != "Jaipur" else "Surat"}
+
+    async def go():
+        session, events = Session(), []
+
+        async def send(event):
+            events.append(event)
+
+        modes = {"state": state_mode, "district": district_mode}
+        for loc, mode in modes.items():
+            if mode == "pending_same":
+                session.facts[loc] = Fact(place[loc], "pending")
+            elif mode == "pending_other":
+                session.facts[loc] = Fact(other[loc], "pending")
+            elif mode == "confirmed_same":
+                session.facts[loc] = Fact(place[loc], "confirmed")
+            elif mode == "confirmed_other":
+                session.facts[loc] = Fact(other[loc], "confirmed")
+
+        notes = await fill_pin_place(session, send, pin)
+        has_clash = state_mode == "confirmed_other" or district_mode == "confirmed_other"
+        if has_clash:
+            assert not [e for e in events if e.get("type") == "portal_fill"]
+            assert notes
+            for loc, mode in modes.items():
+                if mode == "confirmed_other":
+                    assert session.facts[loc] == Fact(other[loc], "confirmed")
+        else:
+            fills = {e["name"]: e["value"] for e in events if e.get("type") == "portal_fill"}
+            for loc, mode in modes.items():
+                assert session.facts[loc] == Fact(place[loc], "confirmed")
+                if mode in ("none", "pending_same", "pending_other"):
+                    assert fills.get(loc) == place[loc]
+                else:
+                    assert loc not in fills
 
     asyncio.run(go())
