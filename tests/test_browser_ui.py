@@ -1,6 +1,6 @@
 """The phone UI in a real Chromium: races and inputs that only a browser shows. Skipped unless Python
-Playwright and a Chromium are installed (not in CI). Locally: pip install -r requirements-browser.txt &&
-playwright install chromium (or set PORTAL_CHROMIUM)."""
+Playwright and a Chromium are installed (CI installs both and fails on a skip). Locally:
+pip install -r requirements-browser.txt && playwright install chromium (or set PORTAL_CHROMIUM)."""
 
 import asyncio
 import os

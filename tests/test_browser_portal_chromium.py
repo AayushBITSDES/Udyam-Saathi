@@ -12,7 +12,7 @@ from tests.conftest import calls, function_call, make_agent, say
 
 # ------------------------------------------------------------------------------------------------------------
 # Phase F against a real Chromium: keystroke fills, the owner's forwarded taps, and Submit guarded. Skipped
-# unless Python Playwright and a Chromium are installed (not in CI). Locally: pip install -r requirements-
+# unless Python Playwright and a Chromium are installed (CI installs both). Locally: pip install -r requirements-
 # browser.txt && playwright install chromium (or set PORTAL_CHROMIUM)
 
 PAN_FIELDS = [

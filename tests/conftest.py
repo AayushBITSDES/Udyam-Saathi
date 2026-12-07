@@ -144,6 +144,16 @@ def send_turn(socket, message_type, **message):
             return events
 
 
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """REQUIRE_BROWSER=1 (CI): a test that skips for want of Playwright or Chromium fails instead, so a green
+    run means the real-browser tests ran."""
+    report = (yield).get_result()
+    if os.getenv("REQUIRE_BROWSER") == "1" and report.skipped and not hasattr(report, "wasxfail"):
+        report.outcome = "failed"
+        report.longrepr = f"Skipped while REQUIRE_BROWSER=1: {report.longrepr}"
+
+
 @pytest.fixture(scope="session")
 def live_server():
     pytest.importorskip("playwright.async_api")
@@ -151,15 +161,20 @@ def live_server():
 
     from app.main import app
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", int(os.getenv("UDYAM_TEST_PORT", "0"))))
-        port = probe.getsockname()[1]
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    srv = uvicorn.Server(config)
-    thread = threading.Thread(target=srv.run, daemon=True)
+    # The server gets the socket already bound, so no other process can take the port in between.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", int(os.getenv("UDYAM_TEST_PORT", "0"))))
+    port = sock.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    thread = threading.Thread(target=srv.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
+    deadline = time.monotonic() + 20
     while not srv.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            sock.close()
+            pytest.fail("The test server did not start.")
         time.sleep(0.05)
     yield f"http://127.0.0.1:{port}"
     srv.should_exit = True
     thread.join(5)
+    sock.close()
