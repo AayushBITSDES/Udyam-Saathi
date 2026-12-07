@@ -317,6 +317,15 @@ class SarvamRealtime:
         await self.socket.close()
 
 
+async def close_connection(conn) -> None:
+    """Ends the stream, then closes it, a bounded wait for each."""
+    try:
+        await asyncio.wait_for(conn.send({"event": "end"}), 2)
+        await asyncio.wait_for(conn.close(), 2)
+    except Exception:
+        pass
+
+
 class Listener:
     """Per-socket hands-free listening. `submit` queues a finished utterance as an owner turn."""
 
@@ -407,12 +416,8 @@ class Listener:
         reader, self.reader = self.reader, None
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()  # Before the close below: nothing the old connection sends meanwhile is read.
-        if conn is not None:
-            try:
-                await asyncio.wait_for(conn.send({"event": "end"}), 2)
-                await asyncio.wait_for(conn.close(), 2)
-            except Exception:
-                pass
+        if conn is not None:  # Shielded: a Reset that cancels a reconnect mid-close still lets this one finish.
+            await asyncio.shield(close_connection(conn))
         if self.utterance is not None:
             await self._drop()
         self.saw_speech = False

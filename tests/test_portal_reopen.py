@@ -3,6 +3,8 @@
 import asyncio
 import base64
 
+import pytest
+
 from app import main
 from app.browser_portal import PortalDriver
 from app.session import Fact, Session
@@ -442,9 +444,11 @@ def practice_reopen(monkeypatch):
     return first_page
 
 
-def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch):
+@pytest.mark.parametrize("reset", [False, True])
+def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch, reset):
     """A reopen replaces the speech-to-text connection: whatever it heard for the old form (even finals it sends
-    while its close is still in flight) is never read, and audio sent while the destination is locked is dropped."""
+    while its close is still in flight) is never read, and audio sent while the destination is locked is dropped.
+    A Reset while that close is in flight still lets it finish, and no new connection follows."""
     first_page = practice_reopen(monkeypatch)
     speech = LiveSpeech({1: [speech_start(), partial("Sunita")]})
     agent, responses = make_agent(say("Hi."))
@@ -456,19 +460,27 @@ def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monk
         socket.send_json({"type": "live_audio", "b64": FRAME})
         seen = until(socket, lambda e: e.get("type") == "live_partial" and e.get("text") == "Sunita")
         old = speech.conns[0]
-        close = old.close
+        close, closing, closed = old.close, asyncio.Event(), asyncio.Event()
 
         async def slow_close():  # Sarvam sends two late finals before the close completes.
+            closing.set()
             for _ in range(2):
                 old.events_out.put_nowait(final("Sunita Devi"))
             await asyncio.sleep(0.2)
             await close()
+            closed.set()
 
         old.close = slow_close
         client.portal.call(first_page.close)
         seen += until(socket, lambda e: e == {"type": "portal_closed"})
         socket.send_json({"type": "portal_reopen"})
         socket.send_json({"type": "live_audio", "b64": FRAME})  # Locked: dropped, not an error.
+        if reset:
+            client.portal.call(closing.wait)
+            socket.send_json({"type": "reset"})
+            client.portal.call(asyncio.wait_for, closed.wait(), 2)
+            assert len(speech.conns) == 1
+            return
         for _ in range(2):  # The new form, and the new connection, in either order.
             seen += until(socket, lambda e: e.get("type") == "portal_mode" or e == {"type": "live_state", "on": True})
         new = speech.conns[1]
