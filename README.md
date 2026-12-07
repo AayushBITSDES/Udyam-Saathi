@@ -189,7 +189,7 @@ python -m venv .venv
 .venv/bin/pytest -q
 ```
 
-For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser test runs when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one).
+For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser tests run when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one). CI installs both and sets `REQUIRE_BROWSER=1`, so a browser test that skips fails the build.
 
 Source files aim for 400 to 500 lines, grouped by responsibility.
 

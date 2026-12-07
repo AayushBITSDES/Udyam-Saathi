@@ -1,5 +1,5 @@
 """PORTAL_TARGET=official against a real Chromium and tests/fixtures/official.html, a stand-in with the official
-IDs and markup. Skipped unless Python Playwright and a Chromium are installed (not in CI)."""
+IDs and markup. Skipped unless Python Playwright and a Chromium are installed (CI installs both)."""
 
 import asyncio
 import functools
