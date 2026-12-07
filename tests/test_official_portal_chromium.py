@@ -334,3 +334,56 @@ def test_the_otp_from_the_phone_sheet_goes_into_the_official_form(official_form)
     assert typed == "123456"
     assert relayed == ["otp_unplaced", "otp_sent", "otp_unplaced", "otp_verified"]
     assert "123456" not in str(sent)  # The code goes to the form only, never back to the phone.
+
+
+def test_real_chromium_a_fill_held_off_the_form_keeps_its_otp_revision(official_form):
+    """#47 holds fills while the page is off the form; #55 tags Aadhaar and name with their OTP revision. A held
+    fill must keep its revision, or the OTP verified afterwards could never match the conversation."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent, moved = [], []
+
+        async def send(event):
+            sent.append(event)
+
+        async def on_moved(back):
+            moved.append(back)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.moved, driver.acknowledged = on_moved, True
+            form = driver.url
+            await driver.page.goto(form.replace("/official.html", "/elsewhere"))  # A redirect off the form.
+            await until(lambda: moved == [False])
+            for name, value, revision in (("aadhaar", "234567890124", "number-v1"), ("name", "Sunita Devi", "name-v1")):
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value, "revision": revision})
+            await driver.jobs.join()
+            assert set(driver.held) == {"aadhaar", "name"}
+
+            await driver.page.goto(form)
+            await until(lambda: moved == [False, True])
+            driver.acknowledged = True  # The phone acknowledged the form again: the held fills go in.
+            await until(lambda: _is(driver.page.input_value(P + "txtownername"), "Sunita Devi"))
+            await driver.jobs.join()
+            assert await driver.page.input_value(P + "txtadharno") == "234567890124"
+
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await until(lambda: "otp_sent" in relayed())
+            await tap(driver, P + "txtOtp1")
+            await driver.owner_input({"kind": "text", "text": "123456"})
+            await driver.inputs.join()
+            await tap(driver, P + "btnValidate")
+            await until(lambda: "otp_verified" in relayed())
+            await driver.close()
+            await browser.close()
+        return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
+
+    assert asyncio.run(run())["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
