@@ -129,7 +129,7 @@ A full Demo sends about 17 frames, roughly 650 KB. The pacing approach follows [
 Add `PORTAL_TARGET=official` to browser mode and the server's Chromium opens the real form at udyamregistration.gov.in instead of the practice one. Udyam Saathi is not part of the government; it types into the public form the way a helper at the owner's side would.
 
 - Fields are found by the form's own control IDs, or by their label text where the ID is not known, and typed key by key. Each fill waits for the site's postback to finish.
-- The driver never ticks a declaration and never presses a button. Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the live picture; the assistant asks for each one.
+- The driver never ticks a declaration and never presses a button. Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the live picture; the assistant asks for each one. The one exception is the Aadhaar OTP: the owner types it in the app's OTP sheet, and Send puts it in the form's OTP box and presses Validate.
 - A field the form has not shown yet waits until the owner gets past the OTP or PAN step. A field the form shows but has no box for (or the NIC code, which the site picks from its own lists) is passed to the model, which asks the owner to fill it on screen.
 - The site's own alerts and "are you sure?" questions appear on the owner's phone, and the owner answers them.
 - Only udyamregistration.gov.in loads; analytics and other hosts are blocked.

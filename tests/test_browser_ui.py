@@ -129,6 +129,30 @@ def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
     assert not any(msg.get("type") == "secure_value" for msg in sent)  # Never the AI's secure path.
 
 
+
+def test_the_official_sites_otp_opens_the_sheet_and_a_miss_is_shown(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+              window.Udyam.state.portalMode = "browser";
+            }""")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent' })")  # The official watcher: no box.
+            opened = await page.is_visible("#secure-sheet")
+            await page.fill("#secure-input", "654321")
+            await page.click("#btn-secure-submit")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_unplaced' })")
+            toast = await page.text_content("#toast-bar")
+            return opened, toast, await page.evaluate("window.__sent"), page.errors
+
+    opened, toast, sent, errors = asyncio.run(run())
+    assert opened
+    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "654321"} in sent
+    assert "did not reach the form" in toast
+    assert not errors
+
+
 def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
     async def run():
         async with phone(server) as page:
@@ -320,20 +344,6 @@ def test_destination_is_visible_before_inputs_unlock(server):
                 assert ("registration.example" if target == "official" else "practice") in await notice.inner_text()
             assert await page.locator("#official-portal-title").is_hidden()
             assert await page.locator("#portal-title").evaluate("el => !el.hidden")
-
-    asyncio.run(run())
-
-def test_official_otp_notification_leaves_the_owner_on_the_form(server):
-    async def run():
-        async with phone(server) as page:
-            emit = "(msg) => Udyam.ws.emit(msg)"
-            await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
-            await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": "registration.example"})
-            await page.evaluate("Udyam.portal.switchTab('portal')")
-            for notification in ({"type": "otp_sent"}, {"type": "otp_sent", "box": "aadhaar"}):
-                await page.evaluate(emit, {"type": "portal_relay", "data": notification})
-                assert await page.locator("#secure-sheet").is_hidden()
-                assert await page.evaluate("Udyam.state.activeTab") == "portal"
 
     asyncio.run(run())
 

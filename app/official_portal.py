@@ -7,7 +7,9 @@ practice portal copies the official wording), types it as keystrokes, and waits 
 
 What stays with the owner: the driver never ticks a declaration and never presses a button there.
 Validate & Generate OTP, PAN Validate, Add Unit, Add Activity and Submit are the owner's own taps on the
-screencast. The driver only scrolls the button into view. A field the form has not shown yet is held
+screencast. The driver only scrolls the button into view. One exception: the owner types the Aadhaar OTP in
+the phone's OTP sheet, and pressing Send there is their press of the form's Validate. The driver then types
+that code and presses Validate, as it does on the practice portal. A field the form has not shown yet is held
 and tried again once the owner gets past the next step; a field that is on screen but could not be
 placed is reported (`report(name, False)`) so the model asks the owner to fill it there.
 
@@ -183,6 +185,16 @@ STEPS_JS = r"""({prefix, form}) => {
   };
 }"""
 
+# The Aadhaar OTP box and its Validate button, by their official IDs only: a guessed box or button could belong
+# to another step. Both must be shown and enabled, or the owner types the code on the form.
+OTP_BOX, OTP_BUTTON = PREFIX + "txtOtp1", PREFIX + "btnValidate"
+OTP_SHOWN_JS = """({ids, tag}) => {
+  const els = ids.map((id) => document.getElementById(id));
+  if (!els.every((el) => !!el && !el.disabled && el.getClientRects().length > 0)) return false;
+  for (const el of els) el.dataset.saathi = tag;
+  return true;
+}"""
+
 IDLE_JS = """() => document.readyState === "complete" && !(window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager
   && Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack())"""
 
@@ -311,9 +323,7 @@ class OfficialDriver(PortalDriver):
         """Taps and keys run in order on their own task: one that opens a dialog does not return until the
         owner answers it, and the answer has to get through meanwhile."""
         kind = message.get("kind")
-        if kind == "otp":
-            return  # Only the practice page accepts the OTP sheet. The owner types on the official form.
-        if kind in ("click", "key", "text", "scroll"):
+        if kind in ("click", "key", "text", "scroll", "otp"):
             self.inputs.put_nowait(message)
         elif kind != "dialog":
             await super().owner_input(message)
@@ -339,7 +349,9 @@ class OfficialDriver(PortalDriver):
         while True:
             message = await self.inputs.get()
             try:
-                if self.on_acknowledged_host():
+                if message.get("kind") == "otp":
+                    await self.enter_otp(message)  # Checks the form's origin itself, and tells the phone if not.
+                elif self.on_acknowledged_host():
                     await PortalDriver.owner_input(self, message)
             except asyncio.CancelledError:
                 raise
@@ -347,6 +359,37 @@ class OfficialDriver(PortalDriver):
                 LOG.info("portal_input_failed %s", type(exc).__name__)
             finally:
                 self.inputs.task_done()
+
+    async def enter_otp(self, message: dict) -> None:
+        """The owner's Send in the phone's OTP sheet: their six digits go into the form's OTP box and Validate is
+        pressed. If the form shows no OTP box or button, or typing fails, the phone hears so (never the digits)."""
+        value = str(message.get("value", ""))
+        if message.get("box") != "aadhaar" or not re.fullmatch(r"\d{6}", value):
+            return
+        try:
+            await self.idle()
+            self.tags += 1
+            tag = f"otp-{self.tags}"
+            if not self.on_acknowledged_host() or not await self.page.evaluate(
+                    OTP_SHOWN_JS, {"ids": [OTP_BOX, OTP_BUTTON], "tag": tag}):
+                raise LookupError("no OTP box")
+            box, button = (f'#{OTP_BOX}[data-saathi="{tag}"]', f'#{OTP_BUTTON}[data-saathi="{tag}"]')
+            await self.page.fill(box, "")
+            for key in value:  # As with fills: each key goes to the tagged box, which a page elsewhere lacks.
+                if not self.on_acknowledged_host():
+                    raise LookupError("left the form")
+                await self.page.type(box, key)
+                await asyncio.sleep(TYPE_DELAY_MS / 1000)
+            if not self.on_acknowledged_host():
+                raise LookupError("left the form")
+            await self.page.click(button)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            LOG.info("portal_otp_failed %s", type(exc).__name__)
+            await self.send({"type": "portal_relay", "data": {"type": "otp_unplaced"}})
+            return
+        await self.settle()
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
