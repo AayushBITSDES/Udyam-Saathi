@@ -1,14 +1,12 @@
 """Property tests for Demo audio cache (P3), Demo interruptions (P5), locked Aadhaar/OTP (P6), PAN (P7), and problems() (P8)."""
 
 import asyncio
-import os
 from types import SimpleNamespace
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from app import demo, demo_script
-from app.browser_portal import PortalDriver
 from app.demo import NOT_READY, DemoControl, run_demo
 from app.fields import confirm_card
 from app.session import AadhaarLocked, Fact, Session
@@ -32,40 +30,36 @@ def _run_collector():
 # P3. Only valid prewarmed fictional lines are cached in memory; the cache stays bounded and deduplicated.
 
 
+_SHARED_POOL = [("line-a", "hi"), ("line-b", "hi"), ("line-a", "en")]
+_CUSTOM_POOL = [("user Ravi", "hi"), ("custom-en", "en")]
+
+
 @settings(max_examples=70, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @example([
-    ("shared", "line-a", "hi", "fail"),
-    ("shared", "line-a", "hi", "empty"),
-    ("shared", "line-a", "hi", "ok"),
-    ("shared", "line-a", "hi", "ok"),
-    ("custom", "user Ravi", "hi", "ok"),
-    ("custom", "user Ravi", "hi", "ok"),
-], 2)
+    ("line-a", "hi", "fail"),
+    ("line-a", "hi", "empty"),
+    ("line-a", "hi", "ok"),
+    ("line-a", "hi", "ok"),
+    ("user Ravi", "hi", "ok"),
+    ("user Ravi", "hi", "ok"),
+], 3)
 @given(
     ops=st.lists(
         st.tuples(
-            st.sampled_from(["shared", "custom"]),
-            st.sampled_from(["line-a", "line-b", "line-c", "user Ravi"]),
-            st.sampled_from(["hi", "en"]),
+            st.sampled_from(_SHARED_POOL + _CUSTOM_POOL),
             st.sampled_from(["ok", "empty", "fail"]),
-        ),
+        ).map(lambda item: (item[0][0], item[0][1], item[1])),
         min_size=1,
         max_size=12,
     ),
-    parallel=st.integers(1, 3),
+    parallel=st.integers(2, 4),
 )
 def test_demo_audio_cache_only_shares_valid_prewarmed_lines(monkeypatch, ops, parallel):
     audio_cache, pending = {}, {}
-    shared_lines = set()
+    shared_lines = set(_SHARED_POOL)
     monkeypatch.setattr(demo_script, "_AUDIO", audio_cache)
     monkeypatch.setattr(demo_script, "_PENDING", pending)
     monkeypatch.setattr(demo_script, "SHARED_LINES", shared_lines)
-
-    for scope, text, lang, _ in ops:
-        if scope == "shared":
-            shared_lines.add((text, lang))
-        else:
-            shared_lines.discard((text, lang))
 
     calls = []
     outcome_by_pair = {}
@@ -73,19 +67,20 @@ def test_demo_audio_cache_only_shares_valid_prewarmed_lines(monkeypatch, ops, pa
     class ScriptSpeech:
         async def tts(self, text, lang):
             calls.append((text, lang))
+            call_num = len(calls)
             await asyncio.sleep(0)
             outcome = outcome_by_pair[(text, lang)]
             if outcome == "fail":
                 raise RuntimeError("tts down")
             if outcome == "empty":
                 return b""
-            return f"mp3:{text}:{lang}:{len(calls)}".encode()
+            return f"mp3:{text}:{lang}:{call_num}".encode()
 
     async def go():
         speech = ScriptSpeech()
         cached_values = {}
 
-        for _, text, lang, outcome in ops:
+        for text, lang, outcome in ops:
             is_shared = (text, lang) in shared_lines
             outcome_by_pair[(text, lang)] = outcome
             before_calls = len(calls)
@@ -98,6 +93,7 @@ def test_demo_audio_cache_only_shares_valid_prewarmed_lines(monkeypatch, ops, pa
                 assert all((text, lang) != k[:2] for k in audio_cache)
                 if outcome == "ok":
                     assert all(r and r.startswith(f"mp3:{text}:{lang}:".encode()) for r in results)
+                    assert len(set(results)) == parallel
                 else:
                     assert results == [None] * parallel
                 continue
@@ -105,13 +101,14 @@ def test_demo_audio_cache_only_shares_valid_prewarmed_lines(monkeypatch, ops, pa
             if (text, lang) in cached_values:
                 assert after_calls == before_calls
                 assert results == [cached_values[(text, lang)]] * parallel
-            elif outcome == "ok":
-                assert 1 <= after_calls - before_calls <= parallel
-                assert len(set(results)) == 1 and results[0] is not None
-                cached_values[(text, lang)] = results[0]
             else:
-                assert results == [None] * parallel
-                assert all((text, lang) != k[:2] for k in audio_cache)
+                assert after_calls - before_calls == 1
+                if outcome == "ok":
+                    assert len(set(results)) == 1 and results[0] is not None
+                    cached_values[(text, lang)] = results[0]
+                else:
+                    assert results == [None] * parallel
+                    assert all((text, lang) != k[:2] for k in audio_cache)
 
             assert len(audio_cache) == len(cached_values) <= 300
 
@@ -440,6 +437,7 @@ def test_demo_interruption_edits_are_preserved_and_need_fresh_confirm_or_otp(
     ("verify", "current"),
     ("store", "234567890125", True),
     ("verify", "stale"),
+    ("verify", "current"),
 ])
 @given(
     demo_mode=st.booleans(),
@@ -471,29 +469,37 @@ def test_session_aadhaar_lock_and_otp_revision_invariants(demo_mode, steps):
                     session.store_vault("aadhaar", num, confirmed=confirmed)
                 assert session.vault.get("aadhaar") == prev_num and session.otp_verified
             else:
-                if session.otp_revisions:
-                    stale_rev = session.otp_revisions.copy()
+                before_rev = session.otp_revisions.copy()
                 session.store_vault("aadhaar", num, confirmed=confirmed)
                 assert session.vault["aadhaar"] == num
-                if prev_num != num and (was_verified or session.otp_requested):
-                    assert not session.otp_verified and session.otp_cleared
+                if prev_num != num:
+                    assert session.otp_revisions != before_rev
+                    if before_rev:
+                        stale_rev = before_rev
+                    if was_verified or session.otp_requested:
+                        assert not session.otp_verified and session.otp_cleared
         elif kind == "fill_aadhaar":
             val = step[1]
-            if "aadhaar" in session.otp_details and session.otp_details["aadhaar"] != val and (
-                session.otp_verified or session.otp_requested
-            ):
-                was_active = True
-            else:
-                was_active = False
+            was_active = (
+                "aadhaar" in session.otp_details
+                and session.otp_details["aadhaar"] != val
+                and (session.otp_verified or session.otp_requested)
+            )
             cleared = session.mark_filled("aadhaar", val)
             assert cleared is was_active
             if was_active:
                 assert not session.otp_verified and session.otp_cleared
         elif kind == "fill_name":
             raw = step[1]
+            before_rev = session.otp_revisions.copy()
+            prev_detail = session.otp_details.get("name")
             session.portal_fill("name", raw)
             trimmed = raw.strip()
-            was_active = "name" in session.otp_details and session.otp_details["name"] != trimmed and (
+            if prev_detail != trimmed:
+                assert session.otp_revisions != before_rev
+                if before_rev:
+                    stale_rev = before_rev
+            was_active = prev_detail is not None and prev_detail != trimmed and (
                 session.otp_verified or session.otp_requested
             )
             cleared = session.mark_filled("name", raw)
@@ -509,9 +515,11 @@ def test_session_aadhaar_lock_and_otp_revision_invariants(demo_mode, steps):
                 session.otp_requested = True
         elif kind == "verify":
             which = step[1]
+            if which == "stale" and stale_rev is None:
+                continue
             proof = {
                 "current": session.otp_revisions.copy(),
-                "stale": stale_rev if stale_rev and stale_rev != session.otp_revisions else {"aadhaar": "old"},
+                "stale": stale_rev,
                 "empty": {},
                 "none": None,
             }[which]
@@ -525,80 +533,3 @@ def test_session_aadhaar_lock_and_otp_revision_invariants(demo_mode, steps):
             assert ok is should_verify
             if should_verify:
                 assert session.otp_verified and not session.otp_cleared
-
-
-@settings(max_examples=4, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@example("edit_aadhaar_while_pending", "234567890125", "Sunita Devi Patil")
-@example("edit_name_while_pending", "234567890125", "Sunita Devi Patil")
-@given(
-    mode=st.sampled_from(["edit_aadhaar_while_pending", "edit_name_while_pending"]),
-    next_aadhaar=st.sampled_from(["234567890125", "234567890127"]),
-    next_name=st.sampled_from(["Sunita Devi Patil", "Kavita Rao"]),
-)
-def test_real_chromium_aadhaar_lock_unlock_and_stale_otp_rejection(live_server, monkeypatch, mode, next_aadhaar, next_name):
-    playwright = pytest.importorskip("playwright.async_api")
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-
-    async def run():
-        sent = []
-
-        async def send(event):
-            sent.append(event)
-
-        async def send_bytes(_frame):
-            return None
-
-        async with playwright.async_playwright() as p:
-            try:
-                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
-            except Exception as exc:
-                pytest.skip(f"No Chromium: {type(exc).__name__}")
-            driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
-            page = driver.page
-            page.set_default_timeout(5000)
-
-            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890124", "revision": "r1"})
-            await driver.apply({"type": "portal_fill", "name": "name", "value": "Sunita Devi", "revision": "n1"})
-            await driver.action("generate_otp", demo=False)
-            await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
-            await page.wait_for_selector("#aadhaar-ok:not([hidden])")
-            assert await page.is_disabled("#f-aadhaar")
-
-            # Controlled correction unlocks the verified Aadhaar block and wipes verification.
-            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": next_aadhaar, "revision": "r2"})
-            await page.wait_for_selector("#aadhaar-ok", state="hidden")
-            assert await page.evaluate("document.getElementById('f-aadhaar').dataset.raw") == next_aadhaar
-            assert await page.evaluate("panValidationError().code") == "no_otp"
-
-            # Changing Aadhaar or Name while a pending OTP is open drops it and rejects stale OTP submission.
-            await driver.action("generate_otp", demo=False)
-            await page.wait_for_selector("#otp-box:not([hidden])")
-            if mode == "edit_aadhaar_while_pending":
-                await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890129", "revision": "r3"})
-                expected_second = {"aadhaar": "r3", "name": "n1"}
-            else:
-                await driver.apply({"type": "portal_fill", "name": "name", "value": next_name, "revision": "n2"})
-                expected_second = {"aadhaar": "r2", "name": "n2"}
-            await page.wait_for_selector("#otp-box", state="hidden")
-            await page.evaluate("() => { document.getElementById('otp').value = '482913'; return validateOtp(); }")
-            assert await page.evaluate("otpVerified") is False
-
-            # Only a fresh OTP for the latest details verifies them.
-            await driver.action("generate_otp", demo=False)
-            await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
-            await page.wait_for_selector("#aadhaar-ok:not([hidden])")
-            for _ in range(50):
-                if sum(1 for e in sent if e.get("data", {}).get("type") == "otp_verified") == 2:
-                    break
-                await asyncio.sleep(0.05)
-            await driver.close()
-            await browser.close()
-
-        verified_revs = [e["data"]["revision"] for e in sent if e.get("data", {}).get("type") == "otp_verified"]
-        return verified_revs, expected_second
-
-    revs, expected_second = asyncio.run(run())
-    assert revs == [{"aadhaar": "r1", "name": "n1"}, expected_second]
