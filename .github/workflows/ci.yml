@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements-browser.txt
+      - run: pip install -r requirements-dev.txt -r requirements-browser.txt
       - name: Install Chromium for the real-browser tests
         run: python -m playwright install --with-deps --only-shell chromium
       - name: Tests (a browser test that skips fails)
