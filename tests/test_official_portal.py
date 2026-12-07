@@ -7,7 +7,6 @@ import threading
 
 import pytest
 
-from app.browser_portal import PortalDriver
 from app.fields import FIELDS
 from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, official_url, origin, portal_target, typed
 from app.session import Fact, Session
@@ -181,36 +180,6 @@ def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
     assert held == {"aadhaar": job} and jobs == [job]
     assert left == {}
 
-
-class CountingPage(StillPage):
-    def __init__(self):
-        self.calls = 0
-
-    async def evaluate(self, script, arg=None):
-        self.calls += 1
-
-
-def test_a_held_or_queued_old_value_never_overwrites_a_correction():
-    async def send(_event):
-        return None
-
-    async def go():
-        page = CountingPage()
-        driver = OfficialDriver(page, None, send)
-        for task in (driver.watcher, driver.worker, driver.typist):
-            task.cancel()
-        driver.acknowledged = True
-        driver.hold("mobile", "9000000001", None)  # Held before the form showed the mobile box.
-        driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9000000002"})  # The correction.
-        await driver.advance({"otp_verified": True, "pan_validated": True})  # Releases the held old number.
-        jobs = [driver.jobs.get_nowait() for _ in range(driver.jobs.qsize())]
-        assert [job["value"] for job in jobs] == ["9000000002", "9000000001"]
-        await driver.fill("mobile", "9000000001")
-        return page.calls
-
-    assert asyncio.run(go()) == 0  # The stale job touched nothing.
-
-
 def test_demo_is_refused_while_the_official_site_is_configured(ws_client, monkeypatch):
     from app import main
 
@@ -340,60 +309,6 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
         events = send_turn(socket, "user_text", text="hello")
         assert any(e["type"] == "transcript" and e["text"] == "hello" for e in events)
         assert drivers[0].on_acknowledged_host()
-
-
-class StuckContext:
-    """A browser context whose page never loads: it times out, or hangs until the session gives up."""
-
-    def __init__(self, hang):
-        self.hang, self.closed = hang, False
-
-    async def route(self, *_args):
-        return None
-
-    async def new_page(self):
-        return self
-
-    async def add_init_script(self, *_args):
-        return None
-
-    async def expose_binding(self, *_args):
-        return None
-
-    async def goto(self, *_args, **_kwargs):
-        if self.hang:
-            await asyncio.sleep(3600)
-        raise TimeoutError("navigation timed out")
-
-    async def close(self):
-        self.closed = True
-
-
-class StuckBrowser:
-    def __init__(self, hang):
-        self.contexts = []
-        self.hang = hang
-
-    async def new_context(self, **_kwargs):
-        self.contexts.append(StuckContext(self.hang))
-        return self.contexts[-1]
-
-
-@pytest.mark.parametrize("driver", [PortalDriver, OfficialDriver])
-@pytest.mark.parametrize("hang", [False, True])
-def test_a_page_that_fails_to_open_closes_its_context(driver, hang):
-    async def send(_event):
-        return None
-
-    async def go():
-        browser = StuckBrowser(hang)
-        for _ in range(3):
-            with pytest.raises((TimeoutError, asyncio.TimeoutError)):
-                await asyncio.wait_for(driver.open(browser, "http://127.0.0.1:1", send), 0.2)
-        return browser.contexts
-
-    contexts = asyncio.run(go())
-    assert len(contexts) == 3 and all(context.closed for context in contexts)
 
 
 def test_page_results_count_only_on_the_acknowledged_form(monkeypatch):

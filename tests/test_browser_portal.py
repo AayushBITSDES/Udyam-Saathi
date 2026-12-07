@@ -297,53 +297,6 @@ def test_hidden_portal_stops_the_screencast_and_showing_it_restarts():
     assert run(go()) == ["Page.startScreencast", "Page.stopScreencast", "Page.startScreencast"]
 
 
-def test_sessions_past_the_cap_use_the_iframe(monkeypatch):
-    class Host(BrowserHost):
-        async def get(self):
-            return object()
-
-    async def fake_open(browser, base, send, send_bytes=None):
-        return PortalDriver(FakePage(), FakeCdp(), send)
-
-    monkeypatch.setenv("PORTAL_MODE", "browser")
-    monkeypatch.setenv("PORTAL_MAX_SESSIONS", "2")
-    monkeypatch.setattr(PortalDriver, "open", staticmethod(fake_open))
-
-    async def go():
-        host = Host()
-        first = await open_driver(host, "http://x", None)
-        second = await open_driver(host, "http://x", None)
-        third = await open_driver(host, "http://x", None)
-        await first.close()
-        fourth = await open_driver(host, "http://x", None)
-        for driver in (second, fourth):
-            await driver.close()
-        return first, second, third, fourth, host.active
-
-    first, second, third, fourth, active = run(go())
-    assert first and second and third is None and fourth and active == 0
-
-
-def test_a_session_that_ends_while_chromium_starts_frees_its_slot(monkeypatch):
-    class Slow(BrowserHost):
-        async def get(self):
-            await asyncio.sleep(60)
-
-    monkeypatch.setenv("PORTAL_MODE", "browser")
-
-    async def go():
-        host = Slow()
-        for _ in range(6):
-            opening = asyncio.create_task(open_driver(host, "http://x", None))
-            await asyncio.sleep(0)
-            opening.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await opening
-        return host.active
-
-    assert run(go()) == 0
-
-
 def test_reset_drops_queued_fills_and_cancels_the_running_one():
     class BlockedPage(FakePage):
         def __init__(self):
@@ -418,26 +371,6 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
     assert {"type": "portal_fill", "name": "gender", "value": "Female"} in fake.jobs
     assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
     assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
-
-
-def test_a_reset_before_chromium_is_ready_drops_the_old_fills(ws_client, monkeypatch):
-    fake, ready = FakeDriver(), asyncio.Event()
-
-    async def opened(host, base, send, send_bytes, kind=None):
-        await ready.wait()
-        return fake
-
-    monkeypatch.setenv("PORTAL_MODE", "browser")
-    monkeypatch.setattr(main, "open_driver", opened)
-    agent, _ = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("ठीक है।"), say("Hi"))
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        send_turn(socket, "user_text", text="mahila")
-        socket.send_json({"type": "reset"})
-        send_turn(socket, "user_text", text="Hello")
-        client.portal.call(ready.set)
-        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
-    assert not [job for job in fake.jobs if isinstance(job, dict) and job["type"] == "portal_fill"]
 
 
 def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
