@@ -22,6 +22,11 @@ OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier 
                     "Generate a new OTP; the owner types it on the portal.]")
 
 
+def masked(value: str) -> str:
+    """How a secure value shows on screen: only its last 4 characters."""
+    return f"XXXX XXXX {value[-4:]}"
+
+
 def hidden(kind: str) -> str:
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in the secure box]"
 
@@ -408,7 +413,7 @@ class Session:
                 self.vault_pending.add(kind)
         return {
             "type": "field", "name": kind, "status": "confirmed" if confirmed else "pending",
-            "display": f"XXXX XXXX {value[-4:]}",
+            "display": masked(value),
         }
 
     def retire(self, kind: str) -> None:

@@ -45,12 +45,12 @@
     el.btnMic.classList.toggle("recording", active);
     el.btnMic.setAttribute("aria-pressed", String(active));
     el.btnMic.dataset.i18nAria = active ? "stopMic" : "startMic";
-    el.btnMic.setAttribute("aria-label", U.i18n.t(el.btnMic.dataset.i18nAria, state.lang));
+    el.btnMic.setAttribute("aria-label", U.tr(el.btnMic.dataset.i18nAria));
     el.recBar.hidden = !active;
     el.btnMic.closest(".dock").classList.toggle("is-recording", active);
 
     if (active) {
-      el.recStatusText.textContent = statusText || U.i18n.t("listening", state.lang);
+      el.recStatusText.textContent = statusText || U.tr("listening");
       state.recStartAt = Date.now();
       el.recTimer.textContent = "0:00";
       state.recTimerId = setInterval(() => {
@@ -82,7 +82,7 @@
     if (state.currentSecureKind || state.activeTab === "portal") return;
     if (state.demo && !state.config.llm) {  // No AI to answer: the mic pauses the Demo, ▶ carries it on.
       interruptReply();
-      U.showToast(U.i18n.t("micDemo", state.lang));
+      U.showToast(U.tr("micDemo"));
       return;
     }
     interruptReply();  // In the Demo this also pauses the script; the recording is then answered by the AI.
@@ -157,7 +157,7 @@
       if (!chunks.length) return;
       const blob = new Blob(chunks, { type: actualMime });
       if (blob.size < 256) {  // A tap, not speech: tell the owner instead of dropping it silently.
-        U.showToast(U.i18n.t("micShort", state.lang));
+        U.showToast(U.tr("micShort"));
         return;
       }
       try {
@@ -171,7 +171,7 @@
     });
 
     recorder.start(250);
-    setRecordingUI(true, U.i18n.t("recording", state.lang));
+    setRecordingUI(true, U.tr("recording"));
 
     // 30s hard cap
     state.recCapTimerId = setTimeout(() => {
@@ -300,7 +300,7 @@
 
     try {
       rec.start();
-      setRecordingUI(true, U.i18n.t("listening", state.lang));
+      setRecordingUI(true, U.tr("listening"));
       resetSilence();
       state.recCapTimerId = setTimeout(() => {
         if (current === tok && state.recording) stopRecording();

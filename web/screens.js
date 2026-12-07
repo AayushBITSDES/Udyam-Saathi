@@ -58,8 +58,8 @@
     card.dataset.kind = kind;
     card.innerHTML = `<span class="doc-capture-art">${art(kind)}</span><span class="doc-capture-text"><strong></strong>` +
       `<small></small></span><span class="doc-capture-cam" aria-hidden="true">${CAMERA}</span>`;
-    card.querySelector("strong").textContent = U.i18n.t(`${kind}Photo`, state.lang);
-    card.querySelector("small").textContent = U.i18n.t("photoHint", state.lang);
+    card.querySelector("strong").textContent = U.tr(`${kind}Photo`);
+    card.querySelector("small").textContent = U.tr("photoHint");
     card.addEventListener("click", () => pickFor(kind));
     return card;
   }
@@ -79,7 +79,7 @@
     row.dataset.kind = kind;
     row.innerHTML = `<div class="doc-reading"><span class="doc-reading-art">${art(kind)}<i class="doc-scan"></i></span>` +
       `<span class="doc-reading-text"></span></div>`;
-    row.querySelector(".doc-reading-text").textContent = U.i18n.t("readingPhoto", state.lang);
+    row.querySelector(".doc-reading-text").textContent = U.tr("readingPhoto");
     el.transcript.appendChild(row);
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
@@ -96,7 +96,7 @@
     if (!row) return;
     row.classList.remove("is-failed");
     row.classList.add("is-done");
-    row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoRead", state.lang);
+    row.querySelector(".doc-reading-text").textContent = U.tr("photoRead");
   }
 
   // This upload could not be read: say so and keep a retry on the chip.
@@ -104,11 +104,11 @@
     const row = readingRow(id);
     if (!row || row.classList.contains("is-failed")) return;
     row.classList.add("is-failed");
-    row.querySelector(".doc-reading-text").textContent = U.i18n.t("photoFailed", state.lang);
+    row.querySelector(".doc-reading-text").textContent = U.tr("photoFailed");
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "doc-retry";
-    retry.textContent = U.i18n.t("tryAgain", state.lang);
+    retry.textContent = U.tr("tryAgain");
     retry.addEventListener("click", () => {
       row.remove();
       pickFor(row.dataset.kind);
@@ -139,7 +139,7 @@
       showReading(kind, id);
     } catch (_) {
       if (epoch !== docEpoch) return;
-      U.showToast(U.i18n.t("photoFormat", state.lang));
+      U.showToast(U.tr("photoFormat"));
     }
   }
 

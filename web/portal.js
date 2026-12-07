@@ -130,7 +130,7 @@
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "otp_unplaced") {  // Official site: the code from the sheet did not reach the form.
-      U.showToast(U.i18n.t("otpUnplaced", state.lang), 6000);
+      U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
@@ -286,7 +286,7 @@
     const title = document.getElementById("official-portal-title");
     title.hidden = !official;
     title.textContent = official ? hostname : "";
-    const label = official ? hostname : U.i18n.t("practicePortalAria", state.lang);
+    const label = official ? hostname : U.tr("practicePortalAria");
     for (const node of [el.panePortal, view.box]) {
       if (!node) continue;
       if (official) delete node.dataset.i18nAria;  // A language change must not put the practice name back.

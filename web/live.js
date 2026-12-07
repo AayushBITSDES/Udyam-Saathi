@@ -27,10 +27,6 @@
     return Boolean(state.portalTarget && state.config.live && state.config.llm && supported());
   }
 
-  function tr(key) {
-    return U.i18n.t(key, state.lang);
-  }
-
   function portalFocused() {
     return state.activeTab === "portal" || document.activeElement === el.portalFrame;
   }
@@ -117,7 +113,7 @@
     const opened = await openMic(gen);
     if (gen !== live.gen || !live.wanted || opened === "stale") return;
     if (opened === "failed") {
-      U.showToast(tr("liveUnavailable"));
+      U.showToast(U.tr("liveUnavailable"));
       setWanted(false);
       return;
     }
@@ -154,7 +150,7 @@
       live.retried = true; // Sarvam closed the socket: try once more before falling back.
       setTimeout(() => { if (live.wanted) start(); }, 800);
     } else if (live.wanted && msg.reason !== "stopped") {
-      if (msg.reason !== "demo") U.showToast(tr("liveUnavailable"));
+      if (msg.reason !== "demo") U.showToast(U.tr("liveUnavailable"));
       live.wanted = false;
       closeMic();
     }
@@ -193,11 +189,11 @@
     }
     if (!el.dockIdle) return;
     const why = blocked();
-    if (!active) el.dockIdle.textContent = tr("pressMic");
-    else if (live.muted) el.dockIdle.textContent = tr("livePaused");
-    else if (why === "private") el.dockIdle.textContent = tr("livePrivate");
-    else if (el.btnMic.classList.contains("is-hearing")) el.dockIdle.textContent = tr("liveHearing");
-    else el.dockIdle.textContent = tr("liveListening");
+    if (!active) el.dockIdle.textContent = U.tr("pressMic");
+    else if (live.muted) el.dockIdle.textContent = U.tr("livePaused");
+    else if (why === "private") el.dockIdle.textContent = U.tr("livePrivate");
+    else if (el.btnMic.classList.contains("is-hearing")) el.dockIdle.textContent = U.tr("liveHearing");
+    else el.dockIdle.textContent = U.tr("liveListening");
   }
 
   // After reset or a reconnect the server has a new session: ask for listening again.
