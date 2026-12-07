@@ -248,12 +248,10 @@ def test_failed_or_timed_out_page_open_always_closes_its_context(driver_cls, han
 
 
 @settings(max_examples=60, deadline=None)
+@example([(2, False), (3, True), (4, False)])
 @given(
     bursts=st.lists(
-        st.one_of(
-            st.tuples(st.just("start"), st.integers(1, 4), st.booleans()),
-            st.tuples(st.just("stop")),
-        ),
+        st.tuples(st.integers(1, 4), st.booleans()),
         min_size=1,
         max_size=8,
     )
@@ -294,20 +292,21 @@ def test_concurrent_mic_starts_never_open_two_streams(bursts):
         async def submit(_msg):
             pass
 
-        for step in bursts:
-            if step[0] == "start":
-                _, parallel, should_fail = step
-                sarvam = SimpleNamespace(realtime=lambda p: connect(p, fail=should_fail))
-                listener = Listener(Session(), send, submit, sarvam)
-                await asyncio.gather(*(listener.start() for _ in range(parallel)))
-                live_open = [s for s in opened if not s.closed]
-                if should_fail:
-                    assert not listener.on and not live_open
-                else:
-                    assert listener.on and len(live_open) == 1
-                await listener.stop()
-                assert not listener.on and all(s.closed for s in opened)
-                assert listener.reader is None or listener.reader.cancelled() or listener.reader.done()
+        for parallel, should_fail in bursts:
+            sarvam = SimpleNamespace(realtime=lambda p, fail=should_fail: connect(p, fail=fail))
+            listener = Listener(Session(), send, submit, sarvam)
+            await asyncio.gather(*(listener.start() for _ in range(parallel)))
+            live_open = [s for s in opened if not s.closed]
+            reader = listener.reader
+            if should_fail:
+                assert not listener.on and not live_open and reader is None
+            else:
+                assert listener.on and len(live_open) == 1 and reader is not None
+            await listener.stop()
+            await asyncio.sleep(0)
+            assert not listener.on and listener.reader is None and all(s.closed for s in opened)
+            if reader is not None:
+                assert reader.cancelled()
 
     asyncio.run(go())
 
