@@ -42,6 +42,18 @@ LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.ma
     "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
 # The page's queue of fills and actions is empty, so every value sent so far is on the form.
 IDLE = "() => !running && queue.length === 0"
+# postMessage delivers on a later task. Resolve once this message has reached the page: its own listener was
+# added first, so by then the fill or action is in the page's queue and IDLE can see it.
+POST = """m => new Promise((resolve) => {
+  const key = JSON.stringify(m);
+  const arrived = (event) => {
+    if (event.source !== window || JSON.stringify(event.data) !== key) return;
+    window.removeEventListener("message", arrived);
+    resolve();
+  };
+  window.addEventListener("message", arrived);
+  window.postMessage(m, location.origin);
+})"""
 IDLE_WAIT_MS = 15000
 RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
@@ -412,7 +424,7 @@ class PortalDriver:
 
     async def post(self, message: dict) -> None:
         """The portal's own message path (the same one the iframe gets). It cannot submit the form."""
-        await self.page.evaluate("m => window.postMessage(m, location.origin)", message)
+        await self.page.evaluate(POST, message)
 
     async def click(self, selector: str) -> None:
         if selector in OWNER_ONLY or selector not in DRIVER_CLICKS:
