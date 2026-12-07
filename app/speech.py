@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .sarvam import TTS_MIME, sarvam_lang
+from .sarvam import TTS_MAX_CHARS, TTS_MIME, sarvam_lang
 from .session import Send, Session, assistant_event, reply_lang, script_lang
 
 # ------------------------------------------------------------------------------------------------------------
@@ -61,7 +61,19 @@ def split_sentences(text: str, *, final: bool = False, min_chars: int = MIN_SENT
     if final and rest.strip():
         sentences.append(rest.strip())
         rest = ""
-    return sentences, rest
+    return [piece for sentence in sentences for piece in speakable(sentence)], rest
+
+
+def speakable(sentence: str, limit: int = TTS_MAX_CHARS) -> list[str]:
+    """A sentence longer than one TTS request takes, in pieces that end at a space where one exists, so every
+    word is spoken rather than the end cut off."""
+    pieces = []
+    while len(sentence) > limit:
+        cut = sentence.rfind(" ", limit // 2, limit + 1)
+        cut = cut if cut > 0 else limit
+        pieces.append(sentence[:cut].strip())
+        sentence = sentence[cut:].strip()
+    return pieces + [sentence] if sentence else pieces
 
 
 class Voice:
