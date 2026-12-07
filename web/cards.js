@@ -183,7 +183,7 @@
       el.progressCard.hidden = confirmed === 0 && pending === 0;
     }
     el.progressCount.textContent = pending > 0
-      ? U.i18n.t("progressPending", state.lang)
+      ? U.tr("progressPending")
         .replaceAll("{confirmed}", String(confirmed))
         .replaceAll("{total}", String(total))
         .replaceAll("{pending}", String(pending))
@@ -349,12 +349,8 @@
   const el = U.el;
   let text = null; // null: nothing sent yet, so the explanation shows.
 
-  function t(key) {
-    return U.i18n.t(key, U.state.lang);
-  }
-
   function render() {
-    el.aiViewText.textContent = text === null ? t("aiViewEmpty") : (text || t("aiViewBlank"));
+    el.aiViewText.textContent = text === null ? U.tr("aiViewEmpty") : (text || U.tr("aiViewBlank"));
   }
 
   function reset() {

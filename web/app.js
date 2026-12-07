@@ -67,7 +67,7 @@
     notice.hidden = !statusKey && target !== "official";
     if (statusKey) {
       notice.dataset.i18n = statusKey;
-      notice.textContent = U.i18n.t(statusKey, state.lang);
+      notice.textContent = U.tr(statusKey);
     } else {
       delete notice.dataset.i18n;
       notice.textContent = target === "official" ? hostname : "";
@@ -90,15 +90,15 @@
     if (status === "open") {
       el.connBadge.classList.add("conn-open");
       el.connLabel.dataset.i18n = "connLive";
-      el.connLabel.textContent = U.i18n.t("connLive", state.lang);
+      el.connLabel.textContent = U.tr("connLive");
     } else if (status === "closed") {
       el.connBadge.classList.add("conn-closed");
       el.connLabel.dataset.i18n = "connReconnecting";
-      el.connLabel.textContent = U.i18n.t("connReconnecting", state.lang);
+      el.connLabel.textContent = U.tr("connReconnecting");
     } else {
       el.connBadge.classList.add("conn-connecting");
       el.connLabel.dataset.i18n = "connConnecting";
-      el.connLabel.textContent = U.i18n.t("connConnecting", state.lang);
+      el.connLabel.textContent = U.tr("connConnecting");
     }
   }
 
@@ -165,7 +165,7 @@
     U.session.clearSessionState();
     U.session.clearTranscript();
     U.portal.switchTab("chat");
-    U.messages.appendSystemNote(U.i18n.t("sessionRestarted", state.lang));
+    U.messages.appendSystemNote(U.tr("sessionRestarted"));
     el.llmBanner.hidden = state.config.llm;
   }
 

@@ -29,10 +29,6 @@
     }
   };
 
-  function tr(key) {
-    return U.i18n.t(key, state.lang);
-  }
-
   function openSecureSheet(kind, promptText) {
     const meta = SECURE_META[kind];
     if (!meta) return;
@@ -40,9 +36,9 @@
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
     U.recorder.cancelRecording();
     state.currentSecureKind = kind;
-    el.secureTitle.textContent = tr(`${meta.i18n}Title`);
-    el.secureHint.textContent = tr(`${meta.i18n}Hint`);
-    el.btnSecureSubmit.textContent = tr("secureSend");
+    el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
+    el.secureHint.textContent = U.tr(`${meta.i18n}Hint`);
+    el.btnSecureSubmit.textContent = U.tr("secureSend");
     el.secureInputBox.hidden = false;
     el.securePrefix.hidden = true;
     el.secureDivider.hidden = true;
@@ -94,12 +90,12 @@
     const wrap = document.createElement("div");
     wrap.className = "choice-wrap";
     wrap.setAttribute("role", "group");
-    wrap.setAttribute("aria-label", promptText || tr(`${meta.i18n}Title`));
+    wrap.setAttribute("aria-label", promptText || U.tr(`${meta.i18n}Title`));
 
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "choice-btn choice-open";
-    openBtn.textContent = `🔒 ${tr(`${meta.i18n}Title`)}`;
+    openBtn.textContent = `🔒 ${U.tr(`${meta.i18n}Title`)}`;
     openBtn.addEventListener("click", () => openSecureSheet(kind, promptText));
     wrap.appendChild(openBtn);
 
@@ -108,7 +104,7 @@
       const photoBtn = document.createElement("button");
       photoBtn.type = "button";
       photoBtn.className = "choice-btn";
-      photoBtn.textContent = `📷 ${tr(`${photoKind}Photo`)}`;
+      photoBtn.textContent = `📷 ${U.tr(`${photoKind}Photo`)}`;
       photoBtn.addEventListener("click", () => U.docs.pickFor(photoKind));
       wrap.appendChild(photoBtn);
     }
@@ -152,7 +148,7 @@
     }
 
     if (!meta.regex.test(val)) {
-      el.secureError.textContent = tr(`${meta.i18n}Err`);
+      el.secureError.textContent = U.tr(`${meta.i18n}Err`);
       el.secureError.hidden = false;
       el.secureInput.focus();
       return;
@@ -225,10 +221,6 @@
       clean: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11), ok: (v) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v) }
   };
 
-  function tr(key) {
-    return U.i18n.t(key, state.lang);
-  }
-
   function meta() {
     return state.currentInput ? KINDS[state.currentInput.kind === "ifsc" ? "ifsc" : state.currentInput.name] : null;
   }
@@ -240,17 +232,17 @@
     state.currentInput = box;
     el.secureSheet.classList.add("is-open-input");
     el.securePhoto.hidden = true;
-    el.secureTitle.textContent = tr(`${m.key}Title`);
-    el.secureHint.textContent = tr(`${m.key}Hint`);
+    el.secureTitle.textContent = U.tr(`${m.key}Title`);
+    el.secureHint.textContent = U.tr(`${m.key}Hint`);
     el.securePrompt.textContent = box.prompt || "";
-    el.btnSecureSubmit.textContent = tr("send");
+    el.btnSecureSubmit.textContent = U.tr("send");
     el.btnSecureSubmit.classList.remove("is-outline");
     el.secureInputBox.hidden = false;
     el.securePrefix.textContent = m.prefix || "";
     el.securePrefix.hidden = !m.prefix;
     el.secureDivider.hidden = !m.prefix;
     const trust = document.getElementById("secure-trust-text");
-    if (trust) trust.textContent = tr("inputTrust");
+    if (trust) trust.textContent = U.tr("inputTrust");
 
     const input = el.secureInput;
     input.value = "";
@@ -276,7 +268,7 @@
     el.secureInput.type = "text";
     el.btnSecureSubmit.disabled = false;
     const trust = document.getElementById("secure-trust-text");
-    if (trust) trust.textContent = U.i18n.t("secureTrust", state.lang);
+    if (trust) trust.textContent = U.tr("secureTrust");
   }
 
   function onInput() {
@@ -295,7 +287,7 @@
     if (!box || !m) return;
     const value = m.clean(el.secureInput.value);
     if (!m.ok(value)) {
-      el.secureError.textContent = tr(`${m.key}Err`);
+      el.secureError.textContent = U.tr(`${m.key}Err`);
       el.secureError.hidden = false;
       el.secureInput.focus();
       return;
@@ -310,7 +302,7 @@
   // The server refused the value (input_error): show the kind's message in the sheet again.
   function refused(box) {
     const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
-    if (m) open(box, tr(`${m.key}Err`));
+    if (m) open(box, U.tr(`${m.key}Err`));
   }
 
   function isOpenFor(id) {
@@ -361,10 +353,6 @@
   function localStr(table, lang) {
     const code = U.i18n ? U.i18n.normalize(lang || state.lang) : "en";
     return table[code] || table.en;
-  }
-
-  function tr(key) {
-    return U.i18n.t(key, state.lang);
   }
 
   // Buttons speak the reply's language, like the read-back card; the value sent stays the form's English.
@@ -465,10 +453,10 @@
       row.classList.add("has-capture");
       wrap.appendChild(U.docs.captureCard(box.name));
     } else if (box.kind === "ifsc") {
-      wrap.appendChild(button(`📷 ${tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
-      wrap.appendChild(button(`⌨ ${tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
+      wrap.appendChild(button(`📷 ${U.tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
+      wrap.appendChild(button(`⌨ ${U.tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
     } else {
-      wrap.appendChild(button(`⌨ ${tr(`${box.kind}Title`) || tr("typeIt")}`, "choice-btn choice-open",
+      wrap.appendChild(button(`⌨ ${U.tr(`${box.kind}Title`) || U.tr("typeIt")}`, "choice-btn choice-open",
         () => U.inputSheet.open(box)));
     }
     row.appendChild(wrap);

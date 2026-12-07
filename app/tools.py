@@ -30,6 +30,7 @@ from .session import (
     ReadbackCard,
     Send,
     Session,
+    masked,
 )
 
 # ------------------------------------------------------------------------------------------------------------
@@ -306,7 +307,7 @@ class ToolRunner:
                 secret = self.session.vault[name]
                 snapshot.append((name, secret))
                 values.append(f"{name}: [masked, shown on the owner's screen]")
-                shown.append({"name": name, "display": f"XXXX XXXX {secret[-4:]}"})
+                shown.append({"name": name, "display": masked(secret)})
                 continue
             fact = self.session.facts.get(name)
             if fact is None or fact.status != "pending":

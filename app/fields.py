@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
 from .sarvam import IFSC_CODE, shield_ids
-from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session
+from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session, masked
 
 # ------------------------------------------------------------------------------------------------------------
 # Field registry, choices, and format validators matching SPEC.md.
@@ -151,7 +151,7 @@ async def confirm_card(
                 "type": "field",
                 "name": name,
                 "status": "confirmed",
-                "display": f"XXXX XXXX {value[-4:]}",
+                "display": masked(value),
             })
         else:
             session.facts[name] = Fact(value, "confirmed")

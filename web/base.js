@@ -430,6 +430,11 @@
     btnSecureSubmit: document.getElementById("btn-secure-submit")
   };
 
+  // A string in the owner's current language (English when it has no translation).
+  function tr(key) {
+    return window.Udyam.i18n.t(key, state.lang);
+  }
+
   function showToast(text, durationMs = 3800) {
     if (state.toastTimerId) {
       clearTimeout(state.toastTimerId);
@@ -458,6 +463,7 @@
   window.Udyam = window.Udyam || {};
   window.Udyam.state = state;
   window.Udyam.el = el;
+  window.Udyam.tr = tr;
   window.Udyam.showToast = showToast;
   window.Udyam.blobToBase64 = blobToBase64;
 })();
