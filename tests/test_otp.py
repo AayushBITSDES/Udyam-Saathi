@@ -242,7 +242,14 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
             await asyncio.sleep(0.8)
             assert await page.evaluate("otpVerified") is False
             assert await page.is_hidden("#aadhaar-ok")
-            # 3. A new OTP for the current details verifies them.
+            # 3. A pending portal_fill correction also drops the OTP box and rotates its revision.
+            await driver.action("generate_otp", demo=False)
+            await page.wait_for_selector("#otp-box:not([hidden])")
+            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890128", "revision": "r-pend"})
+            await page.wait_for_selector("#otp-box", state="hidden")
+            await page.evaluate("() => { document.getElementById('otp').value = '482913'; return validateOtp(); }")
+            assert await page.evaluate("otpVerified") is False
+            # 4. A new OTP for the current details verifies them under the latest revision.
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
@@ -253,9 +260,10 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
                 await asyncio.sleep(0.05)
             await driver.close()
             await browser.close()
-        return relayed("otp_cleared"), relayed("otp_verified")
+        verified_revs = [e["data"]["revision"] for e in sent if e.get("data", {}).get("type") == "otp_verified"]
+        return relayed("otp_cleared"), verified_revs
 
-    assert asyncio.run(run()) == (2, 1)
+    assert asyncio.run(run()) == (3, [{"aadhaar": "r-pend"}])
 
 
 def test_real_chromium_presses_generate_otp_only_after_a_queued_correction(live_server, monkeypatch):
