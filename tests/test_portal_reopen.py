@@ -448,7 +448,8 @@ def practice_reopen(monkeypatch):
 def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monkeypatch, reset):
     """A reopen replaces the speech-to-text connection: whatever it heard for the old form (even finals it sends
     while its close is still in flight) is never read, and audio sent while the destination is locked is dropped.
-    A Reset while that close is in flight still lets it finish, and no new connection follows."""
+    The close runs even when the end message fails, a Reset while it is in flight still lets it finish, and no
+    new connection follows the Reset."""
     first_page = practice_reopen(monkeypatch)
     speech = LiveSpeech({1: [speech_start(), partial("Sunita")]})
     agent, responses = make_agent(say("Hi."))
@@ -470,13 +471,20 @@ def test_speech_begun_for_the_old_form_never_reaches_the_new_one(ws_client, monk
             await close()
             closed.set()
 
-        old.close = slow_close
+        old.close, send = slow_close, old.send
+
+        async def failing_send(event):  # The end message fails: the close is still tried.
+            if event["event"] == "end":
+                raise ConnectionError
+            await send(event)
+
+        old.send = failing_send
         client.portal.call(first_page.close)
         seen += until(socket, lambda e: e == {"type": "portal_closed"})
         socket.send_json({"type": "portal_reopen"})
         socket.send_json({"type": "live_audio", "b64": FRAME})  # Locked: dropped, not an error.
         if reset:
-            client.portal.call(closing.wait)
+            client.portal.call(asyncio.wait_for, closing.wait(), 2)
             socket.send_json({"type": "reset"})
             client.portal.call(asyncio.wait_for, closed.wait(), 2)
             assert len(speech.conns) == 1

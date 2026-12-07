@@ -318,12 +318,12 @@ class SarvamRealtime:
 
 
 async def close_connection(conn) -> None:
-    """Ends the stream, then closes it, a bounded wait for each."""
-    try:
-        await asyncio.wait_for(conn.send({"event": "end"}), 2)
-        await asyncio.wait_for(conn.close(), 2)
-    except Exception:
-        pass
+    """Ends the stream, then closes it, a bounded wait for each. The close is tried even if the end fails."""
+    for step in (lambda: conn.send({"event": "end"}), conn.close):
+        try:
+            await asyncio.wait_for(step(), 2)
+        except Exception:
+            pass
 
 
 class Listener:
