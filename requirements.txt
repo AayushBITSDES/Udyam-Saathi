@@ -1,7 +1,8 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
+# What the app needs to run, every version exact. Bump through a PR: CI runs the full suite, browser tests
+# included. Starlette is pinned too: FastAPI's range would otherwise let it drift (it serves the static files).
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn[standard]==0.55.0
+websockets==17.4
 httpx==0.28.1
 openai==1.109.1
-pytest==8.3.4
-hypothesis==6.170.17
-websockets>=13.0

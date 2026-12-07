@@ -1,0 +1,4 @@
+# Tests. Not installed in either image.
+-r requirements.txt
+pytest==9.2.0
+hypothesis==6.170.17
