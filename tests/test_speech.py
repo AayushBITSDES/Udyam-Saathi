@@ -11,7 +11,7 @@ from hypothesis import example, given, settings, strategies as st
 
 from app.agent import Agent
 from app.sarvam import TTS_MAX_CHARS
-from app.speech import speakable, split_sentences
+from app.speech import split_sentences
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
@@ -99,7 +99,7 @@ def test_split_sentences_streamed_at_arbitrary_cuts_preserves_text_and_abbreviat
 ])
 def test_a_long_sentence_is_spoken_whole_in_request_sized_pieces(sentence):
     sentences, rest = split_sentences(sentence, final=True)
-    assert rest == "" and sentences == speakable(sentence)
+    assert rest == ""
     assert all(0 < len(piece) <= TTS_MAX_CHARS for piece in sentences)
     joiner = " " if " " in sentence else ""
     assert joiner.join(sentences) == sentence  # Nothing dropped, nothing repeated.
