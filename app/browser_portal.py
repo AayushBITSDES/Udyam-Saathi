@@ -43,17 +43,30 @@ LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.ma
 # The page's queue of fills and actions is empty, so every value sent so far is on the form.
 IDLE = "() => !running && queue.length === 0"
 # postMessage delivers on a later task. Resolve once this message has reached the page: its own listener was
-# added first, so by then the fill or action is in the page's queue and IDLE can see it.
-POST = """m => new Promise((resolve) => {
+# added first, so by then the fill or action is in the page's queue and IDLE can see it. A message that never
+# arrives fails after POST_TIMEOUT_MS instead of holding every later job for this page.
+POST_TIMEOUT_MS = 60_000
+
+
+def post_js(ms: int) -> str:
+    return """m => new Promise((resolve, reject) => {
   const key = JSON.stringify(m);
   const arrived = (event) => {
     if (event.source !== window || JSON.stringify(event.data) !== key) return;
     window.removeEventListener("message", arrived);
+    clearTimeout(timer);
     resolve();
   };
+  const timer = setTimeout(() => {
+    window.removeEventListener("message", arrived);
+    reject(new Error("The portal page did not receive the message."));
+  }, __MS__);
   window.addEventListener("message", arrived);
   window.postMessage(m, location.origin);
-})"""
+})""".replace("__MS__", str(int(ms)))
+
+
+POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
 RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
