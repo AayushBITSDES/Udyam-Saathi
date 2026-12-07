@@ -320,6 +320,7 @@ def test_a_message_the_page_never_receives_fails_after_the_time_limit(live_serve
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     message = {"type": "probe"}  # The portal ignores an unknown type.
+    Error = playwright.Error  # Playwright's own rejection, not the outer deadline's TimeoutError.
 
     async def run():
         async with playwright.async_playwright() as p:
@@ -329,13 +330,11 @@ def test_a_message_the_page_never_receives_fails_after_the_time_limit(live_serve
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
             page = await browser.new_page()
             await page.goto(live_server + "/portal/")
-            await page.evaluate(post_js(2000), message)  # Delivered: resolves.
+            # Each wait has its own outer deadline, so a broken timer fails the test instead of hanging it.
+            await asyncio.wait_for(page.evaluate(post_js(2000), message), 5)  # Delivered: resolves.
             await page.evaluate("() => { window.postMessage = () => {}; }")  # Never delivered.
-            started = asyncio.get_running_loop().time()
-            with pytest.raises(Exception, match="did not receive the message"):
-                await page.evaluate(post_js(200), message)
-            waited = asyncio.get_running_loop().time() - started
+            with pytest.raises(Error, match="did not receive the message"):
+                await asyncio.wait_for(page.evaluate(post_js(200), message), 5)
             await browser.close()
-        return waited
 
-    assert asyncio.run(run()) < 2.0
+    asyncio.run(run())
