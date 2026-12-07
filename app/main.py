@@ -210,6 +210,7 @@ async def serve(socket: WebSocket):
     destination_ready = not official_configured()
     effective_target: str | None = None
     hostname: str | None = None
+    reopen_wanted = False  # Reopen form was pressed and that reopen has not started yet.
 
     async def send(event: dict) -> None:
         if event["type"] == "error":
@@ -239,10 +240,11 @@ async def serve(socket: WebSocket):
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
-        nonlocal effective_target, hostname, destination_ready
+        nonlocal effective_target, hostname, destination_ready, reopen_wanted
         started_session = session
         confirmed_on_official = started_session.official
         if reopen:
+            reopen_wanted = False
             if portal["driver"] is not None:
                 await portal["driver"].close()
                 portal["driver"] = None
@@ -322,9 +324,12 @@ async def serve(socket: WebSocket):
 
     async def reopen_portal() -> None:  # Runs on the turn worker: no turn is halfway through a confirmation.
         nonlocal portal_task, reopen_task
-        if portal_mode() == "browser" and (portal_task is None or portal_task.done()):
-            portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
-            await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
+        if not reopen_wanted:  # Pressed twice: one reopen already answered both.
+            return
+        if portal_task is not None and not portal_task.done():
+            await asyncio.wait({portal_task})  # A form still opening finishes first; this replaces it.
+        portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
+        await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
     usage = {"turns": 0}
 
@@ -371,6 +376,12 @@ async def serve(socket: WebSocket):
                     if isinstance(portal["driver"], OfficialDriver):
                         portal["driver"].acknowledged = True
                 continue
+            if event == "portal_reopen":
+                if portal_mode() != "browser":  # Only the browser portal closes and reopens.
+                    continue
+                # The form on screen is going away. Nothing more goes in until the phone acknowledges the new
+                # one, so a message sent now is never applied to a form the owner did not see.
+                destination_ready, effective_target, reopen_wanted = False, None, True
             if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset"):
                 await with_message_id(send, message_id(message))({
                     "type": "error", "message": "Wait for the portal destination before entering details.",
@@ -421,6 +432,8 @@ async def serve(socket: WebSocket):
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)
+                if reopen_wanted:  # The old queue held that reopen, and the destination stays locked for it.
+                    queue.put_nowait({"type": "portal_reopen"})
                 listener = listener_for(session)
                 if portal["pending"] is not None:  # Fills waiting for the browser portal belong to the old session.
                     portal["pending"].clear()

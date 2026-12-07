@@ -272,7 +272,7 @@ def test_real_chromium_types_nothing_on_a_host_the_owner_did_not_acknowledge(off
             await asyncio.sleep(1.5)  # The watcher must not release the held fill either.
             assert await driver.page.input_value(P + "txtadharno") == ""
             assert await driver.page.input_value(P + "txtownername") == ""
-            assert report == [] and driver.held == {"aadhaar": "2345 6789 0124"}
+            assert report == [] and [job["value"] for job in driver.held.values()] == ["2345 6789 0124"]
 
             await driver.page.goto(form)  # Back on the form: still nothing until the phone acknowledges it.
             await until(lambda: moved == [False, True])

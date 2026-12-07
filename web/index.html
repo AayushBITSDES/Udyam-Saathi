@@ -47,6 +47,11 @@
       </header>
 
       <div id="portal-destination" role="status" hidden></div>
+      <!-- Outside the panes: the destination lock makes them inert, and reopening must still work. -->
+      <div id="portal-closed" class="portal-closed-card" role="status" hidden>
+        <p class="portal-closed-text" data-i18n="portalClosedNotice">The form closed. Reopen it to refill your confirmed details.</p>
+        <button type="button" id="btn-portal-reopen" class="portal-reopen-btn" data-i18n="reopenForm">Reopen form</button>
+      </div>
       <section id="pane-picker" class="pane pane-picker" aria-label="Select your language" data-i18n-aria="pickerTitle">
         <h2 class="picker-title" data-i18n="pickerTitle">Select your language</h2>
         <p class="picker-sub" data-i18n="pickerSub">Choose your preferred language to continue.</p>

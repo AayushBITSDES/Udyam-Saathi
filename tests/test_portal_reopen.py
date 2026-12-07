@@ -380,3 +380,43 @@ def test_a_fill_under_way_stops_when_the_form_changes_kind():
     reply = asyncio.run(ToolRunner(session, send).run("fill_portal", {"names": ["business_name", "aadhaar"]}))
     assert [event["name"] for event in sent if event["type"] == "portal_fill"] == ["business_name"]
     assert "aadhaar" not in session.filled and "Not sent" in reply
+
+
+def test_a_message_sent_after_reopen_waits_for_the_new_form(ws_client, monkeypatch):
+    """Reopen form locks the destination as soon as the server accepts it, so a message the owner sends before
+    the new form is shown is refused, never applied to that form."""
+    resume = asyncio.Event()
+    send_json = main.WebSocket.send_json
+
+    async def paused_send(socket, data, mode="text"):  # The first turn is still busy when Reopen form is pressed.
+        await send_json(socket, data, mode)
+        if data.get("type") == "transcript" and data.get("text") == "first":
+            await resume.wait()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        return main.OfficialDriver(FakePage(), FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    monkeypatch.setattr(main.WebSocket, "send_json", paused_send)
+    agent, responses = make_agent(say("One."), say("Three."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        mode = socket.receive_json()
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": mode["hostname"]})
+        socket.send_json({"type": "user_text", "text": "first"})
+        socket.send_json({"type": "portal_reopen"})
+        socket.send_json({"type": "user_text", "text": "second", "id": "m2"})
+        seen = []
+        while not (seen and seen[-1].get("id") == "m2"):
+            seen.append(socket.receive_json())
+        client.portal.call(resume.set)
+        while (event := socket.receive_json()).get("type") != "portal_mode":
+            seen.append(event)
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": event["hostname"]})
+        seen += send_turn(socket, "user_text", text="third")
+    assert seen[-1 - [e.get("id") for e in reversed(seen)].index("m2")]["type"] == "error"
+    assert not any(e.get("type") == "transcript" and e.get("text") == "second" for e in seen)
+    assert any(e.get("type") == "transcript" and e.get("text") == "third" for e in seen)
+    assert "second" not in str(responses.calls)

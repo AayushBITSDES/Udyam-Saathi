@@ -356,42 +356,6 @@
   const appendSystemNote = (text) => appendSystemRow(text, "bubble-system");
   const appendErrorBubble = (text) => appendSystemRow(text, "bubble-error");
 
-  function appendPortalClosed() {
-    hideWelcome();
-    const lang = U.state.lang;
-    const row = document.createElement("div");
-    row.className = "msg-row system portal-closed-row";
-    const card = document.createElement("div");
-    card.className = "bubble-system portal-closed-card";
-    const text = document.createElement("p");
-    text.className = "portal-closed-text";
-    text.textContent = U.i18n.t("portalClosedNotice", lang);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "portal-reopen-btn";
-    btn.textContent = U.i18n.t("reopenForm", lang);
-    btn.addEventListener("click", () => {
-      if (btn.disabled) return;
-      if (U.ws.send({ type: "portal_reopen" })) {
-        btn.disabled = true;
-      }
-    });
-    card.appendChild(text);
-    card.appendChild(btn);
-    row.appendChild(card);
-    el.transcript.appendChild(row);
-    scrollTranscript();
-  }
-
-  function markPortalReopened() {
-    if (!el.transcript) return;
-    el.transcript.querySelectorAll(".portal-closed-card").forEach((card) => {
-      card.classList.add("is-reopened");
-      const btn = card.querySelector(".portal-reopen-btn");
-      if (btn) btn.disabled = true;
-    });
-  }
-
   function setThinking(on) {
     el.typingIndicator.hidden = !on;
     if (on) scrollTranscript();
@@ -424,8 +388,6 @@
     addBubbleAudio,
     showSubmitted,
     appendSystemNote,
-    appendPortalClosed,
-    markPortalReopened,
     appendErrorBubble,
     setThinking,
     sendUserText,

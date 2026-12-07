@@ -186,35 +186,6 @@
   line-height: 1.4;
 }
 
-.portal-closed-card {
-  width: 100%;
-  max-width: 338px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border: 1px solid var(--amber-line);
-  background: var(--amber-bg);
-  color: var(--amber);
-}
-
-.portal-closed-text { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.45; }
-
-.portal-reopen-btn {
-  align-self: flex-start;
-  min-height: 36px;
-  padding: 6px 14px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--primary);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.portal-reopen-btn:hover:not(:disabled) { background: var(--primary-dark); }
-.portal-reopen-btn:disabled { opacity: 0.55; cursor: default; }
-
 .bubble-error {
   max-width: 100%;
   padding: 8px 12px;

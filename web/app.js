@@ -55,6 +55,11 @@
     }
   }
 
+  function showPortalClosed(closed) {
+    document.getElementById("portal-closed").hidden = !closed;
+    document.getElementById("btn-portal-reopen").disabled = false;
+  }
+
   function setDestination(target, statusKey, hostname) {
     state.portalTarget = target;
     el.paneChat.inert = el.panePortal.inert = !target;
@@ -174,11 +179,11 @@
     }, delay);
   }
 
-  // Demo's effects (hands-free paused, banner hidden) apply only when the request really goes out, so a
-  // tap while disconnected leaves nothing behind. The Demo buttons stay disabled until the first hello.
+  // Demo's effects (hands-free paused, banner hidden) wait for the server's demo_state, so a tap while
+  // disconnected, or a request the server refuses, leaves nothing behind. The Demo buttons stay disabled until
+  // the first hello.
   function startDemo() {
-    if (state.ws && state.ws.readyState === WebSocket.OPEN) U.live.pauseForDemo(); // Mic off before the script.
-    if (wsSend({ type: "demo" })) el.llmBanner.hidden = true;
+    wsSend({ type: "demo" });
   }
 
   function wsSend(payload) {
@@ -239,6 +244,10 @@
       }
 
       case "demo_state": {
+        if (!state.demo) {  // The server started the Demo: mic off before the script speaks.
+          U.live.pauseForDemo();
+          el.llmBanner.hidden = true;
+        }
         // Paused (someone cut in) or waiting on a box the AI opened: ▶ carries the script on.
         const btn = document.getElementById("btn-demo-continue");
         if (btn) btn.hidden = !(state.demo && (msg.state === "paused" || msg.state === "waiting"));
@@ -347,7 +356,7 @@
           break;
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
-        U.messages.markPortalReopened();
+        showPortalClosed(false);
         // Sent again when the official page comes back to its host after leaving it, or on a reopened page:
         // acknowledge it again.
         const first = state.portalTarget === null;
@@ -363,7 +372,8 @@
       case "portal_closed":
         state.awaitingOtp = false;
         U.secure.closeOtpSheet();
-        U.messages.appendPortalClosed();
+        U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
+        showPortalClosed(true);
         break;
 
       case "portal_relay":
@@ -478,6 +488,10 @@
     });
 
     el.btnReset.addEventListener("click", handleReset);
+
+    document.getElementById("btn-portal-reopen").addEventListener("click", (event) => {
+      if (U.ws.send({ type: "portal_reopen" })) event.currentTarget.disabled = true;
+    });
 
     document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
       event.currentTarget.hidden = true;

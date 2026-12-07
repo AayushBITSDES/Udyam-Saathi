@@ -258,10 +258,10 @@ class OfficialDriver(PortalDriver):
         self.acknowledged = False
         self.moved: Moved | None = None
         self.at = origin(page.url)
+        self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
         self.step = 1
         self.relayed: set[str] = set()
-        self.held: dict[str, str] = {}
-        self.held_revisions: dict[str, str] = {}  # The identity revision a held Aadhaar or name fill carried.
+        self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
         # The newest value sent for each field. A held or queued older one is dropped when it comes up, so a
         # correction can never be overwritten by the value it replaced.
         self.latest: dict[str, str] = {}
@@ -302,7 +302,10 @@ class OfficialDriver(PortalDriver):
         return self.acknowledged and self.on_origin()
 
     def on_navigated(self, frame) -> None:
-        if frame is not self.page.main_frame or (at := origin(frame.url)) == self.at:
+        if frame is not self.page.main_frame:
+            return
+        self.navigations += 1
+        if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
         if self.moved is not None:
@@ -398,7 +401,7 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
-            self.step, self.held, self.held_revisions, self.latest = 1, {}, {}, {}
+            self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
             self.applied_revisions.clear()
             self.relayed.clear()
@@ -453,24 +456,19 @@ class OfficialDriver(PortalDriver):
             if placed:
                 self.applied_revisions[name] = revision
         if placed:
-            self.unhold(name)
+            self.held.pop(name, None)
             self.report(name, True)
         elif STEP.get(name, 3) > self.step:
             self.hold(name, value, revision)  # The form shows it after a later step: try again then.
         else:
-            self.unhold(name)
+            self.held.pop(name, None)
             self.report(name, False)
 
     def hold(self, name: str, value: str, revision: str | None) -> None:
-        self.held[name] = value
+        job = {"type": "portal_fill", "name": name, "value": value}
         if revision:
-            self.held_revisions[name] = revision
-        else:
-            self.held_revisions.pop(name, None)
-
-    def unhold(self, name: str) -> None:
-        self.held.pop(name, None)
-        self.held_revisions.pop(name, None)
+            job["revision"] = revision
+        self.held[name] = job
 
     async def place(self, name: str, value: str) -> bool:
         control, label = CONTROLS[name]
@@ -528,15 +526,23 @@ class OfficialDriver(PortalDriver):
     async def _watch(self) -> None:
         while True:
             await asyncio.sleep(WATCH_EVERY)
+            loads = self.navigations
+            if not self.on_acknowledged_host():
+                continue
             try:
                 steps = await self.page.evaluate(STEPS_JS, {"prefix": PREFIX, "form": self.form})
             except asyncio.CancelledError:
                 raise
             except Exception:  # Mid-navigation: read it next time.
                 continue
-            await self.advance(steps or {})
+            # Only what the acknowledged form itself showed counts: never a page on another host, and never a
+            # read a load cut across.
+            if self.navigations == loads and self.on_acknowledged_host():
+                await self.advance(steps or {})
 
     async def advance(self, steps: dict) -> None:
+        if not self.on_acknowledged_host():
+            return
         if steps.get("otp_sent"):
             await self.once("otp_sent", {"type": "otp_sent"})
         if steps.get("otp_verified"):
@@ -549,15 +555,9 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
-        if not self.on_acknowledged_host():
-            return
-        for name, value in list(self.held.items()):
+        for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
-                event = {"type": "portal_fill", "name": name, "value": value}
-                if revision := self.held_revisions.pop(name, None):
-                    event["revision"] = revision
-                self.jobs.put_nowait(event)
-                del self.held[name]
+                self.jobs.put_nowait(self.held.pop(name))
 
     async def once(self, key: str, data: dict) -> None:
         if key not in self.relayed:

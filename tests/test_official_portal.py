@@ -140,7 +140,8 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
         driver.acknowledged = True
-        driver.held = {"pan": "ABCDE1234F", "mobile": "9876543210"}
+        driver.hold("pan", "ABCDE1234F", None)
+        driver.hold("mobile", "9876543210", None)
         await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Already registered: not this submission.
         await driver.advance({"otp_sent": True})
         await driver.advance({"otp_sent": True, "otp_verified": True})
@@ -173,11 +174,11 @@ def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
         held = dict(driver.held)
         driver.acknowledged = True
         await driver.advance({})
-        return held, [driver.jobs.get_nowait() for _ in range(driver.jobs.qsize())], driver.held_revisions
+        return held, [driver.jobs.get_nowait() for _ in range(driver.jobs.qsize())], driver.held
 
     held, jobs, left = asyncio.run(go())
-    assert held == {"aadhaar": "234567890124"}
-    assert jobs == [{"type": "portal_fill", "name": "aadhaar", "value": "234567890124", "revision": "number-v1"}]
+    job = {"type": "portal_fill", "name": "aadhaar", "value": "234567890124", "revision": "number-v1"}
+    assert held == {"aadhaar": job} and jobs == [job]
     assert left == {}
 
 
@@ -199,7 +200,7 @@ def test_a_held_or_queued_old_value_never_overwrites_a_correction():
         for task in (driver.watcher, driver.worker, driver.typist):
             task.cancel()
         driver.acknowledged = True
-        driver.held = {"mobile": "9000000001"}  # Held before the form showed the mobile box.
+        driver.hold("mobile", "9000000001", None)  # Held before the form showed the mobile box.
         driver.enqueue({"type": "portal_fill", "name": "mobile", "value": "9000000002"})  # The correction.
         await driver.advance({"otp_verified": True, "pan_validated": True})  # Releases the held old number.
         jobs = [driver.jobs.get_nowait() for _ in range(driver.jobs.qsize())]
@@ -294,7 +295,7 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
     class MovingDriver(OfficialDriver):
         def __init__(self):
             self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
-            self.acknowledged, self.at, self.held = False, origin(start), {}
+            self.acknowledged, self.at, self.held, self.navigations = False, origin(start), {}, 0
             drivers.append(self)
 
         async def start_screencast(self):
@@ -393,3 +394,39 @@ def test_a_page_that_fails_to_open_closes_its_context(driver, hang):
 
     contexts = asyncio.run(go())
     assert len(contexts) == 3 and all(context.closed for context in contexts)
+
+
+def test_page_results_count_only_on_the_acknowledged_form(monkeypatch):
+    """Nothing the page shows is relayed unless the phone acknowledged it: a receipt number on an
+    unacknowledged page is never a submission, and a read that a page load cut across is dropped."""
+    from types import SimpleNamespace
+
+    from app import official_portal
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    class LoadingPage(StillPage):
+        main_frame = SimpleNamespace(url=official_url())
+
+        async def evaluate(self, script, arg=None):  # A load lands while the watcher reads the page.
+            self.driver.on_navigated(self.main_frame)
+            return {"otp_sent": True}
+
+    async def go():
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.step = 3
+        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Not acknowledged.
+        driver.page, driver.acknowledged = LoadingPage(), True
+        driver.page.driver = driver
+        watcher = asyncio.create_task(driver._watch())
+        await asyncio.sleep(0.1)
+        watcher.cancel()
+
+    monkeypatch.setattr(official_portal, "WATCH_EVERY", 0.01)
+    asyncio.run(go())
+    assert sent == []

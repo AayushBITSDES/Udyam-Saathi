@@ -440,3 +440,44 @@ def test_a_fallback_from_the_official_site_names_the_practice_form_again(server)
     assert practice["pane"] == "Udyam practice portal"
     assert official_hi == official
     assert not errors
+
+
+def test_reopen_form_can_be_pressed_while_the_destination_is_locked(server):
+    async def run():
+        async with phone(server) as page:
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            await page.evaluate(emit, {"type": "hello", "config": {"official": True}})
+            mode = {"type": "portal_mode", "mode": "browser", "target": "official", "hostname": "registration.example"}
+            await page.evaluate(emit, mode)
+            await page.evaluate(emit, {**mode, "hostname": None})  # The page left the form: input locks.
+            await page.evaluate("Udyam.portal.switchTab('portal')")
+            await page.evaluate(emit, {"type": "portal_closed"})
+            locked = await page.locator("#pane-chat").evaluate("el => el.inert")
+            await page.click("#btn-portal-reopen", timeout=3000)
+            await page.evaluate(emit, mode)
+            return locked, await page.evaluate("window.__sent"), await page.is_hidden("#portal-closed"), page.errors
+
+    locked, sent, hidden_after, errors = asyncio.run(run())
+    assert locked  # Registration input stays locked; the recovery action is outside it.
+    assert {"type": "portal_reopen"} in sent
+    assert hidden_after and errors == []
+
+
+def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("Udyam.state.ws.send = () => {}")  # The request goes nowhere.
+            await page.evaluate("Udyam.ws.startDemo()")
+            before = await page.evaluate("Udyam.state.demo")
+            await page.evaluate("Udyam.ws.emit({type: 'error', message: 'Aadhaar is already verified.'})")
+            refused = await page.evaluate("Udyam.state.demo")
+            await page.evaluate("Udyam.ws.emit({type: 'demo_state', state: 'running'})")
+            return before, refused, await page.evaluate("Udyam.state.demo"), page.errors
+
+    before, refused, started, errors = asyncio.run(run())
+    assert not before and not refused  # Nothing changes until the server says the Demo runs.
+    assert started and errors == []
