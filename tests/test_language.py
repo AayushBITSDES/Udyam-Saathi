@@ -489,3 +489,39 @@ def test_reply_audio_follows_the_browser_choice_across_reset(ws_client, query, c
     chunks = [event for event in first + second if event["type"] == "audio_chunk"]
     assert len(chunks) == 2 and {chunk["mime"] for chunk in chunks} == {mime}
     assert set(speech.codecs) == {codec}
+
+
+def test_new_ui_strings_have_all_ten_languages():
+    import re
+    from pathlib import Path
+
+    web = Path(__file__).resolve().parent.parent / "web"
+    for name in ("i18n-fields.js", "i18n-notices.js"):
+        source = (web / name).read_text()
+        english = source[source.index("en: {") + 5:source.index("hi: {")]
+        keys = re.findall(r'(?:^|,)\s*([A-Za-z_]+): "', english, re.M)
+        assert len(keys) > 10, name
+        for key in keys:
+            assert len(re.findall(rf"\b{key}:", source)) == 10, (name, key)
+    strings_js = (web / "i18n-strings.js").read_text()
+    for key in ("otpTitle", "otpHint", "otpErr"):
+        assert len(re.findall(rf"\b{key}:", strings_js)) == 10, key
+
+
+def test_every_server_error_message_has_a_translation_key():
+    import ast
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    notices = (root / "web" / "i18n-notices.js").read_text()
+    english = notices[notices.index("en: {"):notices.index("hi: {")]
+    translated = {ast.literal_eval(value) for value in re.findall(r"\berr[A-Za-z]+: (\".*?\")(?:,|\n)", english)}
+    sent = set()
+    for path in (root / "app").glob("*.py"):
+        sent |= set(re.findall(r'"message": "([^"]+)"', path.read_text()))
+    from app.main import LOCKED
+
+    sent.add(LOCKED)
+    protocol = {"Send a JSON message.", "Unrecognized message type."}  # A client bug, never the owner's doing.
+    assert sent - protocol <= translated, sorted(sent - protocol - translated)

@@ -8,85 +8,33 @@
   const state = U.state;
   const el = U.el;
 
+  // Field ids by group. Names come from i18n-fields.js: "grp..." for a group, "f_" plus the id for a field.
   const FIELD_GROUPS = [
+    { title: "grpIdentity", fields: ["aadhaar", "name", "mobile", "email", "social_category", "gender", "divyang"] },
     {
-      id: "identity",
-      title: "Identity · पहचान",
-      fields: [
-        { id: "aadhaar", label: "Aadhaar" },
-        { id: "name", label: "Name" },
-        { id: "mobile", label: "Mobile" },
-        { id: "email", label: "Email" },
-        { id: "social_category", label: "Social category" },
-        { id: "gender", label: "Gender" },
-        { id: "divyang", label: "Divyang" }
-      ]
+      title: "grpPanMoney",
+      fields: ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin", "investment", "turnover"]
     },
     {
-      id: "pan_money",
-      title: "PAN & money · पैन और धन",
-      fields: [
-        { id: "organisation_type", label: "Org type" },
-        { id: "pan", label: "PAN" },
-        { id: "pan_name", label: "PAN name" },
-        { id: "pan_dob", label: "PAN DOB" },
-        { id: "itr_filed", label: "ITR filed" },
-        { id: "gstin", label: "GSTIN" },
-        { id: "investment", label: "Investment (₹)" },
-        { id: "turnover", label: "Turnover (₹)" }
-      ]
+      title: "grpBusiness",
+      fields: ["business_name", "incorporation_date", "start_date", "activity", "nic_code",
+        "workers_male", "workers_female", "workers_other"]
     },
     {
-      id: "business",
-      title: "Business · व्यवसाय",
-      fields: [
-        { id: "business_name", label: "Enterprise name" },
-        { id: "incorporation_date", label: "Inc. date" },
-        { id: "start_date", label: "Start date" },
-        { id: "activity", label: "Major activity" },
-        { id: "nic_code", label: "NIC code" },
-        { id: "workers_male", label: "Male staff" },
-        { id: "workers_female", label: "Female staff" },
-        { id: "workers_other", label: "Other staff" }
-      ]
+      title: "grpAddress",
+      fields: ["address_flat", "address_premises", "address_village", "address_block", "address_road",
+        "address_city", "pin", "state", "district"]
     },
-    {
-      id: "address",
-      title: "Address · पता",
-      fields: [
-        { id: "address_flat", label: "Flat / door" },
-        { id: "address_premises", label: "Premises" },
-        { id: "address_village", label: "Village / town" },
-        { id: "address_block", label: "Block" },
-        { id: "address_road", label: "Road / street" },
-        { id: "address_city", label: "City" },
-        { id: "pin", label: "PIN code" },
-        { id: "state", label: "State" },
-        { id: "district", label: "District" }
-      ]
-    },
-    {
-      id: "other",
-      title: "Other · बैंक व अन्य",
-      fields: [
-        { id: "bank_name", label: "Bank name" },
-        { id: "ifsc", label: "IFSC" },
-        { id: "bank_account", label: "Bank account" }
-      ]
-    }
+    { title: "grpOther", fields: ["bank_name", "ifsc", "bank_account"] }
   ];
 
-  const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields.map((f) => f.id));
+  const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields);
 
-  function fieldLabel(name) {
+  // A field's name in the given language (the owner's when omitted), English when it has no translation.
+  function fieldLabel(name, lang) {
     const id = String(name || "");
-    for (let g = 0; g < FIELD_GROUPS.length; g += 1) {
-      const fields = FIELD_GROUPS[g].fields;
-      for (let i = 0; i < fields.length; i += 1) {
-        if (fields[i].id === id) return fields[i].label;
-      }
-    }
-    return id;
+    if (!ALL_FIELD_IDS.includes(id)) return id;
+    return U.i18n.t(`f_${id}`, lang || state.lang) || id;
   }
 
   function resetFieldState() {
@@ -103,16 +51,17 @@
 
       const titleEl = document.createElement("div");
       titleEl.className = "field-group-title";
-      titleEl.textContent = group.title;
+      titleEl.dataset.i18n = group.title; // applyLang re-labels it when the language changes.
+      titleEl.textContent = U.tr(group.title);
       groupEl.appendChild(titleEl);
 
       const chipsEl = document.createElement("div");
       chipsEl.className = "field-chips";
 
-      group.fields.forEach((f) => {
+      group.fields.forEach((id) => {
         const chip = document.createElement("div");
         chip.className = "field-chip";
-        chip.id = `chip-${f.id}`;
+        chip.id = `chip-${id}`;
 
         const icon = document.createElement("span");
         icon.className = "field-status-icon";
@@ -123,7 +72,8 @@
 
         const label = document.createElement("span");
         label.className = "field-label";
-        label.textContent = f.label;
+        label.dataset.i18n = `f_${id}`;
+        label.textContent = fieldLabel(id);
 
         const value = document.createElement("span");
         value.className = "field-value";
@@ -230,6 +180,27 @@
     return open.length ? open[open.length - 1].dataset.cardId : null;
   }
 
+  // The form keeps English values ("Yes", "5 March 2020"); the card shows them in the card's language.
+  const VALUE_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
+  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang"];
+  const DATE_FIELDS = ["pan_dob", "incorporation_date", "start_date"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December"];
+
+  function displayValue(name, text, lang) {
+    if (CHOICE_FIELDS.includes(name) && VALUE_KEYS[text]) return U.i18n.t(VALUE_KEYS[text], lang);
+    if (!DATE_FIELDS.includes(name)) return text;
+    const date = /^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/.exec(text);
+    const month = date ? MONTHS.indexOf(date[2]) : -1;
+    if (month < 0) return text;
+    try {
+      return new Intl.DateTimeFormat(U.i18n.bcp47(lang), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+        .format(new Date(Date.UTC(Number(date[3]), month, Number(date[1]))));
+    } catch (err) {
+      return text;
+    }
+  }
+
   function append(msg) {
     if (!msg || typeof msg !== "object" || !el.transcript) return;
     U.chat.hideWelcome();
@@ -271,10 +242,10 @@
       wrap.className = "readback-item";
       const label = document.createElement("dt");
       label.className = "readback-label";
-      label.textContent = U.progress.fieldLabel(name);
+      label.textContent = U.progress.fieldLabel(name, lang);
       const value = document.createElement("dd");
       value.className = "readback-value";
-      value.textContent = item.display == null ? "" : String(item.display);
+      value.textContent = item.display == null ? "" : displayValue(name, String(item.display), lang);
       wrap.appendChild(label);
       wrap.appendChild(value);
       list.appendChild(wrap);

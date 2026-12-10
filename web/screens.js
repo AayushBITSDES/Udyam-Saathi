@@ -13,7 +13,7 @@
   function pickFor(kind) {
     state.docPreset = null;
     if (!state.config.sarvam) {
-      U.showToast("Sarvam key not set: document photo reading is unavailable / Sarvam कुंजी सेट नहीं है");
+      U.showToast(U.tr("toastPhotoOff"));
       return;
     }
     state.docPreset = kind;

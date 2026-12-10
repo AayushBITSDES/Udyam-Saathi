@@ -485,3 +485,35 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_every_language_has_every_string_and_the_cards_follow_it(server):
+    async def run():
+        async with phone(server) as page:
+            strings = await page.evaluate("() => window.Udyam.strings")
+            langs = await page.evaluate("() => window.Udyam.i18n.LANGS")
+            missing = [(code, key) for code in langs for key in strings["en"] if not strings[code].get(key)]
+            await page.evaluate("window.Udyam.config.setLang('kn', false)")
+            chip_label = await page.locator("#chip-business_name .field-label").text_content()
+            group_title = await page.locator(".field-group-title").first.text_content()
+            await page.evaluate("""window.Udyam.ws.emit({ type: 'readback', id: 'c1', lang: 'ta', sections: ['business'],
+              items: [{ name: 'business_name', display: 'Ravi Stores' }, { name: 'divyang', display: 'No' },
+                      { name: 'start_date', display: '5 March 2020' }] })""")
+            card_labels = await page.locator(".readback-label").all_inner_texts()
+            card_values = await page.locator(".readback-value").all_inner_texts()
+            await page.evaluate("window.Udyam.ws.emit({ type: 'error', message: 'The AI couldn\\'t reply. Please try again.' })")
+            await page.evaluate("window.Udyam.ws.emit({ type: 'error', message: 'Some new error' })")
+            errors = await page.locator(".bubble-error").all_inner_texts()
+            await page.evaluate("window.Udyam.secure.openOtpSheet('aadhaar')")
+            otp_title = await page.locator("#secure-title").inner_text()
+            return strings, missing, chip_label, group_title, card_labels, card_values, errors, otp_title, page.errors
+
+    strings, missing, chip_label, group_title, card_labels, card_values, errors, otp_title, page_errors = asyncio.run(run())
+    assert missing == []
+    assert chip_label == strings["kn"]["f_business_name"] and group_title == strings["kn"]["grpIdentity"]
+    assert card_labels == [strings["ta"]["f_business_name"], strings["ta"]["f_divyang"], strings["ta"]["f_start_date"]]
+    assert card_values[0] == "Ravi Stores" and card_values[1] == strings["ta"]["optNo"]
+    assert "March" not in card_values[2] and "2020" in card_values[2]
+    assert [e.strip() for e in errors[-2:]] == [strings["kn"]["errAi"], "Some new error"]
+    assert otp_title == strings["kn"]["otpTitle"]
+    assert page_errors == []

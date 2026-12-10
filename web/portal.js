@@ -197,7 +197,7 @@
     view.img.draggable = false;
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.setAttribute("aria-label", "Type into the portal");
+    view.keys.setAttribute("aria-label", U.tr("portalKeysAria"));
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
