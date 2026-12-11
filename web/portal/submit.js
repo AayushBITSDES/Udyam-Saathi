@@ -40,7 +40,8 @@ function revealBox(box, inputEl) {
 }
 
 async function generateOtp(demoFill) {
-  if (generating || resending || otpVerified) return;
+  while (resending) await delay(50); // A Resend's postback first, so this press is not lost.
+  if (generating || otpVerified) return;
   const err = $("aadhaar-error");
   if (aadhaarDigits().length !== 12) {
     err.hidden = false;
@@ -73,7 +74,7 @@ async function generateOtp(demoFill) {
   if (demoFill) {
     await delay(1500);
     if (gone()) return;
-    await typeValue($("otp"), "123456", token);
+    await typeValue($("otp"), "123456", token, gone); // A Resend meanwhile: stop, the box is the owner's.
     if (gone()) return;
     await delay(1000);
     if (gone()) return;

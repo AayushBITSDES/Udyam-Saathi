@@ -124,7 +124,9 @@
     render(notice, REASONS[data.reason] || "otpWrong", true);
   }
 
-  function resent() {
+  // The owner asked for it, so in browser mode the sheet shows even in the Demo, which stopped typing.
+  function resent(data) {
+    if (state.portalMode === "browser" && state.currentSecureKind !== "otp") U.secure.openOtpSheet(data.box);
     if (state.currentSecureKind === "otp") render(notice, "otpResent", false);
   }
 
@@ -132,6 +134,7 @@
   // button it presses. On the official site the owner taps the site's own button.
   function onOpen(kind) {
     hide(notice);
+    resend.dataset.i18n = "otpResend";
     resend.textContent = U.tr("otpResend");
     resend.hidden = !(kind === "otp" && state.portalTarget !== "official");
     resend.disabled = false;  // Each answer from the form (a new code, or a refusal) opens the sheet again.
@@ -145,8 +148,17 @@
   resend.addEventListener("click", () => {
     if (state.currentSecureKind !== "otp" || state.portalTarget === "official") return;
     hide(notice);
-    resend.disabled = true;  // One press, one new code.
-    U.ws.send({ type: "portal_input", kind: "otp_resend", box: state.otpBox === "final" ? "final" : "aadhaar" });
+    const box = state.otpBox === "final" ? "final" : "aadhaar";
+    if (!U.ws.send({ type: "portal_input", kind: "otp_resend", box })) return;
+    // One press, one new code. The form's answer opens the sheet again, which turns it back on; so does
+    // this timer, in case the form had nothing to resend.
+    resend.disabled = true;
+    setTimeout(() => { resend.disabled = false; }, 4000);
+  });
+
+  // Send pressed again: the sheet's own check speaks now, so the last refusal goes.
+  U.el.secureForm.addEventListener("submit", () => {
+    if (state.currentSecureKind === "otp") hide(notice);
   });
 
   // Typing a new code clears the last refusal, so the sheet never shows two red messages.

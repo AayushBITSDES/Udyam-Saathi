@@ -337,8 +337,8 @@ def test_in_browser_mode_the_otp_sheet_comes_back_with_the_reason_and_a_resend_b
 
 
 def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
-    """A refusal shown above a form that is then closed or reopened no longer applies; a second tap on the
-    sheet's Resend before the form answers sends nothing more."""
+    """A refusal shown above a form that is then reopened or closed no longer applies; a second tap on the
+    sheet's Resend before the form answers sends nothing more; a Resend during the Demo still shows the sheet."""
 
     async def run():
         async with chromium() as browser:
@@ -357,20 +357,33 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             await page.fill("#secure-input", "4")
             notice_after_typing = await page.is_visible("#otp-notice")
             await page.click("#btn-otp-resend")
+            await page.click("#btn-otp-resend", force=True)  # A second tap before the form answers.
             second_tap_blocked = await page.is_disabled("#btn-otp-resend")
             await page.evaluate("(code) => window.Udyam.ui.applyLang(code)", "hi")
-            hindi = await page.inner_text("#portal-otp-note")
+            hindi = (await page.inner_text("#portal-otp-note"), await page.inner_text("#btn-otp-resend"))
+            await page.evaluate("() => window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser' })")
+            reopened = await page.is_hidden("#portal-otp-note")
+            await page.evaluate(relay, {"type": "otp_rejected", "box": "final", "reason": "wrong"})
             await page.evaluate("() => window.Udyam.ws.emit({ type: 'portal_closed' })")
             closed = await page.is_hidden("#portal-otp-note")
+            # The Demo types the Aadhaar code itself, so no sheet; a Resend the owner pressed on the form does.
+            await page.evaluate("() => { window.Udyam.state.demo = true; }")
+            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar"})
+            demo_sheet = await page.is_visible("#secure-sheet")
+            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True})
+            await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
+            demo_resend = await page.is_enabled("#btn-otp-resend")
             resends = [m for m in await page.evaluate("window.__sent") if m.get("kind") == "otp_resend"]
             errors = page.errors
             await context.close()
-        return notice_after_typing, second_tap_blocked, hindi, strings, closed, resends, errors
+        return notice_after_typing, second_tap_blocked, hindi, reopened, closed, demo_sheet, demo_resend, resends, errors
 
-    notice_after_typing, second_tap_blocked, hindi, strings, closed, resends, errors = asyncio.run(run())
+    (notice_after_typing, second_tap_blocked, hindi, reopened, closed, demo_sheet, demo_resend, resends,
+     errors) = asyncio.run(run())
     assert not notice_after_typing and second_tap_blocked
-    assert hindi.startswith("इस OTP की समय-सीमा")  # Translated again when the language changes.
-    assert closed
+    assert hindi[0].startswith("इस OTP की समय-सीमा") and hindi[1] == "OTP फिर से भेजें (Resend OTP)"
+    assert reopened and closed
+    assert not demo_sheet and demo_resend
     assert resends == [{"type": "portal_input", "kind": "otp_resend", "box": "final"}]
     assert errors == []
 
