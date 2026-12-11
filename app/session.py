@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .numbers import ascii_digits, number_digits
+from .numbers import ascii_digits, said_spans
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -446,13 +446,10 @@ class Session:
             (start, end, kind) for kind, value in secrets
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
         ]
-        for skip_counts in (False, True) if secrets else ():  # "… five six, one sec, seven …" either way.
-            said = number_digits(text, skip_counts=skip_counts)
-            joined = "".join(digit for _, _, digit in said)
-            found += [
-                (said[match.start(1)][0], said[match.end(1) - 1][1], kind) for kind, value in secrets
-                if value.isdecimal() for match in re.finditer(f"(?=({value}))", joined)
-            ]
+        found += [
+            (start, end, kind) for kind, value in secrets if value.isdecimal()
+            for start, end in said_spans(text, value)
+        ]
         spans: list[tuple[int, int, str]] = []
         for start, end, kind in sorted(found):
             if spans and start < spans[-1][1]:

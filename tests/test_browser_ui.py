@@ -160,14 +160,17 @@ def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
             await page.focus("#secure-input")
             await page.keyboard.insert_text("2345 6789 1234")
             aadhaar = await page.input_value("#secure-input")
+            await page.fill("#secure-input", "")
+            await page.keyboard.insert_text("२३४५ ६७८९ १२३४")  # Devanagari digits, which the server takes too
+            native = await page.input_value("#secure-input")
             await page.evaluate("window.Udyam.secure.closeSecureSheet()")
             box = {"id": "p1", "name": "pin", "kind": "pin", "prompt": "PIN?", "options": [], "lang": "en"}
             await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
             await page.focus("#secure-input")
             await page.keyboard.insert_text("421 301")
-            return aadhaar, await page.input_value("#secure-input")
+            return aadhaar, native, await page.input_value("#secure-input")
 
-    assert asyncio.run(run()) == ("234567891234", "421301")
+    assert asyncio.run(run()) == ("234567891234", "234567891234", "421301")
 
 
 def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
@@ -179,7 +182,7 @@ def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
               window.__sent = [];
               window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
             }""")
-            enabled = {}
+            enabled, told = {}, {}
             for typed in ("919876543210", "09876543210", "+0 98765 43210", "1234567890",
                           "0 98765 43210", "+91 98765 43210", "(+91) 98765-43210", "೯೮೭೬೫ ೪೩೨೧೦", "๙๘๗๖๕๔๓๒๑๐",
                           "௯௮௭௬௫௪௩௨௧௦"):
@@ -187,15 +190,18 @@ def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
                 await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
                 await page.fill("#secure-input", typed)
                 enabled[typed] = await page.is_enabled("#btn-secure-submit")
+                told[typed] = await page.is_visible("#secure-error")
             await page.click("#btn-secure-submit")
             box = {"id": "p1", "name": "pin", "kind": "pin", "prompt": "PIN?", "options": [], "lang": "en"}
             await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
             await page.fill("#secure-input", "೫೬೦ ೦೦೧")
             pin = await page.input_value("#secure-input")
             await page.click("#btn-secure-submit")
-            return enabled, pin, await page.evaluate("window.__sent"), page.errors
+            return enabled, told, pin, await page.evaluate("window.__sent"), page.errors
 
-    enabled, pin, sent, errors = asyncio.run(run())
+    enabled, told, pin, sent, errors = asyncio.run(run())
+    # A mobile run together with 91 or 0 gets a reason, not only a grey Send button.
+    assert {typed for typed, shown in told.items() if shown} == {"919876543210", "09876543210"}
     assert enabled == {"919876543210": False, "09876543210": False, "+0 98765 43210": False, "1234567890": False,
                        "0 98765 43210": True, "+91 98765 43210": True, "(+91) 98765-43210": True,
                        "೯೮೭೬೫ ೪೩೨೧೦": True, "๙๘๗๖๕๔๓๒๑๐": True,  # Thai digits read too, as on the server.

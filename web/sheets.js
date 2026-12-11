@@ -172,10 +172,12 @@
       return;
     }
     const max = (SECURE_META[state.currentSecureKind] || {}).maxLength || 18;
+    // Digits in any script ("१२३४") count, as on the server (app/session.py normalize_secret).
+    const typed = U.inputSheet ? U.inputSheet.asciiDigits(el.secureInput.value) : el.secureInput.value;
     if (state.currentSecureKind === "pan") {
-      el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, max);
+      el.secureInput.value = typed.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, max);
     } else {
-      el.secureInput.value = el.secureInput.value.replace(/\D/g, "").slice(0, max);
+      el.secureInput.value = typed.replace(/\D/g, "").slice(0, max);
     }
     el.secureError.hidden = true;
   }
@@ -294,10 +296,17 @@
   function onInput() {
     const m = meta();
     if (!m) return;
-    el.secureInput.value = m.clean(el.secureInput.value);
-    el.secureError.hidden = true;
+    const value = el.secureInput.value = m.clean(el.secureInput.value);
     // The Send button wakes up only once the value has the right shape (mobile: 10 digits from 6 to 9).
-    el.btnSecureSubmit.disabled = !m.ok(el.secureInput.value);
+    const ok = m.ok(value);
+    el.btnSecureSubmit.disabled = !ok;
+    // A mobile run together with 91 or 0 in front ("919876543210") is refused on purpose: it could be an
+    // Aadhaar or bank account. Say what the box wants rather than leave Send grey with no reason.
+    const digits = asciiDigits(value).replace(/\D/g, "");
+    const runTogether = m.key === "mobile" && !ok
+      && (digits.length > 12 || (digits.length > 10 && !/[^\p{Nd}]/u.test(value)));
+    el.secureError.textContent = runTogether ? U.tr("mobileErr") : "";
+    el.secureError.hidden = !runTogether;
   }
 
   function submit(e) {
@@ -329,7 +338,7 @@
     return Boolean(state.currentInput && state.currentInput.id === id && !el.secureSheet.hidden);
   }
 
-  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, kinds: KINDS };
+  U.inputSheet = { asciiDigits, open, restore, onInput, submit, refused, isOpenFor, kinds: KINDS };
 })();
 
 /* Answers under the assistant's question (input_box): WhatsApp-style reply buttons for up to three

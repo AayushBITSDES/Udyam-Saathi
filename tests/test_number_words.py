@@ -44,6 +44,10 @@ from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
     ("ಒಂಬತ್ತು ಎಂಟು seven six five ನಾಲ್ಕು ಮೂರು two one zero", "9876543210"),
     ("nine eight seven 6 5 4 3 2 1 0", "9876543210"),
     ("9 8 7 6 5 double 4 3 2 1", "9876544321"),
+    ("nine eight seven six five… four three two one zero", "9876543210"),    # "…" as one character
+    # A last digit after a comma, then a word that is no unit of time: still the number's own digit.
+    ("nau aath saat chhe paanch chaar teen do ek, shunya hai", "9876543210"),
+    ("pin five six zero zero zero, one hai", "560001"),
 ])
 def test_a_number_said_digit_by_digit_is_read(text, expected):
     assert spoken_numbers(text) == [expected]
@@ -242,6 +246,9 @@ def test_the_portal_clearing_its_otp_box_lets_a_pin_be_read_again(ws_client):
     "aadhaar nine eight seven six, matlab, five four three two one zero nine eight",
     "aadhaar nine eight seven six five four, one sec, three two one zero nine eight",   # a counting word inside
     "आधार नौ आठ सात छह पांच चार, एक सेकंड, तीन दो एक शून्य नौ आठ",
+    "aadhaar nine eight seven six, one sec, five four three two one zero nine eight thanks",
+    "aadhaar nine eight seven six five, one sec, four three uh two one zero nine eight",
+    "aadhaar nine eight seven six… five four three two one zero nine eight",     # "…" as one character
 ])
 def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client, said):
     session = Session()
@@ -256,7 +263,7 @@ def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client,
         send_turn(socket, "secure_value", kind="aadhaar", value="987654321098")
         send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
     user = responses.calls[-1]["input"][-1]["content"]
-    assert "AADHAAR HIDDEN" in user and said.split()[-1] not in user
+    assert "AADHAAR HIDDEN" in user and not number_digits(user) and "98" not in user
 
 
 def test_a_secure_value_starting_with_double_is_hidden_whole():

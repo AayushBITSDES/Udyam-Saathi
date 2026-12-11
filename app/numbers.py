@@ -89,11 +89,31 @@ PLUS_WORDS = frozenset(_key(word) for word in _PLUS.split())
 AMBIGUOUS = frozenset(_key(word) for word in ("do", "दो", "chhe", "chah"))
 # Sentence punctuation can split a run that is not one whole number (6, 10 or 12 digits) into whole ones.
 _SENTENCE_END = re.compile(r"[.!?।॥|]")
-_PAUSE = re.compile(r"[,;:.!?।॥|]")
 _WHOLE = (6, 10, 12)
+# Words a lone "one" can count rather than end a number with ("…, ek minute", "…, one moment").
+_WAIT = frozenset(_key(word) for word in (
+    "min minute minutes minit mint sec secs second seconds moment pal "
+    "मिनट मिनिट सेकंड सेकेंड सेकण्ड पल क्षण ನಿಮಿಷ ನಿಮಿಷಾ ಸೆಕೆಂಡ್ ಸೆಕೆಂಡು ಕ್ಷಣ நிமிஷம் நிமிடம் செகண்ட் வினாடி"
+).split())
 
-# A word is anything between spaces and punctuation. Indic vowel signs are not \w, so split on what is not a word.
-_TOKEN = re.compile(r"[^\s,.;:!?()\[\]{}\"'“”‘’/|।॥–—-]+")
+
+def _words(text: str):
+    """(start, end) of each word in text: what lies between spaces and punctuation or symbols (any script's, so
+    "…" and "—" split too). "+" stays part of a word, for "+91". Indic vowel signs are not \\w, so this is no regex."""
+    start = None
+    for index, char in enumerate(text):
+        if char.isspace() or (char != "+" and unicodedata.category(char)[0] in "PS"):
+            if start is not None:
+                yield start, index
+                start = None
+        elif start is None:
+            start = index
+    if start is not None:
+        yield start, len(text)
+
+
+def _pause(gap: str) -> bool:
+    return any(unicodedata.category(char)[0] == "P" for char in gap)
 
 
 def _tokens(text: str):
@@ -101,10 +121,10 @@ def _tokens(text: str):
     folds into the digit it repeats, its start included; word: said in words or non-Latin digits; maybe: an
     AMBIGUOUS word; gap: the text since the last token), ("plus", …) for "plus" or "+", ("other", …) otherwise."""
     repeat, repeat_start, repeat_gap, end = 0, 0, "", 0
-    for match in _TOKEN.finditer(text):
-        token, key = match[0], _key(match[0])
-        gap = text[end:match.start()]
-        start, end = match.start(), match.end()
+    for start, stop in _words(text):
+        token, key = text[start:stop], _key(text[start:stop])
+        gap = text[end:start]
+        end = stop
         if token.startswith("+") and len(token) > 1 and token[1:].isdecimal():
             yield "plus", start, start + 1, "", False, False, gap
             token, start, gap = token[1:], start + 1, ""
@@ -136,7 +156,9 @@ def _runs(text: str):
         if not group:
             return
         if len(group) > 1 and _counts(group[-1], after):  # "…, ek minute": "ek" counts the minute.
-            group.pop()
+            rest = sum(len(item[3]) for item in group[:-1])
+            if _key(text[after[1]:after[2]]) in _WAIT or rest in _WHOLE:
+                group.pop()
         digits = "".join(item[3] for item in group)
         breaks = [index for index, item in enumerate(group) if index and _SENTENCE_END.search(item[6])]
         tail = len(group[-1][3]) if group[-1][5] else 0
@@ -174,24 +196,46 @@ def _counts(item, after) -> bool:
     ending a number: one digit said as a word, set off from the number before it by a comma or full stop, with
     only a space before the next word."""
     return (after is not None and after[0] == "other" and not after[6].strip() and item[4] and len(item[3]) == 1
-            and _PAUSE.search(item[6]) is not None)
+            and _pause(item[6]))
 
 
-def number_digits(text: str, *, skip_counts: bool = False) -> list[tuple[int, int, str]]:
-    """Every digit said or written in text, in order, as (start, end, digit) of the token it came from, so a
-    secure value read out in words, digits or both can be found across any words between (Session.vault_spans).
-    skip_counts leaves out a digit word that counts the next word ("one sec", "ek minute"), which may sit inside a
-    number read out. Empty when no number in text is in words or non-Latin digits: digits alone are found as
+def number_digits(text: str) -> list[tuple[int, int, str]]:
+    """Every digit said or written in text, in order, as (start, end, digit) of the token it came from. Empty when
+    no number in text is in words or non-Latin digits: digits alone are found as they are."""
+    items = [item for item in _tokens(text) if item[0] == "num"]
+    if not any(item[4] for item in items):
+        return []
+    return [(start, end, digit) for _, start, end, digits, *_ in items for digit in digits]
+
+
+def said_spans(text: str, value: str) -> list[tuple[int, int]]:
+    """(start, end) of each place where the digits of value are said or written in text, in words, digits or both,
+    across any words between ("nine eight seven uh six …"), so a secure value read out can be masked
+    (Session.vault_spans). A one-digit word that counts the next word ("one sec", "ek minute") may be part of
+    the value or not. Empty when no number in text is in words or non-Latin digits: digits alone are found as
     they are."""
     tokens = list(_tokens(text))
-    if not any(item[0] == "num" and item[4] for item in tokens):
+    if not value or not any(item[0] == "num" and item[4] for item in tokens):
         return []
-    return [
-        (start, end, digit) for index, (kind, start, end, digits, word, _, _) in enumerate(tokens) if kind == "num"
-        if not (skip_counts and word and len(digits) == 1 and index + 1 < len(tokens)
-                and tokens[index + 1][0] == "other" and not tokens[index + 1][6].strip())
-        for digit in digits
-    ]
+    said = []  # (start, end, digit, whether it may be a counting word)
+    for index, (kind, start, end, digits, word, *_) in enumerate(tokens):
+        if kind != "num":
+            continue
+        after = tokens[index + 1] if index + 1 < len(tokens) else None
+        counts = word and len(digits) == 1 and after is not None and after[0] == "other" and not after[6].strip()
+        said += [(start, end, digit, counts) for digit in digits]
+    found = []
+    for first in range(len(said)):
+        matched = {0}  # How many of value's digits the said digits so far can account for.
+        for index in range(first, len(said)):
+            start, end, digit, counts = said[index]
+            matched = {k + 1 for k in matched if digit == value[k]} | {k for k in matched if counts and k}
+            if len(value) in matched:
+                found.append((said[first][0], end))
+                break
+            if not matched:
+                break
+    return found
 
 
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
