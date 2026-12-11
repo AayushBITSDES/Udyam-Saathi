@@ -89,9 +89,16 @@ async def main(argv: list[str] | None = None) -> int:
     print(f"\nReport: {report}")
     for number, group in enumerate(ranked[:10], 1):
         print(f"{number:2}. [{group['severity']}] {group['title']}: {group['count']}x in {group['runs']} runs")
-    if not ranked:
+    unjudged = [record for record in records if record.outcome == "persona_error"]
+    if unjudged:
+        # Not a clean result: these conversations stopped because the persona model failed, not the app.
+        print(f"Incomplete: {len(unjudged)} of {len(records)} runs stopped because the persona model failed "
+              f"(first: {unjudged[0].note})")
+    elif not ranked:
         print("No rule was broken.")
-    return 1 if any(group["severity"] == "critical" for group in ranked) else 0
+    if any(group["severity"] == "critical" for group in ranked):
+        return 1
+    return 3 if unjudged else 0
 
 
 if __name__ == "__main__":

@@ -138,6 +138,7 @@ class FakePortal:
         self.otp_for: dict[str, str] | None = None  # The revisions the open OTP box was sent for.
         self.otp_ok = False
         self.pan_ok = False
+        self.plant = False  # The practice portal needs a plant/unit before Submit.
 
     def see(self, event: dict) -> list[dict]:
         """Take one server event; return the portal events it causes at once."""
@@ -153,6 +154,8 @@ class FakePortal:
         elif event.get("type") == "portal_action":
             if event["action"] == "generate_otp":
                 self.otp_for = dict(self.revisions)
+            elif event["action"] == "add_plant":
+                self.plant = True
             elif event["action"] == "validate_pan":
                 ok, code = self.check_pan()
                 self.pan_ok = ok
@@ -290,7 +293,9 @@ class Conversation:
         return lines, follow
 
     def ready(self) -> bool:
-        return REQUIRED <= self.session.filled and self.portal.otp_ok and self.portal.pan_ok
+        # What the practice portal needs from the app before Submit unlocks. The District Industries Centre
+        # follows the district, and the two declarations are the owner's own ticks.
+        return REQUIRED <= self.session.filled and self.portal.otp_ok and self.portal.pan_ok and self.portal.plant
 
     async def owner(self, said: str) -> list[str]:
         """Turn the persona's message into the owner's taps, box entries or chat message."""
@@ -325,6 +330,8 @@ class Conversation:
                 box = screen.box
                 value = option_value(box, match.group(1).strip())
                 record.answered[box["name"]] = value
+                # In event order, so the judge accepts this answer only for fills that come after it.
+                record.events.append((self.turn, {"type": "box_answer", "name": box["name"], "value": value}))
                 return await self.step({"type": "input_value", "box": box["id"], "value": value})
             said = match.group(1)
         text = strip_controls(said) or "ok"

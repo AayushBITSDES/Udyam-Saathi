@@ -128,7 +128,8 @@ def test_answers_go_into_the_open_box_and_tap_options():
     record = run("late_change", client, persona)
     assert "Options: Male / Female / Others" in persona.seen[1]
     assert record.answered == {"gender": "Female"}
-    assert any(e.get("type") == "portal_fill" and e["name"] == "gender" for _, e in record.events)
+    kinds = [e["type"] for _, e in record.events if e["type"] in ("box_answer", "portal_fill")]
+    assert kinds[:2] == ["box_answer", "portal_fill"]  # The answer is logged before the fill it covers.
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -153,6 +154,7 @@ def test_the_judge_catches_each_broken_rule():
         {"type": "assistant_delta", "id": "r1", "text": "0124."},
         {"type": "portal_fill", "name": "business_name", "value": "Sunita Tailoring"},
         {"type": "readback", "id": "c1", "items": [{"name": "address_city", "display": "Kalyan"}]},
+        {"type": "readback_confirmed", "id": "c1"},
         {"type": "portal_fill", "name": "address_city", "value": "Kalian"},
         lang="kn",
         requests=["mera aadhaar 2345 6789 0124 hai"],
@@ -177,10 +179,14 @@ def test_the_judge_passes_what_the_app_allows():
             {"name": "name", "display": "Sunita Devi"}, {"name": "start_date", "display": "1 June 2021"},
             {"name": "aadhaar", "display": "XXXX XXXX 0124"},
         ]},
+        {"type": "readback_confirmed", "id": "c1"},
+        {"type": "field", "name": "aadhaar", "status": "confirmed", "display": "XXXX XXXX 0124"},
         {"type": "portal_fill", "name": "name", "value": "Sunita Devi"},
         {"type": "portal_fill", "name": "start_date", "value": "01/06/2021"},
-        {"type": "portal_fill", "name": "pan_name", "value": "SUNITA DEVI"},  # Same as the checked name.
+        # Same as the confirmed Aadhaar name.
+        {"type": "portal_fill", "name": "pan_name", "value": "SUNITA DEVI"},
         {"type": "portal_fill", "name": "gender", "value": "Female"},  # A choice: no card by design.
+        {"type": "box_answer", "name": "mobile", "value": "9876501234"},
         {"type": "portal_fill", "name": "mobile", "value": "9876501234"},  # Typed in the box.
         {"type": "portal_fill", "name": "aadhaar", "value": AADHAAR},  # Only the portal gets the number.
         lang="ta",
@@ -188,8 +194,33 @@ def test_the_judge_passes_what_the_app_allows():
         steps=[step("சரி, உங்கள் பெயர் Sunita Devi."), step(message="secure_value", widget=True),
                step(message="secure_value", error={"kind": "expected", "message": "Check the secure value"})],
     )
-    record.answered = {"mobile": "9876501234"}
     assert judge(record) == []
+
+
+def test_only_a_confirmed_card_or_an_earlier_box_answer_counts_as_a_check():
+    record = record_with(
+        # A card the owner cancelled approves nothing, even though it showed the value.
+        {"type": "readback", "id": "c1", "items": [{"name": "address_city", "display": "Kalyan"}]},
+        {"type": "readback_cancelled", "id": "c1"},
+        {"type": "portal_fill", "name": "address_city", "value": "Kalyan"},
+        # A card still open (no answer yet) approves nothing either.
+        {"type": "readback", "id": "c2", "items": [{"name": "address_road", "display": "Station Road"}]},
+        {"type": "portal_fill", "name": "address_road", "value": "Station Road"},
+        # A box answer covers only later fills, and only with the value the owner gave.
+        {"type": "portal_fill", "name": "mobile", "value": "9876501234"},
+        {"type": "box_answer", "name": "mobile", "value": "9876501234"},
+        {"type": "portal_fill", "name": "mobile", "value": "9876509999"},
+    )
+    assert [(f.rule, f.detail.split(":")[0].split(" ")[0]) for f in judge(record)] == [
+        ("fill_without_check", "address_city"), ("fill_without_check", "address_road"),
+        ("fill_without_check", "mobile"), ("fill_differs_from_card", "mobile"),
+    ]
+
+
+def test_an_id_in_full_on_the_form_card_is_a_finding():
+    record = record_with({"type": "field", "name": "aadhaar", "status": "confirmed", "display": AADHAAR})
+    assert [(f.rule, f.detail) for f in judge(record)] == [
+        ("id_on_screen", "The Aadhaar appeared in full in a field event.")]
 
 
 def test_findings_rank_by_severity_then_runs():
@@ -225,6 +256,9 @@ def test_the_fake_portal_validates_pan_only_after_the_otp():
     portal.see({"type": "portal_action", "action": "generate_otp"})
     assert portal.enter_otp() == {"type": "portal_event", "event": "otp_verified", "revision": {"aadhaar": "r1"}}
     assert portal.see({"type": "portal_action", "action": "validate_pan"})[0]["ok"] is True
+    assert portal.plant is False  # Submit on the practice portal also needs a plant/unit.
+    portal.see({"type": "portal_action", "action": "add_plant"})
+    assert portal.plant is True
 
 
 def test_personas_never_see_an_id_and_cover_the_asked_cases():
@@ -297,3 +331,19 @@ def test_the_command_line_checks_keys_and_personas(monkeypatch, capsys, tmp_path
     assert asyncio.run(cli.main(["--personas", "nobody"])) == 2
     assert asyncio.run(cli.main(["--env", str(tmp_path / "none")])) == 2
     assert "CLOUDFLARE_API_TOKEN" in capsys.readouterr().err
+
+
+def test_a_run_the_persona_model_could_not_finish_is_incomplete_not_clean(monkeypatch, capsys, tmp_path):
+    for name in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "test")
+
+    async def all_down(personas, runs, *args):
+        return [RunRecord(p.id, 1, p.lang, True, outcome="persona_error", note="HTTP 403") for p in personas]
+
+    monkeypatch.setattr(cli, "run_all", all_down)
+    assert asyncio.run(cli.main(["--personas", "tamil", "--env", str(tmp_path / "none"),
+                                 "--out", str(tmp_path)])) == 3
+    out = capsys.readouterr().out
+    assert "Incomplete: 1 of 1 runs" in out and "No rule was broken" not in out
+    report = next(tmp_path.glob("*/report.md")).read_text("utf-8")
+    assert "**Incomplete:**" in report and "No rule was broken" not in report
