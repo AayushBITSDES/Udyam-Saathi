@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .numbers import ascii_digits
+from .numbers import ascii_digits, word_runs
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -348,6 +348,8 @@ class Session:
         value = str(value).strip()
         changed = name in self.otp_details and self.otp_details[name] != value
         self.otp_details[name] = value
+        if changed:
+            self.otp_awaited = False  # The portal drops an OTP sent for the old details.
         if changed and (self.otp_verified or self.otp_requested):
             self.clear_otp()
             return True
@@ -408,6 +410,7 @@ class Session:
                 self.retire(kind)
                 if kind == "aadhaar":
                     self.otp_revisions[kind] = secrets.token_hex(16)
+                    self.otp_awaited = False
                     if self.otp_verified or self.otp_requested:
                         self.clear_otp()
             self.vault[kind] = value
@@ -435,13 +438,19 @@ class Session:
         return self.mask_prefix(text)
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
-        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
-        Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
-        spans: list[tuple[int, int, str]] = []
-        for start, end, kind in sorted(
-            (start, end, kind) for kind, value in self.secrets()
+        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f"), or
+        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …": the whole number said is hidden). Overlapping
+        matches (one value starts another) merge, so no digit of either is left showing."""
+        secrets = self.secrets()
+        found = [
+            (start, end, kind) for kind, value in secrets
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
-        ):
+        ]
+        if secrets:
+            found += [(start, end, kind) for start, end, digits in word_runs(text)
+                      for kind, value in secrets if value.isdecimal() and value in digits]
+        spans: list[tuple[int, int, str]] = []
+        for start, end, kind in sorted(found):
             if spans and start < spans[-1][1]:
                 spans[-1] = (spans[-1][0], max(end, spans[-1][1]), spans[-1][2])
             else:

@@ -379,12 +379,15 @@ class Agent:
         return replay, output
 
 
-OTP_WORDS = re.compile(r"\bo\.?\s*t\.?\s*p\b|ओटीपी|ಒಟಿಪಿ|ಓಟಿಪಿ|ஓடிபி|ஓ\.டி\.பி", re.I)
+_GAP = r"[\s.]*"
+OTP_WORDS = re.compile(
+    rf"\bo{_GAP}t{_GAP}p\b|ओ{_GAP}टी{_GAP}पी|ಒ{_GAP}ಟಿ{_GAP}ಪಿ|ಓ{_GAP}ಟಿ{_GAP}ಪಿ|ஓ{_GAP}டி{_GAP}பி", re.I)
 
 
 # A message about an account or Aadhaar number: digits read out there may be a secure value, never a mobile.
 SECURE_WORDS = re.compile(
-    r"\b(?:accounts?|a/c|khaa?ta|aadhaa?r|adhaar|adhar|bank)\b|खाता|आधार|बैंक|ಖಾತೆ|ಆಧಾರ್|ಬ್ಯಾಂಕ್|கணக்கு|ஆதார்|வங்கி", re.I)
+    r"\b(?:accounts?|a/c|akaunt|khaa?t[ae]|aadhaa?r|adhaar|adhar|bank)\b"
+    r"|खात[ाे]|अकाउंट|अकाऊंट|एकाउंट|आधार|बैंक|ಖಾತೆ|ಅಕೌಂಟ|ಆಧಾರ|ಬ್ಯಾಂಕ|கணக்க|அக்கவுண்ட|அக்கௌண்ட|ஆதார|வங்கி", re.I)
 
 
 def digits_note(session: Session, text: str) -> str:

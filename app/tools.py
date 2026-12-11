@@ -212,6 +212,8 @@ class ToolRunner:
             raise Refused("Use the secure box for this field.")
         if name not in FIELDS:
             raise Refused("Unknown field.")
+        if not isinstance(value, str):
+            raise Refused("Provide a nonempty string without surrounding whitespace.")
         # Checked as given and as cleaned (cleaning takes "+91" or a leading 0 off a mobile; see apply_input).
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
             raise Refused("A hidden value cannot be saved in a regular field.")

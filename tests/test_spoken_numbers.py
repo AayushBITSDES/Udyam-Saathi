@@ -91,6 +91,14 @@ def test_a_saved_mobile_that_is_not_an_indian_mobile_is_refused(value):
         clean_field("mobile", value)
 
 
+def test_a_number_given_to_save_field_gets_the_format_hint():
+    async def send(event):
+        pass
+
+    result = asyncio.run(ToolRunner(Session(), send).run("save_field", {"name": "pin", "value": 560001}))
+    assert result == "refused: Provide a nonempty string without surrounding whitespace."
+
+
 def test_the_demos_made_up_mobile_is_only_taken_from_the_demo():
     with pytest.raises(Refused):
         clean_field("mobile", DEMO_MOBILE)

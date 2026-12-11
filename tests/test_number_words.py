@@ -6,7 +6,7 @@ import base64
 import pytest
 
 from app.agent import digits_note
-from app.numbers import spoken_numbers
+from app.numbers import spoken_numbers, word_runs
 from app.session import Fact, Session
 from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
 
@@ -30,6 +30,10 @@ from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
     ("मेरा नंबर नौ आठ सात छह पांच चार तीन दो एक शून्य है", "9876543210"),
     ("पिन कोड चार दो एक तीन शून्य एक", "421301"),
     ("mera number nau aath saat chhe paanch chaar teen do ek zero hai", "9876543210"),
+    ("मेरा नंबर नौ आठ सात छह पांच चार तीन दो एक शून्य।", "9876543210"),     # Hindi full stop
+    ("पिन चार दो एक तीन शून्य एक॥", "421301"),
+    ("नंबर लिख दो नौ आठ सात छह पांच चार तीन दो एक शून्य", "9876543210"),   # "लिख दो": write it down
+    ("number likh do nau aath saat chhe paanch chaar teen do ek shunya", "9876543210"),
     ("मेरा नंबर ९८७६५ ४३२१० है", "9876543210"),
     # English, and languages mixed in one number
     ("nine eight double seven six five four three two one", "9877654321"),
@@ -80,6 +84,8 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     assert "560001" in digits_note(session, said)
     assert digits_note(session, "OTP " + said) == ""
     assert digits_note(session, "ಓಟಿಪಿ " + said) == ""
+    assert digits_note(session, "ओ टी पी पांच छह शून्य शून्य शून्य एक") == ""
+    assert digits_note(session, "ஓ டி பி ஐந்து ஆறு பூஜ்யம் பூஜ்யம் பூஜ்யம் ஒன்று") == ""
     session.otp_requested = True
     assert digits_note(session, said) == ""
     session.otp_requested = False
@@ -98,6 +104,15 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     session.otp_awaited = True
     session.clear_portal_approvals(reopened=True)
     assert "560001" in digits_note(session, said)
+    # A changed name or Aadhaar number drops an OTP the portal sent for the old one.
+    session.otp_awaited = True
+    session.mark_filled("name", "Sunita Devi")
+    assert session.otp_awaited
+    session.mark_filled("name", "Sunita Devi Rao")
+    assert "560001" in digits_note(session, said)
+    session.otp_awaited = True
+    session.store_vault("aadhaar", "234567890123")
+    assert "560001" in digits_note(session, said)
 
 
 def test_the_note_never_repeats_a_value_in_the_secure_box():
@@ -112,6 +127,11 @@ def test_the_note_never_repeats_a_value_in_the_secure_box():
     "ಖಾತೆ ಸಂಖ್ಯೆ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ",
     "வங்கி கணக்கு ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம்",
     "बैंक खाता नौ आठ सात छह पांच चार तीन दो एक शून्य",
+    "मेरा अकाउंट नंबर नौ आठ सात छह पांच चार तीन दो एक शून्य",
+    "मेरे खाते का नंबर नौ आठ सात छह पांच चार तीन दो एक शून्य",
+    "mere khate ka number nau aath saat chhe paanch chaar teen do ek shunya",
+    "ನನ್ನ ಅಕೌಂಟ್ ನಂಬರ್ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ",
+    "என் அக்கவுண்ட் நம்பர் ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம்",
 ])
 def test_a_number_said_with_account_or_bank_gets_no_note(said):
     # A bank account can be 10 digits starting 6 to 9; the model must not be handed it as a mobile.
@@ -157,3 +177,26 @@ def test_a_six_digit_number_said_after_the_portal_sent_an_otp_is_not_read_as_a_p
         send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
     assert "as digits" not in responses.calls[0]["input"][-2]["content"]
     assert "as digits: 560001." in responses.calls[1]["input"][-2]["content"]
+
+
+@pytest.mark.parametrize("said", [
+    "my aadhaar is nine eight seven six five four three two one zero nine eight",
+    "ಆಧಾರ್ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಒಂಬತ್ತು ಎಂಟು",
+    "ஆதார் ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு, மூன்று இரண்டு ஒன்று பூஜ்யம் ஒன்பது எட்டு",
+    "आधार नौ आठ सात छह पांच चार। तीन दो एक शून्य नौ आठ",
+    "aadhaar 9876 five four three two one zero 98",
+])
+def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client, said):
+    session = Session()
+    session.store_vault("aadhaar", "987654321098")
+    masked = session.mask_vault(said)
+    assert "AADHAAR HIDDEN" in masked and not list(word_runs(masked)) and "98" not in masked
+
+    # Through the real turn: what the model gets holds the hidden label, not the words.
+    agent, responses = make_agent(say("ಸರಿ."), say("ಸರಿ."))
+    with ws_client(agent, Speech(said)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="aadhaar", value="987654321098")
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+    user = responses.calls[-1]["input"][-1]["content"]
+    assert "AADHAAR HIDDEN" in user and said.split()[-1] not in user

@@ -83,40 +83,42 @@ def _key(word: str) -> str:
 DIGIT_WORDS = {_key(word): str(digit) for digit, words in _WORDS.items() for word in words.split()}
 REPEAT_WORDS = {_key(word): times for times, words in _REPEAT.items() for word in words.split()}
 PLUS_WORDS = frozenset(_key(word) for word in _PLUS.split())
-# Digit words that are also everyday words ("de do": give; Gujarati "chhe": is; "chah": want). One counts only
-# when another number follows it, so "… ek do" loses its last digit (no reading) rather than gaining one.
-AMBIGUOUS = frozenset({"do", "chhe", "chah"})
+# Digit words that are also everyday words ("de do", "लिख दो": give; Gujarati "chhe": is; "chah": want). One at
+# the end of a number counts only if another number follows it, so "… ek do" loses its last digit (no reading)
+# rather than gaining one; one in front is dropped when that leaves a whole number ("likh do nau aath …").
+AMBIGUOUS = frozenset(_key(word) for word in ("do", "दो", "chhe", "chah"))
 # Sentence punctuation after a whole number (6, 10 or 12 digits) ends it: "… zero one. nine eight …" is two.
-_SENTENCE_END = re.compile(r"[.!?।|]")
+_SENTENCE_END = re.compile(r"[.!?।॥|]")
 _WHOLE = (6, 10, 12)
 
 # A word is anything between spaces and punctuation. Indic vowel signs are not \w, so split on what is not a word.
-_TOKEN = re.compile(r"[^\s,.;:!?()\[\]{}\"'“”‘’/|–—-]+")
+_TOKEN = re.compile(r"[^\s,.;:!?()\[\]{}\"'“”‘’/|।॥–—-]+")
 
 
-def _runs(text: str):
+def _runs(text: str, *, split: bool = True):
     """Each run of number tokens: (digits, whether any were words or non-Latin digits, whether "plus" or "+"
-    came first). A token that is not a number ends the run."""
-    text = unicodedata.normalize("NFC", text)
+    came first, where it starts and ends in text). A token that is not a number ends the run; with split, so
+    does sentence punctuation after a whole number, and an AMBIGUOUS word is dropped as described above."""
     runs = []
     digits, converted, plus = "", False, False
-    repeat, unsure, end = 0, 0, 0  # unsure: how many digits at the end came from an AMBIGUOUS word.
+    repeat, unsure, lead, end, first = 0, 0, 0, 0, 0  # unsure, lead: digits at the end, in front, from AMBIGUOUS.
 
     def close():
-        kept = digits[:len(digits) - unsure]
+        kept = digits[:len(digits) - unsure] if split else digits
+        if split and lead and len(kept) not in _WHOLE and len(kept) - lead in _WHOLE:
+            kept = kept[lead:]
         if kept:
-            runs.append((kept, converted, plus))
+            runs.append((kept, converted, plus, first, end))
 
     for match in _TOKEN.finditer(text):
         token = match[0]
         key = _key(token)
         whole = len(digits) in _WHOLE or len(digits) - unsure in _WHOLE
-        if digits and whole and _SENTENCE_END.search(text[end:match.start()]):
+        if split and digits and whole and _SENTENCE_END.search(text[end:match.start()]):
             close()
             digits, converted, plus, repeat, unsure = "", False, False, 0, 0
-        end = match.end()
-        lead = token.startswith("+") and len(token) > 1
-        body = token[1:] if lead else token
+        signed = token.startswith("+") and len(token) > 1
+        body = token[1:] if signed else token
         if body.isdecimal() and not repeat:
             value, word, maybe = ascii_digits(body), not body.isascii(), False
         elif key in DIGIT_WORDS:
@@ -133,14 +135,25 @@ def _runs(text: str):
             digits, converted, repeat, unsure = "", False, 0, 0
             plus = key in PLUS_WORDS or token == "+"
             continue
-        if lead:
+        if signed:
             close()
             digits, converted, plus = "", False, True
+        if not digits:
+            first, lead = match.start(), len(value) if maybe else 0
         digits += value
         converted = converted or word
         unsure = len(value) if maybe else 0
+        end = match.end()
     close()
     yield from runs
+
+
+def word_runs(text: str):
+    """(start, end, digits) for each number in text said at least partly in words or non-Latin digits, whole and
+    unsplit, so a secure value read out in words can be found and hidden (see Session.vault_spans)."""
+    for digits, converted, _, start, end in _runs(text, split=False):
+        if converted:
+            yield start, end, digits
 
 
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
@@ -148,7 +161,7 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
     whole run of digits, before any +91 comes off, is hidden(run) gets no reading either."""
     found = []
-    for digits, converted, plus in _runs(text):
+    for digits, converted, plus, _, _ in _runs(text):
         if not converted or hidden(digits):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):
