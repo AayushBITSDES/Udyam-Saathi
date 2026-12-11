@@ -114,12 +114,19 @@
     const date = DATE_FIELDS.includes(name) ? parseDate(text) : null;
     const when = date && new Date(Date.UTC(date[0], date[1], date[2]));
     if (!when || when.getUTCMonth() !== date[1] || when.getUTCDate() !== date[2]) return text; // Not a real date.
+    const locale = U.i18n.bcp47(code);
     try {
-      return new Intl.DateTimeFormat(U.i18n.bcp47(code), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
-        .format(when);
+      if (Intl.DateTimeFormat.supportedLocalesOf([locale]).length) {
+        const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+        const month = format.formatToParts(when).find((part) => part.type === "month");
+        if (month && !/^M?\d+$/.test(month.value)) return format.format(when);
+      }
     } catch (err) {
-      return text;
+      // Fall through to the month names in i18n-fields.js.
     }
+    // A browser without this language's date data (some Chromium builds lack Punjabi): "5 <month> 2020".
+    const months = U.i18n.t("months", code).split(", ");
+    return months.length === 12 ? `${date[2]} ${months[date[1]]} ${date[0]}` : text;
   }
 
   function showValue(name) {

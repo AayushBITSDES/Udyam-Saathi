@@ -153,6 +153,13 @@ def test_the_fixed_spots_have_their_keys_in_every_language():
             assert set(tables[name][code]) == set(tables[name]["en"]), (name, code)
 
 
+@pytest.mark.parametrize("code", UI_LANGS)
+def test_each_language_names_all_twelve_months(code):
+    fields = dict(string_tables())["i18n-fields.js"]
+    months = fields[code]["months"].split(", ")  # cards.js splits on ", " when a browser has no date data.
+    assert len(months) == 12 and len(set(months)) == 12 and all(month.strip() == month for month in months), code
+
+
 def test_every_static_ui_key_has_all_ten_languages():
     html = (WEB / "index.html").read_text()
     strings_js = (WEB / "i18n-strings.js").read_text()

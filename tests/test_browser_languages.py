@@ -11,7 +11,8 @@ from tests.test_browser_ui import phone, server  # noqa: F401 (server is a fixtu
 LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
 SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
 # 5 March 2020 and 23 November 1990 as each language writes them (CLDR long dates; commas aside, so a small
-# punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit or order does).
+# punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit or order does). Some Chromium builds have no
+# Punjabi date data, so Punjabi comes from the month names in i18n-fields.js, in Punjabi's own CLDR order.
 DATES = {
     "en": ("5 March 2020", "23 November 1990"),
     "hi": ("5 मार्च 2020", "23 नवंबर 1990"),
@@ -55,6 +56,15 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
                 {"name": "gender", "display": "Female"}, {"name": "itr_filed", "display": "Yes"},
                 {"name": "gstin", "display": "Exempted"}, {"name": "start_date", "display": "5 March 2020"}]})
             card_labels = await page.locator(".readback-label").all_inner_texts()
+            no_date_data = await page.evaluate("""() => {  // A browser with no date data for this language.
+              const supported = Intl.DateTimeFormat.supportedLocalesOf;
+              Intl.DateTimeFormat.supportedLocalesOf = () => [];
+              try {
+                return window.Udyam.progress.displayValue('start_date', '05/03/2020');
+              } finally {
+                Intl.DateTimeFormat.supportedLocalesOf = supported;
+              }
+            }""")
             card_values = await page.locator(".readback-value").all_inner_texts()
             error_keys = sorted(key for key in strings["en"] if key.startswith("err"))
             for key in error_keys:
@@ -75,7 +85,7 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
               return document.getElementById('toast-bar').textContent;
             }""")
             return dict(strings=strings, portal_before=portal_before, portal_label=portal_label, form_card=form_card,
-                        chips=chips, card_labels=card_labels, card_values=card_values, error_keys=error_keys,
+                        chips=chips, card_labels=card_labels, no_date_data=no_date_data, card_values=card_values, error_keys=error_keys,
                         errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline, page_errors=page.errors)
 
     seen = asyncio.run(run())
@@ -101,6 +111,7 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
     values = seen["card_values"]
     assert values[:5] == ["Ravi Stores", words["optNo"], words["optFemale"], words["optYes"], words["optExempted"]]
     assert words_only(values[5]) == words_only(march)
+    assert seen["no_date_data"] == f"5 {words['months'].split(', ')[2]} 2020"
 
     # Every error the server can send (28 of them), and an unknown one shown as it came.
     assert len(seen["error_keys"]) >= 28

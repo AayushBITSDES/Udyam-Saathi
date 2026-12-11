@@ -17,7 +17,8 @@
       f_address_flat: "Flat / door", f_address_premises: "Premises", f_address_village: "Village / town",
       f_address_block: "Block", f_address_road: "Road / street", f_address_city: "City", f_pin: "PIN code",
       f_state: "State", f_district: "District",
-      f_bank_name: "Bank name", f_ifsc: "IFSC", f_bank_account: "Bank account"
+      f_bank_name: "Bank name", f_ifsc: "IFSC", f_bank_account: "Bank account",
+      months: "January, February, March, April, May, June, July, August, September, October, November, December"
     },
     hi: {
       grpIdentity: "पहचान", grpPanMoney: "पैन और पैसा", grpBusiness: "व्यवसाय", grpAddress: "पता", grpOther: "बैंक और अन्य",
@@ -31,7 +32,8 @@
       f_address_flat: "फ़्लैट / मकान नंबर", f_address_premises: "भवन / परिसर", f_address_village: "गाँव / कस्बा",
       f_address_block: "ब्लॉक", f_address_road: "सड़क / गली", f_address_city: "शहर", f_pin: "पिन कोड",
       f_state: "राज्य", f_district: "ज़िला",
-      f_bank_name: "बैंक का नाम", f_ifsc: "IFSC", f_bank_account: "बैंक खाता"
+      f_bank_name: "बैंक का नाम", f_ifsc: "IFSC", f_bank_account: "बैंक खाता",
+      months: "जनवरी, फ़रवरी, मार्च, अप्रैल, मई, जून, जुलाई, अगस्त, सितंबर, अक्टूबर, नवंबर, दिसंबर"
     },
     gu: {
       grpIdentity: "ઓળખ", grpPanMoney: "PAN અને પૈસા", grpBusiness: "વ્યવસાય", grpAddress: "સરનામું", grpOther: "બેંક અને અન્ય",
@@ -45,7 +47,8 @@
       f_address_flat: "ફ્લેટ / મકાન નંબર", f_address_premises: "મકાન / પરિસર", f_address_village: "ગામ / નગર",
       f_address_block: "બ્લોક", f_address_road: "રસ્તો / શેરી", f_address_city: "શહેર", f_pin: "પિન કોડ",
       f_state: "રાજ્ય", f_district: "જિલ્લો",
-      f_bank_name: "બેંકનું નામ", f_ifsc: "IFSC", f_bank_account: "બેંક ખાતું"
+      f_bank_name: "બેંકનું નામ", f_ifsc: "IFSC", f_bank_account: "બેંક ખાતું",
+      months: "જાન્યુઆરી, ફેબ્રુઆરી, માર્ચ, એપ્રિલ, મે, જૂન, જુલાઈ, ઑગસ્ટ, સપ્ટેમ્બર, ઑક્ટોબર, નવેમ્બર, ડિસેમ્બર"
     },
     bn: {
       grpIdentity: "পরিচয়", grpPanMoney: "PAN ও টাকা", grpBusiness: "ব্যবসা", grpAddress: "ঠিকানা", grpOther: "ব্যাংক ও অন্যান্য",
@@ -59,7 +62,8 @@
       f_address_flat: "ফ্ল্যাট / বাড়ির নম্বর", f_address_premises: "ভবন / প্রাঙ্গণ", f_address_village: "গ্রাম / মফস্বল",
       f_address_block: "ব্লক", f_address_road: "রাস্তা / গলি", f_address_city: "শহর", f_pin: "পিন কোড",
       f_state: "রাজ্য", f_district: "জেলা",
-      f_bank_name: "ব্যাংকের নাম", f_ifsc: "IFSC", f_bank_account: "ব্যাংক অ্যাকাউন্ট"
+      f_bank_name: "ব্যাংকের নাম", f_ifsc: "IFSC", f_bank_account: "ব্যাংক অ্যাকাউন্ট",
+      months: "জানুয়ারি, ফেব্রুয়ারি, মার্চ, এপ্রিল, মে, জুন, জুলাই, আগস্ট, সেপ্টেম্বর, অক্টোবর, নভেম্বর, ডিসেম্বর"
     },
     mr: {
       grpIdentity: "ओळख", grpPanMoney: "PAN आणि पैसा", grpBusiness: "व्यवसाय", grpAddress: "पत्ता", grpOther: "बँक आणि इतर",
@@ -73,7 +77,8 @@
       f_address_flat: "फ्लॅट / घर क्रमांक", f_address_premises: "इमारत / परिसर", f_address_village: "गाव / नगर",
       f_address_block: "ब्लॉक", f_address_road: "रस्ता / गल्ली", f_address_city: "शहर", f_pin: "पिन कोड",
       f_state: "राज्य", f_district: "जिल्हा",
-      f_bank_name: "बँकेचे नाव", f_ifsc: "IFSC", f_bank_account: "बँक खाते"
+      f_bank_name: "बँकेचे नाव", f_ifsc: "IFSC", f_bank_account: "बँक खाते",
+      months: "जानेवारी, फेब्रुवारी, मार्च, एप्रिल, मे, जून, जुलै, ऑगस्ट, सप्टेंबर, ऑक्टोबर, नोव्हेंबर, डिसेंबर"
     },
     pa: {
       grpIdentity: "ਪਛਾਣ", grpPanMoney: "PAN ਅਤੇ ਪੈਸਾ", grpBusiness: "ਕਾਰੋਬਾਰ", grpAddress: "ਪਤਾ", grpOther: "ਬੈਂਕ ਅਤੇ ਹੋਰ",
@@ -87,7 +92,8 @@
       f_address_flat: "ਫਲੈਟ / ਮਕਾਨ ਨੰਬਰ", f_address_premises: "ਇਮਾਰਤ / ਅਹਾਤਾ", f_address_village: "ਪਿੰਡ / ਕਸਬਾ",
       f_address_block: "ਬਲਾਕ", f_address_road: "ਸੜਕ / ਗਲੀ", f_address_city: "ਸ਼ਹਿਰ", f_pin: "ਪਿੰਨ ਕੋਡ",
       f_state: "ਰਾਜ", f_district: "ਜ਼ਿਲ੍ਹਾ",
-      f_bank_name: "ਬੈਂਕ ਦਾ ਨਾਮ", f_ifsc: "IFSC", f_bank_account: "ਬੈਂਕ ਖਾਤਾ"
+      f_bank_name: "ਬੈਂਕ ਦਾ ਨਾਮ", f_ifsc: "IFSC", f_bank_account: "ਬੈਂਕ ਖਾਤਾ",
+      months: "ਜਨਵਰੀ, ਫ਼ਰਵਰੀ, ਮਾਰਚ, ਅਪ੍ਰੈਲ, ਮਈ, ਜੂਨ, ਜੁਲਾਈ, ਅਗਸਤ, ਸਤੰਬਰ, ਅਕਤੂਬਰ, ਨਵੰਬਰ, ਦਸੰਬਰ"
     },
     kn: {
       grpIdentity: "ಗುರುತು", grpPanMoney: "PAN ಮತ್ತು ಹಣ", grpBusiness: "ವ್ಯಾಪಾರ", grpAddress: "ವಿಳಾಸ", grpOther: "ಬ್ಯಾಂಕ್ ಮತ್ತು ಇತರೆ",
@@ -101,7 +107,8 @@
       f_address_flat: "ಫ್ಲಾಟ್ / ಮನೆ ಸಂಖ್ಯೆ", f_address_premises: "ಕಟ್ಟಡ / ಆವರಣ", f_address_village: "ಗ್ರಾಮ / ಪಟ್ಟಣ",
       f_address_block: "ಬ್ಲಾಕ್", f_address_road: "ರಸ್ತೆ / ಬೀದಿ", f_address_city: "ನಗರ", f_pin: "ಪಿನ್ ಕೋಡ್",
       f_state: "ರಾಜ್ಯ", f_district: "ಜಿಲ್ಲೆ",
-      f_bank_name: "ಬ್ಯಾಂಕ್ ಹೆಸರು", f_ifsc: "IFSC", f_bank_account: "ಬ್ಯಾಂಕ್ ಖಾತೆ"
+      f_bank_name: "ಬ್ಯಾಂಕ್ ಹೆಸರು", f_ifsc: "IFSC", f_bank_account: "ಬ್ಯಾಂಕ್ ಖಾತೆ",
+      months: "ಜನವರಿ, ಫೆಬ್ರವರಿ, ಮಾರ್ಚ್, ಏಪ್ರಿಲ್, ಮೇ, ಜೂನ್, ಜುಲೈ, ಆಗಸ್ಟ್, ಸೆಪ್ಟೆಂಬರ್, ಅಕ್ಟೋಬರ್, ನವೆಂಬರ್, ಡಿಸೆಂಬರ್"
     },
     te: {
       grpIdentity: "గుర్తింపు", grpPanMoney: "PAN మరియు డబ్బు", grpBusiness: "వ్యాపారం", grpAddress: "చిరునామా", grpOther: "బ్యాంక్ మరియు ఇతరాలు",
@@ -115,7 +122,8 @@
       f_address_flat: "ఫ్లాట్ / ఇంటి నంబర్", f_address_premises: "భవనం / ఆవరణ", f_address_village: "గ్రామం / పట్టణం",
       f_address_block: "బ్లాక్", f_address_road: "రోడ్డు / వీధి", f_address_city: "నగరం", f_pin: "పిన్ కోడ్",
       f_state: "రాష్ట్రం", f_district: "జిల్లా",
-      f_bank_name: "బ్యాంక్ పేరు", f_ifsc: "IFSC", f_bank_account: "బ్యాంక్ ఖాతా"
+      f_bank_name: "బ్యాంక్ పేరు", f_ifsc: "IFSC", f_bank_account: "బ్యాంక్ ఖాతా",
+      months: "జనవరి, ఫిబ్రవరి, మార్చి, ఏప్రిల్, మే, జూన్, జులై, ఆగస్టు, సెప్టెంబర్, అక్టోబర్, నవంబర్, డిసెంబర్"
     },
     ta: {
       grpIdentity: "அடையாளம்", grpPanMoney: "PAN மற்றும் பணம்", grpBusiness: "தொழில்", grpAddress: "முகவரி", grpOther: "வங்கி மற்றும் பிற",
@@ -129,7 +137,8 @@
       f_address_flat: "பிளாட் / கதவு எண்", f_address_premises: "கட்டடம் / வளாகம்", f_address_village: "கிராமம் / ஊர்",
       f_address_block: "வட்டாரம்", f_address_road: "சாலை / தெரு", f_address_city: "நகரம்", f_pin: "பின் கோடு",
       f_state: "மாநிலம்", f_district: "மாவட்டம்",
-      f_bank_name: "வங்கியின் பெயர்", f_ifsc: "IFSC", f_bank_account: "வங்கிக் கணக்கு"
+      f_bank_name: "வங்கியின் பெயர்", f_ifsc: "IFSC", f_bank_account: "வங்கிக் கணக்கு",
+      months: "ஜனவரி, பிப்ரவரி, மார்ச், ஏப்ரல், மே, ஜூன், ஜூலை, ஆகஸ்ட், செப்டம்பர், அக்டோபர், நவம்பர், டிசம்பர்"
     },
     ml: {
       grpIdentity: "തിരിച്ചറിയൽ", grpPanMoney: "PAN, പണം", grpBusiness: "ബിസിനസ്", grpAddress: "വിലാസം", grpOther: "ബാങ്കും മറ്റുള്ളവയും",
@@ -143,7 +152,8 @@
       f_address_flat: "ഫ്ലാറ്റ് / വീട്ടു നമ്പർ", f_address_premises: "കെട്ടിടം / പരിസരം", f_address_village: "ഗ്രാമം / പട്ടണം",
       f_address_block: "ബ്ലോക്ക്", f_address_road: "റോഡ് / തെരുവ്", f_address_city: "നഗരം", f_pin: "പിൻ കോഡ്",
       f_state: "സംസ്ഥാനം", f_district: "ജില്ല",
-      f_bank_name: "ബാങ്കിന്റെ പേര്", f_ifsc: "IFSC", f_bank_account: "ബാങ്ക് അക്കൗണ്ട്"
+      f_bank_name: "ബാങ്കിന്റെ പേര്", f_ifsc: "IFSC", f_bank_account: "ബാങ്ക് അക്കൗണ്ട്",
+      months: "ജനുവരി, ഫെബ്രുവരി, മാർച്ച്, ഏപ്രിൽ, മേയ്, ജൂൺ, ജൂലൈ, ഓഗസ്റ്റ്, സെപ്റ്റംബർ, ഒക്‌ടോബർ, നവംബർ, ഡിസംബർ"
     }
   };
   Object.keys(ADD).forEach((code) => {
