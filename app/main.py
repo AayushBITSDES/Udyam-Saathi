@@ -387,6 +387,8 @@ async def serve(socket: WebSocket):
         with suppress(Exception):
             await listener.stop(notify=False)
         driver, mode = portal["driver"], portal.get("mode")
+        if driver is not None:
+            await driver.repaint()  # A picture sent while the phone was away never reached it.
         if driver is None or mode is None:
             return
         if isinstance(driver, OfficialDriver):
@@ -409,7 +411,7 @@ async def serve(socket: WebSocket):
             except WebSocketDisconnect as closed:
                 with suppress(Exception):
                     await listener.stop(notify=False)
-                # 1000 is a phone that said goodbye (the app never does; a test client does). Anything else, a
+                # 1000 is a phone that said goodbye (the page closed or reloaded). Anything else, a
                 # dropped network included, waits for the phone to come back.
                 if closed.code == 1000 or not await link.wait_back():
                     break
@@ -476,6 +478,7 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
+                link.forget()  # Nothing from before the Reset is sent again.
                 session = Session(photos=photos, audio=audio, official=session.official)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked

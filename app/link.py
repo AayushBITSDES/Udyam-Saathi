@@ -28,6 +28,9 @@ def resume_seconds() -> float:
         return 120.0
 
 
+TAKEN, REFUSED, LOST = "taken", "refused", "lost"  # What became of a phone that came back.
+
+
 class Resumed(Exception):
     """The phone came back on a new socket while the old one still looked open."""
 
@@ -38,10 +41,11 @@ class Link:
         self.hello = hello
         self.token = secrets.token_urlsafe(24) if resume_seconds() > 0 else None
         self.count = 0  # Messages sent so far; the phone counts the same ones it gets.
-        self.kept: deque[tuple[int, str]] = deque()
+        self.kept: deque[tuple[int, str, int]] = deque()  # Number, text, size in bytes.
         self.kept_bytes = 0
         self.offers: asyncio.Queue = asyncio.Queue()
         self.lent: asyncio.Event | None = None  # Set to give a socket back to the handler that accepted it.
+        self.held = None  # A phone that came back while a message from the old socket was being handled.
         self.closed = False
         if self.token:
             LINKS[self.token] = self
@@ -53,10 +57,10 @@ class Link:
         self.count += 1
         if self.token:
             text = json.dumps(event, separators=(",", ":"), ensure_ascii=False)
-            self.kept.append((self.count, text))
-            self.kept_bytes += len(text)
+            self.kept.append((self.count, text, len(text.encode())))
+            self.kept_bytes += self.kept[-1][2]
             while self.kept_bytes > KEEP_BYTES and len(self.kept) > 1:
-                self.kept_bytes -= len(self.kept.popleft()[1])
+                self.kept_bytes -= self.kept.popleft()[2]
         await self._put(event)
 
     async def send_bytes(self, data: bytes) -> None:
@@ -73,8 +77,9 @@ class Link:
         try:
             await asyncio.wait_for(socket.send_json(event), SEND_SECONDS)
         except Exception:
-            if self.socket is socket:
+            if self.socket is socket:  # Closed, so the phone notices and comes back for what it missed.
                 self.socket = None
+                self._let_go(socket)
 
     async def receive(self) -> dict:
         """The next message from the phone. Raises WebSocketDisconnect when the socket drops, and Resumed when the
@@ -85,18 +90,24 @@ class Link:
         incoming = asyncio.ensure_future(socket.receive_json())
         try:
             while True:
-                offer = asyncio.ensure_future(self.offers.get())
-                try:
-                    await asyncio.wait({incoming, offer}, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    if not offer.done():
-                        offer.cancel()
-                if not offer.cancelled() and offer.done():
-                    if await self._take(offer.result()):
-                        raise Resumed()
-                    if not incoming.done():  # Refused: this socket carries on.
-                        continue
-                return incoming.result()
+                if self.held is None and not incoming.done():
+                    offer = asyncio.ensure_future(self.offers.get())
+                    try:
+                        await asyncio.wait({incoming, offer}, return_when=asyncio.FIRST_COMPLETED)
+                    finally:
+                        if not offer.done():
+                            offer.cancel()
+                    if offer.done() and not offer.cancelled():
+                        self.held = offer.result()
+                if incoming.done() and (self.held is None or not isinstance(incoming.exception(), WebSocketDisconnect)):
+                    return incoming.result()  # A message that came first is handled first; the new socket waits.
+                held, self.held = self.held, None
+                outcome = await self._take(held)
+                if outcome is TAKEN:
+                    raise Resumed()
+                if outcome is LOST:
+                    raise WebSocketDisconnect(1006)
+                # Refused: this socket carries on.
         finally:
             if not incoming.done():
                 incoming.cancel()
@@ -104,19 +115,23 @@ class Link:
                     await incoming
 
     async def wait_back(self) -> bool:
-        """After the socket dropped: True once the phone is back on a new one, False if it did not come back."""
+        """After the socket dropped: True once the phone is back on a new one, False if it did not come back in
+        RESUME_SECONDS (counted from the drop, however many tries fail in between)."""
         self._let_go(self.socket)
         self.socket = None
         deadline = asyncio.get_running_loop().time() + resume_seconds()
         while self.token:
-            left = deadline - asyncio.get_running_loop().time()
-            if left <= 0:
-                return False
-            try:
-                offer = await asyncio.wait_for(self.offers.get(), left)
-            except TimeoutError:
-                return False
-            if await self._take(offer):
+            if self.held is not None:
+                offer, self.held = self.held, None
+            else:
+                left = deadline - asyncio.get_running_loop().time()
+                if left <= 0:
+                    return False
+                try:
+                    offer = await asyncio.wait_for(self.offers.get(), left)
+                except TimeoutError:
+                    return False
+            if await self._take(offer) is TAKEN:
                 return True
         return False
 
@@ -132,12 +147,12 @@ class Link:
         await done.wait()
         return True
 
-    async def _take(self, offer) -> bool:
+    async def _take(self, offer) -> str:
         socket, seen, answer, done = offer
         first = self.kept[0][0] if self.kept else self.count + 1
         if self.closed or not first - 1 <= seen <= self.count:
             answer.set_result(False)  # Missed more than was kept (or a count that never was): start afresh.
-            return False
+            return REFUSED
         old, self.socket = self.socket, None  # Messages sent from here on are kept, and go out below.
         self._let_go(old)
         self.lent = done
@@ -148,14 +163,20 @@ class Link:
             await asyncio.wait_for(socket.send_json(welcome), SEND_SECONDS)
             sent = seen
             while sent < self.count:  # Messages sent during these awaits join the end.
-                for number, text in list(self.kept):
+                for number, text, _ in list(self.kept):
                     if number > sent:
                         await asyncio.wait_for(socket.send_text(text), SEND_SECONDS)
                         sent = number
         except Exception:
-            return True  # That socket dropped too: the receive loop sees it and waits again.
+            self._let_go(socket)  # That socket dropped too: the phone can come back once more.
+            return LOST
         self.socket = socket  # Caught up, with no await since the last check: nothing slips past.
-        return True
+        return TAKEN
+
+    def forget(self) -> None:
+        """A Reset: what was sent before it is never sent again (a phone that missed the Reset starts afresh)."""
+        self.kept.clear()
+        self.kept_bytes = 0
 
     def _let_go(self, socket: WebSocket | None) -> None:
         """Stops using a socket: closes it if it may still be open, and frees the handler that lent it."""
@@ -170,13 +191,15 @@ class Link:
         self.closed = True
         if self.token:
             LINKS.pop(self.token, None)
+        waiting = [self.held] if self.held is not None else []
+        self.held = None
         while not self.offers.empty():
-            _, _, answer, _ = self.offers.get_nowait()
+            waiting.append(self.offers.get_nowait())
+        for _, _, answer, _ in waiting:
             if not answer.done():
                 answer.set_result(False)
         self._let_go(None)
-        self.kept.clear()
-        self.kept_bytes = 0
+        self.forget()
 
 
 async def _close(socket: WebSocket) -> None:

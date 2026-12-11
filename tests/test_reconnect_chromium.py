@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from app import main
 from app.agent import Agent
+from app.link import LINKS
 from tests.conftest import FakeResponses, calls, function_call, say
 from tests.test_browser_ui import phone, server  # noqa: F401  (server is a fixture)
 
@@ -186,4 +187,27 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
     # The reply, the card and the form update all went to the dead socket, and the phone still got each once.
     assert any('"type":"readback"' in m for m in at_resume["lost"]), "the reply was not lost before the resume"
     assert after_second == {"org": ORG, "asked": 1, "checked": 1, "cards": 1, "notes": 0, "lang": "ta"}
+    assert errors == []
+
+
+def test_reloading_the_page_ends_its_conversation_at_once(server):
+    """A reload says goodbye: the server does not keep the old conversation (and its portal page) for a phone
+    that will never come back to it."""
+    async def run():
+        async with phone(server) as page:
+            token = await page.evaluate("window.Udyam.state.resumeToken")
+            assert token in LINKS
+            await page.reload()
+            await page.wait_for_function(
+                "(old) => window.Udyam && window.Udyam.state.resumeToken && window.Udyam.state.resumeToken !== old",
+                arg=token,
+            )
+            for _ in range(60):
+                if token not in LINKS:
+                    break
+                await asyncio.sleep(0.05)
+            return token, await page.evaluate("window.Udyam.state.resumeToken"), page.errors
+
+    old, new, errors = asyncio.run(run())
+    assert old not in LINKS  # On close code 1001 it would wait RESUME_SECONDS for a phone that is gone.
     assert errors == []

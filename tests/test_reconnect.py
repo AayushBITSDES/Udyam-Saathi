@@ -2,12 +2,14 @@
 confirm a card it was shown before the drop. A phone that comes back too late, or with a count that was never
 sent, starts a new conversation as before."""
 
+import asyncio
 import time
 
 import pytest
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
-from app.link import LINKS
+from app import link as link_module
+from app.link import LINKS, Link, Resumed
 from tests.conftest import calls, function_call, make_agent, say, send_turn
 
 CHECK = "Please check the business name."
@@ -157,3 +159,172 @@ def test_resume_can_be_turned_off_and_still_needs_the_access_code(ws_client, mon
             first.close(1001)
             with client.websocket_connect(back(hello, 1) + "&code=tiffin-42") as second:
                 assert second.receive_json()["resumed"] is True
+
+
+def test_a_send_that_stalls_closes_the_socket_so_the_phone_comes_back_for_it(ws_client, monkeypatch):
+    """A big reply on congested wifi: the send times out. The socket is closed, so the phone notices, comes back
+    and gets the reply, instead of sitting on an open socket that the server no longer writes to."""
+    monkeypatch.setattr(link_module, "SEND_SECONDS", 0.2)
+    sockets = []
+    original = WebSocket.send_json
+
+    async def send_json(self, data, mode="text"):
+        sockets.append(self)
+        if data.get("type") == "readback" and not getattr(self, "stalled", False):
+            self.stalled = True
+            await asyncio.sleep(2)
+        return await original(self, data, mode)
+
+    monkeypatch.setattr(WebSocket, "send_json", send_json)
+    agent, _ = scripted()
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        first.send_json({"type": "user_text", "text": "proprietary, Sunita Catering"})
+        stalled = None
+        for _ in range(150):
+            stalled = next((s for s in sockets if getattr(s, "stalled", False)), None)
+            if stalled is not None and stalled.application_state == WebSocketState.DISCONNECTED:
+                break
+            time.sleep(0.02)
+        assert stalled is not None and stalled.application_state == WebSocketState.DISCONNECTED
+        got = []
+        with pytest.raises(WebSocketDisconnect):
+            while True:
+                got.append(first.receive_json())
+        assert not [e for e in got if e["type"] == "readback"]
+        with client.websocket_connect(back(hello, 1 + len(got))) as second:
+            assert second.receive_json()["resumed"] is True
+            missed = until_quiet(second)
+            card = next(e for e in missed if e["type"] == "readback")
+            tapped = send_turn(second, "readback_yes", card=card["id"])
+    assert ("business_name", "Sunita Catering") in fills(tapped)
+
+
+def test_after_a_reset_nothing_from_before_it_comes_again(ws_client):
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="organisation_type", value="Proprietary")), say("Name?"), say("Namaste"),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        turn = send_turn(first, "user_text", text="proprietary")
+        first.send_json({"type": "reset"})
+        fresh = send_turn(first, "user_text", text="namaste")
+        first.close(1001)
+        with client.websocket_connect(back(hello, 1)) as stale:  # It missed the Reset: no old fill comes back.
+            assert "resumed" not in stale.receive_json()
+        with client.websocket_connect(back(hello, 1 + len(turn) + len(fresh))) as second:
+            assert second.receive_json()["resumed"] is True
+    assert ("organisation_type", "Proprietary") in fills(turn)
+
+
+class GoneSocket:
+    """A socket whose sends fail: the phone's connection dropped again at once."""
+
+    async def send_json(self, data, mode="text"):
+        raise WebSocketDisconnect(1006)
+
+    send_text = send_json
+
+    async def close(self, code=1000):
+        pass
+
+
+class OpenSocket:
+    def __init__(self, messages=()):
+        self.messages, self.sent = list(messages), []
+
+    async def receive_json(self):
+        if self.messages:
+            return self.messages.pop(0)
+        await asyncio.Event().wait()
+
+    async def send_json(self, data, mode="text"):
+        self.sent.append(data)
+
+    async def send_text(self, text):
+        self.sent.append(text)
+
+    async def close(self, code=1000):
+        pass
+
+
+def test_a_return_that_fails_at_once_does_not_make_the_conversation_wait_longer(monkeypatch):
+    monkeypatch.setenv("RESUME_SECONDS", "0.4")
+
+    async def go():
+        link = Link(GoneSocket(), lambda: {"type": "hello"})
+        await link.send({"type": "hello"})
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        waiting = asyncio.create_task(link.wait_back())
+        await asyncio.sleep(0.2)
+        returning = asyncio.create_task(link.offer(GoneSocket(), 1))  # Taken, and lost on the first send.
+        back_again = await waiting
+        waited = loop.time() - start
+        link.finish()
+        assert await returning
+        return back_again, waited
+
+    back_again, waited = asyncio.run(go())
+    assert back_again is False and waited < 0.6
+
+
+def test_a_message_that_arrives_with_the_phones_return_is_still_handled(monkeypatch):
+    monkeypatch.setenv("RESUME_SECONDS", "5")
+
+    async def go():
+        link = Link(OpenSocket([{"type": "user_text", "text": "haan"}]), lambda: {"type": "hello"})
+        await link.send({"type": "hello"})
+        new = OpenSocket()
+        returning = asyncio.create_task(link.offer(new, 1))
+        await asyncio.sleep(0)  # The new socket is waiting before the old one's message is read.
+        first = await link.receive()
+        with pytest.raises(Resumed):
+            await link.receive()
+        link.finish()
+        await returning
+        return first, new.sent
+
+    first, sent = asyncio.run(go())
+    assert first == {"type": "user_text", "text": "haan"}
+    assert sent == [{"type": "hello", "resume": sent[0]["resume"], "resumed": True}]
+
+
+def test_back_in_browser_mode_the_phone_gets_a_fresh_picture_of_the_portal(ws_client, monkeypatch):
+    """The picture in flight when the wifi dropped never arrived, and the phone, back, is not asking for one:
+    the server sends the portal as it is now."""
+    import base64
+
+    from app import main
+    from app.browser_portal import PortalDriver
+    from tests.test_browser_portal import FakeCdp, FakePage
+
+    shots = iter([b"form", b"form now"])
+
+    class Cdp(FakeCdp):
+        async def send(self, method, params=None):
+            await super().send(method, params)
+            if method == "Page.captureScreenshot":
+                return {"data": base64.b64encode(next(shots)).decode()}
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        return PortalDriver(FakePage(), Cdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(say("Namaste"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        assert first.receive_json()["type"] == "portal_mode"
+        assert first.receive_bytes().endswith(b"form")  # The first picture; the phone drops before drawing it.
+        first.send_json({"type": "portal_ready", "target": "practice", "hostname": None})
+        first.close(1001)
+        with client.websocket_connect(back(hello, 2)) as second:
+            assert second.receive_json()["resumed"] is True
+            time.sleep(0.3)  # Frames are paced; the turn below only marks a point after which none is due.
+            second.send_json({"type": "user_text", "text": "namaste"})
+            frames = []
+            while (message := second.receive()).get("text") != '{"type":"thinking","on":false}':
+                if message.get("bytes") is not None:
+                    frames.append(message["bytes"])
+    assert len(frames) == 1 and frames[0].endswith(b"form now")
