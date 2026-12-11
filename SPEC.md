@@ -50,7 +50,9 @@ app/
   data/pincodes.json.gz  India Post offices by PIN (GeoNames, CC BY 4.0), built by scripts/build_pincodes.py
   data/banks.json   IFSC bank code → bank name (razorpay/ifsc, MIT)
 web/             chat UI (single page, no build step), scripts loaded in this order:
-  i18n-strings.js  UI strings per language        base.js     feature strings, t(), shared state
+  i18n-strings.js  UI strings per language        i18n-fields.js  field and group names
+  i18n-notices.js  pop-ups and fixed error texts  i18n-errors.js  texts the server raises (BadMessage, SarvamError)
+  base.js          feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
   cards.js         progress, read-back card, AI panel   portal.js   portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   recorder.js  press-to-talk
@@ -60,7 +62,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   portal/          practice Udyam portal, loaded in an iframe: index.html, portal.css, forms.js (markup, field
                    table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
                    (OTPs, certificate, startup)
-tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
+tests/           pytest: privacy, form, inputs, language, UI strings, speech, app, browser portal and UI
 deck/            Udyam-Saathi-deck.pdf (exported from the Figma deck) + an earlier HTML version
 ```
 

@@ -8,85 +8,33 @@
   const state = U.state;
   const el = U.el;
 
+  // Field ids by group. Names come from i18n-fields.js: "grp..." for a group, "f_" plus the id for a field.
   const FIELD_GROUPS = [
+    { title: "grpIdentity", fields: ["aadhaar", "name", "mobile", "email", "social_category", "gender", "divyang"] },
     {
-      id: "identity",
-      title: "Identity · पहचान",
-      fields: [
-        { id: "aadhaar", label: "Aadhaar" },
-        { id: "name", label: "Name" },
-        { id: "mobile", label: "Mobile" },
-        { id: "email", label: "Email" },
-        { id: "social_category", label: "Social category" },
-        { id: "gender", label: "Gender" },
-        { id: "divyang", label: "Divyang" }
-      ]
+      title: "grpPanMoney",
+      fields: ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin", "investment", "turnover"]
     },
     {
-      id: "pan_money",
-      title: "PAN & money · पैन और धन",
-      fields: [
-        { id: "organisation_type", label: "Org type" },
-        { id: "pan", label: "PAN" },
-        { id: "pan_name", label: "PAN name" },
-        { id: "pan_dob", label: "PAN DOB" },
-        { id: "itr_filed", label: "ITR filed" },
-        { id: "gstin", label: "GSTIN" },
-        { id: "investment", label: "Investment (₹)" },
-        { id: "turnover", label: "Turnover (₹)" }
-      ]
+      title: "grpBusiness",
+      fields: ["business_name", "incorporation_date", "start_date", "activity", "nic_code",
+        "workers_male", "workers_female", "workers_other"]
     },
     {
-      id: "business",
-      title: "Business · व्यवसाय",
-      fields: [
-        { id: "business_name", label: "Enterprise name" },
-        { id: "incorporation_date", label: "Inc. date" },
-        { id: "start_date", label: "Start date" },
-        { id: "activity", label: "Major activity" },
-        { id: "nic_code", label: "NIC code" },
-        { id: "workers_male", label: "Male staff" },
-        { id: "workers_female", label: "Female staff" },
-        { id: "workers_other", label: "Other staff" }
-      ]
+      title: "grpAddress",
+      fields: ["address_flat", "address_premises", "address_village", "address_block", "address_road",
+        "address_city", "pin", "state", "district"]
     },
-    {
-      id: "address",
-      title: "Address · पता",
-      fields: [
-        { id: "address_flat", label: "Flat / door" },
-        { id: "address_premises", label: "Premises" },
-        { id: "address_village", label: "Village / town" },
-        { id: "address_block", label: "Block" },
-        { id: "address_road", label: "Road / street" },
-        { id: "address_city", label: "City" },
-        { id: "pin", label: "PIN code" },
-        { id: "state", label: "State" },
-        { id: "district", label: "District" }
-      ]
-    },
-    {
-      id: "other",
-      title: "Other · बैंक व अन्य",
-      fields: [
-        { id: "bank_name", label: "Bank name" },
-        { id: "ifsc", label: "IFSC" },
-        { id: "bank_account", label: "Bank account" }
-      ]
-    }
+    { title: "grpOther", fields: ["bank_name", "ifsc", "bank_account"] }
   ];
 
-  const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields.map((f) => f.id));
+  const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields);
 
-  function fieldLabel(name) {
+  // A field's name in the given language (the owner's when omitted), English when it has no translation.
+  function fieldLabel(name, lang) {
     const id = String(name || "");
-    for (let g = 0; g < FIELD_GROUPS.length; g += 1) {
-      const fields = FIELD_GROUPS[g].fields;
-      for (let i = 0; i < fields.length; i += 1) {
-        if (fields[i].id === id) return fields[i].label;
-      }
-    }
-    return id;
+    if (!ALL_FIELD_IDS.includes(id)) return id;
+    return U.i18n.t(`f_${id}`, lang || state.lang) || id;
   }
 
   function resetFieldState() {
@@ -103,16 +51,17 @@
 
       const titleEl = document.createElement("div");
       titleEl.className = "field-group-title";
-      titleEl.textContent = group.title;
+      titleEl.dataset.i18n = group.title; // applyLang re-labels it when the language changes.
+      titleEl.textContent = U.tr(group.title);
       groupEl.appendChild(titleEl);
 
       const chipsEl = document.createElement("div");
       chipsEl.className = "field-chips";
 
-      group.fields.forEach((f) => {
+      group.fields.forEach((id) => {
         const chip = document.createElement("div");
         chip.className = "field-chip";
-        chip.id = `chip-${f.id}`;
+        chip.id = `chip-${id}`;
 
         const icon = document.createElement("span");
         icon.className = "field-status-icon";
@@ -123,7 +72,8 @@
 
         const label = document.createElement("span");
         label.className = "field-label";
-        label.textContent = f.label;
+        label.dataset.i18n = `f_${id}`;
+        label.textContent = fieldLabel(id);
 
         const value = document.createElement("span");
         value.className = "field-value";
@@ -142,6 +92,59 @@
     updateProgressSummary();
   }
 
+  // The form keeps English values ("Yes", "05/03/2020" or "5 March 2020"); the screen shows them in the owner's
+  // language. Display only: what goes to the form and the portal stays as it is.
+  const VALUE_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
+  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang"];
+  const DATE_FIELDS = ["pan_dob", "incorporation_date", "start_date"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December"];
+
+  function parseDate(text) {
+    const numeric = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    if (numeric) return [Number(numeric[3]), Number(numeric[2]) - 1, Number(numeric[1])];
+    const named = /^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/.exec(text);
+    const month = named ? MONTHS.indexOf(named[2]) : -1;
+    return month < 0 ? null : [Number(named[3]), month, Number(named[1])];
+  }
+
+  function displayValue(name, text, lang) {
+    const code = lang || state.lang;
+    if (CHOICE_FIELDS.includes(name) && VALUE_KEYS[text]) return U.i18n.t(VALUE_KEYS[text], code);
+    const date = DATE_FIELDS.includes(name) ? parseDate(text) : null;
+    const when = date && new Date(Date.UTC(date[0], date[1], date[2]));
+    if (!when || when.getUTCMonth() !== date[1] || when.getUTCDate() !== date[2]) return text; // Not a real date.
+    const locale = U.i18n.bcp47(code);
+    try {
+      if (Intl.DateTimeFormat.supportedLocalesOf([locale]).length) {
+        // English digits in every language, as a PAN card prints them; the month in the owner's language.
+        const format = new Intl.DateTimeFormat(locale, {
+          day: "numeric", month: "long", year: "numeric", timeZone: "UTC", numberingSystem: "latn"
+        });
+        const month = format.formatToParts(when).find((part) => part.type === "month");
+        if (month && !/^M?\d+$/.test(month.value)) return format.format(when);
+      }
+    } catch (err) {
+      // Fall through to the month names in i18n-fields.js.
+    }
+    // A browser without this language's date data (some Chromium builds lack Punjabi): "5 <month> 2020".
+    const months = U.i18n.t("months", code).split(", ");
+    return months.length === 12 ? `${date[2]} ${months[date[1]]} ${date[0]}` : text;
+  }
+
+  function showValue(name) {
+    const valEl = document.querySelector(`#chip-${name} .field-value`);
+    if (!valEl) return;
+    const display = state.fields[name] ? state.fields[name].display : "";
+    valEl.textContent = display ? displayValue(name, display) : "—";
+    valEl.title = valEl.textContent === "—" ? "" : valEl.textContent;
+  }
+
+  // After a language change: every chip's value in the new language.
+  function refreshValues() {
+    ALL_FIELD_IDS.forEach(showValue);
+  }
+
   function updateFieldUI(name, status, display) {
     if (!Object.prototype.hasOwnProperty.call(state.fields, name)) {
       return;
@@ -152,7 +155,6 @@
     if (chip) {
       chip.classList.remove("status-pending", "status-confirmed");
       const icon = chip.querySelector(".field-status-icon");
-      const valEl = chip.querySelector(".field-value");
 
       if (status === "confirmed") {
         chip.classList.add("status-confirmed");
@@ -164,8 +166,7 @@
         icon.textContent = "•";
       }
 
-      valEl.textContent = display ? display : "—";
-      valEl.title = display || "";
+      showValue(name);
     }
     updateProgressSummary();
   }
@@ -191,7 +192,9 @@
     el.progressFill.style.width = `${Math.round((confirmed / total) * 100)}%`;
   }
 
-  U.progress = { resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel };
+  U.progress = {
+    resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
+  };
 })();
 
 /* Interactive read-back card ("Please check" / "कृपया जाँचें") with atomic confirm button. */
@@ -230,28 +233,17 @@
     return open.length ? open[open.length - 1].dataset.cardId : null;
   }
 
-  function append(msg) {
-    if (!msg || typeof msg !== "object" || !el.transcript) return;
-    U.chat.hideWelcome();
-    cancelOpenCards();
+  const messages = new WeakMap(); // card -> the server's readback message, to re-label it later.
+  // One card per form section ("Business details · Address"), not one per field.
+  const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
 
-    const lang = U.i18n.normalize(msg.lang);
-    const cardId = msg.id == null ? "" : String(msg.id);
-
-    const row = document.createElement("div");
-    row.className = "msg-row assistant";
-
-    const card = document.createElement("section");
-    card.className = "readback-card";
-    if (cardId) card.dataset.cardId = cardId;
+  // Write the card's title, section, rows and button in this language. The button is kept, with its handler.
+  function fill(card, btn, msg, lang) {
     card.dataset.lang = lang;
-
     const title = document.createElement("h3");
     title.className = "readback-title";
     title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
-    // One card per form section ("Business details · Address"), not one per field.
-    const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
     const sections = (Array.isArray(msg.sections) ? msg.sections : [])
       .map((key) => SECTION_KEYS[key] && U.i18n.t(SECTION_KEYS[key], lang)).filter(Boolean);
     let section = null;
@@ -271,10 +263,10 @@
       wrap.className = "readback-item";
       const label = document.createElement("dt");
       label.className = "readback-label";
-      label.textContent = U.progress.fieldLabel(name);
+      label.textContent = U.progress.fieldLabel(name, lang);
       const value = document.createElement("dd");
       value.className = "readback-value";
-      value.textContent = item.display == null ? "" : String(item.display);
+      value.textContent = item.display == null ? "" : U.progress.displayValue(name, String(item.display), lang);
       wrap.appendChild(label);
       wrap.appendChild(value);
       list.appendChild(wrap);
@@ -282,10 +274,42 @@
 
     const actions = document.createElement("div");
     actions.className = "readback-actions";
+    btn.textContent = U.i18n.t("correctBtn", lang);
+    actions.appendChild(btn);
+
+    card.replaceChildren(...[title, section, list, actions].filter(Boolean));
+  }
+
+  // After a language change: the card still waiting for "Correct" in the new language. Settled cards stay as
+  // they were, like the chat bubbles around them.
+  function relabel(lang) {
+    if (!el.transcript) return;
+    const code = U.i18n.normalize(lang);
+    el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)").forEach((card) => {
+      const msg = messages.get(card);
+      const btn = card.querySelector(".readback-yes-btn");
+      if (msg && btn && card.dataset.lang !== code) fill(card, btn, msg, code);
+    });
+  }
+
+  function append(msg) {
+    if (!msg || typeof msg !== "object" || !el.transcript) return;
+    U.chat.hideWelcome();
+    cancelOpenCards();
+
+    const lang = U.i18n.normalize(msg.lang);
+    const cardId = msg.id == null ? "" : String(msg.id);
+
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+
+    const card = document.createElement("section");
+    card.className = "readback-card";
+    if (cardId) card.dataset.cardId = cardId;
+
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "readback-yes-btn";
-    btn.textContent = U.i18n.t("correctBtn", lang);
     btn.disabled = !cardId;
     btn.addEventListener("click", () => {
       if (btn.disabled || !cardId) return;
@@ -293,12 +317,9 @@
         btn.disabled = true;
       }
     });
-    actions.appendChild(btn);
 
-    card.appendChild(title);
-    if (section) card.appendChild(section);
-    card.appendChild(list);
-    card.appendChild(actions);
+    messages.set(card, msg);
+    fill(card, btn, msg, lang);
     row.appendChild(card);
     el.transcript.appendChild(row);
     el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -338,7 +359,7 @@
     if (btn) btn.disabled = true;
   }
 
-  U.readback = { append, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
+  U.readback = { append, relabel, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
 })();
 
 /* "What the AI sees" panel. Its copy is in base.js and follows the owner's language. */

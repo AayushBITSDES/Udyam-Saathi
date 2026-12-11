@@ -186,9 +186,17 @@
     wsSend({ type: "demo" });
   }
 
+  // The server's error text in the owner's language: the err* key whose English matches it, else the text as sent.
+  function errorText(message) {
+    if (!message) return U.tr("errGeneric");
+    const en = U.strings.en;
+    const key = Object.keys(en).find((k) => k.startsWith("err") && en[k] === message);
+    return key ? U.tr(key) : message;
+  }
+
   function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
-      U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
+      U.showToast(U.tr("toastOffline"));
       return false;
     }
     state.ws.send(JSON.stringify(payload));
@@ -395,7 +403,7 @@
         U.el.transcript.querySelectorAll(".msg-row.is-streaming").forEach((row) => row.classList.remove("is-streaming"));
         U.docs.failedReading(msg.id);
         window.Udyam.chat.dropPlaceholder(msg.id);
-        U.messages.appendErrorBubble(msg.message || "Something went wrong");
+        U.messages.appendErrorBubble(errorText(msg.message));
         break;
 
       default:
