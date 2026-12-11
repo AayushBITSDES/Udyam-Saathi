@@ -1,0 +1,187 @@
+"""A dropped connection in a real Chromium: the phone reconnects to the same conversation and nothing the owner
+did is lost. Skipped unless Python Playwright and a Chromium are installed (CI installs both and fails on a skip)."""
+
+import asyncio
+import re
+from types import SimpleNamespace
+
+from app import main
+from app.agent import Agent
+from tests.conftest import FakeResponses, calls, function_call, say
+from tests.test_browser_ui import phone, server  # noqa: F401  (server is a fixture)
+
+ORG = "Proprietary"
+BUSINESS = "Sunita Catering"
+ASK_NAME = "What is your business called?"
+CHECK = "Please check the business name."
+SAVED = "Saved. Next, your mobile number."
+
+
+class SlowResponses(FakeResponses):
+    """The scripted model, with one reply held back so it lands while the phone is away."""
+
+    def __init__(self, *replies, slow_call, delay):
+        super().__init__(*replies)
+        self.slow_call, self.delay = slow_call, delay
+
+    async def create(self, **kwargs):
+        if len(self.calls) == self.slow_call:
+            await asyncio.sleep(self.delay)
+        return await super().create(**kwargs)
+
+
+class Pipe:
+    """One page socket passed through to the real server, which the test can cut from either side. Once cut,
+    what the server sends is lost, as it is when the hall wifi drops and the server has not noticed yet."""
+
+    def __init__(self, ws):
+        self.ws, self.server = ws, ws.connect_to_server()
+        self.cut, self.down, self.lost = False, [], []
+        ws.on_message(self.to_server)
+        self.server.on_message(self.to_page)
+        # Neither side closing closes the other: the test decides what each side sees.
+        ws.on_close(lambda *_: None)
+        self.server.on_close(lambda *_: None)
+
+    def to_server(self, message):
+        if not self.cut:
+            self.server.send(message)
+
+    def to_page(self, message):
+        if self.cut:
+            self.lost.append(message)
+        else:
+            self.down.append(message)
+            self.ws.send(message)
+
+    async def drop_page_side(self):
+        """The page loses the connection; the server's socket stays open and keeps sending into nothing."""
+        self.cut = True
+        await self.ws.close()
+
+    async def drop_both_sides(self):
+        self.cut = True
+        await self.server.close()
+        await self.ws.close()
+
+
+FORM_VALUE = """(name) => {
+  const doc = document.getElementById('portal-frame').contentDocument;
+  const el = doc && doc.getElementById('f-' + name);
+  return el ? (el.dataset.raw || el.value || '') : null;
+}"""
+
+
+async def form(page, name):
+    return await page.evaluate(FORM_VALUE, name)
+
+
+async def times_said(page, text):
+    return await page.evaluate("(text) => document.getElementById('transcript').innerText.split(text).length - 1", text)
+
+
+async def wait_live(page, pipes, count):
+    """Waits for the page's socket number `count` to open and its first message to be handled."""
+    for _ in range(300):
+        if len(pipes) >= count:
+            break
+        await asyncio.sleep(0.05)
+    await page.wait_for_function(
+        "() => window.Udyam.state.wsConnected && window.Udyam.state.portalTarget === 'practice'", timeout=15000,
+    )
+    await asyncio.sleep(0.5)
+
+
+def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monkeypatch):
+    responses = SlowResponses(
+        calls(function_call("save_field", name="organisation_type", value=ORG)),
+        say(ASK_NAME),
+        calls(
+            function_call("save_field", name="business_name", value=BUSINESS),
+            function_call("read_back", names=["business_name"]),
+        ),
+        say(CHECK),
+        say(SAVED),
+        slow_call=2, delay=0.6,
+    )
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)))
+    pipes, plan = [], ["pipe", "pipe", "refuse", "pipe"]
+    at_resume = {}
+
+    async def route(ws):
+        step = plan[len(pipes)] if len(pipes) < len(plan) else "pipe"
+        if step == "refuse":  # A reconnect attempt that fails before the server ever sees it.
+            pipes.append(None)
+            await ws.close()
+            return
+        if len(pipes) == 3:
+            at_resume["lost"] = list(pipes[1].lost)
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await page.evaluate("window.Udyam.config.setLang('ta', true)")
+            lang_label = await page.text_content("#lang-label")
+
+            # Before the drop: a choice the owner gave is on the form.
+            await page.evaluate("(text) => window.Udyam.messages.sendUserText(text)", "proprietary")
+            await page.wait_for_function("(text) => document.getElementById('transcript').innerText.includes(text)", arg=ASK_NAME)
+            await page.wait_for_function(f"() => ({FORM_VALUE})('organisation_type') === {ORG!r}")
+
+            # 1. The connection drops on both sides, and the phone reconnects.
+            await pipes[0].drop_both_sides()
+            await wait_live(page, pipes, 2)
+            after_first = {
+                "org": await form(page, "organisation_type"),
+                "asked": await times_said(page, ASK_NAME),
+                "notes": await page.locator("#transcript .bubble-system").count(),
+                "lang": await page.evaluate("window.Udyam.state.lang"),
+                "label": await page.text_content("#lang-label"),
+            }
+
+            # 2. The owner answers; the page loses the connection before the reply arrives, the server does not
+            # notice, the next attempt fails, and the one after gets through.
+            await page.evaluate("(text) => window.Udyam.messages.sendUserText(text)", BUSINESS)
+            pipe = pipes[1]
+            for _ in range(100):  # The server has the message once it says it is thinking.
+                if any('"type":"thinking","on":true' in m for m in pipe.down if isinstance(m, str)):
+                    break
+                await asyncio.sleep(0.05)
+            await pipe.drop_page_side()
+            await wait_live(page, pipes, 4)
+            await page.wait_for_function(
+                "(text) => document.getElementById('transcript').innerText.includes(text)", arg=CHECK, timeout=15000,
+            )
+            await page.wait_for_selector(".readback-card:not(.is-confirmed):not(.is-cancelled) .readback-yes-btn")
+            await asyncio.sleep(0.5)
+            after_second = {
+                "org": await form(page, "organisation_type"),
+                "asked": await times_said(page, ASK_NAME),
+                "checked": await times_said(page, CHECK),
+                "cards": await page.locator(".readback-card").count(),
+                "notes": await page.locator("#transcript .bubble-system").count(),
+                "lang": await page.evaluate("window.Udyam.state.lang"),
+            }
+
+            # 3. The check card kept from before the drop still confirms, and the form fills.
+            await page.click(".readback-card:not(.is-confirmed):not(.is-cancelled) .readback-yes-btn")
+            await page.wait_for_function(f"() => ({FORM_VALUE})('business_name') === {BUSINESS!r}", timeout=15000)
+            await page.wait_for_function(
+                "(text) => document.getElementById('transcript').innerText.includes(text)", arg=SAVED,
+            )
+            for p in pipes:
+                if p is not None:
+                    p.cut = True
+                    await p.server.close()
+            return lang_label, after_first, after_second, page.errors
+
+    lang_label, after_first, after_second, errors = asyncio.run(run())
+    assert after_first == {"org": ORG, "asked": 1, "notes": 0, "lang": "ta", "label": lang_label}
+    # The reply, the card and the form update all went to the dead socket, and the phone still got each once.
+    assert any('"type":"readback"' in m for m in at_resume["lost"]), "the reply was not lost before the resume"
+    assert after_second == {"org": ORG, "asked": 1, "checked": 1, "cards": 1, "notes": 0, "lang": "ta"}
+    assert errors == []

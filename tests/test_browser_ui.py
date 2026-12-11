@@ -26,7 +26,7 @@ navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
 
 
 @asynccontextmanager
-async def phone(server, init_script=""):
+async def phone(server, init_script="", before=None):
     playwright = pytest.importorskip("playwright.async_api")
     async with playwright.async_playwright() as p:
         try:
@@ -39,6 +39,8 @@ async def phone(server, init_script=""):
         page.on("websocket", lambda ws: ws.on("framesent", lambda payload: page.sent.append(payload)))
         if init_script:
             await page.add_init_script(init_script)
+        if before is not None:  # Routes that must be in place before the page opens its socket.
+            await before(page)
         await page.goto(server)
         await page.wait_for_function("() => window.Udyam && window.Udyam.state.ws && window.Udyam.state.ws.readyState === 1")
         if await page.locator("#btn-lang-proceed").is_visible():
