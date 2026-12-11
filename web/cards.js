@@ -190,7 +190,7 @@
   }
 
   U.progress = {
-    resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
+    groups: FIELD_GROUPS, resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
   };
 })();
 

@@ -333,6 +333,7 @@
 
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
+        U.review.update();  // Offers the review sheet once every required field is confirmed.
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
         if (msg.status === "confirmed") {
           U.secure.markOfferedAnswered(msg.name);
@@ -450,6 +451,7 @@
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
+    U.review.reset();
     state.awaitingOtp = false;
     state.talkLang = null;
     window.Udyam.chat.discard();

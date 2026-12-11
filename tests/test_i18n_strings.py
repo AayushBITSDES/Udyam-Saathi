@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 UI_LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
 SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
-TABLE_FILES = ("i18n-strings.js", "i18n-fields.js", "i18n-notices.js", "i18n-errors.js", "base.js")
+TABLE_FILES = ("i18n-strings.js", "i18n-fields.js", "i18n-notices.js", "i18n-errors.js", "i18n-review.js", "base.js")
 # Only a broken client gets these: the phone never sends such a message, so the owner never sees them.
 PROTOCOL_ERRORS = {"Send a JSON message.", "Unrecognized message type.", "Unrecognized portal event.",
                    "PAN validation event is missing ok."}
@@ -184,8 +184,8 @@ def test_every_string_file_is_loaded_before_the_scripts_that_use_it():
 
 
 def test_no_pop_up_or_label_is_written_in_english_in_the_code():
-    for name in ("app.js", "cards.js", "chat.js", "live.js", "portal.js", "recorder.js", "screens.js", "sheets.js",
-                 "speech.js"):
+    for name in ("app.js", "cards.js", "chat.js", "live.js", "portal.js", "recorder.js", "review.js", "screens.js",
+                 "sheets.js", "speech.js"):
         source = (WEB / name).read_text()
         assert not re.search(r'showToast\(\s*["\'`]', source), name
         assert not re.search(r'appendErrorBubble\(\s*["\'`]', source), name

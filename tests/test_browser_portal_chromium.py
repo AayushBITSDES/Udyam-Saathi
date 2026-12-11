@@ -90,6 +90,13 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
                 with pytest.raises(PermissionError):
                     await driver.click(selector)
             assert await page.is_hidden("#confirm")
+            # The review sheet's "Looks right": Submit scrolls into view and is marked; nothing is pressed.
+            await page.evaluate("window.scrollTo(0, 0)")
+            await driver.owner_input({"kind": "show_submit"})
+            assert await page.evaluate("document.getElementById('btn-submit').classList.contains('is-pointed')")
+            box = await page.locator("#btn-submit").bounding_box()
+            assert 0 <= box["y"] and box["y"] + box["height"] <= 860
+            assert await page.is_hidden("#confirm") and await page.is_hidden("#final-otp-box")
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})

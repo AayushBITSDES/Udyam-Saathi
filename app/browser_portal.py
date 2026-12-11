@@ -535,6 +535,10 @@ class PortalDriver:
                 if key == "Enter" and event == "rawKeyDown":
                     params["text"] = "\r"
                 await self.cdp.send("Input.dispatchKeyEvent", params)
+        elif kind == "show_submit":  # The review sheet's "Looks right": Submit scrolls into view; nothing is pressed.
+            await self.post({"type": "show_submit"})
+            if self.casting:
+                await self._snapshot()
         elif kind == "resize" and not portal_window():
             width, height = int(num("w", *VIEW_W)), int(num("h", *VIEW_H))
             if (width, height) != self.size:

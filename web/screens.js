@@ -258,6 +258,7 @@
       U.progress.refreshValues();
       U.progress.updateProgressSummary();
     }
+    if (U.review) U.review.render();  // Values such as dates and Yes/No in the new language.
   }
 
   function bind() {

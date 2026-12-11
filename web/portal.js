@@ -152,6 +152,7 @@
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
     } else if (data.type === "submitted") {
       U.secure.closeOtpSheet();
+      if (U.review) U.review.close();
       if (certShown) return;
       certShown = true;
       U.messages.showSubmitted(data);

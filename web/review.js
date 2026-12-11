@@ -1,0 +1,193 @@
+/* The review sheet: once every required field is confirmed, the owner checks the whole form in their own language
+   before they press Submit on the portal themselves. The Udyam form is English only, so this is where a Kannada or
+   Tamil speaker reads it. Display only: it sends no value anywhere and presses nothing. "Looks right" opens the
+   portal and scrolls its Submit button into view; the owner still presses it, and OK twice, and types the OTP.
+   "Change" puts a line in the chat box for the owner to finish and send. Labels and values come from cards.js
+   (U.progress), so they match the Form card. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  // May stay empty on the real form (SPEC.md, Fields: "opt").
+  const OPTIONAL = new Set(["address_premises", "address_block", "address_road", "workers_other"]);
+  const SECTIONS = U.progress.groups;
+  const REQUIRED = SECTIONS.flatMap((group) => group.fields).filter((id) => !OPTIONAL.has(id));
+
+  let wasReady = false;
+  let sheet = null;
+  let parts = null;
+
+  function status(id) {
+    return state.fields[id] ? state.fields[id].status : "empty";
+  }
+
+  // Every required field is confirmed and nothing is waiting on a check.
+  function isReady() {
+    const all = SECTIONS.flatMap((group) => group.fields);
+    return REQUIRED.every((id) => status(id) === "confirmed") && all.every((id) => status(id) !== "pending");
+  }
+
+  function node(tag, className, i18nKey) {
+    const item = document.createElement(tag);
+    if (className) item.className = className;
+    if (i18nKey) {
+      item.dataset.i18n = i18nKey; // applyLang re-labels it when the language changes.
+      item.textContent = U.tr(i18nKey);
+    }
+    return item;
+  }
+
+  function build() {
+    sheet = node("div", "review-sheet");
+    sheet.id = "review-sheet";
+    sheet.hidden = true;
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("aria-labelledby", "review-title");
+
+    const header = node("header", "secure-header");
+    const back = node("button", "secure-back-btn review-back");
+    back.type = "button";
+    back.dataset.i18nAria = "backLabel";
+    back.setAttribute("aria-label", U.tr("backLabel"));
+    const arrow = document.createElement("img");
+    arrow.className = "secure-back-img";
+    arrow.src = "assets/figma/icon-arrow-back.svg";
+    arrow.alt = "";
+    arrow.width = 24;
+    arrow.height = 24;
+    back.appendChild(arrow);
+    back.addEventListener("click", close);
+    header.appendChild(back);
+
+    const body = node("div", "review-body");
+    const title = node("h2", "review-title", "reviewTitle");
+    title.id = "review-title";
+    const sub = node("p", "review-sub", "reviewSub");
+    const list = node("div", "review-list");
+    body.append(title, sub, list);
+
+    const foot = node("div", "review-foot");
+    const wait = node("p", "review-wait", "reviewNotReady");
+    wait.setAttribute("role", "status");
+    const note = node("p", "review-note", "reviewSubmitNote");
+    const go = node("button", "review-go", "reviewLooksRight");
+    go.type = "button";
+    go.addEventListener("click", goToSubmit);
+    foot.append(wait, note, go);
+
+    sheet.append(header, body, foot);
+    document.getElementById("phone").appendChild(sheet);
+    parts = { list, wait, go };
+  }
+
+  // The rows: each section's filled fields, in the owner's language, with a Change button each.
+  function render() {
+    if (!sheet || sheet.hidden) return;
+    parts.list.innerHTML = "";
+    SECTIONS.forEach((group) => {
+      const filled = group.fields.filter((id) => state.fields[id] && state.fields[id].display);
+      if (!filled.length) return;
+      const section = node("section", "review-section");
+      section.appendChild(node("h3", "review-section-title", group.title));
+      const rows = document.createElement("dl");
+      rows.className = "review-rows";
+      filled.forEach((id) => {
+        const row = node("div", "review-row");
+        row.dataset.field = id;
+        if (status(id) !== "confirmed") row.classList.add("is-pending");
+        const text = node("div", "review-text");
+        const label = node("dt", "review-label", `f_${id}`);
+        const value = node("dd", "review-value");
+        value.textContent = U.progress.displayValue(id, state.fields[id].display);
+        text.append(label, value);
+        const change = node("button", "review-change", "reviewChange");
+        change.type = "button";
+        change.addEventListener("click", () => askChange(id));
+        row.append(text, change);
+        rows.appendChild(row);
+      });
+      section.appendChild(rows);
+      parts.list.appendChild(section);
+    });
+    const ready = isReady();
+    parts.wait.hidden = ready;
+    parts.go.disabled = !ready;
+  }
+
+  function open() {
+    if (!sheet) build();
+    U.ui.closeMenu();
+    U.portal.switchTab("chat");
+    sheet.hidden = false;
+    render();
+    parts.list.scrollTop = 0;
+    sheet.querySelector(".review-back").focus({ preventScroll: true });
+  }
+
+  function close() {
+    if (sheet) sheet.hidden = true;
+  }
+
+  function isOpen() {
+    return Boolean(sheet && !sheet.hidden);
+  }
+
+  // A line in the chat box ("Mobile: change it to ") for the owner to finish and send; nothing is sent for them.
+  function askChange(id) {
+    close();
+    U.ui.setMode("text");
+    const input = U.el.textInput;
+    input.value = U.tr("reviewChangeText").replace("{field}", U.progress.fieldLabel(id));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  // Opens the portal at its Submit button. Only scrolls: the owner presses Submit, OK twice, and types the OTP.
+  function goToSubmit() {
+    if (!isReady()) return;
+    close();
+    U.portal.switchTab("portal");
+    if (state.portalMode !== "browser") U.portal.postToPortal({ type: "show_submit" });
+    else if (state.portalTarget !== "official") U.ws.send({ type: "portal_input", kind: "show_submit" });
+  }
+
+  // "Your form is filled" in the chat, with the button that opens the sheet. Shown each time the form becomes ready.
+  function prompt() {
+    if (!U.el.transcript) return;
+    U.chat.hideWelcome();
+    const row = node("div", "msg-row assistant");
+    const card = node("section", "readback-card review-prompt");
+    const title = node("h3", "readback-title", "reviewReady");
+    const text = node("p", "review-prompt-text", "reviewReadyText");
+    const actions = node("div", "readback-actions");
+    const btn = node("button", "readback-yes-btn review-open", "reviewOpen");
+    btn.type = "button";
+    btn.addEventListener("click", open);
+    actions.appendChild(btn);
+    card.append(title, text, actions);
+    row.appendChild(card);
+    U.el.transcript.appendChild(row);
+    U.el.transcript.scrollTop = U.el.transcript.scrollHeight;
+  }
+
+  // After every "field" message: offer the sheet when the form has just become ready, and keep an open sheet current.
+  function update() {
+    const ready = isReady();
+    if (ready && !wasReady) prompt();
+    wasReady = ready;
+    render();
+  }
+
+  function reset() {
+    wasReady = false;
+    close();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && isOpen()) close();
+  });
+
+  U.review = { update, open, close, isOpen, isReady, render, reset };
+})();
