@@ -45,6 +45,11 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
             for name, display in CHIPS.items():
                 await page.evaluate(emit, {"type": "field", "name": name, "status": "confirmed", "display": display})
             await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "practice"})
+            # A "Please check" card still open in English when the owner switches: it changes language too.
+            await page.evaluate(emit, {"type": "readback", "id": "c1", "lang": "en", "sections": ["owner"], "items": [
+                {"name": "business_name", "display": "Ravi Stores"}, {"name": "divyang", "display": "No"},
+                {"name": "gender", "display": "Female"}, {"name": "itr_filed", "display": "Yes"},
+                {"name": "gstin", "display": "Exempted"}, {"name": "start_date", "display": "5 March 2020"}]})
             portal_before = await page.locator(".portal-keys").get_attribute("aria-label")
             await page.evaluate("(code) => window.Udyam.config.setLang(code, false)", code)
             portal_label = await page.locator(".portal-keys").get_attribute("aria-label")
@@ -52,10 +57,8 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
               .map((node) => [node.dataset.i18n, node.textContent])""")
             chips = await page.evaluate("""(names) => names.map((name) =>
               document.querySelector(`#chip-${name} .field-value`).textContent)""", list(CHIPS))
-            await page.evaluate(emit, {"type": "readback", "id": "c1", "lang": code, "sections": ["owner"], "items": [
-                {"name": "business_name", "display": "Ravi Stores"}, {"name": "divyang", "display": "No"},
-                {"name": "gender", "display": "Female"}, {"name": "itr_filed", "display": "Yes"},
-                {"name": "gstin", "display": "Exempted"}, {"name": "start_date", "display": "5 March 2020"}]})
+            card_title = await page.locator(".readback-title").inner_text()
+            card_button = await page.locator(".readback-yes-btn").inner_text()
             card_labels = await page.locator(".readback-label").all_inner_texts()
             no_date_data = await page.evaluate("""() => {  // A browser with no date data for this language.
               const supported = Intl.DateTimeFormat.supportedLocalesOf;
@@ -86,7 +89,8 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
               return document.getElementById('toast-bar').textContent;
             }""")
             return dict(strings=strings, portal_before=portal_before, portal_label=portal_label, form_card=form_card,
-                        chips=chips, card_labels=card_labels, no_date_data=no_date_data, card_values=card_values,
+                        chips=chips, card_title=card_title, card_button=card_button, card_labels=card_labels,
+                        no_date_data=no_date_data, card_values=card_values,
                         error_keys=error_keys, errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline,
                         page_errors=page.errors)
 
@@ -108,7 +112,8 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
     assert words_only(chips["pan_dob"]) == words_only(november)
     assert all(char.isascii() for char in chips["start_date"] + chips["pan_dob"] if char.isdigit())
 
-    # Read-back card ("Please check"): labels and values in this language.
+    # Read-back card ("Please check"), opened in English before the switch: title, labels, values and button.
+    assert (seen["card_title"], seen["card_button"]) == (words["pleaseCheck"], words["correctBtn"])
     assert seen["card_labels"] == [words[f"f_{name}"] for name in
                                    ("business_name", "divyang", "gender", "itr_filed", "gstin", "start_date")]
     values = seen["card_values"]

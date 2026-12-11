@@ -258,6 +258,7 @@
       U.progress.refreshValues();
       U.progress.updateProgressSummary();
     }
+    if (U.readback) U.readback.relabel(key);
   }
 
   function bind() {
