@@ -53,13 +53,14 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   i18n-strings.js  UI strings per language        base.js     feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
   cards.js         progress, read-back card, AI panel   portal.js   portal tab: iframe bridge or browser-mode frames
-  sheets.js        secure sheet, input boxes, tap answers   recorder.js  press-to-talk
+  sheets.js        secure sheet, input boxes, tap answers   otp-retry.js  wrong, expired, resent OTP notes
+  recorder.js      press-to-talk
   live.js          hands-free mic stream          screens.js  document photos, menu, language picker
   app.js           socket, server message dispatch, startup
   css/             base.css, chat.css, sheets.css, controls.css
   portal/          practice Udyam portal, loaded in an iframe: index.html, portal.css, forms.js (markup, field
-                   table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
-                   (OTPs, certificate, startup)
+                   table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), otp.js (OTP
+                   checks, expiry, Resend), submit.js (OTPs, certificate, startup)
 tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
 deck/            Udyam-Saathi-deck.pdf (exported from the Figma deck) + an earlier HTML version
 ```
@@ -152,7 +153,7 @@ Portal-only (no field id, never filled by the assistant; the owner can change th
 
 **Defaults as on the real form:** the Aadhaar consent, the child-labour declaration and the final declaration come ticked. Under Submit the portal lists what is still missing. **Submit & Get Final OTP** asks "Are you sure that you have entered correct data?…" and a second confirm; only the owner's own (trusted) clicks on OK continue. Then a final OTP box opens (any 6 digits but 000000, see the OTP rules below; sends `otp_sent` with `box:"final"` so the code stays hidden); after the owner enters it and presses **Final Submit**, the portal shows the sample certificate (marked SAMPLE: URN, enterprise, organisation type, major activity, social category, gender, divyang, dates, official address, mobile, email, DIC, MSME-DFO, date of registration, enterprise type by year, units and NIC codes) and sends `submitted`.
 
-OTP is not a field. The owner types both OTPs (any 6 digits) into the portal's OTP boxes. In browser mode, `otp_sent` carries `box: "aadhaar"|"final"` (on the official site it carries no box and means the Aadhaar OTP) and the app opens an OTP sheet; its Send goes as `portal_input` `{kind:"otp",box,value}`, and the server types the code into that box and presses its button (Validate OTP or Final Submit) as the owner's own action. The OTP never reaches the model.
+OTP is not a field. The owner types both OTPs (any 6 digits but 000000) into the portal's OTP boxes. In browser mode, `otp_sent` carries `box: "aadhaar"|"final"` (on the official site it carries no box and means the Aadhaar OTP) and the app opens an OTP sheet; its Send goes as `portal_input` `{kind:"otp",box,value}`, and the server types the code into that box and presses its button (Validate OTP or Final Submit) as the owner's own action. The OTP never reaches the model.
 
 **A wrong, expired or resent OTP (practice form).** Each OTP box has its own **Resend OTP** button beside its Validate or Final Submit. The practice form takes any 6 digits, except that `000000` stands in for a wrong code, and a code expires 10 minutes after it was sent (by Generate, Submit's second OK, or Resend). Like the real site, it checks the code after the postback and shows its own English message under the box ("Invalid OTP. Please enter the correct OTP." for a wrong code or one that is not 6 digits, "OTP has expired. Please click Resend OTP to get a new OTP." for an old one), and posts `{"type":"otp_rejected","box":"aadhaar"|"final","reason":"format"|"wrong"|"expired"}`: why, never the code. Resend empties the box, notes that a new OTP was sent, restarts the 10 minutes and posts `otp_sent` with `resent: true`; it does nothing while that box is closed or resending, its code is being checked, the Aadhaar OTP is already verified, or the certificate is issued. A Resend while the Demo is typing the Aadhaar code stops the Demo typing it. The app (`web/otp-retry.js`) explains each one in the owner's language in a note above the form, and in browser mode brings the OTP sheet back with the reason and a Resend OTP button (`portal_input` `{kind:"otp_resend",box}`), which the server turns into a press of that box's Resend button only while the box is open. On the official site the sheet has no Resend button and the driver ignores `otp_resend`: the owner taps the site's own. `otp_rejected` is handled in the browser only and never sent to the server or the model.
 

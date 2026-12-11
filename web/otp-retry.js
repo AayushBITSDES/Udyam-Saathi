@@ -112,9 +112,16 @@
   // Every portal event: the note above the form says why the last code was refused, or that a new one was sent,
   // until the next code goes through or is no longer wanted.
   function update(data) {
+    const shown = !note.hidden;
     if (data.type === "otp_rejected") render(note, REASONS[data.reason] || "otpWrong", true);
     else if (data.type === "otp_sent" && data.resent === true) render(note, "otpResent", false);
     else if (["otp_sent", "otp_verified", "otp_cleared", "submitted"].includes(data.type)) hide(note);
+    if (shown !== !note.hidden) fit();
+  }
+
+  // The note takes room from the browser-mode view, so the server's page is told its new size.
+  function fit() {
+    if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
   }
 
   // Browser mode: the owner typed the code in the OTP sheet, so the sheet comes back with the reason.
@@ -127,7 +134,10 @@
   // The owner asked for it, so in browser mode the sheet shows even in the Demo, which stopped typing.
   function resent(data) {
     if (state.portalMode === "browser" && state.currentSecureKind !== "otp") U.secure.openOtpSheet(data.box);
-    if (state.currentSecureKind === "otp") render(notice, "otpResent", false);
+    if (state.currentSecureKind !== "otp") return;
+    render(notice, "otpResent", false);
+    resend.disabled = false;
+    waited();
   }
 
   // Called by the secure sheet: Resend OTP shows on the OTP sheet only, and only for the practice form, whose
@@ -138,11 +148,22 @@
     resend.textContent = U.tr("otpResend");
     resend.hidden = !(kind === "otp" && state.portalTarget !== "official");
     resend.disabled = false;  // Each answer from the form (a new code, or a refusal) opens the sheet again.
+    waited();
   }
 
   function onClose() {
     hide(notice);
     resend.hidden = true;
+    waited();
+  }
+
+  // While the form is resending, the old code is gone from the sheet and Send waits, so it can't race the new one.
+  let waiting = 0;
+  function waited() {
+    if (!waiting) return;
+    clearTimeout(waiting);
+    waiting = 0;
+    U.el.btnSecureSubmit.disabled = false;
   }
 
   resend.addEventListener("click", () => {
@@ -150,10 +171,13 @@
     hide(notice);
     const box = state.otpBox === "final" ? "final" : "aadhaar";
     if (!U.ws.send({ type: "portal_input", kind: "otp_resend", box })) return;
-    // One press, one new code. The form's answer opens the sheet again, which turns it back on; so does
-    // this timer, in case the form had nothing to resend.
+    // One press, one new code. The form's answer opens the sheet again, which turns both buttons back on;
+    // so does this timer, in case the form had nothing to resend.
     resend.disabled = true;
-    setTimeout(() => { resend.disabled = false; }, 4000);
+    U.el.secureInput.value = "";
+    U.el.btnSecureSubmit.disabled = true;
+    clearTimeout(waiting);
+    waiting = setTimeout(() => { resend.disabled = false; waited(); }, 4000);
   });
 
   // Send pressed again: the sheet's own check speaks now, so the last refusal goes.
@@ -168,7 +192,9 @@
 
   // A reset, a reopened form or a closed one: the last note no longer applies.
   function clear() {
+    const shown = !note.hidden;
     hide(note);
+    if (shown) fit();
   }
 
   const resetPortal = U.portal.resetPortal;

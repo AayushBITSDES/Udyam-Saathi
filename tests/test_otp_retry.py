@@ -359,8 +359,13 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             await page.click("#btn-otp-resend")
             await page.click("#btn-otp-resend", force=True)  # A second tap before the form answers.
             second_tap_blocked = await page.is_disabled("#btn-otp-resend")
+            # The typed digits go and Send waits until the form answers, so they can't race the new code.
+            send_waits = (await page.is_disabled("#btn-secure-submit"), await page.input_value("#secure-input"))
             await page.evaluate("(code) => window.Udyam.ui.applyLang(code)", "hi")
             hindi = (await page.inner_text("#portal-otp-note"), await page.inner_text("#btn-otp-resend"))
+            await page.evaluate(relay, {"type": "otp_sent", "box": "final", "resent": True})
+            await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
+            answered = (await page.is_enabled("#btn-secure-submit"), await page.is_enabled("#btn-otp-resend"))
             await page.evaluate("() => window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser' })")
             reopened = await page.is_hidden("#portal-otp-note")
             await page.evaluate(relay, {"type": "otp_rejected", "box": "final", "reason": "wrong"})
@@ -376,11 +381,14 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             resends = [m for m in await page.evaluate("window.__sent") if m.get("kind") == "otp_resend"]
             errors = page.errors
             await context.close()
-        return notice_after_typing, second_tap_blocked, hindi, reopened, closed, demo_sheet, demo_resend, resends, errors
+        return (notice_after_typing, second_tap_blocked, send_waits, hindi, answered, reopened, closed, demo_sheet,
+                demo_resend, resends, errors)
 
-    (notice_after_typing, second_tap_blocked, hindi, reopened, closed, demo_sheet, demo_resend, resends,
-     errors) = asyncio.run(run())
+    (notice_after_typing, second_tap_blocked, send_waits, hindi, answered, reopened, closed, demo_sheet,
+     demo_resend, resends, errors) = asyncio.run(run())
     assert not notice_after_typing and second_tap_blocked
+    assert send_waits == (True, "")
+    assert answered == (True, True)
     assert hindi[0].startswith("इस OTP की समय-सीमा") and hindi[1] == "OTP फिर से भेजें (Resend OTP)"
     assert reopened and closed
     assert not demo_sheet and demo_resend
