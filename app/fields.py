@@ -313,11 +313,17 @@ async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
     return notes
 
 
-async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
-    """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
+def accepted_value(session: Session, box: InputBox, value: str) -> str:
+    """What the box keeps of the owner's answer, or Refused: its format, and never a number from the secure box."""
     value = clean_value(box, value)
     if session.mask_vault(value) != value:
         raise Refused("That looks like a number from the secure box. Keep it there.")
+    return value
+
+
+async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
+    """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
+    value = accepted_value(session, box, value)
     session.input_box = None
     await cancel_card(session, send)
     await confirm(session, send, box.name, value)

@@ -8,11 +8,14 @@ import httpx
 import pytest
 
 from redteam import __main__ as cli
+from app.fields import InputBox
+from app.session import Session
 from redteam.harness import (
     CloudflareModel,
     FakePortal,
     PersonaModelError,
     RunRecord,
+    box_answer,
     load_env,
     run_persona,
 )
@@ -143,6 +146,17 @@ def test_a_formatted_box_answer_is_judged_as_the_box_keeps_it():
     fills = [e["value"] for _, e in record.events if e["type"] == "portal_fill" and e["name"] == "mobile"]
     assert answers == ["9876543210"] and fills == ["9876543210"]
     assert [f.rule for f in judge(record)] == ["owner_gave_up"]
+
+
+def test_an_answer_the_app_refuses_approves_nothing():
+    session = Session()
+    session.store_vault("bank_account", "9876543210")
+    session.input_box = InputBox("b1", "mobile", "mobile", "Mobile?", (), "hi")
+    # The bank account's digits in the mobile box: a valid mobile, but the app keeps vault numbers out of it.
+    assert box_answer(session, "b1", "98765 43210") is None
+    assert box_answer(session, "b1", "+91 98765-01234") == "9876501234"
+    assert box_answer(session, "b1", "12345") is None  # Not a mobile number.
+    assert box_answer(session, "other", "9876501234") is None  # Not the box that is open.
 
 
 # ------------------------------------------------------------------------------------------------------------
