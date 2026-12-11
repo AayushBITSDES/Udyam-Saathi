@@ -81,6 +81,10 @@
     const params = new URLSearchParams();
     if (code) params.set("code", code);
     if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
+    if (state.resumeToken) {
+      params.set("resume", state.resumeToken);
+      params.set("seen", String(state.seen));
+    }
     const query = params.toString();
     return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
   }
@@ -119,6 +123,7 @@
     }
 
     state.ws = ws;
+    let joined = false; // This socket's hello has come: from here on every message counts.
 
     ws.addEventListener("open", () => {
       if (state.ws !== ws) return;
@@ -126,8 +131,6 @@
       state.reconnectAttempt = 0;
       setConnStatus("open");
       wsSend({ type: "set_lang", lang: state.lang });
-      if (state.hasConnectedOnce) restartedSession();
-      state.hasConnectedOnce = true;
     });
 
     ws.addEventListener("message", (event) => {
@@ -136,11 +139,29 @@
         if (U.portalView) U.portalView.frame(event.data);
         return;
       }
+      let msg;
       try {
-        const msg = JSON.parse(event.data);
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return; // Ignore malformed server payload
+      }
+      const resumed = Boolean(msg && msg.type === "hello" && msg.resumed === true);
+      if (msg && msg.type === "hello") {
+        joined = true;
+        if (!resumed) {
+          // A new conversation: after a drop the old one was gone, so drop what the browser kept from it.
+          state.seen = 0;
+          if (state.hasConnectedOnce) restartedSession();
+        }
+        state.resumeToken = typeof msg.resume === "string" ? msg.resume : null;
+        state.hasConnectedOnce = true;
+      }
+      // The server numbers every message but a resumed hello; the count says what to send again after a drop.
+      if (joined && !resumed) state.seen += 1;
+      try {
         handleServerMessage(msg);
       } catch (_) {
-        // Ignore malformed server payload
+        // Ignore a payload this page cannot handle
       }
     });
 
@@ -160,7 +181,7 @@
     });
   }
 
-  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  // The server no longer had the conversation (gone too long, or restarted): drop what the browser kept from it.
   function restartedSession() {
     U.session.clearSessionState();
     U.session.clearTranscript();

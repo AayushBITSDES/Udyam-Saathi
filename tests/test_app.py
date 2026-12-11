@@ -91,7 +91,8 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     with ws_client() as client, client.websocket_connect("/ws") as socket:
         config = client.get("/api/config").json()
         assert config["llm"] is False and config["sarvam"] is False
-        assert socket.receive_json() == {"type": "hello", "config": config}
+        hello = socket.receive_json()
+        assert hello == {"type": "hello", "config": config, "resume": hello["resume"]}
         socket.send_json({"type": "demo"})
         events = []
         tapped = None

@@ -15,7 +15,7 @@ Hackathon rules (Scaler × Wispr "India Runs on Voice"):
 1. **Secure entry keeps private values out of model requests.** The owner enters Aadhaar, PAN and bank account in the secure box and enters OTPs in the portal's OTP box (in browser mode, through the app's OTP sheet, which sends them only to the portal). The model receives placeholders such as `[AADHAAR ✓]` for secure-box values. `session.mask_vault()` masks known vault values in text sent to the model. Typed chat and speech transcripts otherwise reach the model as entered or transcribed, and the browser warns the owner against typing IDs or OTPs in chat. The server masks ID-shaped values from photos and withholds ambiguous OCR addresses.
 2. **Only confirmed values reach the portal.** `save_field` stores a value as *pending* and invalidates any prior read-back card. `read_back` sends one "Please check" / "कृपया जाँचें" card with a **Correct ✓** / **सही है ✓** button and keeps a server-side snapshot of the values shown. A `readback_yes` tap confirms and fills the active card if its id matches and every value is still pending and unchanged. For a typed or spoken reply, the model decides whether the owner confirmed the open card without changes and calls `confirm_fields` with all fields shown on the card; code enforces that the turn is an owner message, the active card was the server's last message, its id matches the card rendered when the owner replied, and every draft on it is still pending and unchanged. A correction, other chat reply without confirmation, or changed draft cancels the card while drafts stay pending. An intervening error makes a spoken/typed confirmation ineligible, while tapping the active card still works. Confirming a `pin` (through the PIN box or a read-back card) also fills `state` and `district` from India Post data unless a confirmed value clashes. `fill_portal` refuses pending values, including secure values from a photo awaiting confirmation. The owner's own answer in a checked input box or a tap on an option (`input_value`) is their confirmation: it is saved as confirmed and filled at once. Cards are only for what speech-to-text can mishear: names, address lines and numbers. `nic_code` is looked up from `find_nic` (not dictated by the owner), so `save_field` saves it as confirmed and fills it with no card. Choices (`organisation_type`, `activity`, `itr_filed`, `gstin`, `social_category`, `gender`, `divyang`) and `state`, `district` and `bank_name` are hard to mishear, so `save_field` saves them as confirmed and fills them with no card when the owner spoke or typed a message this turn (the model decides whether the owner gave that choice); on non-owner turns (such as a document photo or portal event) they stay pending until a tap or a card. So is a `pan_name` equal to the confirmed Aadhaar `name` (ignoring case, spaces and dots); a different PAN name goes on a card.
 3. **Only the owner presses Submit.** There is no submit tool. The portal's Submit button is a real click by the owner.
-4. **Nothing is stored by this app.** Everything lives in memory per WebSocket session, with no database. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
+4. **Nothing is stored by this app.** Everything lives in memory per conversation, with no database. When the connection drops, the conversation waits in memory for `RESUME_SECONDS` (default 120) so the phone can come back to it, then it is gone; the browser keeps the resume token only in the page's memory, never in storage, so a page reload starts a new conversation. Logs record event names only, never text or values. Photos are dropped after OCR. Sarvam and OpenAI process requests under their own retention policies (Sarvam keeps Document AI jobs for a limited window; OpenAI may keep abuse-monitoring logs even with `store=false`), so the demo uses fake documents.
 
 Everything else (wording, question order, language, when to read back) is the model's call, guided by `app/prompts/system.md` and `app/skills/udyam.md`.
 
@@ -92,8 +92,9 @@ PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "
 PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
-MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
-MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
+MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one gets an error and close 4429
+MAX_TURNS=300          # messages per conversation, Resets included (not portal_reopen); past it each message gets an error
+RESUME_SECONDS=120     # how long a conversation waits for its phone after a dropped connection; 0 ends it at once
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 PORT=3000
 ```
@@ -176,6 +177,8 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decoded a short Ogg Opus test clip. Without it, reply audio is MP3.
 
+**Coming back after a drop** (`app/link.py`). The first `hello` carries `resume`, a random token (absent when `RESUME_SECONDS=0`). The server numbers every JSON message after that `hello` and keeps the recent ones (up to 4 MB of text; audio frames are not kept). A connection that ends without close code 1000 leaves the conversation waiting for `RESUME_SECONDS`: turns already under way finish and their messages are kept. The browser reconnects with `resume=<token>&seen=<JSON messages received since the hello>` (plus `code`). If the token names a waiting or still-open conversation and `seen` is one it can answer, the new socket takes it over (an old socket the server still holds is closed), gets `{"type":"hello","config":{...},"resume":<token>,"resumed":true}` (not counted), then every kept message numbered above `seen`, once and in order. The browser then keeps its chat, cards, portal and language. Otherwise the socket starts a new conversation as usual (a `hello` without `resumed`), and the browser clears its screen. Close code 1000 ends the conversation at once. Messages the phone sent into a dead socket are lost.
+
 **Client → server**
 - `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)
 - `{"type":"audio","b64":str,"mime":str,"id"?:str,"card"?:str|null}` → server runs STT → echoes `transcript` → runs the turn
@@ -208,7 +211,7 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 
 Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`, `mr`, `te`, `ta`, `pa`, `ml`).
 
-- `{"type":"hello","config":{...}}`
+- `{"type":"hello","config":{...},"resume"?:str,"resumed"?:true}` (see "Coming back after a drop")
 - **A reply with the AI key streams** (`app/speech.py`), all events sharing one `id`:
   - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
   - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. While a secure value is in the vault the last 64 characters wait, so a value split across deltas is masked whole.

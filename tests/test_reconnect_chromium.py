@@ -60,9 +60,10 @@ class Pipe:
         await self.ws.close()
 
     async def drop_both_sides(self):
+        """Both ends see the connection go (1001: going away, as a proxy or a network change closes it)."""
         self.cut = True
-        await self.server.close()
-        await self.ws.close()
+        await self.server.close(code=1001)
+        await self.ws.close(code=1001)
 
 
 FORM_VALUE = """(name) => {
@@ -142,6 +143,8 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
                 "lang": await page.evaluate("window.Udyam.state.lang"),
                 "label": await page.text_content("#lang-label"),
             }
+            # On main this failed: a reconnect started a new conversation, and the phone cleared all of it.
+            assert after_first == {"org": ORG, "asked": 1, "notes": 0, "lang": "ta", "label": lang_label}
 
             # 2. The owner answers; the page loses the connection before the reply arrives, the server does not
             # notice, the next attempt fails, and the one after gets through.
@@ -177,10 +180,9 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
                 if p is not None:
                     p.cut = True
                     await p.server.close()
-            return lang_label, after_first, after_second, page.errors
+            return after_second, page.errors
 
-    lang_label, after_first, after_second, errors = asyncio.run(run())
-    assert after_first == {"org": ORG, "asked": 1, "notes": 0, "lang": "ta", "label": lang_label}
+    after_second, errors = asyncio.run(run())
     # The reply, the card and the form update all went to the dead socket, and the phone still got each once.
     assert any('"type":"readback"' in m for m in at_resume["lost"]), "the reply was not lost before the resume"
     assert after_second == {"org": ORG, "asked": 1, "checked": 1, "cards": 1, "notes": 0, "lang": "ta"}

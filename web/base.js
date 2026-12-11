@@ -351,6 +351,8 @@
     ws: null,
     wsConnected: false,
     hasConnectedOnce: false,
+    resumeToken: null, // From the server's hello: comes back to the same conversation after a drop.
+    seen: 0, // Messages had from that conversation, so the server sends again only what was missed.
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},
