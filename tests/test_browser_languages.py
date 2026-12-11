@@ -11,8 +11,8 @@ from tests.test_browser_ui import phone, server  # noqa: F401 (server is a fixtu
 LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
 SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
 # 5 March 2020 and 23 November 1990 as each language writes them (CLDR long dates; commas aside, so a small
-# punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit or order does). Some Chromium builds have no
-# Punjabi date data, so Punjabi comes from the month names in i18n-fields.js, in Punjabi's own CLDR order.
+# punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit or order does). Some Chromium
+# builds have no Punjabi date data, so Punjabi comes from the month names in i18n-fields.js, in CLDR's order.
 DATES = {
     "en": ("5 March 2020", "23 November 1990"),
     "hi": ("5 मार्च 2020", "23 नवंबर 1990"),
@@ -85,8 +85,8 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
               return document.getElementById('toast-bar').textContent;
             }""")
             return dict(strings=strings, portal_before=portal_before, portal_label=portal_label, form_card=form_card,
-                        chips=chips, card_labels=card_labels, no_date_data=no_date_data, card_values=card_values, error_keys=error_keys,
-                        errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline, page_errors=page.errors)
+                        chips=chips, card_labels=card_labels, no_date_data=no_date_data, card_values=card_values,
+                        error_keys=error_keys, errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline, page_errors=page.errors)
 
     seen = asyncio.run(run())
     words, english = seen["strings"][code], seen["strings"]["en"]

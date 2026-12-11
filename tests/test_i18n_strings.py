@@ -73,8 +73,10 @@ def server_error_texts():
     constants = {}
     for tree in trees.values():
         for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                constants.update({target.id: node.value.value for target in node.targets if isinstance(target, ast.Name)})
+            value = getattr(node, "value", None)
+            if isinstance(node, ast.Assign) and isinstance(value, ast.Constant) and isinstance(value.value, str):
+                names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+                constants.update(dict.fromkeys(names, value.value))
 
     def error_message(node):
         """The message node of an {"type": "error", "message": ...} dict, else None."""
