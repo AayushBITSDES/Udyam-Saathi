@@ -117,7 +117,10 @@
     const locale = U.i18n.bcp47(code);
     try {
       if (Intl.DateTimeFormat.supportedLocalesOf([locale]).length) {
-        const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+        // English digits in every language, as a PAN card prints them; the month in the owner's language.
+        const format = new Intl.DateTimeFormat(locale, {
+          day: "numeric", month: "long", year: "numeric", timeZone: "UTC", numberingSystem: "latn"
+        });
         const month = format.formatToParts(when).find((part) => part.type === "month");
         if (month && !/^M?\d+$/.test(month.value)) return format.format(when);
       }
