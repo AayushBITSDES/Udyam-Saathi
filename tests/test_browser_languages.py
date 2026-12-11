@@ -86,7 +86,8 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
             }""")
             return dict(strings=strings, portal_before=portal_before, portal_label=portal_label, form_card=form_card,
                         chips=chips, card_labels=card_labels, no_date_data=no_date_data, card_values=card_values,
-                        error_keys=error_keys, errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline, page_errors=page.errors)
+                        error_keys=error_keys, errors=errors, otp=(otp_title, otp_hint, otp_error), offline=offline,
+                        page_errors=page.errors)
 
     seen = asyncio.run(run())
     words, english = seen["strings"][code], seen["strings"]["en"]
