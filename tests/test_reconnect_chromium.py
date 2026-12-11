@@ -106,7 +106,7 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
         say(SAVED),
         slow_call=2, delay=0.6,
     )
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)))
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
     pipes, plan = [], ["pipe", "pipe", "refuse", "pipe"]
     at_resume = {}
 
@@ -190,9 +190,10 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
     assert errors == []
 
 
-def test_reloading_the_page_ends_its_conversation_at_once(server):
+def test_reloading_the_page_ends_its_conversation_at_once(server, monkeypatch):
     """A reload says goodbye: the server does not keep the old conversation (and its portal page) for a phone
     that will never come back to it."""
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())), raising=False)
     async def run():
         async with phone(server) as page:
             token = await page.evaluate("window.Udyam.state.resumeToken")

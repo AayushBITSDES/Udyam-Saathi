@@ -99,7 +99,10 @@ class Link:
                             offer.cancel()
                     if offer.done() and not offer.cancelled():
                         self.held = offer.result()
-                if incoming.done() and (self.held is None or not isinstance(incoming.exception(), WebSocketDisconnect)):
+                dropped = incoming.done() and isinstance(incoming.exception(), WebSocketDisconnect)
+                if dropped and self.held is None and self.socket is not socket:
+                    raise WebSocketDisconnect(1006)  # Closed here after a stalled send: wait for the phone.
+                if incoming.done() and (self.held is None or not dropped):
                     return incoming.result()  # A message that came first is handled first; the new socket waits.
                 held, self.held = self.held, None
                 outcome = await self._take(held)

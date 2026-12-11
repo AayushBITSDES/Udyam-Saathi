@@ -192,6 +192,7 @@ def test_a_send_that_stalls_closes_the_socket_so_the_phone_comes_back_for_it(ws_
             while True:
                 got.append(first.receive_json())
         assert not [e for e in got if e["type"] == "readback"]
+        first.close(1000)  # A browser answers the server's close with the same code: still not a goodbye.
         with client.websocket_connect(back(hello, 1 + len(got))) as second:
             assert second.receive_json()["resumed"] is True
             missed = until_quiet(second)

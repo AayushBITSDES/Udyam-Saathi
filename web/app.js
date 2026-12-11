@@ -579,6 +579,20 @@
     U.config.fetchConfig();
     // The Opus check takes a few milliseconds; connect after it so the server knows which audio to send.
     U.audioQueue.probeOpus().then(() => U.ws.connectWebSocket());
+    // Leaving or reloading the page: say goodbye, so the server ends this conversation now rather than keeping
+    // it for a phone that will not come back. A page kept for the back button keeps it, and comes back to it.
+    window.addEventListener("pagehide", (event) => {
+      if (event.persisted || !state.ws) return;
+      const ws = state.ws;
+      state.ws = null;
+      if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+      try {
+        ws.close(1000);
+      } catch (_) {
+        // Already closing
+      }
+    });
   }
 
   init();
