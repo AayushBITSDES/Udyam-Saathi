@@ -10,15 +10,16 @@ from tests.test_browser_ui import phone, server  # noqa: F401 (server is a fixtu
 
 LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
 SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
-# 5 March 2020 and 23 November 1990 as each language writes them (CLDR long dates; commas aside, so a small
-# punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit or order does). Some Chromium
-# builds have no Punjabi date data, so Punjabi comes from the month names in i18n-fields.js, in CLDR's order.
+# 5 March 2020 and 23 November 1990 as each language writes them, in English digits like a PAN card (CLDR long
+# dates; commas aside, so a small punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit
+# or order does). Some Chromium builds have no Punjabi date data, so Punjabi comes from the month names in
+# i18n-fields.js, in CLDR's order.
 DATES = {
     "en": ("5 March 2020", "23 November 1990"),
     "hi": ("5 मार्च 2020", "23 नवंबर 1990"),
     "gu": ("5 માર્ચ, 2020", "23 નવેમ્બર, 1990"),
-    "bn": ("৫ মার্চ, ২০২০", "২৩ নভেম্বর, ১৯৯০"),
-    "mr": ("५ मार्च, २०२०", "२३ नोव्हेंबर, १९९०"),
+    "bn": ("5 মার্চ, 2020", "23 নভেম্বর, 1990"),
+    "mr": ("5 मार्च, 2020", "23 नोव्हेंबर, 1990"),
     "pa": ("5 ਮਾਰਚ 2020", "23 ਨਵੰਬਰ 1990"),
     "kn": ("ಮಾರ್ಚ್ 5, 2020", "ನವೆಂಬರ್ 23, 1990"),
     "te": ("5 మార్చి, 2020", "23 నవంబర్, 1990"),
@@ -105,6 +106,7 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
         words["optFemale"], words["optNo"], words["optYes"], words["optExempted"]]
     assert words_only(chips["start_date"]) == words_only(march)
     assert words_only(chips["pan_dob"]) == words_only(november)
+    assert all(char.isascii() for char in chips["start_date"] + chips["pan_dob"] if char.isdigit())
 
     # Read-back card ("Please check"): labels and values in this language.
     assert seen["card_labels"] == [words[f"f_{name}"] for name in
@@ -112,6 +114,7 @@ def test_each_language_shows_its_own_words_on_screen(server, code):  # noqa: F81
     values = seen["card_values"]
     assert values[:5] == ["Ravi Stores", words["optNo"], words["optFemale"], words["optYes"], words["optExempted"]]
     assert words_only(values[5]) == words_only(march)
+    assert all(char.isascii() for char in values[5] if char.isdigit())
     assert seen["no_date_data"] == f"5 {words['months'].split(', ')[2]} 2020"
 
     # Every error the server can send (28 of them), and an unknown one shown as it came.
