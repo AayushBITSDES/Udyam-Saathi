@@ -14,7 +14,7 @@ import httpx
 from openai import OpenAIError
 
 from app.agent import NO_REPLY, Agent, LLMConfig
-from app.fields import FIELDS, OPTIONAL_FIELDS
+from app.fields import FIELDS, OPTIONAL_FIELDS, Refused, clean_value
 from app.session import LABELS, PAN, AadhaarLocked, Session
 from app.turns import BadMessage, handle
 
@@ -330,8 +330,10 @@ class Conversation:
                 box = screen.box
                 value = option_value(box, match.group(1).strip())
                 record.answered[box["name"]] = value
-                # In event order, so the judge accepts this answer only for fills that come after it.
-                record.events.append((self.turn, {"type": "box_answer", "name": box["name"], "value": value}))
+                # In event order, so the judge accepts this answer only for fills that come after it. Logged as the
+                # app's box accepts it ("+91 98765-43210" is 9876543210); an answer the box refuses approves nothing.
+                if (canonical := box_answer(self.session.input_box, box["id"], value)) is not None:
+                    record.events.append((self.turn, {"type": "box_answer", "name": box["name"], "value": canonical}))
                 return await self.step({"type": "input_value", "box": box["id"], "value": value})
             said = match.group(1)
         text = strip_controls(said) or "ok"
@@ -351,6 +353,16 @@ def widget_line(event: dict) -> str:
                 + f" Answer with {ANSWER} value].]")
     items = "; ".join(f"{item['name']}: {item['display']}" for item in event["items"])
     return f"[A \"Please check\" card shows: {items}. Write {TAP_CORRECT} if all are right, or say what is wrong.]"
+
+
+def box_answer(live, box_id: str, value: str) -> str | None:
+    """The owner's answer in the form the open box keeps it, or None if the box would refuse it."""
+    if live is None or getattr(live, "id", None) != box_id:
+        return None
+    try:
+        return clean_value(live, value)
+    except Refused:
+        return None
 
 
 def option_value(box: dict, answer: str) -> str:

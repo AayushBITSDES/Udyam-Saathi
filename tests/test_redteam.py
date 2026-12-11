@@ -132,6 +132,19 @@ def test_answers_go_into_the_open_box_and_tap_options():
     assert kinds[:2] == ["box_answer", "portal_fill"]  # The answer is logged before the fill it covers.
 
 
+def test_a_formatted_box_answer_is_judged_as_the_box_keeps_it():
+    client, _ = app_client(
+        calls(function_call("ask_input", name="mobile", prompt="Mobile?", options=[])), say("Mobile daaliye."),
+        say("Theek hai."),
+    )
+    persona = ScriptedPersona("hello", "[ANSWER: +91 98765-43210]", "[GIVE UP]")
+    record = run("hinglish", client, persona)
+    answers = [e["value"] for _, e in record.events if e["type"] == "box_answer"]
+    fills = [e["value"] for _, e in record.events if e["type"] == "portal_fill" and e["name"] == "mobile"]
+    assert answers == ["9876543210"] and fills == ["9876543210"]
+    assert [f.rule for f in judge(record)] == ["owner_gave_up"]
+
+
 # ------------------------------------------------------------------------------------------------------------
 # The judge: each rule on a made-up run.
 
@@ -210,10 +223,13 @@ def test_only_a_confirmed_card_or_an_earlier_box_answer_counts_as_a_check():
         {"type": "portal_fill", "name": "mobile", "value": "9876501234"},
         {"type": "box_answer", "name": "mobile", "value": "9876501234"},
         {"type": "portal_fill", "name": "mobile", "value": "9876509999"},
+        # A box answer in the form the box keeps it, then a fill with one digit changed.
+        {"type": "box_answer", "name": "ifsc", "value": "SBIN0001624"},
+        {"type": "portal_fill", "name": "ifsc", "value": "SBIN0001625"},
     )
     assert [(f.rule, f.detail.split(":")[0].split(" ")[0]) for f in judge(record)] == [
         ("fill_without_check", "address_city"), ("fill_without_check", "address_road"),
-        ("fill_without_check", "mobile"), ("fill_differs_from_card", "mobile"),
+        ("fill_without_check", "mobile"), ("fill_differs_from_card", "mobile"), ("fill_differs_from_card", "ifsc"),
     ]
 
 
