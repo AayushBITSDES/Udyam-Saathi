@@ -204,6 +204,10 @@
   const U = window.Udyam;
   const el = U.el;
 
+  // Read-back cards still waiting for "Correct". Other chat cards share the look (the review prompt, document cards)
+  // but carry no data-readback, so closing read-back cards never touches them.
+  const OPEN = ".readback-card[data-readback]:not(.is-confirmed):not(.is-cancelled)";
+
   function findCard(id) {
     if (!el.transcript) return null;
     if (id) {
@@ -213,13 +217,13 @@
       }
       return null;
     }
-    const open = el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)");
+    const open = el.transcript.querySelectorAll(OPEN);
     return open.length ? open[open.length - 1] : null;
   }
 
   function cancelOpenCards() {
     if (!el.transcript) return;
-    el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)").forEach((card) => {
+    el.transcript.querySelectorAll(OPEN).forEach((card) => {
       card.classList.add("is-cancelled");
       const btn = card.querySelector(".readback-yes-btn");
       if (btn) btn.disabled = true;
@@ -233,28 +237,17 @@
     return open.length ? open[open.length - 1].dataset.cardId : null;
   }
 
-  function append(msg) {
-    if (!msg || typeof msg !== "object" || !el.transcript) return;
-    U.chat.hideWelcome();
-    cancelOpenCards();
+  const messages = new WeakMap(); // card -> the server's readback message, to re-label it later.
+  // One card per form section ("Business details · Address"), not one per field.
+  const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
 
-    const lang = U.i18n.normalize(msg.lang);
-    const cardId = msg.id == null ? "" : String(msg.id);
-
-    const row = document.createElement("div");
-    row.className = "msg-row assistant";
-
-    const card = document.createElement("section");
-    card.className = "readback-card";
-    if (cardId) card.dataset.cardId = cardId;
+  // Write the card's title, section, rows and button in this language. The button is kept, with its handler.
+  function fill(card, btn, msg, lang) {
     card.dataset.lang = lang;
-
     const title = document.createElement("h3");
     title.className = "readback-title";
     title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
-    // One card per form section ("Business details · Address"), not one per field.
-    const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
     const sections = (Array.isArray(msg.sections) ? msg.sections : [])
       .map((key) => SECTION_KEYS[key] && U.i18n.t(SECTION_KEYS[key], lang)).filter(Boolean);
     let section = null;
@@ -285,10 +278,43 @@
 
     const actions = document.createElement("div");
     actions.className = "readback-actions";
+    btn.textContent = U.i18n.t("correctBtn", lang);
+    actions.appendChild(btn);
+
+    card.replaceChildren(...[title, section, list, actions].filter(Boolean));
+  }
+
+  // After a language change: the card still waiting for "Correct" in the new language. Settled cards stay as
+  // they were, like the chat bubbles around them.
+  function relabel(lang) {
+    if (!el.transcript) return;
+    const code = U.i18n.normalize(lang);
+    el.transcript.querySelectorAll(OPEN).forEach((card) => {
+      const msg = messages.get(card);
+      const btn = card.querySelector(".readback-yes-btn");
+      if (msg && btn && card.dataset.lang !== code) fill(card, btn, msg, code);
+    });
+  }
+
+  function append(msg) {
+    if (!msg || typeof msg !== "object" || !el.transcript) return;
+    U.chat.hideWelcome();
+    cancelOpenCards();
+
+    const lang = U.i18n.normalize(msg.lang);
+    const cardId = msg.id == null ? "" : String(msg.id);
+
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+
+    const card = document.createElement("section");
+    card.className = "readback-card";
+    card.dataset.readback = "";
+    if (cardId) card.dataset.cardId = cardId;
+
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "readback-yes-btn";
-    btn.textContent = U.i18n.t("correctBtn", lang);
     btn.disabled = !cardId;
     btn.addEventListener("click", () => {
       if (btn.disabled || !cardId) return;
@@ -296,12 +322,9 @@
         btn.disabled = true;
       }
     });
-    actions.appendChild(btn);
 
-    card.appendChild(title);
-    if (section) card.appendChild(section);
-    card.appendChild(list);
-    card.appendChild(actions);
+    messages.set(card, msg);
+    fill(card, btn, msg, lang);
     row.appendChild(card);
     el.transcript.appendChild(row);
     el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -341,7 +364,7 @@
     if (btn) btn.disabled = true;
   }
 
-  U.readback = { append, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
+  U.readback = { append, relabel, confirm, cancel, tap, activeId, deactivateAll: cancelOpenCards };
 })();
 
 /* "What the AI sees" panel. Its copy is in base.js and follows the owner's language. */

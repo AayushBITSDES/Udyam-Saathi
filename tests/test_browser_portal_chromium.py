@@ -60,6 +60,7 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             except Exception as exc:
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
             driver = await PortalDriver.open(browser, server, send, send_bytes=send_bytes)
+            await driver.announce_submit_state()  # As the server does once the phone is in browser mode.
             await driver.start_screencast()
             page = driver.page
             # The page can reach its own server only.
@@ -114,8 +115,13 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
         return sent, frames
 
     sent, frames = asyncio.run(run())
-    relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
+    relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"
+               and event["data"]["type"] != "submit_state"]
     assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    # The page tells the phone when Submit unlocks, so the review sheet never points at a disabled button.
+    states = [event["data"]["ready"] for event in sent if event["type"] == "portal_relay"
+              and event["data"]["type"] == "submit_state"]
+    assert states[0] is False and states[-1] is True
     boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
              and event["data"]["type"] == "otp_sent"]
     assert boxes == ["aadhaar", "final"]

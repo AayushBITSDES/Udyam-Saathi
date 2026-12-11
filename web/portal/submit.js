@@ -393,6 +393,7 @@ function resetAll() {
   enableAadhaar(true);
   lockPan(false);
   showStage(0);
+  submitReady = null; // A new session on the chat page: tell it again, even if nothing changed here.
   updateSubmit();
   window.scrollTo(0, 0);
 }

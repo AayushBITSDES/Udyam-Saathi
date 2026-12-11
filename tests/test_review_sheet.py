@@ -15,7 +15,7 @@ from tests.test_i18n_strings import UI_LANGS, string_tables
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 REVIEW_KEYS = {"reviewReady", "reviewReadyText", "reviewOpen", "reviewTitle", "reviewSub", "reviewChange",
-               "reviewChangeText", "reviewNotReady", "reviewSubmitNote", "reviewLooksRight"}
+               "reviewChangeText", "reviewNotReady", "reviewPortalStep", "reviewSubmitNote", "reviewLooksRight"}
 
 
 def review_table():

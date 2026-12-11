@@ -33,6 +33,13 @@ async def fill(page, form, status="confirmed"):
         await page.evaluate(EMIT, {"type": "field", "name": name, "status": status, "display": display})
 
 
+async def portal_says(page, ready):
+    """The practice portal's word on its Submit button, as portal.js hears it from the iframe."""
+    await page.wait_for_function("() => window.Udyam.state.portalReady")
+    await asyncio.sleep(0.1)  # Let the iframe's own first report (not ready: nothing typed there) land first.
+    await page.evaluate("(ready) => window.Udyam.portal.relay({ type: 'submit_state', ready })", ready)
+
+
 async def rows(page):
     return await page.evaluate("""() => [...document.querySelectorAll('#review-sheet .review-row')].map((row) => [
       row.dataset.field, row.querySelector('.review-label').textContent, row.querySelector('.review-value').textContent,
@@ -45,6 +52,7 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
         async with phone(server) as page:
             await page.evaluate("(code) => window.Udyam.config.setLang(code, false)", code)
             words = (await page.evaluate("() => window.Udyam.strings"))[code]
+            await portal_says(page, True)
             await fill(page, {name: value for name, value in FORM.items() if name != "mobile"})
             before = await page.locator(".review-prompt").count()  # One required field is still missing.
             await fill(page, {"mobile": FORM["mobile"]})
@@ -137,6 +145,7 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
 def test_the_open_sheet_follows_a_language_change(server):  # noqa: F811
     async def run():
         async with phone(server) as page:
+            await portal_says(page, True)
             await fill(page, FORM)
             await page.click(".review-open")
             await page.wait_for_selector("#review-sheet:not([hidden])")
@@ -182,3 +191,46 @@ def test_looks_right_on_the_server_portal_asks_only_for_a_scroll(server, target)
     assert asked == ([{"type": "portal_input", "kind": "show_submit"}] if target == "practice" else [])
     assert not {message.get("type") for message in sent} & NEVER_SENT
     assert active is True and errors == []
+
+
+def test_the_sheet_waits_for_the_forms_own_submit_and_says_what_is_left(server):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await portal_says(page, False)  # Every field confirmed, but the portal still wants a plant/unit.
+            await fill(page, FORM)
+            no_prompt = await page.locator(".review-prompt").count()
+            await page.evaluate("() => window.Udyam.review.open()")
+            held = await page.evaluate("""() => [document.querySelector('.review-wait').hidden,
+              document.querySelector('.review-wait').textContent, document.querySelector('.review-go').disabled]""")
+            await page.evaluate("() => window.Udyam.review.close()")
+            await portal_says(page, True)  # The plant is added: Submit unlocks, and only now is the form offered.
+            prompts = await page.locator(".review-prompt").count()
+            strings = await page.evaluate("() => window.Udyam.strings.en")
+            return no_prompt, held, prompts, strings, page.errors
+
+    no_prompt, held, prompts, en, errors = asyncio.run(run())
+    assert no_prompt == 0 and prompts == 1
+    assert held == [False, en["reviewPortalStep"], True]
+    assert errors == []
+
+
+def test_a_new_check_card_leaves_the_review_button_working(server):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await portal_says(page, True)
+            await fill(page, FORM)
+            await page.evaluate(EMIT, {"type": "readback", "id": "c9", "lang": "en", "items": [
+                {"name": "email", "display": "sunita@example.com"}]})
+            await page.evaluate(EMIT, {"type": "readback", "id": "c10", "lang": "en", "items": [
+                {"name": "email", "display": "sunita2@example.com"}]})
+            state = await page.evaluate("""() => [document.querySelector('.review-open').disabled,
+              document.querySelector('.review-prompt').classList.contains('is-cancelled'),
+              document.querySelector('.readback-card[data-card-id=c9]').classList.contains('is-cancelled')]""")
+            await page.click(".review-open")
+            opened = await page.evaluate("() => !document.getElementById('review-sheet').hidden")
+            return state, opened, page.errors
+
+    state, opened, errors = asyncio.run(run())
+    assert state == [False, False, True]  # Only the older read-back card closed.
+    assert opened is True and errors == []
+

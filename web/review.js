@@ -15,6 +15,9 @@
   const REQUIRED = SECTIONS.flatMap((group) => group.fields).filter((id) => !OPTIONAL.has(id));
 
   let wasReady = false;
+  // The practice portal says whether its Submit button is unlocked (plant/unit, OTP, PAN and the rest). null until it
+  // says: the real site never does, so there the fields alone decide.
+  let portalOk = null;
   let sheet = null;
   let parts = null;
 
@@ -23,9 +26,14 @@
   }
 
   // Every required field is confirmed and nothing is waiting on a check.
-  function isReady() {
+  function fieldsReady() {
     const all = SECTIONS.flatMap((group) => group.fields);
     return REQUIRED.every((id) => status(id) === "confirmed") && all.every((id) => status(id) !== "pending");
+  }
+
+  // ...and the form's own Submit is unlocked, so "Looks right" never leads to a disabled button.
+  function isReady() {
+    return fieldsReady() && portalOk !== false;
   }
 
   function node(tag, className, i18nKey) {
@@ -113,6 +121,10 @@
     });
     const ready = isReady();
     parts.wait.hidden = ready;
+    // Fields done but the form still wants a step (a plant/unit, a fresh OTP or PAN check): say so, not "checking".
+    const key = fieldsReady() ? "reviewPortalStep" : "reviewNotReady";
+    parts.wait.dataset.i18n = key;
+    parts.wait.textContent = U.tr(key);
     parts.go.disabled = !ready;
   }
 
@@ -180,8 +192,15 @@
     render();
   }
 
+  // From the practice portal (portal.js): whether its Submit button is unlocked.
+  function portalState(ready) {
+    portalOk = ready;
+    update();
+  }
+
   function reset() {
     wasReady = false;
+    portalOk = null;
     close();
   }
 
@@ -189,5 +208,5 @@
     if (e.key === "Escape" && isOpen()) close();
   });
 
-  U.review = { update, open, close, isOpen, isReady, render, reset };
+  U.review = { update, open, close, isOpen, isReady, render, reset, portalState };
 })();
