@@ -491,22 +491,90 @@ def test_reply_audio_follows_the_browser_choice_across_reset(ws_client, query, c
     assert set(speech.codecs) == {codec}
 
 
-def test_new_ui_strings_have_all_ten_languages():
+
+UI_LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
+SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
+
+
+def string_tables():
+    """Every table of UI strings in the web scripts, as {lang: {key: text}}. Reads the JS source directly."""
+    import json
     import re
     from pathlib import Path
 
     web = Path(__file__).resolve().parent.parent / "web"
-    for name in ("i18n-fields.js", "i18n-notices.js"):
+    tables = []
+    for name in ("i18n-strings.js", "i18n-fields.js", "i18n-notices.js", "base.js"):
         source = (web / name).read_text()
-        english = source[source.index("en: {") + 5:source.index("hi: {")]
-        keys = re.findall(r'(?:^|,)\s*([A-Za-z_]+): "', english, re.M)
-        assert len(keys) > 10, name
-        for key in keys:
-            assert len(re.findall(rf"\b{key}:", source)) == 10, (name, key)
-    strings_js = (web / "i18n-strings.js").read_text()
-    for key in ("otpTitle", "otpHint", "otpErr"):
-        assert len(re.findall(rf"\b{key}:", strings_js)) == 10, key
+        table = {}
+        for match in re.finditer(r"\b(en|hi|gu|bn|mr|pa|kn|te|ta|ml): \{", source):
+            depth, i, quoted = 0, match.end() - 1, False
+            while True:  # Find the closing brace, skipping braces inside strings.
+                ch = source[i]
+                if quoted:
+                    if ch == "\\":
+                        i += 1
+                    elif ch == '"':
+                        quoted = False
+                elif ch == '"':
+                    quoted = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            block = source[match.end():i]
+            pairs = re.findall(r'(?:^|[,{])\s*([A-Za-z_]+): ("(?:[^"\\]|\\.)*")', block, re.M)
+            if match.group(1) == "en" and table:
+                tables.append((name, table))
+                table = {}
+            table[match.group(1)] = {key: json.loads(text) for key, text in pairs}
+        if table:
+            tables.append((name, table))
+    return tables
 
+
+@pytest.mark.parametrize("code", UI_LANGS)
+def test_every_ui_string_is_written_in_each_language(code):
+    tables = string_tables()
+    assert len(tables) >= 6  # i18n-strings, fields, notices, and the three blocks in base.js.
+    for name, table in tables:
+        english = table["en"]
+        assert code in table, (name, code)
+        words = table[code]
+        assert set(words) == set(english), (name, code, set(english) ^ set(words))
+        assert all(text.strip() for text in words.values()), (name, code)
+        if code != "en":  # Nothing falls back to English, apart from official terms.
+            assert {key for key in english if words[key] == english[key]} <= SAME_AS_ENGLISH, (name, code)
+
+
+def test_the_fixed_spots_have_their_keys_in_every_language():
+    tables = dict((name, table) for name, table in string_tables() if name != "base.js")
+    fields = ["f_" + field for field in ("aadhaar", "name", "mobile", "email", "social_category", "gender", "divyang",
+              "organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin", "investment", "turnover",
+              "business_name", "incorporation_date", "start_date", "activity", "nic_code", "workers_male",
+              "workers_female", "workers_other", "address_flat", "address_premises", "address_village",
+              "address_block", "address_road", "address_city", "pin", "state", "district", "bank_name", "ifsc",
+              "bank_account")]
+    assert {"otpTitle", "otpHint", "otpErr"} <= set(tables["i18n-strings.js"]["ta"])
+    assert set(fields) <= set(tables["i18n-fields.js"]["kn"])
+    for code in UI_LANGS:
+        assert set(tables["i18n-notices.js"][code]) == set(tables["i18n-notices.js"]["en"])
+
+
+def test_no_pop_up_or_label_is_written_in_english_in_the_code():
+    import re
+    from pathlib import Path
+
+    web = Path(__file__).resolve().parent.parent / "web"
+    for name in ("app.js", "cards.js", "chat.js", "live.js", "portal.js", "recorder.js", "screens.js", "sheets.js",
+                 "speech.js"):
+        source = (web / name).read_text()
+        assert not re.search(r'showToast\(\s*["\'`]', source), name
+        assert not re.search(r'appendErrorBubble\(\s*["\'`]', source), name
+        assert not re.search(r'setAttribute\("aria-label",\s*["\'`]', source), name
 
 def test_every_server_error_message_has_a_translation_key():
     import ast
