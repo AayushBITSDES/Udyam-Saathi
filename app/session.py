@@ -7,6 +7,8 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from .numbers import ascii_digits
+
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
 
@@ -516,8 +518,11 @@ class Session:
 
 
 def normalize_secret(kind: str, value: str) -> str:
-    if kind == "pan" and re.fullmatch(PAN, value.strip(), re.I | re.ASCII):
-        return value.strip().upper()
+    if kind == "pan":
+        # "abcde 1234 f" or "ABCDE-1234-F", and the four digits in any script ("ABCDE೧೨೩೪F").
+        compact = ascii_digits(re.sub(r"[\s-]+", "", value))
+        if re.fullmatch(PAN, compact, re.I | re.ASCII):
+            return compact.upper()
     if kind in ("aadhaar", "bank_account"):
         compact = re.sub(r"[\s-]+", "", value)
         valid_length = len(compact) == 12 if kind == "aadhaar" else 9 <= len(compact) <= 18

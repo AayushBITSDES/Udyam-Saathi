@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from .fields import AMOUNTS, DATES, FIELDS, apply_input, build_box, confirm_card
+from .fields import AMOUNTS, DATES, DEMO_MOBILE, FIELDS, apply_input, build_box, confirm_card
 from .sarvam import voice_for
 from .session import LABELS, VAULT_KINDS, assistant_event
 from .tools import classify
@@ -367,7 +367,7 @@ class ScriptSteps:
             lambda: self.tap("gender", "Gender बता दीजिए।", "Female"),
             lambda: self.ask([
                 Ask("business_name", "Sunita Catering", {"hi": "उद्यम का नाम"}, {"hi": "सुनीता कैटरिंग"}),
-                Ask("mobile", "0000000042", {"hi": "मोबाइल"}, {"hi": "मोबाइल 0000000042"}),
+                Ask("mobile", DEMO_MOBILE, {"hi": "मोबाइल"}, {"hi": f"मोबाइल {DEMO_MOBILE}"}),
                 Ask("email", "sunita.catering@example.com", {"hi": "ईमेल"},
                     {"hi": "ईमेल sunita.catering@example.com"}),
                 Ask("social_category", "OBC", {"hi": "कैटेगरी"}, {"hi": "ओबीसी"}),

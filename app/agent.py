@@ -4,6 +4,7 @@ both speak the stateless Responses API with flat function tools) and the turn lo
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,8 @@ from pathlib import Path
 from openai import AsyncOpenAI, OpenAIError
 
 from .fields import cancel_card
+from .lookup import book
+from .numbers import spoken_numbers
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
@@ -185,6 +188,8 @@ class Agent:
             else:
                 await cancel_card(session, send)
         card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
+        if owner_text:
+            card_note += digits_note(session, safe_text)
 
         voice = voice or Voice(send, session, None, live=True)
 
@@ -372,6 +377,27 @@ class Agent:
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
         output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
         return replay, output
+
+
+OTP_WORDS = re.compile(r"o\s*t\s*p|ओटीपी|ಒಟಿಪಿ|ಓಟಿಪಿ|ஓடிபி|ஓ\.டி\.பி", re.I)
+
+
+def digits_note(session: Session, text: str) -> str:
+    """The digits of a mobile number or PIN the owner read out in words ("ಒಂಬತ್ತು ಎಂಟು …", "double five"), so
+    the model need not work them out. A PIN is read only while the form still needs one and no OTP is
+    awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated."""
+    pins = not (
+        session.otp_requested or OTP_WORDS.search(text)
+        or getattr(session.facts.get("pin"), "status", "") == "confirmed"
+    )
+    readings = [
+        digits for digits in spoken_numbers(text)
+        if (len(digits) == 10 or (pins and digits in book().pins)) and session.mask_vault(digits) == digits
+    ]
+    if not readings:
+        return ""
+    return (f"\n[The owner said these numbers in words; as digits: {', '.join(readings)}. "
+            "Use these digits if they were giving their mobile number or PIN code.]")
 
 
 def speaks(event, current: bool, seen: set, spoken: set) -> bool:
