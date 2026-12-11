@@ -362,6 +362,7 @@
       case "portal_mode":
         if (msg.target === "official" && !msg.hostname) {
           setDestination(null, "connConnecting");
+          U.review.portalAvailable("official", false);
           break;
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
@@ -370,6 +371,7 @@
         // acknowledge it again.
         const first = state.portalTarget === null;
         const target = msg.target === "official" ? "official" : "practice";
+        U.review.portalAvailable(target, true);
         setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
         wsSend({ type: "portal_ready", target, hostname: msg.hostname });
         if (first) {
@@ -383,6 +385,7 @@
         U.secure.closeOtpSheet();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
         showPortalClosed(true);
+        U.review.portalAvailable(state.portalTarget, false);
         break;
 
       case "portal_relay":

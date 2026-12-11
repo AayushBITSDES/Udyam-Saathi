@@ -15,9 +15,11 @@
   const REQUIRED = SECTIONS.flatMap((group) => group.fields).filter((id) => !OPTIONAL.has(id));
 
   let wasReady = false;
-  // The practice portal says whether its Submit button is unlocked (plant/unit, OTP, PAN and the rest). null until it
-  // says: the real site never does, so there the fields alone decide.
-  let portalOk = null;
+  // Whether the form's Submit can be reached. The practice portal says if its Submit is unlocked (plant/unit, OTP,
+  // PAN and the rest): false until it says true, again after every (re)open. null: the official site, on its own
+  // host, which never says, so the fields alone decide. portalGone: the form is closed or off its host.
+  let portalOk = false;
+  let portalGone = false;
   let sheet = null;
   let parts = null;
 
@@ -33,7 +35,7 @@
 
   // ...and the form's own Submit is unlocked, so "Looks right" never leads to a disabled button.
   function isReady() {
-    return fieldsReady() && portalOk !== false;
+    return fieldsReady() && !portalGone && portalOk !== false;
   }
 
   function node(tag, className, i18nKey) {
@@ -122,7 +124,7 @@
     const ready = isReady();
     parts.wait.hidden = ready;
     // Fields done but the form still wants a step (a plant/unit, a fresh OTP or PAN check): say so, not "checking".
-    const key = fieldsReady() ? "reviewPortalStep" : "reviewNotReady";
+    const key = portalGone ? "reviewPortalGone" : fieldsReady() ? "reviewPortalStep" : "reviewNotReady";
     parts.wait.dataset.i18n = key;
     parts.wait.textContent = U.tr(key);
     parts.go.disabled = !ready;
@@ -194,13 +196,24 @@
 
   // From the practice portal (portal.js): whether its Submit button is unlocked.
   function portalState(ready) {
+    if (portalGone) return; // A closed page's last word: the reopened one must say it again.
     portalOk = ready;
+    update();
+  }
+
+  // From app.js: the form came up (portal_mode on its host) or went away (closed, or the official page left its
+  // host). Gone closes the sheet, so "Looks right" can never send the owner to a dead page.
+  function portalAvailable(target, available) {
+    portalGone = !available;
+    portalOk = available && target === "official" ? null : false;
+    if (portalGone) close();
     update();
   }
 
   function reset() {
     wasReady = false;
-    portalOk = null;
+    portalOk = false;
+    portalGone = false;
     close();
   }
 
@@ -208,5 +221,5 @@
     if (e.key === "Escape" && isOpen()) close();
   });
 
-  U.review = { update, open, close, isOpen, isReady, render, reset, portalState };
+  U.review = { update, open, close, isOpen, isReady, render, reset, portalState, portalAvailable };
 })();

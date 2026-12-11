@@ -15,6 +15,7 @@
       reviewChangeText: "Change my {field} to ",
       reviewNotReady: "Some details are still being checked.",
       reviewPortalStep: "The form needs one more step before Submit. It is listed under the Submit button.",
+      reviewPortalGone: "The form is closed. Open it again, then check here.",
       reviewSubmitNote: "You press Submit on the form yourself. Nothing is submitted before that.",
       reviewLooksRight: "Looks right, go to Submit"
     },
@@ -28,6 +29,7 @@
       reviewChangeText: "{field} बदलना है: ",
       reviewNotReady: "कुछ जानकारी अभी जाँची जा रही है।",
       reviewPortalStep: "Submit से पहले फ़ॉर्म पर एक क़दम बाक़ी है। वह Submit बटन के नीचे लिखा है।",
+      reviewPortalGone: "फ़ॉर्म बंद हो गया है। उसे फिर से खोलिए, फिर यहाँ जाँचिए।",
       reviewSubmitNote: "फ़ॉर्म पर Submit आप ख़ुद दबाएँगे। उससे पहले कुछ भी जमा नहीं होता।",
       reviewLooksRight: "सब सही है, Submit पर चलें"
     },
@@ -41,6 +43,7 @@
       reviewChangeText: "{field} બદલવું છે: ",
       reviewNotReady: "કેટલીક વિગતો હજુ તપાસાઈ રહી છે.",
       reviewPortalStep: "Submit પહેલાં ફોર્મ પર એક પગલું બાકી છે. તે Submit બટન નીચે લખેલું છે.",
+      reviewPortalGone: "ફોર્મ બંધ થઈ ગયું છે. તેને ફરી ખોલો, પછી અહીં તપાસો.",
       reviewSubmitNote: "ફોર્મ પર Submit તમે જાતે દબાવશો. તે પહેલાં કંઈ જમા થતું નથી.",
       reviewLooksRight: "બધું બરાબર છે, Submit પર જાઓ"
     },
@@ -54,6 +57,7 @@
       reviewChangeText: "{field} বদলাতে চাই: ",
       reviewNotReady: "কিছু তথ্য এখনও যাচাই হচ্ছে।",
       reviewPortalStep: "Submit-এর আগে ফর্মে আরও একটি ধাপ বাকি। সেটি Submit বোতামের নিচে লেখা আছে।",
+      reviewPortalGone: "ফর্মটি বন্ধ হয়ে গেছে। আবার খুলুন, তারপর এখানে দেখে নিন।",
       reviewSubmitNote: "ফর্মে Submit আপনি নিজে টিপবেন। তার আগে কিছুই জমা হয় না।",
       reviewLooksRight: "সব ঠিক আছে, Submit-এ চলুন"
     },
@@ -67,6 +71,7 @@
       reviewChangeText: "{field} बदलायचे आहे: ",
       reviewNotReady: "काही माहिती अजून तपासली जात आहे.",
       reviewPortalStep: "Submit आधी फॉर्मवर अजून एक पायरी बाकी आहे. ती Submit बटणाखाली लिहिली आहे.",
+      reviewPortalGone: "फॉर्म बंद झाला आहे. तो पुन्हा उघडा, मग इथे तपासा.",
       reviewSubmitNote: "फॉर्मवर Submit तुम्ही स्वतः दाबाल. त्याआधी काहीही जमा होत नाही.",
       reviewLooksRight: "सगळं बरोबर आहे, Submit कडे चला"
     },
@@ -80,6 +85,7 @@
       reviewChangeText: "{field} ਬਦਲਣਾ ਹੈ: ",
       reviewNotReady: "ਕੁਝ ਜਾਣਕਾਰੀ ਅਜੇ ਜਾਂਚੀ ਜਾ ਰਹੀ ਹੈ।",
       reviewPortalStep: "Submit ਤੋਂ ਪਹਿਲਾਂ ਫਾਰਮ 'ਤੇ ਇੱਕ ਕਦਮ ਬਾਕੀ ਹੈ। ਉਹ Submit ਬਟਨ ਦੇ ਹੇਠਾਂ ਲਿਖਿਆ ਹੈ।",
+      reviewPortalGone: "ਫਾਰਮ ਬੰਦ ਹੋ ਗਿਆ ਹੈ। ਇਸਨੂੰ ਫਿਰ ਖੋਲ੍ਹੋ, ਫਿਰ ਇੱਥੇ ਜਾਂਚੋ।",
       reviewSubmitNote: "ਫਾਰਮ 'ਤੇ Submit ਤੁਸੀਂ ਆਪ ਦਬਾਓਗੇ। ਉਸ ਤੋਂ ਪਹਿਲਾਂ ਕੁਝ ਵੀ ਜਮ੍ਹਾਂ ਨਹੀਂ ਹੁੰਦਾ।",
       reviewLooksRight: "ਸਭ ਠੀਕ ਹੈ, Submit ਵੱਲ ਚੱਲੋ"
     },
@@ -93,6 +99,7 @@
       reviewChangeText: "{field} ಬದಲಾಯಿಸಬೇಕು: ",
       reviewNotReady: "ಕೆಲವು ವಿವರಗಳನ್ನು ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.",
       reviewPortalStep: "Submit ಮೊದಲು ಫಾರ್ಮ್‌ನಲ್ಲಿ ಇನ್ನೊಂದು ಹಂತ ಬಾಕಿ ಇದೆ. ಅದು Submit ಬಟನ್‌ನ ಕೆಳಗೆ ಬರೆದಿದೆ.",
+      reviewPortalGone: "ಫಾರ್ಮ್ ಮುಚ್ಚಿದೆ. ಅದನ್ನು ಮತ್ತೆ ತೆರೆಯಿರಿ, ನಂತರ ಇಲ್ಲಿ ಪರಿಶೀಲಿಸಿ.",
       reviewSubmitNote: "ಫಾರ್ಮ್‌ನಲ್ಲಿ Submit ಅನ್ನು ನೀವೇ ಒತ್ತುತ್ತೀರಿ. ಅದಕ್ಕಿಂತ ಮೊದಲು ಏನೂ ಸಲ್ಲಿಕೆಯಾಗುವುದಿಲ್ಲ.",
       reviewLooksRight: "ಎಲ್ಲವೂ ಸರಿಯಾಗಿದೆ, Submit ಗೆ ಹೋಗಿ"
     },
@@ -106,6 +113,7 @@
       reviewChangeText: "{field} మార్చాలి: ",
       reviewNotReady: "కొన్ని వివరాలు ఇంకా సరిచూడబడుతున్నాయి.",
       reviewPortalStep: "Submit కి ముందు ఫారమ్‌లో ఇంకో దశ మిగిలి ఉంది. అది Submit బటన్ కింద రాసి ఉంది.",
+      reviewPortalGone: "ఫారమ్ మూసుకుపోయింది. దాన్ని మళ్లీ తెరవండి, తర్వాత ఇక్కడ సరిచూసుకోండి.",
       reviewSubmitNote: "ఫారమ్‌లో Submit మీరే నొక్కుతారు. అంతకు ముందు ఏదీ సమర్పించబడదు.",
       reviewLooksRight: "అంతా సరిగ్గా ఉంది, Submit కి వెళ్లండి"
     },
@@ -119,6 +127,7 @@
       reviewChangeText: "{field} மாற்ற வேண்டும்: ",
       reviewNotReady: "சில விவரங்கள் இன்னும் சரிபார்க்கப்படுகின்றன.",
       reviewPortalStep: "Submit-க்கு முன் படிவத்தில் இன்னும் ஒரு படி உள்ளது. அது Submit பொத்தானின் கீழே எழுதப்பட்டுள்ளது.",
+      reviewPortalGone: "படிவம் மூடப்பட்டுள்ளது. அதை மீண்டும் திறந்து, பிறகு இங்கே சரிபாருங்கள்.",
       reviewSubmitNote: "படிவத்தில் Submit-ஐ நீங்களே அழுத்துவீர்கள். அதற்கு முன் எதுவும் சமர்ப்பிக்கப்படாது.",
       reviewLooksRight: "எல்லாம் சரி, Submit-க்குச் செல்"
     },
@@ -132,6 +141,7 @@
       reviewChangeText: "{field} മാറ്റണം: ",
       reviewNotReady: "ചില വിവരങ്ങൾ ഇപ്പോഴും പരിശോധിക്കുന്നു.",
       reviewPortalStep: "Submit-ന് മുമ്പ് ഫോമിൽ ഒരു ഘട്ടം കൂടി ബാക്കിയുണ്ട്. അത് Submit ബട്ടണിന് താഴെ എഴുതിയിട്ടുണ്ട്.",
+      reviewPortalGone: "ഫോം അടച്ചു. അത് വീണ്ടും തുറക്കുക, എന്നിട്ട് ഇവിടെ പരിശോധിക്കുക.",
       reviewSubmitNote: "ഫോമിൽ Submit നിങ്ങൾ തന്നെ അമർത്തും. അതിനു മുമ്പ് ഒന്നും സമർപ്പിക്കപ്പെടില്ല.",
       reviewLooksRight: "എല്ലാം ശരിയാണ്, Submit-ലേക്ക് പോകുക"
     }

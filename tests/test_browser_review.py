@@ -25,6 +25,7 @@ FORM = {
 }
 GROUPS = ("grpIdentity", "grpPanMoney", "grpBusiness", "grpAddress", "grpOther")
 EMIT = "(msg) => window.Udyam.ws.emit(msg)"
+RELAY = "(ready) => window.Udyam.portal.relay({ type: 'submit_state', ready })"
 NEVER_SENT = {"readback_yes", "user_text", "input_value", "secure_value", "portal_event", "audio"}
 
 
@@ -175,6 +176,8 @@ def test_looks_right_on_the_server_portal_asks_only_for_a_scroll(server, target)
             if target == "official":
                 mode["hostname"] = "udyamregistration.gov.in"
             await page.evaluate(EMIT, mode)
+            if target == "practice":  # The server's page says its Submit is unlocked; the real site never says.
+                await page.evaluate(RELAY, True)
             await fill(page, FORM)
             await page.click(".review-open")
             page.sent.clear()
@@ -233,4 +236,44 @@ def test_a_new_check_card_leaves_the_review_button_working(server):  # noqa: F81
     state, opened, errors = asyncio.run(run())
     assert state == [False, False, True]  # Only the older read-back card closed.
     assert opened is True and errors == []
+
+
+def test_a_closed_portal_closes_the_sheet_until_the_reopened_form_says_submit_is_unlocked(server):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate(EMIT, {"type": "portal_mode", "mode": "browser", "target": "practice"})
+            await page.evaluate(RELAY, True)
+            await fill(page, FORM)
+            await page.click(".review-open")
+            await page.wait_for_selector("#review-sheet:not([hidden])")
+            sheet = """() => [document.getElementById('review-sheet').hidden,
+              document.querySelector('.review-go').disabled]"""
+            before = await page.evaluate(sheet)
+            await page.evaluate(EMIT, {"type": "portal_closed"})
+            closed = await page.evaluate("""() => [document.getElementById('review-sheet').hidden,
+              window.Udyam.review.isReady()]""")
+            await page.evaluate(RELAY, True)  # The closed page's last word counts for nothing.
+            await page.evaluate("() => window.Udyam.review.open()")
+            gone = await page.evaluate("""() => [document.querySelector('.review-go').disabled,
+              document.querySelector('.review-wait').textContent]""")
+            await page.evaluate(EMIT, {"type": "portal_mode", "mode": "browser", "target": "practice"})
+            reopened = await page.evaluate("() => document.querySelector('.review-go').disabled")
+            await page.evaluate(RELAY, True)  # The reopened page says it again.
+            fresh = await page.evaluate("() => document.querySelector('.review-go').disabled")
+            # The official page leaving its host is the same as closed; back on it, the fields alone decide.
+            official = {"type": "portal_mode", "mode": "browser", "target": "official"}
+            await page.evaluate(EMIT, official)
+            away = await page.evaluate("() => window.Udyam.review.isReady()")
+            await page.evaluate(EMIT, {**official, "hostname": "udyamregistration.gov.in"})
+            back = await page.evaluate("() => window.Udyam.review.isReady()")
+            strings = await page.evaluate("() => window.Udyam.strings.en")
+            return before, closed, gone, reopened, fresh, away, back, strings, page.errors
+
+    before, closed, gone, reopened, fresh, away, back, en, errors = asyncio.run(run())
+    assert before == [False, False]
+    assert closed == [True, False]  # The sheet closes: "Looks right" can't lead to a dead page.
+    assert gone == [True, en["reviewPortalGone"]]
+    assert (reopened, fresh) == (True, False)
+    assert (away, back) == (False, True)
+    assert errors == []
 
