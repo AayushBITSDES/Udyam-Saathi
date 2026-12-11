@@ -203,7 +203,8 @@ def test_the_shared_link_works_as_the_url_and_its_code_is_never_printed(live_ser
 @pytest.mark.parametrize("url, local", [
     ("http://localhost:3000", True), ("http://127.0.0.1:3000", True), ("http://192.168.1.5:3000", True),
     ("http://10.0.0.7:3000", True), ("http://172.20.1.2:3000", True), ("http://[fe80::1]:3000", True),
-    ("http://laptop.local:3000", True), ("https://saathi.example.com", False), ("http://8.8.8.8:3000", False),
+    ("http://laptop.local:3000", True), ("http://laptop:3000", True), ("http://100.101.102.103:3000", True),
+    ("https://saathi.example.com", False), ("http://8.8.8.8:3000", False),
 ])
 def test_the_local_network_is_reached_without_a_proxy(url, local):
     assert preflight.is_local(url) is local

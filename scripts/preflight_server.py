@@ -31,15 +31,15 @@ def turn_text(lang: str) -> str:
 
 
 def is_local(url: str) -> bool:
-    """This machine or the local network: reached directly, never through an HTTP(S)_PROXY."""
+    """This machine or the local network (a LAN or Tailscale address, a bare or .local name): reached directly,
+    never through an HTTP(S)_PROXY."""
     host = urlsplit(url).hostname or ""
-    if host == "localhost" or host.endswith(".local"):
-        return True
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        return False
-    return address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified
+        return "." not in host or host.endswith(".local")
+    return (address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified
+            or address in ipaddress.ip_network("100.64.0.0/10"))
 
 
 async def check_server(http: httpx.AsyncClient, url: str, config: dict) -> str:

@@ -66,7 +66,7 @@ It prints one `PASS`, `WARN` or `FAIL` line per check and exits with 1 if anythi
 
 After editing `.env`, restart the server before the check (`docker compose up -d`, which recreates the container): a running server, and `docker compose exec`, still have the old values.
 
-Options: `--langs kn,ta` (or `all`; default `en,hi,kn,ta`, the first is also the conversation's language), `--url http://192.168.1.5:3000` for another machine (the shared link with `?code=` works too), `--no-turn` to skip the conversation, `--no-server` for the providers only. It reads `ACCESS_CODE` and connects with it. It never prints a key or the access code. It spends a little provider credit: three model calls (one direct, and the server's warm-up and reply), two Sarvam voice calls and one speech-to-text call per language, the server's voice for its reply, and two short hands-free sockets.
+Options: `--langs kn,ta` (or `all`; default `en,hi,kn,ta`, the first is also the conversation's language), `--url http://192.168.1.5:3000` for another machine (the shared link with `?code=` works too; the key checks read the `.env` where the check runs, so keep a copy of the server's there), `--no-turn` to skip the conversation, `--no-server` for the providers only. It reads `ACCESS_CODE` and connects with it. It never prints a key or the access code. It spends a little provider credit: three model calls (one direct, and the server's warm-up and reply), two Sarvam voice calls and one speech-to-text call per language, the server's voice for its reply, and two short hands-free sockets.
 
 ## Open-weight models on Sarvam Token Factory
 
