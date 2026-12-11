@@ -92,6 +92,49 @@
     updateProgressSummary();
   }
 
+  // The form keeps English values ("Yes", "05/03/2020" or "5 March 2020"); the screen shows them in the owner's
+  // language. Display only: what goes to the form and the portal stays as it is.
+  const VALUE_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
+  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang"];
+  const DATE_FIELDS = ["pan_dob", "incorporation_date", "start_date"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December"];
+
+  function parseDate(text) {
+    const numeric = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    if (numeric) return [Number(numeric[3]), Number(numeric[2]) - 1, Number(numeric[1])];
+    const named = /^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/.exec(text);
+    const month = named ? MONTHS.indexOf(named[2]) : -1;
+    return month < 0 ? null : [Number(named[3]), month, Number(named[1])];
+  }
+
+  function displayValue(name, text, lang) {
+    const code = lang || state.lang;
+    if (CHOICE_FIELDS.includes(name) && VALUE_KEYS[text]) return U.i18n.t(VALUE_KEYS[text], code);
+    const date = DATE_FIELDS.includes(name) ? parseDate(text) : null;
+    const when = date && new Date(Date.UTC(date[0], date[1], date[2]));
+    if (!when || when.getUTCMonth() !== date[1] || when.getUTCDate() !== date[2]) return text; // Not a real date.
+    try {
+      return new Intl.DateTimeFormat(U.i18n.bcp47(code), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+        .format(when);
+    } catch (err) {
+      return text;
+    }
+  }
+
+  function showValue(name) {
+    const valEl = document.querySelector(`#chip-${name} .field-value`);
+    if (!valEl) return;
+    const display = state.fields[name] ? state.fields[name].display : "";
+    valEl.textContent = display ? displayValue(name, display) : "—";
+    valEl.title = valEl.textContent === "—" ? "" : valEl.textContent;
+  }
+
+  // After a language change: every chip's value in the new language.
+  function refreshValues() {
+    ALL_FIELD_IDS.forEach(showValue);
+  }
+
   function updateFieldUI(name, status, display) {
     if (!Object.prototype.hasOwnProperty.call(state.fields, name)) {
       return;
@@ -102,7 +145,6 @@
     if (chip) {
       chip.classList.remove("status-pending", "status-confirmed");
       const icon = chip.querySelector(".field-status-icon");
-      const valEl = chip.querySelector(".field-value");
 
       if (status === "confirmed") {
         chip.classList.add("status-confirmed");
@@ -114,8 +156,7 @@
         icon.textContent = "•";
       }
 
-      valEl.textContent = display ? display : "—";
-      valEl.title = display || "";
+      showValue(name);
     }
     updateProgressSummary();
   }
@@ -141,7 +182,9 @@
     el.progressFill.style.width = `${Math.round((confirmed / total) * 100)}%`;
   }
 
-  U.progress = { resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel };
+  U.progress = {
+    resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
+  };
 })();
 
 /* Interactive read-back card ("Please check" / "कृपया जाँचें") with atomic confirm button. */
@@ -178,27 +221,6 @@
     if (!el.transcript) return null;
     const open = el.transcript.querySelectorAll(".readback-card[data-card-id]:not(.is-confirmed):not(.is-cancelled)");
     return open.length ? open[open.length - 1].dataset.cardId : null;
-  }
-
-  // The form keeps English values ("Yes", "5 March 2020"); the card shows them in the card's language.
-  const VALUE_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
-  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang"];
-  const DATE_FIELDS = ["pan_dob", "incorporation_date", "start_date"];
-  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-    "November", "December"];
-
-  function displayValue(name, text, lang) {
-    if (CHOICE_FIELDS.includes(name) && VALUE_KEYS[text]) return U.i18n.t(VALUE_KEYS[text], lang);
-    if (!DATE_FIELDS.includes(name)) return text;
-    const date = /^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/.exec(text);
-    const month = date ? MONTHS.indexOf(date[2]) : -1;
-    if (month < 0) return text;
-    try {
-      return new Intl.DateTimeFormat(U.i18n.bcp47(lang), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
-        .format(new Date(Date.UTC(Number(date[3]), month, Number(date[1]))));
-    } catch (err) {
-      return text;
-    }
   }
 
   function append(msg) {
@@ -245,7 +267,7 @@
       label.textContent = U.progress.fieldLabel(name, lang);
       const value = document.createElement("dd");
       value.className = "readback-value";
-      value.textContent = item.display == null ? "" : displayValue(name, String(item.display), lang);
+      value.textContent = item.display == null ? "" : U.progress.displayValue(name, String(item.display), lang);
       wrap.appendChild(label);
       wrap.appendChild(value);
       list.appendChild(wrap);

@@ -254,7 +254,10 @@
     if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
     if (U.aiView) U.aiView.render();
     if (U.live) U.live.render();
-    if (U.progress) U.progress.updateProgressSummary();
+    if (U.progress) {
+      U.progress.refreshValues();
+      U.progress.updateProgressSummary();
+    }
   }
 
   function bind() {
