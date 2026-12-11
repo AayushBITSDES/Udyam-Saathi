@@ -40,7 +40,7 @@ function revealBox(box, inputEl) {
 }
 
 async function generateOtp(demoFill) {
-  if (generating || otpVerified) return;
+  if (generating || resending || otpVerified) return;
   const err = $("aadhaar-error");
   if (aadhaarDigits().length !== 12) {
     err.hidden = false;
@@ -56,12 +56,14 @@ async function generateOtp(demoFill) {
   const token = epoch;
   const round = otpRound;
   challengeRevisions = { ...identityRevisions };
-  function gone() { return token !== epoch || round !== otpRound || otpVerified; }
+  let issue = -1;
+  function gone() { return token !== epoch || round !== otpRound || otpVerified || (issue >= 0 && issue !== otpIssues); }
   generating = true;
   await postbackWait("btn-generate-otp");
   generating = false;
   if (gone()) return;
   issueOtp("aadhaar");
+  issue = otpIssues;
   $("otp-box").hidden = false;
   post({ type: "otp_sent", box: "aadhaar" });
   $("otp").disabled = false;

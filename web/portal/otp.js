@@ -20,11 +20,13 @@ const OTP_MESSAGES = {
 };
 const otpSentAt = { aadhaar: 0, final: 0 };
 let resending = false;
+let otpIssues = 0; // Counts codes sent, so the Demo stops typing an old one after a Resend.
 
 // A new code for this box: the time it was sent, and an empty box with no old message.
 function issueOtp(box) {
   const ids = OTP_IDS[box];
   otpSentAt[box] = Date.now();
+  otpIssues++;
   $(ids.input).value = "";
   $(ids.error).hidden = true;
   $(ids.resent).hidden = true;
@@ -49,7 +51,7 @@ function rejectOtp(box, reason) {
 function canResend(box) {
   if ($(OTP_IDS[box].box).hidden) return false;
   if (box === "aadhaar") return !generating && !validating && !otpVerified;
-  return !submitting && !certIssued && readyToSubmit();
+  return !submitting && !certIssued; // Final Submit itself checks that the form is still complete.
 }
 
 async function resendOtp(box) {

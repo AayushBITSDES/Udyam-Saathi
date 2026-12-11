@@ -16,10 +16,10 @@
       otpResend: "Resend OTP"
     },
     hi: {
-      otpWrong: "फ़ॉर्म के अनुसार यह OTP गलत है। SMS देखकर 6 अंक फिर से लिखिए।",
-      otpExpired: "यह OTP पुराना हो गया है। नया OTP पाने के लिए Resend OTP दबाइए।",
-      otpShort: "OTP में 6 अंक होते हैं। देखकर फिर से लिखिए।",
-      otpResent: "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP लिखिए।",
+      otpWrong: "फ़ॉर्म के अनुसार यह OTP गलत है। SMS देखकर 6 अंक फिर से डालिए।",
+      otpExpired: "इस OTP की समय-सीमा खत्म हो गई है। नया OTP पाने के लिए Resend OTP दबाइए।",
+      otpShort: "OTP में 6 अंक होते हैं। देखकर फिर से डालिए।",
+      otpResent: "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।",
       otpResend: "OTP फिर से भेजें (Resend OTP)"
     },
     gu: {
@@ -47,7 +47,7 @@
       otpWrong: "ਫ਼ਾਰਮ ਮੁਤਾਬਕ ਇਹ OTP ਗਲਤ ਹੈ। SMS ਦੇਖ ਕੇ 6 ਅੰਕ ਦੁਬਾਰਾ ਲਿਖੋ।",
       otpExpired: "ਇਸ OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ ਹੈ। ਨਵਾਂ OTP ਲੈਣ ਲਈ Resend OTP ਦਬਾਓ।",
       otpShort: "OTP ਵਿੱਚ 6 ਅੰਕ ਹੁੰਦੇ ਹਨ। ਜਾਂਚ ਕੇ ਦੁਬਾਰਾ ਲਿਖੋ।",
-      otpResent: "ਤੁਹਾਡੇ ਮੋਬਾਈਲ ਤੇ ਨਵਾਂ OTP ਭੇਜਿਆ ਗਿਆ ਹੈ। ਨਵਾਂ OTP ਲਿਖੋ।",
+      otpResent: "ਤੁਹਾਡੇ ਮੋਬਾਈਲ 'ਤੇ ਨਵਾਂ OTP ਭੇਜਿਆ ਗਿਆ ਹੈ। ਨਵਾਂ OTP ਲਿਖੋ।",
       otpResend: "OTP ਦੁਬਾਰਾ ਭੇਜੋ (Resend OTP)"
     },
     kn: {
@@ -69,7 +69,7 @@
       otpExpired: "இந்த OTP காலாவதியாகிவிட்டது. புதிய OTP பெற Resend OTP அழுத்துங்கள்.",
       otpShort: "OTP இல் 6 இலக்கங்கள் இருக்கும். சரிபார்த்து மீண்டும் எழுதுங்கள்.",
       otpResent: "உங்கள் மொபைலுக்கு புதிய OTP அனுப்பப்பட்டது. புதிய OTP ஐ எழுதுங்கள்.",
-      otpResend: "OTP மீண்டும் அனுப்பு (Resend OTP)"
+      otpResend: "OTP மீண்டும் அனுப்பவும் (Resend OTP)"
     },
     ml: {
       otpWrong: "ഫോം പ്രകാരം ഈ OTP തെറ്റാണ്. SMS നോക്കി 6 അക്കം വീണ്ടും എഴുതുക.",
@@ -94,7 +94,9 @@
   const notice = document.getElementById("otp-notice");
   const resend = document.getElementById("btn-otp-resend");
 
+  // data-i18n lets a language change while it shows translate it again (screens.js applyLang).
   function render(node, key, isError) {
+    node.dataset.i18n = key;
     node.textContent = U.tr(key);
     node.classList.toggle("is-error", isError);
     node.setAttribute("role", isError ? "alert" : "status");
@@ -102,6 +104,7 @@
   }
 
   function hide(node) {
+    delete node.dataset.i18n;
     node.hidden = true;
     node.textContent = "";
   }
@@ -131,6 +134,7 @@
     hide(notice);
     resend.textContent = U.tr("otpResend");
     resend.hidden = !(kind === "otp" && state.portalTarget !== "official");
+    resend.disabled = false;  // Each answer from the form (a new code, or a refusal) opens the sheet again.
   }
 
   function onClose() {
@@ -141,14 +145,25 @@
   resend.addEventListener("click", () => {
     if (state.currentSecureKind !== "otp" || state.portalTarget === "official") return;
     hide(notice);
+    resend.disabled = true;  // One press, one new code.
     U.ws.send({ type: "portal_input", kind: "otp_resend", box: state.otpBox === "final" ? "final" : "aadhaar" });
   });
 
+  // Typing a new code clears the last refusal, so the sheet never shows two red messages.
+  U.el.secureInput.addEventListener("input", () => {
+    if (state.currentSecureKind === "otp") hide(notice);
+  });
+
+  // A reset, a reopened form or a closed one: the last note no longer applies.
+  function clear() {
+    hide(note);
+  }
+
   const resetPortal = U.portal.resetPortal;
   U.portal.resetPortal = function () {
-    hide(note);
+    clear();
     return resetPortal.apply(this, arguments);
   };
 
-  U.otpRetry = { update, rejected, resent, onOpen, onClose };
+  U.otpRetry = { update, rejected, resent, onOpen, onClose, clear };
 })();

@@ -532,8 +532,9 @@ class PortalDriver:
             await self.page.click(button, timeout=5000)
         elif kind == "otp_resend" and message.get("box") in RESEND_BUTTONS:
             button = RESEND_BUTTONS[message["box"]]
-            if await self.page.is_visible(button):
-                await self.page.click(button, timeout=5000)
+            # Only while that box is open and not already resending: a second tap never waits on the socket.
+            if await self.page.is_visible(button) and await self.page.is_enabled(button):
+                await self.page.click(button, timeout=1000)
         elif kind == "key" and message.get("key") in KEYS:
             key, code = message["key"], KEYS[message["key"]]
             for event in ("rawKeyDown", "keyUp"):

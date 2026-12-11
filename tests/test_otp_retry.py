@@ -336,6 +336,45 @@ def test_in_browser_mode_the_otp_sheet_comes_back_with_the_reason_and_a_resend_b
     assert results == {code: (True, True, True, True, True) for code in LANGS}
 
 
+def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
+    """A refusal shown above a form that is then closed or reopened no longer applies; a second tap on the
+    sheet's Resend before the form answers sends nothing more."""
+
+    async def run():
+        async with chromium() as browser:
+            context, page = await open_phone(browser, server, "ta")
+            strings = await page.evaluate("() => window.Udyam.strings.ta")
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.emit({ type: "portal_mode", mode: "browser" });
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            relay = "(data) => window.Udyam.ws.emit({ type: 'portal_relay', data })"
+            await page.evaluate(relay, {"type": "otp_sent", "box": "final"})
+            await page.evaluate(relay, {"type": "otp_rejected", "box": "final", "reason": "expired"})
+            await shown(page, "#portal-otp-note", strings["otpExpired"])
+            await shown(page, "#otp-notice", strings["otpExpired"])
+            await page.fill("#secure-input", "4")
+            notice_after_typing = await page.is_visible("#otp-notice")
+            await page.click("#btn-otp-resend")
+            second_tap_blocked = await page.is_disabled("#btn-otp-resend")
+            await page.evaluate("(code) => window.Udyam.ui.applyLang(code)", "hi")
+            hindi = await page.inner_text("#portal-otp-note")
+            await page.evaluate("() => window.Udyam.ws.emit({ type: 'portal_closed' })")
+            closed = await page.is_hidden("#portal-otp-note")
+            resends = [m for m in await page.evaluate("window.__sent") if m.get("kind") == "otp_resend"]
+            errors = page.errors
+            await context.close()
+        return notice_after_typing, second_tap_blocked, hindi, strings, closed, resends, errors
+
+    notice_after_typing, second_tap_blocked, hindi, strings, closed, resends, errors = asyncio.run(run())
+    assert not notice_after_typing and second_tap_blocked
+    assert hindi.startswith("इस OTP की समय-सीमा")  # Translated again when the language changes.
+    assert closed
+    assert resends == [{"type": "portal_input", "kind": "otp_resend", "box": "final"}]
+    assert errors == []
+
+
 def test_every_otp_message_is_written_in_all_ten_languages():
     text = (WEB / "otp-retry.js").read_text()
     page = (WEB / "index.html").read_text()
@@ -351,17 +390,23 @@ def test_every_otp_message_is_written_in_all_ten_languages():
             assert values[code]["otpResend"].endswith("(Resend OTP)"), code  # The form's own button, in English.
 
 
+class ResendPage(FakePage):
+    async def is_enabled(self, selector):
+        return selector not in self.locked
+
+
 def test_resend_presses_only_the_practice_forms_own_button_and_never_on_the_official_site():
     async def go():
-        page = FakePage()
+        page = ResendPage()
         driver = driver_for(page)
         await driver.owner_input({"kind": "otp_resend", "box": "aadhaar"})
         await driver.owner_input({"kind": "otp_resend", "box": "final"})
         await driver.owner_input({"kind": "otp_resend", "box": "submit"})  # Not an OTP box.
         await driver.close()
-        hidden = FakePage(hidden=("#btn-resend-final-otp",))
+        hidden = ResendPage(hidden=("#btn-resend-final-otp",), locked=("#btn-resend-otp",))
         closed_box = driver_for(hidden)
         await closed_box.owner_input({"kind": "otp_resend", "box": "final"})  # Its box is not open.
+        await closed_box.owner_input({"kind": "otp_resend", "box": "aadhaar"})  # Already resending.
         await closed_box.close()
         official_page = FakePage()
 
