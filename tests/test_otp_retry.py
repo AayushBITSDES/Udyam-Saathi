@@ -361,7 +361,7 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             second_tap_blocked = await page.is_disabled("#btn-otp-resend")
             # The typed digits go and Send waits until the form answers, so they can't race the new code.
             send_waits = (await page.is_disabled("#btn-secure-submit"), await page.input_value("#secure-input"))
-            await page.evaluate("(code) => window.Udyam.ui.applyLang(code)", "hi")
+            await page.evaluate("(code) => window.Udyam.config.setLang(code, false)", "hi")  # The menu's own path.
             hindi = (await page.inner_text("#portal-otp-note"), await page.inner_text("#btn-otp-resend"))
             await page.evaluate(relay, {"type": "otp_sent", "box": "final", "resent": True})
             await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
