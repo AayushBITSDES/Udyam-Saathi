@@ -25,12 +25,12 @@ def mobile_digits(value: str) -> str | None:
     if not _MOBILE_CHARS.fullmatch(value):
         return None
     digits = re.sub(r"\D", "", value)
+    if value.startswith("+") and not (len(digits) == 12 and digits.startswith("91")):
+        return None  # "+98765 43210", "+0 …" or "+1 …": not an Indian mobile written with its country code.
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
     elif len(digits) == 11 and digits.startswith("0"):
         digits = digits[1:]
-    elif value.startswith("+"):
-        return None  # "+98765 43210" or "+1 …": not an Indian mobile written with its country code.
     return digits if MOBILE.fullmatch(digits) else None
 
 
@@ -124,12 +124,13 @@ def _runs(text: str):
         yield digits, converted, plus
 
 
-def spoken_numbers(text: str) -> list[str]:
+def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     """Mobile numbers and PIN codes the owner read out in words, as digits ("9876543210", "560001"). Numbers
-    already written in 0-9 are left to the model as they are; any other length gets no reading."""
+    already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
+    whole run of digits, before any +91 or 0 comes off, is hidden(run) gets no reading either."""
     found = []
     for digits, converted, plus in _runs(text):
-        if not converted:
+        if not converted or hidden(digits):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):
             digits = digits[2:]

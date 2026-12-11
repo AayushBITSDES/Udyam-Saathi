@@ -311,6 +311,9 @@ class Session:
     otp_requested: bool = False
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
+    # The portal sent an OTP (by the owner's own button or the model's) and it is not verified or used yet, so
+    # six digits the owner says now may be that OTP, never a PIN code to read back.
+    otp_awaited: bool = False
     # The portal validated the PAN details on the current page.
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
@@ -371,7 +374,7 @@ class Session:
         if not self.matches_otp_revision(revision):
             return False
         self.otp_verified, self.otp_cleared = True, False
-        self.otp_requested = False
+        self.otp_requested = self.otp_awaited = False
         self.reverify_otp = False
         return True
 

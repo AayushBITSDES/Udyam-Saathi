@@ -212,8 +212,11 @@ class ToolRunner:
             raise Refused("Use the secure box for this field.")
         if name not in FIELDS:
             raise Refused("Unknown field.")
-        value = clean_field(name, value)
+        # Checked as given and as cleaned (cleaning takes "+91" or a leading 0 off a mobile; see apply_input).
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
+            raise Refused("A hidden value cannot be saved in a regular field.")
+        value = clean_field(name, value, demo=self.session.demo)
+        if self.session.mask_vault(value) != value:
             raise Refused("A hidden value cannot be saved in a regular field.")
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""

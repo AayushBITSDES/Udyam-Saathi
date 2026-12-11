@@ -75,12 +75,24 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     assert digits_note(session, said) == ""
     # A six-digit number that is no PIN in India Post's list is not offered as one.
     assert digits_note(Session(), "nine nine nine nine nine nine") == ""
+    # Words that only contain the letters o, t, p are not the word OTP.
+    assert "560001" in digits_note(Session(), "footpath ke paas, pin " + said)
 
 
 def test_the_note_never_repeats_a_value_in_the_secure_box():
     session = Session()
     session.store_vault("bank_account", "9876543210")
     assert digits_note(session, "nine eight seven six five four three two one zero") == ""
+
+
+@pytest.mark.parametrize(("kind", "secret", "said"), [
+    ("aadhaar", "919876543210", "plus nine one nine eight seven six five four three two one zero"),
+    ("bank_account", "09876543211", "zero nine eight seven six five four three two one one"),
+])
+def test_the_note_never_repeats_what_is_left_of_a_secure_value_once_91_or_0_comes_off(kind, secret, said):
+    session = Session()
+    session.store_vault(kind, secret)
+    assert digits_note(session, said) == ""
 
 
 class Speech(ScriptedSpeech):
@@ -95,3 +107,17 @@ def test_a_number_already_in_digits_gets_no_note(ws_client):
         send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
     state, user = responses.calls[0]["input"][-2:]
     assert "as digits" not in state["content"] and user["content"] == "ನನ್ನ ನಂಬರ್ 98765 43210"
+
+
+def test_a_six_digit_number_said_after_the_portal_sent_an_otp_is_not_read_as_a_pin(ws_client):
+    # The owner pressed the portal's own Validate & Generate OTP; the model never asked for one.
+    agent, responses = make_agent(say("ಸರಿ."), say("ಸರಿ."))
+    otp = "ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು"
+    with ws_client(agent, Speech(otp)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "portal_event", "event": "otp_sent"})
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+        socket.send_json({"type": "portal_event", "event": "submitted", "urn": "UDYAM-KR-00-0000042"})
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+    assert "as digits" not in responses.calls[0]["input"][-2]["content"]
+    assert "as digits: 560001." in responses.calls[1]["input"][-2]["content"]

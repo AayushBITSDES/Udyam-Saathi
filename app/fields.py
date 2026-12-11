@@ -58,8 +58,8 @@ class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 
 
-def clean_field(name: str, value: str) -> str:
-    """Validate and normalize one non-vault field value according to SPEC."""
+def clean_field(name: str, value: str, *, demo: bool = False) -> str:
+    """Validate and normalize one non-vault field value according to SPEC. demo: the scripted Demo is saving it."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise Refused("Provide a nonempty string without surrounding whitespace.")
     if name in (*COUNTS, "pin"):
@@ -95,7 +95,7 @@ def clean_field(name: str, value: str) -> str:
         raise Refused("Use a six-digit PIN code, like 421301.")
     if name == "mobile":
         # The form's box takes 10 digits: "+91 98765 43210" would reach it as 919876543210.
-        if value != DEMO_MOBILE:
+        if not (demo and value == DEMO_MOBILE):
             if (digits := mobile_digits(value)) is None:
                 raise Refused("Use the 10-digit mobile number, starting with 6, 7, 8 or 9.")
             value = digits
@@ -322,8 +322,11 @@ async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
 
 async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
     """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
+    # Checked as typed and as cleaned: "+91" or a leading 0 comes off a mobile, which could leave the rest of a
+    # secure value (an Aadhaar 91…, a bank account 0…) looking like a new number.
+    typed = value
     value = clean_value(box, value)
-    if session.mask_vault(value) != value:
+    if session.mask_vault(typed) != typed or session.mask_vault(value) != value:
         raise Refused("That looks like a number from the secure box. Keep it there.")
     session.input_box = None
     await cancel_card(session, send)

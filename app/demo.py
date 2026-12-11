@@ -283,7 +283,7 @@ async def run_demo(
     session.vault_pending.clear()
     session.otp_revisions.clear()
     session.otp_details.clear()
-    session.otp_requested = session.otp_verified = session.otp_cleared = False
+    session.otp_requested = session.otp_verified = session.otp_cleared = session.otp_awaited = False
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""

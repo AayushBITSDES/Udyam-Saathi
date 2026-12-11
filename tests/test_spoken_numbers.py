@@ -2,12 +2,14 @@
 mobile read out in words or with +91, a PIN or date in Kannada, Tamil or Devanagari digits, a PAN typed with
 spaces. Speech-to-text and the model are scripted; everything from the transcript to the form is the real code."""
 
+import asyncio
 import base64
 
 import pytest
 
-from app.fields import Refused, clean_field
+from app.fields import DEMO_MOBILE, Refused, apply_input, build_box, clean_field
 from app.session import Session, normalize_secret
+from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 MOBILE = "9876543210"
@@ -79,10 +81,46 @@ def test_a_saved_mobile_is_the_ten_digits_the_form_box_takes(value, expected):
 
 
 @pytest.mark.parametrize("value", ["1234567890", "+9876543210", "98765 4321", "9876543210 9", "98765abcde43210",
-                                   "+1 415 555 0100", "00919876543210"])
+                                   "+1 415 555 0100", "00919876543210", "+0 98765 43210", "+09876543210"])
 def test_a_saved_mobile_that_is_not_an_indian_mobile_is_refused(value):
     with pytest.raises(Refused):
         clean_field("mobile", value)
+
+
+def test_the_demos_made_up_mobile_is_only_taken_from_the_demo():
+    with pytest.raises(Refused):
+        clean_field("mobile", DEMO_MOBILE)
+    assert clean_field("mobile", DEMO_MOBILE, demo=True) == DEMO_MOBILE
+
+
+# A secure value written the way a mobile can be (an Aadhaar starting 91, a bank account starting 0) loses its
+# 91 or 0 when cleaned as a mobile. What is left must not reach the form as a new number.
+@pytest.mark.parametrize(("kind", "secret", "given"), [
+    ("aadhaar", "919876543210", "919876543210"),
+    ("aadhaar", "919876543210", "+91 98765 43210"),
+    ("aadhaar", "919876543210", "+91 ௯௮௭௬௫ ௪௩௨௧௦"),
+    ("bank_account", "09876543211", "09876543211"),
+    ("bank_account", "09876543211", "0 98765 43211"),
+])
+def test_a_secure_value_given_as_a_mobile_never_reaches_the_form(kind, secret, given):
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        session = Session()
+        session.store_vault(kind, secret)
+        saved = await ToolRunner(session, send).run("save_field", {"name": "mobile", "value": given})
+        box = session.input_box = build_box(session, "mobile", "Mobile?", [])
+        with pytest.raises(Refused):
+            await apply_input(session, send, box, given)
+        return saved, session, sent
+
+    saved, session, sent = asyncio.run(run())
+    assert saved.startswith("refused:")
+    assert "mobile" not in session.facts
+    assert not [event for event in sent if event["type"] in ("portal_fill", "field")]
 
 
 @pytest.mark.parametrize(("name", "value", "expected"), [

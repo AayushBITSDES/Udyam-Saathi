@@ -379,7 +379,7 @@ class Agent:
         return replay, output
 
 
-OTP_WORDS = re.compile(r"o\s*t\s*p|ओटीपी|ಒಟಿಪಿ|ಓಟಿಪಿ|ஓடிபி|ஓ\.டி\.பி", re.I)
+OTP_WORDS = re.compile(r"\bo\.?\s*t\.?\s*p\b|ओटीपी|ಒಟಿಪಿ|ಓಟಿಪಿ|ஓடிபி|ஓ\.டி\.பி", re.I)
 
 
 def digits_note(session: Session, text: str) -> str:
@@ -387,12 +387,12 @@ def digits_note(session: Session, text: str) -> str:
     the model need not work them out. A PIN is read only while the form still needs one and no OTP is
     awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated."""
     pins = not (
-        session.otp_requested or OTP_WORDS.search(text)
+        session.otp_requested or session.otp_awaited or OTP_WORDS.search(text)
         or getattr(session.facts.get("pin"), "status", "") == "confirmed"
     )
     readings = [
-        digits for digits in spoken_numbers(text)
-        if (len(digits) == 10 or (pins and digits in book().pins)) and session.mask_vault(digits) == digits
+        digits for digits in spoken_numbers(text, hidden=lambda run: session.mask_vault(run) != run)
+        if len(digits) == 10 or (pins and digits in book().pins)
     ]
     if not readings:
         return ""
