@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .numbers import ascii_digits, word_runs
+from .numbers import ascii_digits, number_digits
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -439,16 +439,19 @@ class Session:
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
         """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f"), or
-        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …": the whole number said is hidden). Overlapping
+        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …", "double zero …", with "uh" between). Overlapping
         matches (one value starts another) merge, so no digit of either is left showing."""
         secrets = self.secrets()
         found = [
             (start, end, kind) for kind, value in secrets
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
         ]
-        if secrets:
-            found += [(start, end, kind) for start, end, digits in word_runs(text)
-                      for kind, value in secrets if value.isdecimal() and value in digits]
+        if secrets and (said := number_digits(text)):
+            joined = "".join(digit for _, _, digit in said)
+            found += [
+                (said[match.start(1)][0], said[match.end(1) - 1][1], kind) for kind, value in secrets
+                if value.isdecimal() for match in re.finditer(f"(?=({value}))", joined)
+            ]
         spans: list[tuple[int, int, str]] = []
         for start, end, kind in sorted(found):
             if spans and start < spans[-1][1]:

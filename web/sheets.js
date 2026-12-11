@@ -202,19 +202,38 @@
   const state = U.state;
   const el = U.el;
 
-  // Pasted "+91 98765 43210" or "098765 43210" becomes 9876543210.
+  // Digits in any Indian script ("೯", "௯", "९") read as 0-9, as the server reads them (app/numbers.py).
+  const ZEROS = [0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0x660, 0x6f0];
+  function asciiDigits(text) {
+    return text.replace(/\p{Nd}/gu, (ch) => {
+      const code = ch.codePointAt(0);
+      const zero = ZEROS.find((z) => code >= z && code < z + 10);
+      return zero === undefined ? ch : String(code - zero);
+    });
+  }
+
+  // The server's rule (app/numbers.py mobile_digits): "+91 98765 43210", "91 98765 43210" and "0 98765 43210"
+  // give 9876543210, but a 91 or 0 run into the number ("919876543210") does not, since it could be an Aadhaar
+  // or bank account typed here by mistake. The box sends what was typed, so the server can tell the two apart.
   function mobileDigits(value) {
-    let digits = value.replace(/\D/g, "");
-    if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
-    else if (digits.length > 10 && digits.startsWith("0")) digits = digits.slice(1);
-    return digits.slice(0, 10);
+    const text = asciiDigits(value.trim());
+    if (!/^\(?\+?[0-9 ().-]+$/.test(text)) return null;
+    const groups = text.match(/[0-9]+/g) || [];
+    let digits = groups.join("");
+    if (text.replace(/^\(/, "").startsWith("+")) {
+      if (!(digits.length === 12 && digits.startsWith("91"))) return null;
+      digits = digits.slice(2);
+    } else if (groups.length > 1 && (groups[0] === "91" || groups[0] === "0") && digits.length === groups[0].length + 10) {
+      digits = digits.slice(groups[0].length);
+    }
+    return /^[6-9][0-9]{9}$/.test(digits) ? digits : null;
   }
 
   const KINDS = {
-    mobile: { key: "mobile", placeholder: "98765 43210", mode: "numeric", max: 16, prefix: "+91",
-      clean: mobileDigits, ok: (v) => /^[6-9]\d{9}$/.test(v) },
+    mobile: { key: "mobile", placeholder: "98765 43210", mode: "numeric", max: 20, prefix: "+91",
+      clean: (v) => v.replace(/[^\p{Nd} ()+.-]/gu, "").slice(0, 20), ok: (v) => mobileDigits(v) !== null },
     pin: { key: "pin", placeholder: "421301", mode: "numeric", max: 6,
-      clean: (v) => v.replace(/\D/g, "").slice(0, 6), ok: (v) => /^[1-9]\d{5}$/.test(v) },
+      clean: (v) => asciiDigits(v).replace(/\D/g, "").slice(0, 6), ok: (v) => /^[1-9]\d{5}$/.test(v) },
     email: { key: "email", placeholder: "name@gmail.com", mode: "email", max: 120,
       clean: (v) => v.replace(/\s+/g, "").slice(0, 120), ok: (v) => /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/.test(v) },
     ifsc: { key: "ifsc", placeholder: "SBIN0001624", mode: "text", max: 11, upper: true,
@@ -285,7 +304,7 @@
     const box = state.currentInput;
     const m = meta();
     if (!box || !m) return;
-    const value = m.clean(el.secureInput.value);
+    const value = m.clean(el.secureInput.value).trim();
     if (!m.ok(value)) {
       el.secureError.textContent = U.tr(`${m.key}Err`);
       el.secureError.hidden = false;

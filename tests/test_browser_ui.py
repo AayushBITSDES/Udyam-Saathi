@@ -170,6 +170,40 @@ def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
     assert asyncio.run(run()) == ("234567891234", "421301")
 
 
+def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
+    # The server tells "91 98765 43210" (a mobile with its country code) from "919876543210" (maybe an Aadhaar
+    # typed in the wrong box) and checks the typed value against the secure box, so the phone sends it as typed.
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
+            }""")
+            enabled = {}
+            for typed in ("919876543210", "09876543210", "+0 98765 43210", "1234567890",
+                          "0 98765 43210", "+91 98765 43210", "(+91) 98765-43210", "೯೮೭೬೫ ೪೩೨೧೦", "௯௮௭௬௫௪௩௨௧௦"):
+                box = {"id": "m1", "name": "mobile", "kind": "mobile", "prompt": "Mobile?", "options": [], "lang": "en"}
+                await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
+                await page.fill("#secure-input", typed)
+                enabled[typed] = await page.is_enabled("#btn-secure-submit")
+            await page.click("#btn-secure-submit")
+            box = {"id": "p1", "name": "pin", "kind": "pin", "prompt": "PIN?", "options": [], "lang": "en"}
+            await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
+            await page.fill("#secure-input", "೫೬೦ ೦೦೧")
+            pin = await page.input_value("#secure-input")
+            await page.click("#btn-secure-submit")
+            return enabled, pin, await page.evaluate("window.__sent"), page.errors
+
+    enabled, pin, sent, errors = asyncio.run(run())
+    assert enabled == {"919876543210": False, "09876543210": False, "+0 98765 43210": False, "1234567890": False,
+                       "0 98765 43210": True, "+91 98765 43210": True, "(+91) 98765-43210": True,
+                       "೯೮೭೬೫ ೪೩೨೧೦": True, "௯௮௭௬௫௪௩௨௧௦": True}
+    assert pin == "560001"
+    assert {"type": "input_value", "box": "m1", "value": "௯௮௭௬௫௪௩௨௧௦"} in sent
+    assert {"type": "input_value", "box": "p1", "value": "560001"} in sent
+    assert errors == []
+
+
 def test_a_photo_shows_read_only_for_its_own_upload_and_offers_a_retry(server):
     webp = """async () => {
       const canvas = document.createElement("canvas");

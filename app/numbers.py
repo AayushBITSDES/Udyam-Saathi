@@ -87,7 +87,7 @@ PLUS_WORDS = frozenset(_key(word) for word in _PLUS.split())
 # the end of a number counts only if another number follows it, so "… ek do" loses its last digit (no reading)
 # rather than gaining one; one in front is dropped when that leaves a whole number ("likh do nau aath …").
 AMBIGUOUS = frozenset(_key(word) for word in ("do", "दो", "chhe", "chah"))
-# Sentence punctuation after a whole number (6, 10 or 12 digits) ends it: "… zero one. nine eight …" is two.
+# Sentence punctuation can split a run that is not one whole number (6, 10 or 12 digits) into whole ones.
 _SENTENCE_END = re.compile(r"[.!?।॥|]")
 _WHOLE = (6, 10, 12)
 
@@ -95,74 +95,94 @@ _WHOLE = (6, 10, 12)
 _TOKEN = re.compile(r"[^\s,.;:!?()\[\]{}\"'“”‘’/|।॥–—-]+")
 
 
-def _runs(text: str, *, split: bool = True):
-    """Each run of number tokens: (digits, whether any were words or non-Latin digits, whether "plus" or "+"
-    came first, where it starts and ends in text). A token that is not a number ends the run; with split, so
-    does sentence punctuation after a whole number, and an AMBIGUOUS word is dropped as described above."""
-    runs = []
-    digits, converted, plus = "", False, False
-    repeat, unsure, lead, end, first = 0, 0, 0, 0, 0  # unsure, lead: digits at the end, in front, from AMBIGUOUS.
-
-    def close():
-        kept = digits[:len(digits) - unsure] if split else digits
-        if split and lead and len(kept) not in _WHOLE and len(kept) - lead in _WHOLE:
-            kept = kept[lead:]
-        if kept:
-            runs.append((kept, converted, plus, first, end))
-
+def _tokens(text: str):
+    """Each token of text, in order: ("num", start, end, digits, word, maybe, gap) for a number (a repeat word
+    folds into the digit it repeats, its start included; word: said in words or non-Latin digits; maybe: an
+    AMBIGUOUS word; gap: the text since the last token), ("plus", …) for "plus" or "+", ("other", …) otherwise."""
+    repeat, repeat_start, repeat_gap, end = 0, 0, "", 0
     for match in _TOKEN.finditer(text):
-        token = match[0]
-        key = _key(token)
-        whole = len(digits) in _WHOLE or len(digits) - unsure in _WHOLE
-        if split and digits and whole and _SENTENCE_END.search(text[end:match.start()]):
-            close()
-            digits, converted, plus, repeat, unsure = "", False, False, 0, 0
-        signed = token.startswith("+") and len(token) > 1
-        body = token[1:] if signed else token
-        if body.isdecimal() and not repeat:
-            value, word, maybe = ascii_digits(body), not body.isascii(), False
+        token, key = match[0], _key(match[0])
+        gap = text[end:match.start()]
+        start, end = match.start(), match.end()
+        if token.startswith("+") and len(token) > 1 and token[1:].isdecimal():
+            yield "plus", start, start + 1, "", False, False, gap
+            token, start, gap = token[1:], start + 1, ""
+        if repeat:
+            start, gap = repeat_start, repeat_gap
+        if token.isdecimal() and not repeat:
+            yield "num", start, end, ascii_digits(token), not token.isascii(), False, gap
         elif key in DIGIT_WORDS:
-            value, word, maybe = DIGIT_WORDS[key] * (repeat or 1), True, key in AMBIGUOUS and not repeat
-            repeat = 0
-        elif body.isdecimal() and len(body) == 1:  # "double 5"
-            value, word, maybe = ascii_digits(body) * repeat, True, False
-            repeat = 0
+            yield "num", start, end, DIGIT_WORDS[key] * (repeat or 1), True, key in AMBIGUOUS and not repeat, gap
+        elif token.isdecimal() and len(token) == 1:  # "double 5"
+            yield "num", start, end, ascii_digits(token) * repeat, True, False, gap
         elif key in REPEAT_WORDS and not repeat:
-            repeat, unsure = REPEAT_WORDS[key], 0
+            repeat, repeat_start, repeat_gap = REPEAT_WORDS[key], start, gap
             continue
         else:
-            close()
-            digits, converted, repeat, unsure = "", False, 0, 0
-            plus = key in PLUS_WORDS or token == "+"
+            yield ("plus" if key in PLUS_WORDS or token == "+" else "other"), start, end, "", False, False, gap
+        repeat = 0
+
+
+def _runs(text: str):
+    """Each number said in text: (digits, whether any were words or non-Latin digits, whether "plus" or "+" came
+    first, all the digits of the run it came from). A token that is not a number ends a run. A run that is not a
+    whole number splits at sentence punctuation into whole ones ("… zero one. nine eight …" is a PIN and a
+    mobile; "seven zero zero. zero zero one. two three four five" stays one mobile). AMBIGUOUS words: above."""
+    runs, group = [], []
+    plus = False
+
+    def close():
+        if not group:
+            return
+        digits = "".join(item[3] for item in group)
+        converted = any(item[4] for item in group)
+        breaks = [index for index, item in enumerate(group) if index and _SENTENCE_END.search(item[6])]
+        tail = len(group[-1][3]) if group[-1][5] else 0
+        if tail and len(group) > 1:  # "… ek do": the last word may be "give".
+            group.pop()
+            digits = digits[:-tail]
+        if group[0][5] and len(digits) not in _WHOLE and len(digits) - len(group[0][3]) in _WHOLE:
+            digits = digits[len(group[0][3]):]  # "likh do nau aath …": "do" is "give".
+            group.pop(0)
+            breaks = [index - 1 for index in breaks if index > 1]
+        if len(digits) in _WHOLE or not breaks:
+            runs.append((digits, converted, plus, digits))
+            return
+        chunk = ""
+        for index, item in enumerate(group):
+            if index in breaks and len(chunk) in _WHOLE:
+                runs.append((chunk, converted, plus, digits))
+                chunk = ""
+            chunk += item[3]
+        runs.append((chunk, converted, plus, digits))
+
+    for item in _tokens(text):
+        if item[0] == "num":
+            group.append(item)
             continue
-        if signed:
-            close()
-            digits, converted, plus = "", False, True
-        if not digits:
-            first, lead = match.start(), len(value) if maybe else 0
-        digits += value
-        converted = converted or word
-        unsure = len(value) if maybe else 0
-        end = match.end()
+        close()
+        group, plus = [], item[0] == "plus"
     close()
-    yield from runs
+    return runs
 
 
-def word_runs(text: str):
-    """(start, end, digits) for each number in text said at least partly in words or non-Latin digits, whole and
-    unsplit, so a secure value read out in words can be found and hidden (see Session.vault_spans)."""
-    for digits, converted, _, start, end in _runs(text, split=False):
-        if converted:
-            yield start, end, digits
+def number_digits(text: str) -> list[tuple[int, int, str]]:
+    """Every digit said or written in text, in order, as (start, end, digit) of the token it came from, so a
+    secure value read out in words, digits or both can be found across any words between (Session.vault_spans).
+    Empty when no number in text is in words or non-Latin digits: digits alone are found as they are."""
+    items = [item for item in _tokens(text) if item[0] == "num"]
+    if not any(item[4] for item in items):
+        return []
+    return [(start, end, digit) for _, start, end, digits, *_ in items for digit in digits]
 
 
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     """Mobile numbers and PIN codes the owner read out in words, as digits ("9876543210", "560001"). Numbers
     already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
-    whole run of digits, before any +91 comes off, is hidden(run) gets no reading either."""
+    whole run of digits (before any +91 comes off or a sentence splits it) is hidden(run) gets no reading."""
     found = []
-    for digits, converted, plus, _, _ in _runs(text):
-        if not converted or hidden(digits):
+    for digits, converted, plus, run in _runs(text):
+        if not converted or hidden(run):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):
             digits = digits[2:]

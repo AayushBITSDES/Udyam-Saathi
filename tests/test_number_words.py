@@ -6,7 +6,7 @@ import base64
 import pytest
 
 from app.agent import digits_note
-from app.numbers import spoken_numbers, word_runs
+from app.numbers import number_digits, spoken_numbers
 from app.session import Fact, Session
 from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
 
@@ -76,6 +76,9 @@ def test_two_numbers_in_two_sentences_are_both_read():
         == ["560001", "9876543210"]
     # A comma inside a number does not split it.
     assert spoken_numbers("nine eight seven six five, four three two one zero") == ["9876543210"]
+    # Nor do full stops at the pauses of a mobile read in groups of three, three and four.
+    assert spoken_numbers("seven zero zero. zero zero one. two three four five") == ["7000012345"]
+    assert spoken_numbers("ಏಳು ಸೊನ್ನೆ ಸೊನ್ನೆ. ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು. ಎರಡು ಮೂರು ನಾಲ್ಕು ಐದು") == ["7000012345"]
 
 
 def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaited():
@@ -185,12 +188,14 @@ def test_a_six_digit_number_said_after_the_portal_sent_an_otp_is_not_read_as_a_p
     "ஆதார் ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு, மூன்று இரண்டு ஒன்று பூஜ்யம் ஒன்பது எட்டு",
     "आधार नौ आठ सात छह पांच चार। तीन दो एक शून्य नौ आठ",
     "aadhaar 9876 five four three two one zero 98",
+    "aadhaar nine eight seven six uh five four three two one zero nine eight",   # a filler word inside
+    "aadhaar nine eight seven six, matlab, five four three two one zero nine eight",
 ])
 def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client, said):
     session = Session()
     session.store_vault("aadhaar", "987654321098")
     masked = session.mask_vault(said)
-    assert "AADHAAR HIDDEN" in masked and not list(word_runs(masked)) and "98" not in masked
+    assert "AADHAAR HIDDEN" in masked and not number_digits(masked) and "98" not in masked
 
     # Through the real turn: what the model gets holds the hidden label, not the words.
     agent, responses = make_agent(say("ಸರಿ."), say("ಸರಿ."))
@@ -200,3 +205,13 @@ def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client,
         send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
     user = responses.calls[-1]["input"][-1]["content"]
     assert "AADHAAR HIDDEN" in user and said.split()[-1] not in user
+
+
+def test_a_secure_value_starting_with_double_is_hidden_whole():
+    session = Session()
+    session.store_vault("bank_account", "0012345678")
+    masked = session.mask_vault("account double zero one two three four five six seven eight, thank you")
+    assert masked.startswith("account [BANK ACCOUNT HIDDEN") and masked.endswith(", thank you")
+    # Numbers that are not the stored value stay as said.
+    said = "pin five six zero zero zero one, mobile nine eight seven six five four three two one zero"
+    assert session.mask_vault(said) == said
