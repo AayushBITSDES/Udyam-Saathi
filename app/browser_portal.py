@@ -68,7 +68,7 @@ def post_js(ms: int) -> str:
 
 POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
-RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
+RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "pan_validated", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -78,6 +78,8 @@ MAX_TEXT = 64
 # The owner types an OTP in the app; it goes into the form's own box and the owner's Send presses that box's
 # button. Never through the model, and never on the driver's own initiative (see click()).
 OTP_BOXES = {"aadhaar": ("#otp", "#btn-validate-otp"), "final": ("#final-otp", "#btn-final-submit")}
+# The owner's Resend OTP from the app's OTP sheet: the box's own button, pressed only while that box is open.
+RESEND_BUTTONS = {"aadhaar": "#btn-resend-otp", "final": "#btn-resend-final-otp"}
 VIEW_W, VIEW_H = (320, 1280), (480, 2000)
 # Headless screencast frames come out at CSS-pixel size whatever the device scale, so render at 1x.
 # Quality 45 keeps the portal's small print legible at about 35 KB a frame.
@@ -528,6 +530,10 @@ class PortalDriver:
             await self.page.fill(box, "", timeout=5000)
             await self.page.type(box, message["value"], delay=TYPE_DELAY_MS, timeout=5000)
             await self.page.click(button, timeout=5000)
+        elif kind == "otp_resend" and message.get("box") in RESEND_BUTTONS:
+            button = RESEND_BUTTONS[message["box"]]
+            if await self.page.is_visible(button):
+                await self.page.click(button, timeout=5000)
         elif kind == "key" and message.get("key") in KEYS:
             key, code = message["key"], KEYS[message["key"]]
             for event in ("rawKeyDown", "keyUp"):

@@ -395,3 +395,41 @@
 }
 
 .secure-submit.is-outline:hover { background: var(--border-soft); }
+
+/* A refused or resent OTP: the reason on the OTP sheet and above the form (otp-retry.js). */
+.otp-notice,
+.portal-otp-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--green-bg);
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.otp-notice.is-error,
+.portal-otp-note.is-error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.portal-otp-note { margin: 0; border-radius: 0; text-align: center; }
+
+.otp-resend-btn {
+  align-self: flex-start;
+  margin: 12px 0 0;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.otp-notice[hidden],
+.portal-otp-note[hidden],
+.otp-resend-btn[hidden] { display: none; }

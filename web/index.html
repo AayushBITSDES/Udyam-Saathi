@@ -213,6 +213,8 @@ Feel free to ask me about anything related to your business needs.</p>
           <p id="secure-prompt" class="secure-prompt"></p>
           <p id="secure-hint" class="secure-hint"></p>
           <p id="secure-error" class="secure-error" role="alert" hidden></p>
+          <p id="otp-notice" class="otp-notice" role="status" hidden></p>
+          <button type="button" id="btn-otp-resend" class="otp-resend-btn" hidden>Resend OTP</button>
           <div id="secure-photo" class="secure-photo" hidden>
             <p class="secure-or"><span data-i18n="orWord" data-hi="या" data-en="or">or</span></p>
             <div id="secure-photo-slot"></div>
@@ -238,6 +240,7 @@ Feel free to ask me about anything related to your business needs.</p>
           <span id="official-portal-title" hidden></span><span id="portal-title"><span data-i18n="portalHeading">Udyam Registration</span> <em data-i18n="portalPractice">· practice form</em></span>
         </span>
       </div>
+      <p id="portal-otp-note" class="portal-otp-note" role="status" hidden></p>
       <iframe id="portal-frame" src="/portal/" title="Udyam Registration practice portal" data-i18n-title="practicePortalAria"></iframe>
     </section>
   </div>
@@ -249,6 +252,7 @@ Feel free to ask me about anything related to your business needs.</p>
   <script src="cards.js"></script>
   <script src="portal.js"></script>
   <script src="sheets.js"></script>
+  <script src="otp-retry.js"></script>
   <script src="recorder.js"></script>
   <script src="live.js"></script>
   <script src="screens.js"></script>
