@@ -210,10 +210,12 @@
     update();
   }
 
+  // New conversation on the same connection: the form stays where it is (the server sends no new portal_mode), so
+  // the official site keeps field-only gating and a closed form stays closed. The practice form is emptied and
+  // says again whether its Submit is unlocked.
   function reset() {
     wasReady = false;
-    portalOk = false;
-    portalGone = false;
+    if (portalOk !== null) portalOk = false;
     close();
   }
 

@@ -277,3 +277,37 @@ def test_a_closed_portal_closes_the_sheet_until_the_reopened_form_says_submit_is
     assert (away, back) == (False, True)
     assert errors == []
 
+
+@pytest.mark.parametrize("target", ["practice", "official"])
+def test_new_conversation_keeps_the_form_where_it_is(server, target):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            mode = {"type": "portal_mode", "mode": "browser", "target": target}
+            if target == "official":
+                mode["hostname"] = "udyamregistration.gov.in"
+            await page.evaluate(EMIT, mode)
+            if target == "practice":
+                await page.evaluate(RELAY, True)
+            await fill(page, FORM)
+            before = await page.evaluate("() => window.Udyam.review.isReady()")
+            # New conversation on the same connection: the server sends no new portal_mode.
+            await page.evaluate("() => window.Udyam.session.clearSessionState()")
+            await fill(page, FORM)
+            after = await page.evaluate("() => window.Udyam.review.isReady()")
+            prompts = await page.locator(".review-prompt").count()
+            if target == "practice":
+                await page.evaluate(RELAY, True)  # The emptied practice form says so again once refilled.
+            fresh = await page.evaluate("() => window.Udyam.review.isReady()")
+            # A closed form stays closed through a New conversation.
+            await page.evaluate(EMIT, {"type": "portal_closed"})
+            await page.evaluate("() => window.Udyam.session.clearSessionState()")
+            await fill(page, FORM)
+            closed = await page.evaluate("() => window.Udyam.review.isReady()")
+            return before, after, prompts, fresh, closed, page.errors
+
+    before, after, prompts, fresh, closed, errors = asyncio.run(run())
+    assert before is True and fresh is True and closed is False
+    # The official site on its host: the fields alone decide, so it is ready again at once. Practice waits.
+    assert after is (target == "official")
+    assert prompts >= 1 and errors == []
+
