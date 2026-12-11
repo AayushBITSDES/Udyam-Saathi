@@ -112,16 +112,17 @@
   // Every portal event: the note above the form says why the last code was refused, or that a new one was sent,
   // until the next code goes through or is no longer wanted.
   function update(data) {
-    const shown = !note.hidden;
     if (data.type === "otp_rejected") render(note, REASONS[data.reason] || "otpWrong", true);
     else if (data.type === "otp_sent" && data.resent === true) render(note, "otpResent", false);
     else if (["otp_sent", "otp_verified", "otp_cleared", "submitted"].includes(data.type)) hide(note);
-    if (shown !== !note.hidden) fit();
   }
 
-  // The note takes room from the browser-mode view, so the server's page is told its new size.
-  function fit() {
-    if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
+  // The note takes room from the browser-mode view, so whenever its height changes (shown, hidden, new
+  // words, another language) the server's page is told its new size.
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
+    }).observe(note);
   }
 
   // Browser mode: the owner typed the code in the OTP sheet, so the sheet comes back with the reason.
@@ -135,6 +136,7 @@
   function resent(data) {
     if (state.portalMode === "browser" && state.currentSecureKind !== "otp") U.secure.openOtpSheet(data.box);
     if (state.currentSecureKind !== "otp") return;
+    U.el.secureInput.value = "";  // Anything typed while the form was resending was for the old code.
     render(notice, "otpResent", false);
     resend.disabled = false;
     waited();
@@ -192,9 +194,7 @@
 
   // A reset, a reopened form or a closed one: the last note no longer applies.
   function clear() {
-    const shown = !note.hidden;
     hide(note);
-    if (shown) fit();
   }
 
   const resetPortal = U.portal.resetPortal;
