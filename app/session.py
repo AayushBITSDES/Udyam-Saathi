@@ -439,14 +439,15 @@ class Session:
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
         """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f"), or
-        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …", "double zero …", with "uh" between). Overlapping
-        matches (one value starts another) merge, so no digit of either is left showing."""
+        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …", "double zero …", with "uh" or "one sec"
+        between). Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
         secrets = self.secrets()
         found = [
             (start, end, kind) for kind, value in secrets
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
         ]
-        if secrets and (said := number_digits(text)):
+        for skip_counts in (False, True) if secrets else ():  # "… five six, one sec, seven …" either way.
+            said = number_digits(text, skip_counts=skip_counts)
             joined = "".join(digit for _, _, digit in said)
             found += [
                 (said[match.start(1)][0], said[match.end(1) - 1][1], kind) for kind, value in secrets

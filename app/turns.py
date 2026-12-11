@@ -172,6 +172,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             session.otp_awaited = True
             return
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
+            session.otp_awaited = False  # Whatever it was for, the portal's OTP box is empty again.
             if session.matches_otp_revision(message.get("revision")):
                 session.clear_otp()
             return

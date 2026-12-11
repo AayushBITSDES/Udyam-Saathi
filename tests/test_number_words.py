@@ -79,6 +79,25 @@ def test_two_numbers_in_two_sentences_are_both_read():
     # Nor do full stops at the pauses of a mobile read in groups of three, three and four.
     assert spoken_numbers("seven zero zero. zero zero one. two three four five") == ["7000012345"]
     assert spoken_numbers("ಏಳು ಸೊನ್ನೆ ಸೊನ್ನೆ. ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು. ಎರಡು ಮೂರು ನಾಲ್ಕು ಐದು") == ["7000012345"]
+    # "plus nine one" belongs to the mobile it comes before, not to a PIN said after it.
+    said = "plus nine one nine eight seven six five four three two one zero. five six zero zero zero one"
+    assert spoken_numbers(said) == ["9876543210", "560001"]
+
+
+@pytest.mark.parametrize("said", [
+    "nine eight seven six five four three two one, one moment",
+    "nau aath saat chhe paanch chaar teen do ek, ek minute",
+    "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು, ಒಂದು ನಿಮಿಷ",
+    "pin five six zero zero zero, one second",
+])
+def test_a_counting_word_after_a_number_is_not_its_last_digit(said):
+    # "one moment", "ek minute": the "one" counts the moment, so the nine or five digits before it are no number.
+    assert spoken_numbers(said) == []
+
+
+def test_a_number_followed_by_a_counting_word_is_still_read():
+    assert spoken_numbers("nine eight seven six five four three two one zero, one moment please") == ["9876543210"]
+    assert spoken_numbers("nine eight seven six five four three two one, one") == ["9876543211"]
 
 
 def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaited():
@@ -118,6 +137,16 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     assert "560001" in digits_note(session, said)
 
 
+@pytest.mark.parametrize("otp", ["ఓటీపీ", "ও টি পি", "ઓટીપી", "ਓਟੀਪੀ", "ഒടിപി", "ओटीपी"])
+def test_an_otp_named_in_any_of_the_ten_languages_is_not_read_as_a_pin(otp):
+    assert digits_note(Session(), f"{otp} five six zero zero zero one") == ""
+
+
+def test_a_number_written_in_digits_gets_no_note_even_after_do():
+    # "लिख दो" ("write it down"): the "do" is no digit, and 560001 is already digits.
+    assert digits_note(Session(), "pin likh do 560001") == ""
+
+
 def test_the_note_never_repeats_a_value_in_the_secure_box():
     session = Session()
     session.store_vault("bank_account", "9876543210")
@@ -135,6 +164,13 @@ def test_the_note_never_repeats_a_value_in_the_secure_box():
     "mere khate ka number nau aath saat chhe paanch chaar teen do ek shunya",
     "ನನ್ನ ಅಕೌಂಟ್ ನಂಬರ್ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ",
     "என் அக்கவுண்ட் நம்பர் ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம்",
+    # The other languages, with the number in English words as code-mixed speech-to-text writes it
+    "నా ఖాతా నంబర్ nine eight seven six five four three two one zero",            # Telugu
+    "আমার ব্যাংক অ্যাকাউন্ট nine eight seven six five four three two one zero",    # Bengali
+    "મારું ખાતું nine eight seven six five four three two one zero",                # Gujarati
+    "ਮੇਰਾ ਬੈਂਕ ਖਾਤਾ nine eight seven six five four three two one zero",            # Punjabi
+    "എന്റെ അക്കൗണ്ട് nine eight seven six five four three two one zero",            # Malayalam
+    "എന്റെ ആധാർ nine eight seven six five four three two one zero nine eight",
 ])
 def test_a_number_said_with_account_or_bank_gets_no_note(said):
     # A bank account can be 10 digits starting 6 to 9; the model must not be handed it as a mobile.
@@ -182,6 +218,20 @@ def test_a_six_digit_number_said_after_the_portal_sent_an_otp_is_not_read_as_a_p
     assert "as digits: 560001." in responses.calls[1]["input"][-2]["content"]
 
 
+def test_the_portal_clearing_its_otp_box_lets_a_pin_be_read_again(ws_client):
+    # otp_cleared means the portal's OTP box is empty again, whichever revision it names.
+    agent, responses = make_agent(say("ಸರಿ."), say("ಸರಿ."))
+    pin = "ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು"
+    with ws_client(agent, Speech(pin)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "portal_event", "event": "otp_sent"})
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+        socket.send_json({"type": "portal_event", "event": "otp_cleared", "revision": {"aadhaar": "old"}})
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+    assert "as digits" not in responses.calls[0]["input"][-2]["content"]
+    assert "as digits: 560001." in responses.calls[1]["input"][-2]["content"]
+
+
 @pytest.mark.parametrize("said", [
     "my aadhaar is nine eight seven six five four three two one zero nine eight",
     "ಆಧಾರ್ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಒಂಬತ್ತು ಎಂಟು",
@@ -190,6 +240,8 @@ def test_a_six_digit_number_said_after_the_portal_sent_an_otp_is_not_read_as_a_p
     "aadhaar 9876 five four three two one zero 98",
     "aadhaar nine eight seven six uh five four three two one zero nine eight",   # a filler word inside
     "aadhaar nine eight seven six, matlab, five four three two one zero nine eight",
+    "aadhaar nine eight seven six five four, one sec, three two one zero nine eight",   # a counting word inside
+    "आधार नौ आठ सात छह पांच चार, एक सेकंड, तीन दो एक शून्य नौ आठ",
 ])
 def test_a_stored_secure_value_said_in_words_is_hidden_from_the_model(ws_client, said):
     session = Session()

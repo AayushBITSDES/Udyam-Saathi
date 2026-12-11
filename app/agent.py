@@ -381,13 +381,17 @@ class Agent:
 
 _GAP = r"[\s.]*"
 OTP_WORDS = re.compile(
-    rf"\bo{_GAP}t{_GAP}p\b|ओ{_GAP}टी{_GAP}पी|ಒ{_GAP}ಟಿ{_GAP}ಪಿ|ಓ{_GAP}ಟಿ{_GAP}ಪಿ|ஓ{_GAP}டி{_GAP}பி", re.I)
+    rf"\bo{_GAP}t{_GAP}p\b|ओ{_GAP}ट[ीि]{_GAP}प[ीि]|[ಒಓ]{_GAP}ಟ[ಿೀ]{_GAP}ಪ[ಿೀ]|[ஒஓ]{_GAP}டி{_GAP}பி"
+    rf"|[ఒఓ]{_GAP}ట[ిీ]{_GAP}ప[ిీ]|ও{_GAP}ট[িী]{_GAP}প[িী]|ઓ{_GAP}ટ[ીિ]{_GAP}પ[ીિ]|ਓ{_GAP}ਟ[ੀਿ]{_GAP}ਪ[ੀਿ]"
+    rf"|[ഒഓ]{_GAP}ട[ിീ]{_GAP}പ[ിീ]", re.I)
 
 
 # A message about an account or Aadhaar number: digits read out there may be a secure value, never a mobile.
 SECURE_WORDS = re.compile(
     r"\b(?:accounts?|a/c|akaunt|khaa?t[ae]|aadhaa?r|adhaar|adhar|bank)\b"
-    r"|खात[ाे]|अकाउंट|अकाऊंट|एकाउंट|आधार|बैंक|ಖಾತೆ|ಅಕೌಂಟ|ಆಧಾರ|ಬ್ಯಾಂಕ|கணக்க|அக்கவுண்ட|அக்கௌண்ட|ஆதார|வங்கி", re.I)
+    r"|खात[ाे]|अकाउंट|अकाऊंट|एकाउंट|आधार|बैंक|ಖಾತೆ|ಅಕೌಂಟ|ಆಧಾರ|ಬ್ಯಾಂಕ|கணக்க|அக்கவுண்ட|அக்கௌண்ட|ஆதார|வங்கி"
+    r"|ఖాతా|అకౌంట|ఆధార|బ్యాంక|অ্যাকাউন্ট|একাউন্ট|আধার|ব্যাংক|ব্যাঙ্ক|ખાત[ાુે]|એકાઉન્ટ|આધાર|બેંક|બેન્ક"
+    r"|ਖਾਤ[ਾੇ]|ਅਕਾਊਂਟ|ਆਧਾਰ|ਬੈਂਕ|അക്കൗണ്ട|ആധാ[രർ]|ബാങ്ക", re.I)
 
 
 def digits_note(session: Session, text: str) -> str:

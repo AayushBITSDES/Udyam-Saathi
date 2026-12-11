@@ -89,6 +89,7 @@ PLUS_WORDS = frozenset(_key(word) for word in _PLUS.split())
 AMBIGUOUS = frozenset(_key(word) for word in ("do", "दो", "chhe", "chah"))
 # Sentence punctuation can split a run that is not one whole number (6, 10 or 12 digits) into whole ones.
 _SENTENCE_END = re.compile(r"[.!?।॥|]")
+_PAUSE = re.compile(r"[,;:.!?।॥|]")
 _WHOLE = (6, 10, 12)
 
 # A word is anything between spaces and punctuation. Indic vowel signs are not \w, so split on what is not a word.
@@ -131,11 +132,12 @@ def _runs(text: str):
     runs, group = [], []
     plus = False
 
-    def close():
+    def close(after=None):
         if not group:
             return
+        if len(group) > 1 and _counts(group[-1], after):  # "…, ek minute": "ek" counts the minute.
+            group.pop()
         digits = "".join(item[3] for item in group)
-        converted = any(item[4] for item in group)
         breaks = [index for index, item in enumerate(group) if index and _SENTENCE_END.search(item[6])]
         tail = len(group[-1][3]) if group[-1][5] else 0
         if tail and len(group) > 1:  # "… ek do": the last word may be "give".
@@ -145,35 +147,51 @@ def _runs(text: str):
             digits = digits[len(group[0][3]):]  # "likh do nau aath …": "do" is "give".
             group.pop(0)
             breaks = [index - 1 for index in breaks if index > 1]
+        converted = any(item[4] for item in group)
         if len(digits) in _WHOLE or not breaks:
             runs.append((digits, converted, plus, digits))
             return
-        chunk = ""
+        chunk, first = "", True
         for index, item in enumerate(group):
             if index in breaks and len(chunk) in _WHOLE:
-                runs.append((chunk, converted, plus, digits))
-                chunk = ""
+                runs.append((chunk, converted, plus and first, digits))  # "+91" belongs to the first number.
+                chunk, first = "", False
             chunk += item[3]
-        runs.append((chunk, converted, plus, digits))
+        runs.append((chunk, converted, plus and first, digits))
 
     for item in _tokens(text):
         if item[0] == "num":
             group.append(item)
             continue
-        close()
+        close(item)
         group, plus = [], item[0] == "plus"
     close()
     return runs
 
 
-def number_digits(text: str) -> list[tuple[int, int, str]]:
+def _counts(item, after) -> bool:
+    """Whether a digit word counts the word right after it ("ek minute", "one moment", "ಒಂದು ನಿಮಿಷ") rather than
+    ending a number: one digit said as a word, set off from the number before it by a comma or full stop, with
+    only a space before the next word."""
+    return (after is not None and after[0] == "other" and not after[6].strip() and item[4] and len(item[3]) == 1
+            and _PAUSE.search(item[6]) is not None)
+
+
+def number_digits(text: str, *, skip_counts: bool = False) -> list[tuple[int, int, str]]:
     """Every digit said or written in text, in order, as (start, end, digit) of the token it came from, so a
     secure value read out in words, digits or both can be found across any words between (Session.vault_spans).
-    Empty when no number in text is in words or non-Latin digits: digits alone are found as they are."""
-    items = [item for item in _tokens(text) if item[0] == "num"]
-    if not any(item[4] for item in items):
+    skip_counts leaves out a digit word that counts the next word ("one sec", "ek minute"), which may sit inside a
+    number read out. Empty when no number in text is in words or non-Latin digits: digits alone are found as
+    they are."""
+    tokens = list(_tokens(text))
+    if not any(item[0] == "num" and item[4] for item in tokens):
         return []
-    return [(start, end, digit) for _, start, end, digits, *_ in items for digit in digits]
+    return [
+        (start, end, digit) for index, (kind, start, end, digits, word, _, _) in enumerate(tokens) if kind == "num"
+        if not (skip_counts and word and len(digits) == 1 and index + 1 < len(tokens)
+                and tokens[index + 1][0] == "other" and not tokens[index + 1][6].strip())
+        for digit in digits
+    ]
 
 
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:

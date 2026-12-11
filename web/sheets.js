@@ -202,13 +202,14 @@
   const state = U.state;
   const el = U.el;
 
-  // Digits in any Indian script ("೯", "௯", "९") read as 0-9, as the server reads them (app/numbers.py).
-  const ZEROS = [0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0x660, 0x6f0];
+  // A decimal digit in any script reads as 0-9, as on the server: Unicode keeps each script's 0-9 together
+  // and in order, so a digit's value is how far it sits into its block of ten.
   function asciiDigits(text) {
     return text.replace(/\p{Nd}/gu, (ch) => {
-      const code = ch.codePointAt(0);
-      const zero = ZEROS.find((z) => code >= z && code < z + 10);
-      return zero === undefined ? ch : String(code - zero);
+      let code = ch.codePointAt(0);
+      const start = code;
+      while (/\p{Nd}/u.test(String.fromCodePoint(code - 1))) code -= 1;
+      return String((start - code) % 10);
     });
   }
 
