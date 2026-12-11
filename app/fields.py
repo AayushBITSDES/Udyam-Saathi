@@ -252,7 +252,7 @@ def clean_value(box: InputBox, value: str) -> str:
             raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
         return digits
     if box.name == "pin":
-        value = ascii_digits(value)
+        value = re.sub(r"(?<=[0-9])[ -](?=[0-9])", "", ascii_digits(value))  # "560 001", as save_field takes it.
         if not PIN.fullmatch(value):
             raise Refused("A PIN code has 6 digits, like 421301.")
         return value

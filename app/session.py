@@ -311,8 +311,8 @@ class Session:
     otp_requested: bool = False
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
-    # The portal sent an OTP (by the owner's own button or the model's) and it is not verified or used yet, so
-    # six digits the owner says now may be that OTP, never a PIN code to read back.
+    # The portal sent an OTP (by the owner's own button or the model's) and it is not verified, dropped or used
+    # yet, so six digits the owner says now may be that OTP, never a PIN code to read back.
     otp_awaited: bool = False
     # The portal validated the PAN details on the current page.
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
@@ -355,7 +355,7 @@ class Session:
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
-        self.otp_verified = self.otp_requested = False
+        self.otp_verified = self.otp_requested = self.otp_awaited = False
         self.otp_cleared = True
 
     def portal_fill(self, name: str, value: str) -> dict:
@@ -384,6 +384,7 @@ class Session:
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
         """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
+        self.otp_awaited = False
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
         if reopened:

@@ -382,10 +382,18 @@ class Agent:
 OTP_WORDS = re.compile(r"\bo\.?\s*t\.?\s*p\b|ओटीपी|ಒಟಿಪಿ|ಓಟಿಪಿ|ஓடிபி|ஓ\.டி\.பி", re.I)
 
 
+# A message about an account or Aadhaar number: digits read out there may be a secure value, never a mobile.
+SECURE_WORDS = re.compile(
+    r"\b(?:accounts?|a/c|khaa?ta|aadhaa?r|adhaar|adhar|bank)\b|खाता|आधार|बैंक|ಖಾತೆ|ಆಧಾರ್|ಬ್ಯಾಂಕ್|கணக்கு|ஆதார்|வங்கி", re.I)
+
+
 def digits_note(session: Session, text: str) -> str:
     """The digits of a mobile number or PIN the owner read out in words ("ಒಂಬತ್ತು ಎಂಟು …", "double five"), so
     the model need not work them out. A PIN is read only while the form still needs one and no OTP is
-    awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated."""
+    awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated, and a message that
+    names an account, a bank or Aadhaar (or comes while the secure box is open) gets no note at all."""
+    if session.secure_open or SECURE_WORDS.search(text):
+        return ""
     pins = not (
         session.otp_requested or session.otp_awaited or OTP_WORDS.search(text)
         or getattr(session.facts.get("pin"), "status", "") == "confirmed"

@@ -36,7 +36,7 @@ from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
     ("five six triple zero one", "560001"),
     ("plus nine one nine eight seven six five four three two one zero", "9876543210"),
     ("+91 ೯೮೭೬೫ ೪೩೨೧೦", "9876543210"),
-    ("zero nine eight seven six five four three two one zero", "9876543210"),
+    ("number nau aath saat chhe paanch chaar teen do ek shunya de do", "9876543210"),  # "de do": give
     ("ಒಂಬತ್ತು ಎಂಟು seven six five ನಾಲ್ಕು ಮೂರು two one zero", "9876543210"),
     ("nine eight seven 6 5 4 3 2 1 0", "9876543210"),
     ("9 8 7 6 5 double 4 3 2 1", "9876544321"),
@@ -57,9 +57,21 @@ def test_a_number_said_digit_by_digit_is_read(text, expected):
     "zero five six zero zero one",                      # a PIN never starts with 0
     "plus four four nine eight seven six five four three two one zero",  # not +91
     "double",
+    "zero nine eight seven six five four three two one zero",  # 11 digits: could be a bank account.
+    # A digit word that is also an everyday word counts only before another number: Gujarati "chhe" is "is".
+    "maro number nine eight seven six five four three two one chhe",
 ])
 def test_anything_else_is_not_read(text):
     assert spoken_numbers(text) == []
+
+
+def test_two_numbers_in_two_sentences_are_both_read():
+    said = "ಪಿನ್ ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು. ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ"
+    assert spoken_numbers(said) == ["560001", "9876543210"]
+    assert spoken_numbers("pin five six zero zero zero one. nine eight seven six five four three two one zero") \
+        == ["560001", "9876543210"]
+    # A comma inside a number does not split it.
+    assert spoken_numbers("nine eight seven six five, four three two one zero") == ["9876543210"]
 
 
 def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaited():
@@ -77,11 +89,35 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     assert digits_note(Session(), "nine nine nine nine nine nine") == ""
     # Words that only contain the letters o, t, p are not the word OTP.
     assert "560001" in digits_note(Session(), "footpath ke paas, pin " + said)
+    # An OTP the portal sent stops PIN readings until it is verified, dropped or the form is submitted.
+    session = Session()
+    session.otp_awaited = True
+    assert digits_note(session, said) == ""
+    session.clear_otp()
+    assert "560001" in digits_note(session, said)
+    session.otp_awaited = True
+    session.clear_portal_approvals(reopened=True)
+    assert "560001" in digits_note(session, said)
 
 
 def test_the_note_never_repeats_a_value_in_the_secure_box():
     session = Session()
     session.store_vault("bank_account", "9876543210")
+    assert digits_note(session, "nine eight seven six five four three two one zero") == ""
+
+
+@pytest.mark.parametrize("said", [
+    "account number nine eight seven six five four three two one zero",
+    "mera khata nau aath saat chhe paanch chaar teen do ek shunya",
+    "ಖಾತೆ ಸಂಖ್ಯೆ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ",
+    "வங்கி கணக்கு ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம்",
+    "बैंक खाता नौ आठ सात छह पांच चार तीन दो एक शून्य",
+])
+def test_a_number_said_with_account_or_bank_gets_no_note(said):
+    # A bank account can be 10 digits starting 6 to 9; the model must not be handed it as a mobile.
+    assert digits_note(Session(), said) == ""
+    session = Session()
+    session.secure_open = True
     assert digits_note(session, "nine eight seven six five four three two one zero") == ""
 
 
