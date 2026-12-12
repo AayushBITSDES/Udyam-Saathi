@@ -7,7 +7,8 @@ from threading import Event
 import pytest
 
 from app import main
-from app.main import QUEUE_MAX_MEDIA_BYTES, TurnQueue, UploadTooLarge, media_message_bytes
+from app.main import QUEUE_MAX_MEDIA_BYTES, TurnQueue, media_message_bytes
+from app.turns import BadMessage
 from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
 
 
@@ -82,18 +83,18 @@ def test_byte_budget_binds_before_the_message_count_and_releases_on_dequeue():
     asyncio.run(go())
 
 
-def test_a_single_upload_that_fits_the_budget_is_never_turned_away_for_size():
+@pytest.mark.parametrize("limit", [22, 23, 24])  # Two, one and zero base64 padding characters.
+def test_a_single_upload_that_fits_the_budget_is_never_turned_away_for_size(limit):
     # The browser sends photos up to 1.4 MB as they are, so one allowed photo always fits an empty queue.
     assert QUEUE_MAX_MEDIA_BYTES >= 1_400_000
-    queue = TurnQueue(max_media_bytes=24)
-    queue.put_nowait(upload(24, message_type="audio"))  # Exactly the budget, audio counted like a document.
-    assert queue.media_bytes == 24
-
-    empty = TurnQueue(max_media_bytes=24)
-    with pytest.raises(UploadTooLarge):
-        empty.put_nowait(upload(27))  # Bigger than the whole budget: waiting can never make it fit.
-    assert empty.qsize() == 0 and empty.media_bytes == 0
-    assert issubclass(UploadTooLarge, asyncio.QueueFull)  # Existing queue-full handling still catches it.
+    queue = TurnQueue(max_media_bytes=limit)
+    queue.put_nowait(upload(limit, message_type="audio"))
+    assert queue.media_bytes == limit
+    queue.get_nowait()
+    assert queue.media_bytes == 0
+    with pytest.raises(BadMessage, match="too large"):
+        queue.put_nowait(upload(limit + 1))
+    assert queue.empty() and queue.media_bytes == 0
 
 
 def test_non_media_messages_are_not_charged_and_malformed_b64_is_counted_without_decoding():
@@ -101,13 +102,14 @@ def test_non_media_messages_are_not_charged_and_malformed_b64_is_counted_without
     assert media_message_bytes({"type": "user_text", "b64": "AAAA"}) == 0
     assert media_message_bytes({"type": "portal_reopen"}) == 0
     assert media_message_bytes({"type": "document"}) == 0
-    assert media_message_bytes({"type": "document", "b64": None}) == 0
-    assert media_message_bytes({"type": "audio", "b64": 12345}) == 0
+    for invalid in (None, 12345, ["AAAA"], {"body": "xxxx"}, "🙂"):
+        with pytest.raises(BadMessage, match="could not be read"):
+            media_message_bytes({"type": "audio", "b64": invalid})
     assert media_message_bytes({"type": "audio", "b64": ""}) == 0
 
     async def go():
         queue = TurnQueue(max_media_bytes=6)
-        with pytest.raises(UploadTooLarge):  # Oversize by length alone: refused before enqueue, never decoded.
+        with pytest.raises(BadMessage, match="too large"):  # Refused before enqueue, never decoded.
             queue.put_nowait({"type": "document", "b64": "!" * 12})
         queue.put_nowait({"type": "document", "b64": "!!!!!!", "id": "bad"})  # Malformed, but sized and charged.
         with pytest.raises(asyncio.QueueFull):

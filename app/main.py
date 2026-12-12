@@ -105,63 +105,44 @@ def access_ok(code: object) -> bool:
 
 
 QUEUE_MAX_MESSAGES = 8
-# Queued document/audio uploads, decoded, per socket: several of the browser's 1.4 MB photos may queue,
-# but not eight of them; one redrawn photo or recording always fits an empty queue.
+# Per socket, in decoded bytes. Fits two 1.4 MB photos from the browser, not eight.
 QUEUE_MAX_MEDIA_BYTES = 4 * 1024 * 1024
 MEDIA_TYPES = {"audio", "document"}
 
 
-class UploadTooLarge(asyncio.QueueFull):
-    """One upload bigger than the whole queued-media budget: waiting would never make it fit."""
-
-
 def media_message_bytes(message: dict) -> int:
-    """Decoded size an audio/document message carries, from its base64 length alone.
-
-    The upper bound (3 bytes per 4 characters, rounded up) needs no decode, so a malformed string is
-    counted — and turned away if oversize — without making another copy of the upload merely to measure
-    it. A missing or non-string upload costs nothing here: the turn refuses it as before, in its own order.
-    """
-    if not isinstance(message, dict) or message.get("type") not in MEDIA_TYPES:
+    """Count base64 bytes without decoding a second copy. The turn still validates the payload."""
+    if message.get("type") not in MEDIA_TYPES:
         return 0
-    b64 = message.get("b64")
-    if not isinstance(b64, str) or not b64:
-        return 0
-    return ((len(b64) + 3) // 4) * 3
+    b64 = message.get("b64", "")
+    if not isinstance(b64, str) or not b64.isascii():
+        raise BadMessage("The upload could not be read.")
+    # The last quartet encodes only one or two bytes when padded.
+    padding = 2 if b64.endswith("==") else 1 if b64.endswith("=") else 0
+    return ((len(b64) + 3) // 4) * 3 - padding
 
 
-class TurnQueue:
-    """One socket's queued turns: at most QUEUE_MAX_MESSAGES, and at most the media-byte budget.
-
-    The byte charge lives and dies with this queue: get() releases it as the worker takes the message,
-    and a Reset cancels the worker and builds a fresh queue, charge and all. Only the integer charge is
-    kept — never a copy of the upload — and non-media messages (controls included) are charged nothing.
-    """
+class TurnQueue(asyncio.Queue):
+    """Budget media waiting for the worker. Reset replaces the whole queue, including its charge."""
 
     def __init__(self, max_messages: int = QUEUE_MAX_MESSAGES, max_media_bytes: int | None = None):
-        self._queue: asyncio.Queue = asyncio.Queue(maxsize=max_messages)
+        super().__init__(maxsize=max_messages)
         self.max_media_bytes = QUEUE_MAX_MEDIA_BYTES if max_media_bytes is None else max_media_bytes
-        self._media_bytes = 0
-
-    @property
-    def media_bytes(self) -> int:
-        return self._media_bytes
-
-    def qsize(self) -> int:
-        return self._queue.qsize()
+        self.media_bytes = 0
 
     def put_nowait(self, message: dict) -> None:
         cost = media_message_bytes(message)
         if cost > self.max_media_bytes:
-            raise UploadTooLarge
-        if self._media_bytes + cost > self.max_media_bytes:
+            raise BadMessage("That upload is too large. Please send a smaller one.")
+        if self.media_bytes + cost > self.max_media_bytes:
             raise asyncio.QueueFull
-        self._queue.put_nowait(message)
-        self._media_bytes += cost
+        super().put_nowait(message)
+        self.media_bytes += cost
 
-    async def get(self) -> dict:
-        message = await self._queue.get()
-        self._media_bytes = max(0, self._media_bytes - media_message_bytes(message))
+    def get_nowait(self) -> dict:
+        # asyncio.Queue.get() also uses get_nowait once an item is available.
+        message = super().get_nowait()
+        self.media_bytes -= media_message_bytes(message)
         return message
 
 
@@ -183,7 +164,7 @@ def portal_lists() -> JSONResponse:
 
 
 async def run_messages(
-    queue: TurnQueue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
+    queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
     reopen_portal,
 ):
     demo_task: asyncio.Task | None = None
@@ -508,11 +489,8 @@ async def serve(socket: WebSocket):
             else:
                 try:
                     queue.put_nowait(message)
-                except UploadTooLarge:
-                    err = {"type": "error", "message": "That upload is too large. Please send a smaller one."}
-                    if msg_id := message_id(message):
-                        err["id"] = msg_id
-                    await send(err)
+                except BadMessage as exc:
+                    await with_message_id(send, message_id(message))({"type": "error", "message": str(exc)})
                 except asyncio.QueueFull:
                     err = {"type": "error", "message": "Wait for the current reply and try again."}
                     if msg_id := message_id(message):
