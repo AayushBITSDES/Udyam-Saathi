@@ -183,7 +183,7 @@
     const row = document.createElement("div");
     row.className = "msg-row assistant";
     row.udyamAudio = audioB64 || null;
-    row.udyamChunks = [];
+    row.udyamParts = []; // Streamed sentences in seq order: { kind: "chunk"|"fallback", seq, ... } for Listen again.
     row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
@@ -224,15 +224,30 @@
   let replays = 0;
   function replay(row, lang) {
     const speech = window.Udyam.speech;
-    if (row.udyamChunks.length && U.audioQueue.supported()) {
+    if (row.udyamParts.length && U.audioQueue.supported()) {
       speech.stop();
       replays += 1;
       const id = `replay-${replays}`;
-      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(id, seq, b64));
-      U.audioQueue.end(id).then((played) => {
-        if (played || U.audioQueue.isMuted(id)) return;
-        row.udyamChunks = []; // None decoded: from now on the browser voice reads it.
+      // Clips and fallback sentences replay interleaved, as first heard: nothing repeated, nothing skipped.
+      row.udyamParts.forEach((part, index) => {
+        const seq = part.seq == null ? index : part.seq;
+        if (part.kind === "fallback") {
+          U.audioQueue.fallback(id, seq, part.text, part.lang || lang);
+        } else {
+          U.audioQueue.push(id, seq, part.b64, part.text || "", part.lang || lang);
+        }
+      });
+      U.audioQueue.end(id).then((result) => {
+        if (U.audioQueue.isMuted(id)) return;
+        if (result && result.played) {
+          if (!result.complete) U.messages.appendSystemNote(U.i18n.t("audioPartial", lang));
+          return;
+        }
+        row.udyamParts = []; // Nothing played: from now on the browser voice reads the whole text.
         speech.playNow(row.udyamText, lang, row.udyamAudio);
+        if (!window.speechSynthesis || typeof window.speechSynthesis.speak !== "function") {
+          U.messages.appendSystemNote(U.i18n.t("audioPartial", lang));
+        }
       });
       return;
     }
@@ -269,9 +284,14 @@
     return true;
   }
 
-  function addBubbleAudio(replyId, b64) {
+  function addBubbleAudio(replyId, b64, text, lang, seq) {
     const row = rowFor(replyId);
-    if (row && b64) row.udyamChunks.push(b64);
+    if (row && b64) row.udyamParts.push({ kind: "chunk", seq: seq == null ? null : seq, b64, text: text || "", lang: lang || "" });
+  }
+
+  function addBubbleFallback(replyId, text, lang, seq) {
+    const row = rowFor(replyId);
+    if (row && text) row.udyamParts.push({ kind: "fallback", seq: seq == null ? null : seq, text, lang: lang || "" });
   }
 
   function tile(list, label, value, wide) {
@@ -386,6 +406,7 @@
     appendDelta,
     finishStream,
     addBubbleAudio,
+    addBubbleFallback,
     showSubmitted,
     appendSystemNote,
     appendErrorBubble,

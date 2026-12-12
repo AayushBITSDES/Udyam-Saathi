@@ -255,17 +255,35 @@
       }
 
       case "audio_chunk":
-        U.messages.addBubbleAudio(msg.id, msg.b64);
-        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
+        U.messages.addBubbleAudio(msg.id, msg.b64, msg.text || "", msg.lang || "", msg.seq);
+        if (state.audioEnabled) {
+          U.audioQueue.push(msg.id, msg.seq, msg.b64, msg.text || "", msg.lang || state.lang);
+        }
+        break;
+
+      case "audio_fallback":
+        // TTS failed for this one sentence: the browser voice reads just that sentence, in place.
+        U.messages.addBubbleFallback(msg.id, msg.text || "", msg.lang || "", msg.seq);
+        if (state.audioEnabled) {
+          U.audioQueue.fallback(msg.id, msg.seq, msg.text || "", msg.lang || state.lang);
+        }
         break;
 
       case "audio_end": {
-        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
+        // Nothing was spoken (no audio arrived, nothing decoded, no fallback could speak): the browser
+        // voice reads the whole text. Some sentences played but others were missed: the full text is
+        // already in the bubble, so say what happened instead of leaving a silent gap (or repeating it).
         const final = finals.get(msg.id);
         finals.delete(msg.id);
-        U.audioQueue.end(msg.id).then((played) => {
-          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
+        U.audioQueue.end(msg.id).then((result) => {
+          if (U.audioQueue.isMuted(msg.id)) return;
+          const missedNotice = () => U.messages.appendSystemNote(
+            U.i18n.t("audioPartial", final ? final.lang : state.lang));
+          if (result && result.played) {
+            if (!result.complete) missedNotice();
+          } else if (final && state.audioEnabled) {
             window.Udyam.speech.enqueue(final.text, final.lang, null);
+            if (!window.speechSynthesis || typeof window.speechSynthesis.speak !== "function") missedNotice();
           }
         });
         break;

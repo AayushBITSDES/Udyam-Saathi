@@ -458,3 +458,25 @@
     }
   });
 })();
+
+/* A reply was only partly read aloud (one sentence's audio failed and no voice could read it): all 10 languages. */
+(function () {
+  "use strict";
+
+  const S = (window.Udyam = window.Udyam || {}).strings = window.Udyam.strings || {};
+  const ADD = {
+    en: { audioPartial: "Part of this reply could not be read aloud. The full reply is written above." },
+    hi: { audioPartial: "इस जवाब का कुछ हिस्सा आवाज़ में नहीं पढ़ा जा सका। पूरा जवाब ऊपर लिखा है।" },
+    gu: { audioPartial: "આ જવાબનો કેટલોક ભાગ અવાજમાં વાંચી શકાયો નહીં. આખો જવાબ ઉપર લખેલો છે." },
+    bn: { audioPartial: "এই উত্তরের কিছু অংশ আওয়াজে পড়া যায়নি। পুরো উত্তর উপরে লেখা আছে।" },
+    mr: { audioPartial: "या उत्तराचा काही भाग आवाजात वाचता आला नाही. पूर्ण उत्तर वर लिहिले आहे." },
+    pa: { audioPartial: "ਇਸ ਜਵਾਬ ਦਾ ਕੁਝ ਹਿੱਸਾ ਆਵਾਜ਼ ਵਿੱਚ ਨਹੀਂ ਪੜ੍ਹਿਆ ਜਾ ਸਕਿਆ। ਪੂਰਾ ਜਵਾਬ ਉੱਪਰ ਲਿਖਿਆ ਹੈ।" },
+    kn: { audioPartial: "ಈ ಉತ್ತರದ ಕೆಲವು ಭಾಗವನ್ನು ಧ್ವನಿಯಲ್ಲಿ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಪೂರ್ಣ ಉತ್ತರ ಮೇಲೆ ಬರೆಯಲಾಗಿದೆ." },
+    te: { audioPartial: "ఈ జవాబులో కొంత భాగాన్ని గట్టిగా చదవలేకపోయాము. పూర్తి జవాబు పైన ఉంది." },
+    ta: { audioPartial: "இந்தப் பதிலின் ஒரு பகுதியைக் குரலில் படிக்க முடியவில்லை. முழுப் பதிலும் மேலே எழுதியுள்ளது." },
+    ml: { audioPartial: "ഈ ഉത്തരത്തിന്റെ ഒരു ഭാഗം ഉച്ചത്തിൽ വായിക്കാൻ കഴിഞ്ഞില്ല. പൂർണ്ണ ഉത്തരം മുകളിൽ എഴുതിയിട്ടുണ്ട്." }
+  };
+  Object.keys(ADD).forEach((code) => {
+    S[code] = Object.assign(S[code] || {}, ADD[code]);
+  });
+})();
