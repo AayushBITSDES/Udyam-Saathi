@@ -682,7 +682,7 @@ def test_only_sounds_since_the_last_final_can_start_the_next_utterance():
         # An earlier utterance, then a second of quiet (its end, by the VAD's own silence), then its final.
         for b64, card in ((QUIET_HALF, None), (LOUD_HALF, None), (QUIET_HALF, "c1"), (QUIET_HALF, "c1")):
             await listener.audio(b64, card)
-        await listener._event({"event": "transcript.final", "text": ""})
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})
         for b64 in (QUIET_HALF, LOUD_HALF):
             await listener.audio(b64, "c1")
         tied = listener.start_card()
@@ -711,7 +711,7 @@ def test_a_late_final_does_not_hide_the_start_of_the_next_utterance():
         listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
         for b64 in (QUIET_HALF, LOUD_HALF, QUIET_HALF, QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
             await listener.audio(b64, None)  # "Sunita Devi", 1.5 s of quiet, then the yes begins and ends.
-        await listener._event({"event": "transcript.final", "text": ""})  # The late final for "Sunita Devi".
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})  # Its late final.
         for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
             await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
         return listener.start_card()
@@ -719,10 +719,11 @@ def test_a_late_final_does_not_hide_the_start_of_the_next_utterance():
     assert asyncio.run(go()) is None
 
 
-def test_a_dropped_duplicate_final_does_not_hide_the_start_of_the_next_utterance():
+@pytest.mark.parametrize("dropped", ["Sunita Devi", ""])
+def test_a_dropped_or_empty_final_does_not_hide_the_start_of_the_next_utterance(dropped):
     """The final for "Sunita Devi" is used. The owner starts a yes before any card, and only then does a
-    duplicate "Sunita Devi" final arrive and get dropped. The card appears and a separate sound follows it.
-    The yes began before the card, so it is tied to no card."""
+    duplicate "Sunita Devi" final (dropped) or an empty one arrive. The card appears and a separate sound follows
+    it. The yes began before the card, so it is tied to no card."""
     from app import speech as live
     from app.session import Session
 
@@ -737,7 +738,7 @@ def test_a_dropped_duplicate_final_does_not_hide_the_start_of_the_next_utterance
         await listener._event({"event": "transcript.final", "text": "Sunita Devi"})
         for b64 in (LOUD_TENTH, QUIET_HALF, QUIET_HALF):
             await listener.audio(b64, None)  # The yes begins and ends before any card; 1 s of quiet.
-        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})  # A duplicate: dropped.
+        await listener._event({"event": "transcript.final", "text": dropped})  # Not used.
         for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
             await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
         return listener.start_card()

@@ -597,8 +597,7 @@ class Listener:
             had_speech = self.saw_speech
             self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
-            if not text:  # A sound with no words still ended there.
-                self.since = self._ended()
+            if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,
@@ -620,7 +619,8 @@ class Listener:
             if repeat:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
-            # A dropped duplicate ended nothing new: it must not hide the start of the next utterance.
+            # Only a final that is used ends an utterance: an empty or dropped one is no proof that the sound
+            # after the last used one is over, and moving on could hide the start of the next utterance.
             self.since = self._ended()
             if self.session.reply is not None:
                 self.session.reply.cancel()
