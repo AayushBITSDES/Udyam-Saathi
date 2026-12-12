@@ -37,6 +37,7 @@
     U.recorder.cancelRecording();
     state.currentSecureKind = kind;
     el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
+    el.secureInput.setAttribute("aria-label", el.secureTitle.textContent);
     el.secureHint.textContent = U.tr(`${meta.i18n}Hint`);
     el.btnSecureSubmit.textContent = U.tr("secureSend");
     el.secureInputBox.hidden = false;
@@ -233,6 +234,7 @@
     el.secureSheet.classList.add("is-open-input");
     el.securePhoto.hidden = true;
     el.secureTitle.textContent = U.tr(`${m.key}Title`);
+    el.secureInput.setAttribute("aria-label", el.secureTitle.textContent);
     el.secureHint.textContent = U.tr(`${m.key}Hint`);
     el.securePrompt.textContent = box.prompt || "";
     el.btnSecureSubmit.textContent = U.tr("send");
@@ -453,7 +455,9 @@
       row.classList.add("has-capture");
       wrap.appendChild(U.docs.captureCard(box.name));
     } else if (box.kind === "ifsc") {
-      wrap.appendChild(button(`📷 ${U.tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
+      if (state.config.sarvam) {
+        wrap.appendChild(button(`📷 ${U.tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
+      }
       wrap.appendChild(button(`⌨ ${U.tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
     } else {
       wrap.appendChild(button(`⌨ ${U.tr(`${box.kind}Title`) || U.tr("typeIt")}`, "choice-btn choice-open",

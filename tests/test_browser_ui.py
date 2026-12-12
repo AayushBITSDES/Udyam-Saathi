@@ -485,3 +485,70 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_ifsc_keeps_typing_but_only_offers_a_photo_when_reading_is_available(server):
+    def ifsc_box(box_id):
+        return {"type": "input_box", "id": box_id, "name": "ifsc", "kind": "ifsc",
+                "prompt": "IFSC?", "options": [], "lang": "en"}
+
+    async def run():
+        async with phone(server) as page:
+            emit = "(box) => window.Udyam.ws.emit(box)"
+            # Without photo reading (no Sarvam key) the passbook photo is not offered; typing always is.
+            await page.evaluate("window.Udyam.state.config.sarvam = false")
+            await page.evaluate(emit, ifsc_box("ifsc-no-photo"))
+            no_photo = await page.locator(".choice-row[data-box='ifsc-no-photo'] .choice-btn").all_inner_texts()
+            await page.locator(".choice-row[data-box='ifsc-no-photo'] .choice-btn").click()
+            typed_open = await page.is_visible("#secure-sheet")
+            typed_title = await page.locator("#secure-title").inner_text()
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            # With photo reading available both ways show.
+            await page.evaluate("window.Udyam.state.config.sarvam = true")
+            await page.evaluate(emit, ifsc_box("ifsc-photo"))
+            with_photo = await page.locator(".choice-row[data-box='ifsc-photo'] .choice-btn").all_inner_texts()
+            return no_photo, with_photo, typed_open, typed_title, page.errors
+
+    no_photo, with_photo, typed_open, typed_title, errors = asyncio.run(run())
+    assert any("Type IFSC" in text for text in no_photo)
+    assert not any("photo" in text.lower() for text in no_photo)
+    assert typed_open and typed_title == "Enter the IFSC"  # Typing still opens the checked sheet.
+    assert any("Passbook or cheque photo" in text for text in with_photo)
+    assert any("Type IFSC" in text for text in with_photo)
+    assert errors == []
+
+
+def test_shared_secure_input_is_named_by_its_visible_translated_title(server):
+    async def named(page):
+        title = await page.locator("#secure-title").inner_text()
+        label = await page.locator("#secure-input").get_attribute("aria-label")
+        by_label = page.get_by_role("textbox", name=title, exact=True)
+        count = await by_label.count()
+        found_id = await by_label.first.get_attribute("id") if count else None
+        return title, label, count, found_id
+
+    async def run():
+        async with phone(server) as page:
+            results = []
+            for kind in ("aadhaar", "pan", "bank_account", "otp"):
+                await page.evaluate("(k) => window.Udyam.secure.openSecureSheet(k, '')", kind)
+                results.append((kind, *(await named(page))))
+                await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            for name in ("mobile", "pin", "email", "ifsc"):
+                box = {"id": f"checked-{name}", "name": name, "kind": name,
+                       "prompt": "?", "options": [], "lang": "en"}
+                await page.evaluate("(b) => window.Udyam.inputSheet.open(b)", box)
+                results.append((name, *(await named(page))))
+                await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            # The name follows the visible title into the owner's language, not a fixed English label.
+            await page.evaluate("window.Udyam.state.lang = 'hi'; window.Udyam.secure.openSecureSheet('aadhaar', '')")
+            hindi = await named(page)
+            return results, hindi, page.errors
+
+    results, hindi, errors = asyncio.run(run())
+    for kind, title, label, count, found_id in results:
+        assert title and label == title, kind
+        assert count == 1 and found_id == "secure-input", kind  # Playwright finds it by that name.
+    assert hindi[1] == hindi[0] and hindi[0] != results[0][1]  # Hindi title, Hindi accessible name.
+    assert hindi[2] == 1 and hindi[3] == "secure-input"
+    assert errors == []
