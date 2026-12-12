@@ -5,7 +5,10 @@
   flex-shrink: 0;
   position: relative;
   z-index: 20;
-  height: 210px;
+  /* Safe area: grow by the home-indicator inset so the controls sit above it; with no inset this is the
+     original 210px. Padding follows the same max() pattern as the text composer below. */
+  height: calc(210px + env(safe-area-inset-bottom));
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
   background: var(--surface);
   border-radius: 16px 16px 0 0;
   box-shadow: var(--bar-shadow);
@@ -238,6 +241,8 @@
   height: 120px;
   flex-shrink: 0;
   padding: 64px 32px 12px 32px;
+  /* Safe area: this full-screen sheet covers the status bar, so keep its header below the notch. */
+  padding-top: max(64px, env(safe-area-inset-top));
   background: var(--header-bg);
   border-bottom: 4px solid var(--header-border);
   display: flex;
@@ -267,9 +272,13 @@
   flex: 1;
   min-height: 0;
   padding: 32px 30px 22px;
+  /* Safe area: keep the Send button and footer note above the home indicator. */
+  padding-bottom: max(22px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  /* Own the scroll: a flick at the end must not chain to the page. */
+  overscroll-behavior: contain;
 }
 
 .secure-heading {
