@@ -86,7 +86,7 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
       </div>
 
       <div class="banner-note">
-        <strong>Runs anywhere Docker runs:</strong> <code>docker compose up</code> serves it on port 3000. With no <code>.env</code> and no keys it still opens, shows “AI key not set”, and the Demo plays a full Hindi registration.
+        <strong>Runs anywhere Python runs:</strong> <code>uvicorn app.main:app --port 3000</code> serves it on port 3000. With no <code>.env</code> and no keys it still opens, shows “AI key not set”, and the Demo plays a full Hindi registration.
       </div>
     </div>
 
@@ -301,7 +301,9 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
             <h3 style="margin-top: 12px;">Run it yourself</h3>
             <div class="code-mono" style="margin-top: 10px; font-size: 14px;">
               git clone https://github.com/AayushBITSDES/Udyam-Saathi<br/>
-              cd Udyam-Saathi &amp;&amp; docker compose up
+              cd Udyam-Saathi &amp;&amp; python -m venv .venv<br/>
+              .venv/bin/pip install -r requirements.txt<br/>
+              .venv/bin/uvicorn app.main:app --port 3000
             </div>
             <p class="small-note" style="margin-top: 10px;">Opens on <strong>port 3000</strong>. Every key is optional; <code>.env.example</code> lists them all.</p>
           </div>

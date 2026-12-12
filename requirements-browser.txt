@@ -1,4 +1,4 @@
-# PORTAL_MODE=browser: the portal runs in a server-side Chromium. Not needed for the default image; CI
-# installs it to run the real-browser tests.
+# PORTAL_MODE=browser: the portal runs in a server-side Chromium. Not needed for the default iframe
+# portal; CI installs it to run the real-browser tests.
 -r requirements.txt
 playwright==1.65.3

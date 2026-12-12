@@ -7,7 +7,7 @@ This spec is the contract that every builder works to. Keep it short, and change
 Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **practice** Udyam portal (a copy of the real form's layout, clearly marked as practice). The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
 
 Hackathon rules (Scaler × Wispr "India Runs on Voice"):
-- `docker compose up` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
+- The app starts on **port 3000** with `uvicorn app.main:app --port 3000`. (The hackathon asked for `docker compose up`; Docker support has since been removed.) The main screen must show with **no API keys and no `.env` file**.
 - Any feature that needs a key shows a friendly "key not set" message. **Demo mode** works with no keys at all.
 
 ## Hard rules (code enforces these, nothing more)
@@ -24,7 +24,7 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ## Layout
 
 ```
-docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
+requirements.txt   requirements-browser.txt   requirements-dev.txt   .env.example   README.md
 app/
   main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
   turns.py       handle(): one client message → one turn (STT, secure values, documents, read-back taps,
@@ -61,7 +61,8 @@ web/             chat UI (single page, no build step), scripts loaded in this or
                    table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
                    (OTPs, certificate, startup)
 tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
-deck/            Udyam-Saathi-deck.pdf (exported from the Figma deck) + an earlier HTML version
+deck/            Udyam-Saathi-deck.pdf (the hackathon submission, exported from the Figma deck; its run
+                 steps predate the removal of Docker) + an earlier HTML version
 ```
 
 ## Env (`.env.example`, every variable optional)
@@ -95,7 +96,6 @@ ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
-PORT=3000
 ```
 
 `GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
@@ -260,7 +260,7 @@ Off by default. One Chromium per server process (Playwright), started by the fir
 - `generate_otp` clicks Validate & Generate OTP once the page's queue is empty, so a correction sent just before it has landed (still busy after 15 s, it goes in the queue as the page's own action); `validate_pan` and `add_plant` use the page's own action
 - the driver can click only Validate & Generate OTP. Submit, the confirm's OK and Final Submit raise an error in code; only forwarded `portal_input` from the owner can press them, and the confirm's OK still requires a trusted click.
 
-`PORTAL_WINDOW=1` (outside Docker) launches that Chromium headed, one window per session at its own size: `portal_mode` carries `window: true`, the server sends no frames and ignores `resize`, and the browser hides the portal pane and tab and stays on the chat. The owner types OTPs in the app's OTP sheet (or in that window) and presses Submit in that window, so the hard rules hold unchanged.
+`PORTAL_WINDOW=1` launches that Chromium headed, one window per session at its own size: `portal_mode` carries `window: true`, the server sends no frames and ignores `resize`, and the browser hides the portal pane and tab and stays on the chat. The owner types OTPs in the app's OTP sheet (or in that window) and presses Submit in that window, so the hard rules hold unchanged.
 
 Frames are paced after bizki's live view (itself after vercel-labs/agent-browser):
 - Chromium is acked at once and encodes at most every third compositor frame; the server keeps only the newest.
@@ -269,9 +269,9 @@ Frames are paced after bizki's live view (itself after vercel-labs/agent-browser
 - While the portal is out of sight (chat tab, hidden page) the browser sends `view` off and the screencast stops. Showing it again, a start or a resize also sends one screenshot, since the screencast only sends on a repaint.
 - In a full Demo run this is 17 frames (about 650 KB) where every repaint used to be sent (535 frames).
 
-Each page loads only from the app's own origin (other requests are aborted). If opening the page fails or times out, or the session ends first, its context is closed before the slot is freed. Chromium runs with `--disable-dev-shm-usage` (Docker's small `/dev/shm`) and without extensions, sync or background networking. `PORTAL_MAX_SESSIONS` (default 4) caps the pages one server runs; the next session gets the iframe.
+Each page loads only from the app's own origin (other requests are aborted). If opening the page fails or times out, or the session ends first, its context is closed before the slot is freed. Chromium runs with `--disable-dev-shm-usage` (for hosts with a small `/dev/shm`) and without extensions, sync or background networking. `PORTAL_MAX_SESSIONS` (default 4) caps the pages one server runs; the next session gets the iframe.
 
-The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` (the browser image is about 1.4 GB).
+The page's events reach the server through an exposed binding and go to the browser as `portal_relay`. If Chromium does not launch, every session falls back to the iframe. Nothing is logged except exception types. Run it with `pip install -r requirements-browser.txt && playwright install --with-deps chromium`, then start with `PORTAL_MODE=browser`.
 
 ### Official site (`PORTAL_TARGET=official`)
 
