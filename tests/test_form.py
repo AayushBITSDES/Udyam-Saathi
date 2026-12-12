@@ -189,24 +189,26 @@ def test_nic_code_from_a_lookup_saves_across_turns_but_eligibility_still_applies
     asyncio.run(go())
 
 
-def test_trusted_scripted_runner_saves_a_nic_code_without_a_lookup_but_a_model_turn_does_not():
-    async def go():
-        events = []
+def test_demo_starts_without_previous_nic_suggestions_and_looks_up_its_own_example():
+    from app.demo import run_demo
 
-        async def send(event):
-            events.append(event)
+    session = Session(nic_suggested={"47110"})
 
-        # The Demo script's own runner is trusted scripted code with fictional data.
-        scripted = ToolRunner(Session(), send, trusted=True)
-        assert "confirmed and filled" in await scripted.run(
-            "save_field", {"name": "nic_code", "value": "56210 Event catering"})
-        # A model turn during the Demo runs on an untrusted runner on the same demo session: still refused.
-        demo_session = Session(demo=True)
-        model_turn = ToolRunner(demo_session, send, allow_portal=False)
-        assert (await model_turn.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})).startswith("refused:")
-        assert "nic_code" not in demo_session.facts
+    async def instant(_seconds):
+        pass
 
-    asyncio.run(go())
+    async def send(event):
+        if event.get("type") == "demo_state" and event["state"] == "running":
+            assert not session.nic_suggested
+            model_turn = ToolRunner(session, send, allow_portal=False)
+            reply = await model_turn.run("save_field", {"name": "nic_code", "value": "47110"})
+            assert reply.startswith("refused:") and "find_nic" in reply
+        if event.get("action") == "validate_pan":
+            asyncio.get_running_loop().call_soon(session.demo_ctl.pan_result, True)
+
+    asyncio.run(run_demo(session, send, sleep=instant))
+    assert session.nic_suggested == {"56210"}
+    assert session.facts["nic_code"] == Fact("56210 Event catering", "confirmed")
 
 
 @pytest.mark.parametrize(("investment", "turnover", "label"), [

@@ -155,7 +155,7 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
-        allow_portal: bool = True, trusted: bool = False,
+        allow_portal: bool = True,
     ):
         self.session = session
         self.send = send
@@ -168,9 +168,6 @@ class ToolRunner:
         self.pan_validation_requested = False
         # False while the scripted Demo runs: the script presses its own portal steps.
         self.allow_portal = allow_portal
-        # True only for the scripted Demo's own runner (demo.py): its fictional values are code, not model
-        # output, so they may save a nic_code directly. Model turns (agent.py) never set this.
-        self.trusted = trusted
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
@@ -233,7 +230,7 @@ class ToolRunner:
         # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
         # only a code find_nic returned this session may take that path. Refuse before anything is stored or
         # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
-        if name == "nic_code" and not self.trusted and value.split()[0] not in self.session.nic_suggested:
+        if name == "nic_code" and value.split()[0] not in self.session.nic_suggested:
             raise Refused("Call find_nic for this activity first and save a code from its matches.")
         self.pending_card = None
         self.answering_card = None
