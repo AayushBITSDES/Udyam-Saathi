@@ -183,7 +183,7 @@
     const row = document.createElement("div");
     row.className = "msg-row assistant";
     row.udyamAudio = audioB64 || null;
-    row.udyamChunks = [];
+    row.udyamParts = []; // Ordered clips and fallback sentences for Listen again.
     row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
@@ -224,16 +224,15 @@
   let replays = 0;
   function replay(row, lang) {
     const speech = window.Udyam.speech;
-    if (row.udyamChunks.length && U.audioQueue.supported()) {
+    if (row.udyamParts.length) {
       speech.stop();
       replays += 1;
       const id = `replay-${replays}`;
-      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(id, seq, b64));
-      U.audioQueue.end(id).then((played) => {
-        if (played || U.audioQueue.isMuted(id)) return;
-        row.udyamChunks = []; // None decoded: from now on the browser voice reads it.
-        speech.playNow(row.udyamText, lang, row.udyamAudio);
+      // Clips and fallback sentences replay interleaved, as first heard: nothing repeated, nothing skipped.
+      row.udyamParts.forEach((part) => {
+        U.audioQueue.push(id, part.seq, part.b64, part.text, part.lang || lang);
       });
+      U.audioQueue.end(id);
       return;
     }
     speech.playNow(row.udyamText, lang, row.udyamAudio);
@@ -269,9 +268,9 @@
     return true;
   }
 
-  function addBubbleAudio(replyId, b64) {
+  function addBubbleAudio(replyId, { b64, text, lang, seq }) {
     const row = rowFor(replyId);
-    if (row && b64) row.udyamChunks.push(b64);
+    if (row && (b64 || text)) row.udyamParts.push({ b64, text, lang, seq });
   }
 
   function tile(list, label, value, wide) {

@@ -19,8 +19,9 @@ from .session import Send, Session, assistant_event, reply_lang, script_lang
 
 # ------------------------------------------------------------------------------------------------------------
 # Streamed replies: text deltas to the bubble, each sentence to Sarvam TTS, audio chunks in order. Events for
-# one reply (SPEC.md): assistant_start, assistant_delta*, audio_chunk*, assistant (final, always sent),
-# audio_end. Without the AI key the reply is a single `assistant` event, as before.
+# one reply (SPEC.md): assistant_start, assistant_delta*, (audio_chunk | audio_fallback)*, assistant (final,
+# always sent), audio_end. A sentence whose TTS fails gets an audio_fallback in its slot, never a silent gap.
+# Without the AI key the reply is a single `assistant` event, as before.
 
 LOG = logging.getLogger(__name__)
 MIN_SENTENCE = 20
@@ -186,7 +187,9 @@ class Reply:
         lang = code or self.lang or reply_lang(sentence, self.session.lang)
         task = asyncio.create_task(self._tts(sentence, lang))
         self.tasks.append(task)
-        self.queue.put_nowait(task)
+        # The sentence rides with its task: if TTS fails for it, the sender can hand the browser that exact
+        # sentence (already masked, as shown) to speak itself, in place, instead of leaving a silent gap.
+        self.queue.put_nowait((task, sentence, lang))
 
     async def _tts(self, sentence: str, lang: str) -> bytes | None:
         async with self.voice.limit:
@@ -201,18 +204,29 @@ class Reply:
             return None
 
     async def _send_audio(self) -> None:
+        seq = 0  # One slot per sentence, in order: a skipped slot is visible to the browser, never renumbered away.
         try:
-            while (task := await self.queue.get()) is not None:
+            while (item := await self.queue.get()) is not None:
+                task, sentence, lang = item
                 await asyncio.wait({task})
                 audio = None if task.cancelled() else task.result()
-                if audio and not self.cancelled:
-                    if self.chunks == 0:
-                        self.voice.mark("first_audio")
-                    await self.voice.send({
-                        "type": "audio_chunk", "id": self.id, "seq": self.chunks,
-                        "b64": base64.b64encode(audio).decode("ascii"), "mime": TTS_MIME[self.session.audio],
-                    })
-                    self.chunks += 1
+                if not self.cancelled:
+                    if audio:
+                        if self.chunks == 0:
+                            self.voice.mark("first_audio")
+                        await self.voice.send({
+                            "type": "audio_chunk", "id": self.id, "seq": seq, "text": sentence, "lang": lang,
+                            "b64": base64.b64encode(audio).decode("ascii"), "mime": TTS_MIME[self.session.audio],
+                        })
+                        self.chunks += 1
+                    elif not task.cancelled():
+                        # TTS failed for this sentence only. Say so in its place, with its exact text, so the
+                        # browser speaks just that sentence (or shows a notice) between its neighbours: no
+                        # silent gap, and no whole-reply repeat. A cancelled reply emits nothing here.
+                        await self.voice.send({
+                            "type": "audio_fallback", "id": self.id, "seq": seq, "text": sentence, "lang": lang,
+                        })
+                seq += 1
         finally:
             await self.voice.send({"type": "audio_end", "id": self.id})
 

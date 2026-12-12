@@ -8,7 +8,6 @@
   const state = U.state;
   const el = U.el;
   let nextTurnId = 0;
-  const finals = new Map(); // reply id -> final text, kept until its audio_end
 
   function nextId() {
     nextTurnId += 1;
@@ -233,9 +232,8 @@
         }
         // A Demo line: tell the server when it has been spoken, so the script keeps pace with the voice.
         const ack = msg.ack === true && msg.id ? () => wsSend({ type: "demo_spoken", id: msg.id }) : null;
-        if (msg.audio === "stream") {
-          finals.set(msg.id, { text, lang });
-        } else if (state.audioEnabled) {
+        if (msg.audio === "stream") break; // Each sentence has its own clip or browser-voice fallback.
+        if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
         } else if (ack) {
           setTimeout(ack, Math.max(1300, (text.length / 13.5) * 1000));
@@ -255,21 +253,16 @@
       }
 
       case "audio_chunk":
-        U.messages.addBubbleAudio(msg.id, msg.b64);
-        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
+      case "audio_fallback":
+        U.messages.addBubbleAudio(msg.id, msg);
+        if (state.audioEnabled) {
+          U.audioQueue.push(msg.id, msg.seq, msg.b64, msg.text || "", msg.lang || state.lang);
+        }
         break;
 
-      case "audio_end": {
-        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
-        const final = finals.get(msg.id);
-        finals.delete(msg.id);
-        U.audioQueue.end(msg.id).then((played) => {
-          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
-            window.Udyam.speech.enqueue(final.text, final.lang, null);
-          }
-        });
+      case "audio_end":
+        U.audioQueue.end(msg.id);
         break;
-      }
 
       case "transcript":
         window.Udyam.chat.transcript(msg.text || "", msg.id);

@@ -118,6 +118,22 @@ class Voice(ScriptedSpeech):
         return f"mp3:{len(self.spoken)}".encode()
 
 
+class FlakyVoice(Voice):
+    """TTS that fails for the sentences carrying a marker (F013), optionally after a delay."""
+
+    def __init__(self, fail=(), delay=0.0):
+        super().__init__(delay=delay)
+        self.fail = tuple(fail)
+
+    async def tts(self, text, lang, codec="mp3"):
+        self.spoken.append((text, lang))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if any(marker in text for marker in self.fail):
+            raise ValueError("tts unavailable")
+        return f"mp3:{len(self.spoken)}".encode()
+
+
 def kinds(events):
     return [event["type"] for event in events]
 
@@ -152,6 +168,79 @@ def test_first_sentence_audio_goes_out_before_the_text_finishes(ws_client):
         socket.receive_json()
         order = kinds(send_turn(socket, "user_text", text="namaste ji"))
     assert order.index("audio_chunk") < order.index("assistant")
+
+
+THREE = "Namaste, welcome to Udyam Saathi today. Please tell me about your business and work. What is your full name please?"
+THREE_PARTS = [
+    "Namaste, welcome to Udyam Saathi today.",
+    "Please tell me about your business and work.",
+    "What is your full name please?",
+]
+
+
+def test_a_middle_sentence_tts_failure_falls_back_in_its_slot(ws_client, caplog):
+    speech = FlakyVoice(fail=("business and work",))
+    agent, _ = make_agent(say(THREE))
+    with caplog.at_level(logging.INFO), ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="namaste")
+    slots = [e for e in events if e["type"] in ("audio_chunk", "audio_fallback")]
+    assert [e["seq"] for e in slots] == [0, 1, 2]  # In order, with the failed slot still present.
+    chunks = [e for e in slots if e["type"] == "audio_chunk"]
+    fallbacks = [e for e in slots if e["type"] == "audio_fallback"]
+    assert [c["text"] for c in chunks] == [THREE_PARTS[0], THREE_PARTS[2]]
+    assert fallbacks == [
+        {"type": "audio_fallback", "id": chunks[0]["id"], "seq": 1, "text": THREE_PARTS[1], "lang": "en"},
+    ]
+    assert kinds(events).index("audio_chunk") < kinds(events).index("audio_fallback") \
+        < kinds(events).index("audio_end")
+    reply = next(e for e in events if e["type"] == "assistant")
+    assert reply["text"] == THREE and reply["audio"] == "stream"  # The bubble always carries the whole text.
+    assert [text for text, _ in speech.spoken] == THREE_PARTS  # Every sentence was attempted exactly once.
+    assert "business and work" not in caplog.text  # A failed sentence's words are never logged.
+
+
+def test_every_sentence_failing_sends_a_fallback_for_each(ws_client):
+    speech = FlakyVoice(fail=("Namaste", "business and work", "full name"))
+    agent, _ = make_agent(say(THREE))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="namaste")
+    assert "audio_chunk" not in kinds(events)
+    fallbacks = [e for e in events if e["type"] == "audio_fallback"]
+    assert [e["seq"] for e in fallbacks] == [0, 1, 2]
+    assert [e["text"] for e in fallbacks] == THREE_PARTS
+    assert next(e for e in events if e["type"] == "assistant")["text"] == THREE
+    assert "audio_end" in kinds(events)
+
+
+def test_a_cancelled_reply_sends_no_fallback_for_a_failed_sentence(ws_client):
+    speech = FlakyVoice(fail=("business and work",), delay=0.3)
+    agent, _ = make_agent(say(THREE))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "namaste"})
+        events = []
+        while (event := socket.receive_json())["type"] != "assistant":
+            events.append(event)
+        socket.send_json({"type": "interrupt"})
+        events.extend(send_turn_tail(socket))
+    assert "audio_end" in kinds(events)
+    assert "audio_chunk" not in kinds(events) and "audio_fallback" not in kinds(events)
+
+
+def test_a_failed_sentence_fallback_holds_no_secure_value(ws_client):
+    aadhaar = "234123412346"
+    reply = f"पहली बात यह है, सब ठीक है। आपका नंबर {aadhaar} है, यही नोट किया है। तीसरी बात, आगे बताइए।"
+    speech = FlakyVoice(fail=("HIDDEN",))
+    agent, _ = make_agent(say("ठीक है, आपका नंबर मिल गया है।"), say(reply))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="aadhaar", value=aadhaar)
+        events = send_turn(socket, "user_text", text="aage batao")
+    fallbacks = [e for e in events if e["type"] == "audio_fallback"]
+    assert len(fallbacks) == 1 and "HIDDEN" in fallbacks[0]["text"]
+    assert aadhaar not in json.dumps(events, ensure_ascii=False)
 
 
 def test_card_follows_the_final_text(ws_client):
