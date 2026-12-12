@@ -147,6 +147,7 @@
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
       state.wsConnected = false;
+      if (U.portalView) U.portalView.closeFrame(); // The next socket is a new session and a new form.
       setDestination(null, "connReconnecting");
       U.messages.setThinking(false);
       setConnStatus("closed");
@@ -352,6 +353,7 @@
 
       case "portal_mode":
         if (msg.target === "official" && !msg.hostname) {
+          if (U.portalView) U.portalView.closeFrame(); // Off the form's origin: no form picture stands in.
           setDestination(null, "connConnecting");
           break;
         }
@@ -369,8 +371,13 @@
         }
         break;
 
+      case "portal_frame_ready":
+        U.portalView.frameReady(msg.sync);
+        break;
+
       case "portal_closed":
         state.awaitingOtp = false;
+        if (U.portalView) U.portalView.closeFrame();
         U.secure.closeOtpSheet();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
         showPortalClosed(true);
@@ -490,7 +497,10 @@
     el.btnReset.addEventListener("click", handleReset);
 
     document.getElementById("btn-portal-reopen").addEventListener("click", (event) => {
-      if (U.ws.send({ type: "portal_reopen" })) event.currentTarget.disabled = true;
+      if (U.ws.send({ type: "portal_reopen" })) {
+        event.currentTarget.disabled = true;
+        if (U.portalView) U.portalView.closeFrame(); // The old form is going away; nothing of it stays tappable.
+      }
     });
 
     document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
