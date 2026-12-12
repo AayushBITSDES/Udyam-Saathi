@@ -69,6 +69,8 @@ Four rules are enforced in code and covered by tests:
 3. **Only the owner presses Submit.** There is no submit tool, and in browser mode a scripted click on Submit, OK or Final Submit raises an error.
 4. **Nothing is stored.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
 
+At the end (after Submit), and from the menu at any time, a **Privacy receipt** card shows what happened: how many messages went to the AI, how many times an ID was masked before reaching it, which IDs stayed in the secure box, how many photos were read and dropped, and that nothing is saved.
+
 The "What the AI sees" panel shows the owner's last message exactly as the model received it.
 
 ## Architecture

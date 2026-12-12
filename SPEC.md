@@ -55,6 +55,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   cards.js         progress, read-back card, AI panel   portal.js   portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   recorder.js  press-to-talk
   live.js          hands-free mic stream          screens.js  document photos, menu, language picker
+  receipt.js       the privacy receipt card and the menu's "Privacy receipt"
   app.js           socket, server message dispatch, startup
   css/             base.css, chat.css, sheets.css, controls.css
   portal/          practice Udyam portal, loaded in an iframe: index.html, portal.css, forms.js (markup, field
@@ -196,6 +197,7 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 - `{"type":"secure_cancel"}` → the owner closed the secure box without entering a value
 - A final transcript becomes an owner turn exactly like a typed one (language hints from Sarvam's detected language), with its `transcript` echoing the utterance id. The first partial transcript cuts off the reply being spoken (barge-in). Neither audio nor transcripts are logged.
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
+- `{"type":"privacy_receipt"}` → the menu's "Privacy receipt": answered with `privacy_receipt`, as it arrives (allowed while the destination is locked)
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"demo_spoken","id":str}` → the browser finished speaking that Demo line (see `ack` below). Handled as it arrives.
 - `{"type":"demo_audio","playing":bool}` → while the Demo runs, whether reply audio is playing. Handled as it arrives.
@@ -243,6 +245,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"portal_closed"}`: browser mode only, sent when the server-side portal page closes or its browser/context disconnects; the phone shows a notice with a "Reopen form" button above the chat and portal panes, so it works even while the destination lock disables them.
 - **Binary message** (browser mode only): one screencast frame of the portal page. A 12-byte header of three big-endian uint32 (width and height in CSS pixels, scroll y), then a JPEG. Frames start only after `portal_mode`; the next one comes only after the browser sends `ack` for this one.
 - `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_cleared`, `otp_verified`, `pan_validated`, `submitted`, the same shapes as the iframe's below). The browser handles it exactly as an iframe message, including sending `portal_event` back.
+- `{"type":"privacy_receipt","model_messages":int,"ids_hidden":int,"vault":["aadhaar"|"pan"|"bank_account"],"photos":int}`: after `submitted` (following the certificate) and on request. The chat shows it as a "Privacy receipt" card. `model_messages` counts turns sent to the model (none without a key). `ids_hidden` counts secure values masked in text on its way to the model (owner messages, notes, tool arguments and results), plus IDs taken out of photo text or read from a photo into the vault. Text sent again as history is not counted again. `vault` lists the kinds entered this conversation (in the secure box or from a photo), never sent to the model. `photos` counts document photos read, then dropped. The card also says OTPs are typed on the form and never sent to the model, and that the app saves nothing. Counts and kinds only, never a value. New conversation starts from zero.
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 

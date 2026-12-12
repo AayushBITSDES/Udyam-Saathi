@@ -163,7 +163,7 @@ class Agent:
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
-        safe_text = session.mask_vault(text)
+        safe_text = session.mask_for_model(text) if self.client is not None else session.mask_vault(text)
         if owner_text:
             await send({"type": "transcript", "text": safe_text})
         if self.client is None:
@@ -184,7 +184,7 @@ class Agent:
                 )
             else:
                 await cancel_card(session, send)
-        card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
+        card_note += session.mask_for_model(note)  # The scripted Demo explains who cut in and what it was saying.
 
         voice = voice or Voice(send, session, None, live=True)
 
@@ -275,6 +275,7 @@ class Agent:
         )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
+        session.model_messages += 1
         history = [
             {"role": item["role"], "content": session.mask_vault(item["content"])}
             for item in session.history
@@ -362,7 +363,8 @@ class Agent:
         except (TypeError, ValueError):
             args = None
             arguments = "{}"
-        if session.mask_vault(arguments) != arguments:
+        if spans := session.vault_spans(arguments):
+            session.ids_hidden += len(spans)
             arguments = "{}"
             result = "refused: Use a secure field name without its value."
         elif isinstance(args, dict):
@@ -370,7 +372,7 @@ class Agent:
         else:
             result = "refused: Invalid tool arguments."
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
-        output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
+        output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_for_model(result)}
         return replay, output
 
 
