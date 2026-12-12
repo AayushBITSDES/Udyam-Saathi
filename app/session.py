@@ -326,6 +326,8 @@ class Session:
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
     demo_ctl: object | None = field(default=None, repr=False)
+    # TEST_SWITCHES: parts this conversation simulates as down ("model", "voice"). Kept across New conversation.
+    faults: set[str] = field(default_factory=set)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag

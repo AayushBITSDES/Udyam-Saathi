@@ -88,7 +88,7 @@
     interruptReply();  // In the Demo this also pauses the script; the recording is then answered by the AI.
     const tok = newRecording();
     current = tok;
-    if (state.config.sarvam) {
+    if (state.config.sarvam && !state.voiceDown) {  // The voice test switch: the browser's own recognition.
       await startMediaRecorder(tok);
     } else {
       startWebSpeech(tok);

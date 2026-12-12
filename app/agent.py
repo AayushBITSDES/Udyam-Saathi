@@ -188,6 +188,16 @@ class Stalled(OpenAIError):
     """The model had not started its reply by the failover deadline."""
 
 
+class SwitchedOff(OpenAIError):
+    """TEST_SWITCHES: the owner's "AI model down" switch fails the first model of each turn, without a request."""
+
+
+def switches_enabled() -> bool:
+    """TEST_SWITCHES=1 shows the menu's test switches, which simulate the model or Sarvam's voice going down for
+    one conversation, so the fallbacks can be watched."""
+    return env("TEST_SWITCHES") == "1"
+
+
 @dataclass
 class Backend:
     """One model the conversation can run on. A backend that failed is tried last until its cool-down ends."""
@@ -297,15 +307,19 @@ class Agent:
         if pinned is not None:
             order = [pinned, *(backend for backend in order if backend is not pinned)]
         before = reply.raw.rstrip()
+        switched_off = pinned is None and "model" in voice.session.faults
         for index, backend in enumerate(order):
             last = index == len(order) - 1
             try:
+                if switched_off and index == 0:
+                    raise SwitchedOff("The AI model is switched off for the test.")
                 response = await self._attempt(backend, inputs, reply, before, None if last else self.failover_after)
             except OpenAIError as exc:
                 if last or reply.raw.rstrip() != before:
                     raise
-                reason = "stall" if isinstance(exc, Stalled) else "error"
-                backend.down_until = time.monotonic() + COOL_DOWN_S
+                reason = "switch" if isinstance(exc, SwitchedOff) else "stall" if isinstance(exc, Stalled) else "error"
+                if reason != "switch":  # A test switch is this conversation's own: others keep the model.
+                    backend.down_until = time.monotonic() + COOL_DOWN_S
                 LOG.info("llm_failover from=%s to=%s reason=%s", backend.config.provider,
                          order[index + 1].config.provider, reason)  # Providers and reason only, never content.
                 voice.failover = {"from": backend.config.provider, "reason": reason}

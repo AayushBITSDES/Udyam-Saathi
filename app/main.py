@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from .agent import Agent, env, fallback_config, llm_config
+from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data
@@ -32,8 +32,9 @@ CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
     "portal_ready", "portal_reopen",
-    "demo_resume", "demo_spoken", "demo_audio",
+    "demo_resume", "demo_spoken", "demo_audio", "test_switch",
 }
+TEST_PARTS = ("model", "voice")
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
 LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
@@ -116,7 +117,7 @@ def config() -> dict:
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
         "model": settings.model, "fallback": backup.provider if backup else "", "portal": portal_mode(),
-        "official": official_configured(), "demo": demo_enabled(),
+        "official": official_configured(), "demo": demo_enabled(), "switches": switches_enabled(),
     }
 
 
@@ -394,7 +395,7 @@ async def serve(socket: WebSocket):
                     continue
             if not destination_ready and event == "live_audio":
                 continue  # Not even to speech-to-text: nothing heard while locked becomes a turn.
-            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset", *LIVE_EVENTS):
+            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset", "test_switch", *LIVE_EVENTS):
                 await with_message_id(send, message_id(message))({"type": "error", "message": LOCKED})
                 continue
             if event in BARGE_IN and session.reply is not None:
@@ -412,6 +413,20 @@ async def serve(socket: WebSocket):
                         control.set_playing(message.get("playing"))
                 continue
             if event == "interrupt":
+                continue
+            if event == "test_switch":  # Handled as it arrives: the next turn already runs with it.
+                part = message.get("part")
+                if not switches_enabled() or part not in TEST_PARTS or not isinstance(message.get("on"), bool):
+                    await send({"type": "error", "message": "Test switches are off on this server."})
+                    continue
+                if message["on"]:
+                    session.faults.add(part)
+                else:
+                    session.faults.discard(part)
+                # The phone hears the switch first, so it notes hands-free was on (to restore it) before listening stops.
+                await send({"type": "test_switches", **{name: name in session.faults for name in TEST_PARTS}})
+                if part == "voice" and message["on"] and listener.on:
+                    await listener.stop()
                 continue
             if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
                 if portal["driver"] is not None:
@@ -438,7 +453,7 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos, audio=audio, official=session.official)
+                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)
