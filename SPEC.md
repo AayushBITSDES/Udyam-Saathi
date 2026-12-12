@@ -104,7 +104,7 @@ PORT=3000
 
 ## Installing on a phone
 
-The app installs to a home screen from the manifest: name, icons, standalone and portrait. The manifest is a route, not a static file, because an installed app opens its `start_url`, and a shared link's `?code=` would otherwise be lost and `/ws` refused. There is no service worker: Chrome no longer needs one to install, and one that cached files would keep serving stale code after a fix is pushed during a live event. Like the microphone, installing needs HTTPS.
+The app installs to a home screen from the manifest: name, icons, standalone and portrait. The manifest is a route, not a static file, because an installed app opens its `start_url`, and a shared link's `?code=` would otherwise be lost and `/ws` refused. There is no service worker: Chrome no longer needs one to install, and one that cached files would keep serving stale code after a fix is pushed during a live event. Like the microphone, installing needs HTTPS (or `localhost` during development).
 
 ## Fields
 
