@@ -110,23 +110,21 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
   const word = (s) => norm(String(s || "").split(" / ")[0]);
-  // An option is chosen only on its exact visible text, normalised: numbering, a bilingual tail after "/"
-  // (spaces or not), case and spacing are stripped by word() and canon()'s cut at "/", and hyphens and
-  // apostrophes are punctuation, so "Co-Operative" and "Cooperative" are the same option. A prefix is
-  // never enough: "No" must not pick
-  // "None", nor "Uttar" the first of Uttar Pradesh and Uttarakhand, so a value with no exact option matches
-  // nothing and the fill fails for the owner to pick on screen. The one alias is the singular/plural of the
-  // same option ("Others" in our choices, "Other" on a form), sole such option only, and never over an exact
-  // match. Two options with the same text match nothing either: picking the first would be a guess.
-  const canon = (s) => word(s).split("/")[0].replace(/[-']/g, "").replace(/\s+/g, " ").trim();
+  const canon = (s) => String(s || "").trim().toLowerCase().replace(/[-'’]/g, "").replace(/\s+/g, " ");
+  const optionText = (s) => {
+    // Only strip numbering on numbered labels and translations on bilingual labels. An English
+    // alternative like "No / Not applicable" is not a translation and must match in full.
+    const label = s.replace(/\/\s*[\u0900-\u097f][\u0900-\u097f\s()]*$/, "").trim();
+    return canon(/^\d+[.)]\s*[a-z][^/]*$/i.test(label) ? word(label) : label);
+  };
   const pick = (items, text) => {
     const want = canon(value);
     if (!want) return null;
-    const exact = items.filter((i) => canon(text(i)) === want);
-    if (exact.length === 1) return exact[0];
-    if (exact.length > 1) return null;
+    const exact = items.filter((i) => optionText(text(i)) === want);
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+    // The only allowed alias is singular/plural Other, and only when unambiguous.
     const alias = want === "others" ? "other" : want === "other" ? "others" : "";
-    const hits = alias ? items.filter((i) => canon(text(i)) === alias) : [];
+    const hits = alias ? items.filter((i) => optionText(text(i)) === alias) : [];
     return hits.length === 1 ? hits[0] : null;
   };
   const CONTROL = "input:not([type]), input[type=text], input[type=tel], input[type=email], input[type=number], " +
@@ -168,16 +166,20 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   if (!el) return { kind: "" };
   if (el.type === "radio") {
     const group = el.name ? Array.from(document.getElementsByName(el.name)) : [el];
-    const text = (r) => (r.labels && r.labels[0] ? r.labels[0].textContent : "") ||
-      (r.nextSibling ? r.nextSibling.textContent : "") || r.value;
-    const hit = pick(group.filter(seen), text);
+    const text = (r) => r.labels.length ? r.labels[0].innerText :
+      (r.nextSibling?.nodeType === Node.TEXT_NODE ? r.nextSibling.textContent : "");
+    const hit = pick(group.filter((r) => r.type === "radio" && r.form === el.form && seen(r)), text);
     if (hit) hit.setAttribute("data-saathi", tag);
     return { kind: "radio", found: !!hit };
   }
   el.setAttribute("data-saathi", tag);
   if (el.tagName === "SELECT") {
-    const hit = pick(Array.from(el.options).filter((o) => o.value && o.value !== "0"), (o) => o.text);
-    return { kind: "select", option: hit ? hit.value : "" };
+    const options = Array.from(el.options);
+    const hit = pick(options.filter((o) => o.value && o.value !== "0"), (o) => o.label);
+    // select_option acts by value, not by text. A duplicate value could select a different row.
+    const safe = hit && !hit.matches(":disabled") && !hit.closest("[hidden]") &&
+      options.filter((o) => o.value === hit.value).length === 1;
+    return { kind: "select", option: safe ? hit.value : "" };
   }
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
