@@ -222,6 +222,9 @@ class PortalDriver:
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
         self.pump = FramePump(send_bytes or self._no_bytes)
+        self.frame_epoch = 0
+        self.resetting = False
+        self.frame_sync: int | None = None
         self.casting = False
         self.closed = False
         self._closing_task: asyncio.Task | None = None
@@ -349,7 +352,7 @@ class PortalDriver:
 
     async def start_screencast(self) -> None:
         """Call after the browser knows it is in browser mode, so the first frame is not dropped."""
-        self.cdp.on("Page.screencastFrame", lambda params: asyncio.ensure_future(self._frame(params)))
+        self.cdp.on("Page.screencastFrame", lambda params: asyncio.ensure_future(self._frame(params, self.frame_epoch)))
         await self._screencast()
 
     async def _screencast(self) -> None:
@@ -363,17 +366,22 @@ class PortalDriver:
 
     async def _snapshot(self) -> None:
         """Send a fresh picture even if Chromium skips the only repaint."""
+        epoch = self.frame_epoch
         with suppress(Exception):
             shot = await self.cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": FRAME_QUALITY})
             scroll = await self.page.evaluate("() => Math.round(window.scrollY)")
             jpeg = base64.b64decode((shot or {}).get("data") or "", validate=True)
-            if jpeg:
+            if jpeg and epoch == self.frame_epoch and not self.resetting:
                 await self.pump.offer(FRAME_HEADER.pack(*self.size, max(0, int(scroll or 0))) + jpeg)
 
-    async def _frame(self, params: dict) -> None:
+    async def _frame(self, params: dict, epoch: int | None = None) -> None:
+        if epoch is None:
+            epoch = self.frame_epoch
         # Chromium is acked at once so it keeps a current picture; the pump decides what the phone gets.
         with suppress(Exception):
             await self.cdp.send("Page.screencastFrameAck", {"sessionId": params.get("sessionId")})
+        if self.resetting or epoch != self.frame_epoch:
+            return
         meta = params.get("metadata") or {}
         try:
             jpeg = base64.b64decode(params.get("data") or "", validate=True)
@@ -403,6 +411,10 @@ class PortalDriver:
             self._schedule_close()
             return
         if event.get("type") == "portal_reset":
+            self.frame_epoch += 1
+            self.resetting = True
+            self.frame_sync = None
+            self.pump.latest = None
             # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
             while not self.jobs.empty():
                 self.jobs.get_nowait()
@@ -414,14 +426,22 @@ class PortalDriver:
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
+            epoch = self.frame_epoch
             self.current = asyncio.create_task(self.apply(event))
             try:
                 await self.current
+                if event.get("type") == "portal_reset" and epoch == self.frame_epoch:
+                    self.frame_epoch += 1  # Ignore captures started during the reset as well.
+                    self.resetting = False
+                    await self._confirm_frame_reset()
             except asyncio.CancelledError:
                 if asyncio.current_task().cancelling():
                     raise
             except Exception as exc:
                 LOG.info("portal_job_failed %s", type(exc).__name__)
+                if event.get("type") == "portal_reset":
+                    self._schedule_close()  # Do not resume displaying a form that failed to clear.
+                    return  # The close task waits for this worker.
             finally:
                 self.current = None
                 self.jobs.task_done()
@@ -497,6 +517,12 @@ class PortalDriver:
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})
 
+    async def _confirm_frame_reset(self) -> None:
+        # Either the driver or the phone may finish clearing first. Wait for both.
+        if not self.resetting and self.frame_sync is not None:
+            sync, self.frame_sync = self.frame_sync, None
+            await self.send({"type": "portal_frame_ready", "sync": sync})
+
     # The owner's own taps and keys on the picture of the portal.
     async def owner_input(self, message: dict) -> None:
         if self.closed or self._page_closed():
@@ -508,6 +534,9 @@ class PortalDriver:
             await self.pump.drawn()
         elif kind == "view":
             await self.set_viewing(message.get("on") is True)
+            if message.get("on") is False and type(message.get("sync")) is int:
+                self.frame_sync = message["sync"]
+                await self._confirm_frame_reset()
         elif kind == "click":
             x, y = num("x", 0, 4000), num("y", 0, 4000)
             await self.cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})

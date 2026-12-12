@@ -371,6 +371,10 @@
         }
         break;
 
+      case "portal_frame_ready":
+        U.portalView.frameReady(msg.sync);
+        break;
+
       case "portal_closed":
         state.awaitingOtp = false;
         if (U.portalView) U.portalView.closeFrame();

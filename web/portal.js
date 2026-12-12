@@ -107,8 +107,7 @@
   function resetPortal() {
     certShown = false;
     if (state.portalMode === "browser") {
-      // No iframe to reset: drop the server page's picture here, until its reset frame arrives.
-      if (U.portalView) U.portalView.clearFrame();
+      if (U.portalView) U.portalView.resetFrame();
       return;
     }
     postToPortal({ type: "reset" });
@@ -183,7 +182,7 @@
   const el = U.el;
   const view = {
     on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
-    seen: false, reported: null, held: null, url: null, gen: 0, live: false
+    seen: false, reported: null, held: null, url: null, gen: 0, live: false, waiting: false
   };
   const HEADER = 12;
   const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
@@ -220,7 +219,7 @@
 
   function bind() {
     view.img.addEventListener("pointerdown", (e) => {
-      if (!view.live) return; // No frame of the current page is showing yet: a tap has nothing to aim at.
+      if (!usable()) return;
       view.down = point(e);
       view.moved = 0;
       view.lastY = e.clientY;
@@ -272,17 +271,15 @@
     return view.on && view.seen && !document.hidden;
   }
 
-  // A frame of the current page is assigned (drawn or still loading): taps and keys may go to it.
   function usable() {
-    return view.on && view.url !== null;
+    return shown() && view.live;
   }
 
   // Drop the picture and everything tied to it: the frame on screen, a held one, a tap in progress and
-  // typed text. Bumping the generation makes any load still in flight stale, so its callback neither
-  // draws nor acks. Nothing is acked here: the next frame is asked for by the transition that cleared us
-  // (a reset repaint, or the view report in setMode), and a lost ack only delays the server by its timeout.
+  // typed text. Bumping the generation invalidates load callbacks and late reset acknowledgements.
   function clearFrame() {
     view.gen += 1;
+    view.waiting = false;
     view.live = false;
     view.held = null;
     view.down = null;
@@ -302,6 +299,25 @@
     }
   }
 
+  // The reset message goes out in the same click handler, after local cleanup. Send the view request
+  // after it; only the driver's reply for this reset can let the next picture through.
+  function resetFrame() {
+    clearFrame();
+    if (!view.on) return;
+    view.waiting = true;
+    const gen = view.gen;
+    queueMicrotask(() => {
+      if (view.waiting && gen === view.gen) send({ kind: "view", on: false, sync: gen });
+    });
+  }
+
+  function frameReady(sync) {
+    if (!view.waiting || sync !== view.gen) return;
+    view.waiting = false;
+    view.reported = false;
+    report(); // Request a fresh snapshot if the portal is visible.
+  }
+
   // The page is gone (closed, socket dropped, reopening, off its origin): also stop accepting frames
   // until the next portal_mode turns the view back on, so a late frame cannot resurrect the old form.
   function closeFrame() {
@@ -311,6 +327,7 @@
 
   // Tell the server whether anyone is looking; a held frame is drawn the moment the portal shows.
   function report() {
+    if (view.waiting || !view.on) return;
     const on = shown();
     if (on !== view.reported) {
       view.reported = on;
@@ -379,7 +396,7 @@
   }
 
   function frame(buf) {
-    if (!view.on || !(buf instanceof ArrayBuffer) || buf.byteLength <= HEADER) return;
+    if (!view.on || view.waiting || !(buf instanceof ArrayBuffer) || buf.byteLength <= HEADER) return;
     if (shown()) draw(buf);
     else view.held = buf; // Not acked: the server sends nothing more until the portal is seen.
   }
@@ -390,14 +407,13 @@
     const head = new DataView(buf, 0, HEADER);
     view.w = head.getUint32(0) || view.w;
     view.h = head.getUint32(4) || view.h;
-    const old = view.url;
+    if (view.url) URL.revokeObjectURL(view.url);
     const url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
     view.url = url;
-    view.live = false;
     const settled = (loaded) => () => {
       if (gen !== view.gen || view.url !== url) return; // Cleared or replaced while loading: stay silent.
-      if (old && old !== url) URL.revokeObjectURL(old);
       view.live = loaded;
+      if (!loaded) view.down = null;
       send({ kind: "ack" });
     };
     view.img.onload = settled(true);
@@ -405,5 +421,5 @@
     view.img.src = url;
   }
 
-  U.portalView = { setMode, frame, resize, clearFrame, closeFrame, isOn: () => view.on };
+  U.portalView = { setMode, frame, resize, resetFrame, frameReady, closeFrame, isOn: () => view.on };
 })();

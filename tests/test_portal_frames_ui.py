@@ -5,39 +5,63 @@ the server is the local test server (iframe mode) and nothing reaches a provider
 Skipped unless Playwright and a Chromium are installed (CI installs both and fails on a skip)."""
 
 import asyncio
-import os
-from contextlib import asynccontextmanager
 
-import pytest
-
-
-@asynccontextmanager
-async def phone(server):
-    playwright = pytest.importorskip("playwright.async_api")
-    async with playwright.async_playwright() as p:
-        try:
-            browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
-        except Exception as exc:
-            pytest.skip(f"No Chromium: {type(exc).__name__}")
-        page = await (await browser.new_context(viewport={"width": 390, "height": 844})).new_page()
-        page.sent, page.errors = [], []
-        page.on("pageerror", lambda exc: page.errors.append(str(exc)))
-        page.on("websocket", lambda ws: ws.on("framesent", lambda payload: page.sent.append(payload)))
-        await page.goto(server)
-        await page.wait_for_function("() => window.Udyam && window.Udyam.state.ws && window.Udyam.state.ws.readyState === 1")
-        if await page.locator("#btn-lang-proceed").is_visible():
-            await page.click("#btn-lang-proceed")
-        try:
-            yield page
-        finally:
-            await browser.close()
+from tests.test_browser_portal import FakePage, driver_for, jpeg
+from tests.test_browser_ui import phone, server
 
 
-@pytest.fixture
-def server(live_server, monkeypatch):
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    return live_server
+def test_driver_waits_for_reset_and_ignores_pre_reset_captures():
+    async def run():
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        class SlowReset(FakePage):
+            async def evaluate(self, script, arg=None):
+                if arg == {"type": "reset"}:
+                    started.set()
+                    await finish.wait()
+                return await super().evaluate(script, arg)
+
+        sent, frames = [], []
+        driver = driver_for(SlowReset(), sent, frames)
+        old_epoch = driver.frame_epoch
+        driver.pump.latest = b"old page"
+        driver.enqueue({"type": "portal_reset"})
+        await asyncio.wait_for(started.wait(), 2)
+        await driver.owner_input({"kind": "view", "on": False, "sync": 1})
+        await driver._frame(jpeg(b"during reset"))
+        assert not sent and not frames and driver.pump.latest is None
+        finish.set()
+        await asyncio.wait_for(driver.jobs.join(), 2)
+        assert sent == [{"type": "portal_frame_ready", "sync": 1}]
+        await driver._frame(jpeg(b"old page"), old_epoch)
+        assert not frames
+        # The other order: the form was already cleared when the phone's request arrived.
+        driver.enqueue({"type": "portal_reset"})
+        await asyncio.wait_for(driver.jobs.join(), 2)
+        await driver.owner_input({"kind": "view", "on": False, "sync": 2})
+        assert sent[-1] == {"type": "portal_frame_ready", "sync": 2}
+        await driver._frame(jpeg(b"new page"))
+        assert len(frames) == 1 and frames[0].endswith(b"new page")
+        await driver.close()
+
+    asyncio.run(run())
+
+
+def test_failed_reset_closes_the_page_without_releasing_old_frames():
+    class FailedReset(FakePage):
+        async def evaluate(self, script, arg=None):
+            raise RuntimeError("could not clear the page")
+
+    async def run():
+        sent = []
+        driver = driver_for(FailedReset(), sent)
+        driver.enqueue({"type": "portal_reset"})
+        await driver.owner_input({"kind": "view", "on": False, "sync": 1})
+        await asyncio.wait_for(driver.jobs.join(), 2)
+        await asyncio.wait_for(driver._closing_task, 2)
+        assert driver.closed and sent == [{"type": "portal_closed"}]
+
+    asyncio.run(run())
 
 
 async def _frame(page, color, w=400, h=800, close=False):
@@ -157,10 +181,19 @@ def test_reset_and_destination_change_clear_the_frame_and_a_held_one(server):
             await _frame(page, "red")
             await _drawn(page)
             await page.evaluate("document.querySelector('.portal-keys').value = 'typed text'")
-            await page.evaluate("window.Udyam.portal.resetPortal()")
+            await page.evaluate("document.getElementById('btn-reset').click()")
+            reset_sent = await page.evaluate("window.__sent.findIndex(m => m.type === 'reset')")
+            sync_sent = await page.evaluate("window.__sent.findIndex(m => m.kind === 'view' && m.sync)")
+            assert 0 <= reset_sent < sync_sent
+            await page.evaluate("window.Udyam.portal.switchTab('portal')")
             after_reset = await page.evaluate("""() => ({src: document.querySelector('.portal-view img').getAttribute('src'),
               keys: document.querySelector('.portal-keys').value})""")
 
+            # A JPEG already in transit must not bring back the old form before the driver clears it.
+            sync = await page.evaluate("window.__sent.filter(m => m.sync).at(-1).sync")
+            await _frame(page, "red")
+            assert await _src(page) is None
+            await page.evaluate(emit, {"type": "portal_frame_ready", "sync": sync})
             # A frame held while the portal is out of sight is dropped by a reset, not drawn when it returns.
             await _frame(page, "green")
             await _drawn(page)
@@ -174,7 +207,12 @@ def test_reset_and_destination_change_clear_the_frame_and_a_held_one(server):
             await page.evaluate("window.Udyam.portal.switchTab('portal')")
             await asyncio.sleep(0.4)
             held = await _src(page), await _count(page, "ack")
-
+            await page.evaluate(emit, {"type": "portal_frame_ready", "sync": sync})  # Previous reset.
+            await _frame(page, "blue")
+            assert await _src(page) is None
+            latest = await page.evaluate("window.__sent.filter(m => m.sync).at(-1).sync")
+            assert latest != sync
+            await page.evaluate(emit, {"type": "portal_frame_ready", "sync": latest})
             await _frame(page, "red")
             await _drawn(page)
             # A destination change, and a fallback to the iframe and back, never resurrect the old picture.
