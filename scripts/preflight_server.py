@@ -15,7 +15,7 @@ from websockets.exceptions import ConnectionClosed
 
 from app.agent import NO_REPLY, llm_config
 from app.browser_portal import portal_mode
-from app.official_portal import official_configured
+from app.official_portal import official_configured, official_url, portal_target
 from app.speech import live_enabled
 from preflight_checks import FAIL, PASS, SAMPLES, SKIP, WARN, CheckFailed, CheckWarning, Result, short
 
@@ -72,23 +72,45 @@ async def compare_config(config: dict) -> str:
         problems.append("it has no Sarvam key")
     if live_enabled() and os.getenv("SARVAM_API_KEY", "").strip() and not config.get("live"):
         problems.append("hands-free is off")
-    if config.get("portal") != portal_mode():
-        problems.append(f"the portal runs in {config.get('portal')!r} mode (here {portal_mode()!r})")
-    if bool(config.get("official")) != official_configured():
-        problems.append("it fills the " + ("official site" if config.get("official") else "practice form")
-                        + " (here the " + ("official site" if official_configured() else "practice form") + ")")
+    # Browser mode set here but not on the server would skip the Chromium check, so that fails. The other way round
+    # only warns: docker-compose.browser.yml and PORTAL_MODE=browser uvicorn set browser mode in the server's own
+    # environment over an .env that says iframe, and the checks below follow the server. The target must match both
+    # ways: a server still on the real government site after .env went back to practice is the risky one.
+    server_portal, server_official = config.get("portal"), bool(config.get("official"))
+    portal_note = ""
+    if server_portal != portal_mode():
+        mismatch = f"the portal runs in {server_portal!r} mode (here {portal_mode()!r})"
+        if portal_mode() == "browser":
+            problems.append(mismatch)
+        else:
+            portal_note = f"{mismatch}: the server's own environment sets that, as docker-compose.browser.yml does, " \
+                "or it was not restarted after .env changed"
+    # With the server in browser mode, PORTAL_TARGET=official here asks for the real form even over PORTAL_MODE=iframe.
+    wants_official = portal_target() == "official" and "browser" in (portal_mode(), server_portal)
+    if wants_official and not server_official:
+        problems.append("it fills the practice form (here the official site)")
+    if server_official and portal_target() != "official":
+        problems.append("it fills the official site (here PORTAL_TARGET is practice)")
+    official_note = f"it fills the official site at {urlsplit(official_url()).hostname}, and Demo is off"
     if problems:
+        notes = [note for note in (portal_note, official_note if server_official else "") if note]
         raise CheckFailed("the server is not running with these settings: " + ", ".join(problems)
-                          + ". Restart it after editing .env")
+                          + ". Restart it after editing .env" + "".join(f". Also, {note}" for note in notes))
     differs = [
         f"{name} {config.get(key)!r} (here {mine!r})"
         for name, key, mine in (("provider", "provider", llm.provider), ("model", "model", llm.model))
         if config.get(key) != mine
     ]
-    if differs:
-        raise CheckWarning("the server runs with " + ", ".join(differs) + ". Restart it after editing .env")
+    warnings = ["the server runs with " + ", ".join(differs) + ". Restart it after editing .env"] if differs else []
+    if portal_note:
+        warnings.append(f"{portal_note}. The checks below follow the server")
+    if server_official:  # Always said, so a mode warning cannot hide that the real form is what gets typed into.
+        warnings.append(official_note)
+    if warnings and (differs or portal_note):
+        raise CheckWarning(". Also, ".join(warnings))
     return f"model {config.get('model')}, Sarvam {'on' if config.get('sarvam') else 'off'}, " \
-           f"hands-free {'on' if config.get('live') else 'off'}, portal {config.get('portal')}"
+           f"hands-free {'on' if config.get('live') else 'off'}, portal {config.get('portal')}" \
+           + (", the official site (Demo off)" if server_official else "")
 
 
 def access_code() -> str:

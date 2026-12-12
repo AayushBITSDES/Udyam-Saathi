@@ -5,6 +5,7 @@ import asyncio
 import difflib
 import re
 import time
+import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -200,11 +201,49 @@ async def speak(sarvam: SarvamClient, lang: str, codec: str) -> tuple[bytes, str
     return audio, note
 
 
+def letters_of(text: str) -> str:
+    """The letters of a text, Indic vowel signs and viramas included: Python's \\w drops those marks, which would
+    count a Kannada word as about half its length beside an English one."""
+    return "".join(ch for ch in text if ch.isalpha() or unicodedata.category(ch).startswith("M")).lower()
+
+
 def heard_ratio(said: str, heard: str) -> float:
     """How close the transcript is to the sentence that was spoken, ignoring case, spaces and punctuation."""
-    def norm(text):
-        return re.sub(r"[\W_]", "", text).lower()
-    return difflib.SequenceMatcher(None, norm(said), norm(heard)).ratio()
+    return difflib.SequenceMatcher(None, letters_of(said), letters_of(heard)).ratio()
+
+
+def own_script_share(heard: str, lang: str) -> float:
+    letters = letters_of(heard)
+    return len(re.findall(f"[{SCRIPTS[lang]}]", letters)) / len(letters) if letters else 1.0
+
+
+# The name, whole or one word of it, as codemix may write it outside the language's script: Latin for the Indic
+# languages, Devanagari for English.
+NAMES = {"latin": ("udyamsaathi", "udyam", "saathi"), "en": ("उद्यमसाथी", "उद्यम", "साथी")}
+
+
+def reads_like_the_name(other: str, lang: str) -> bool:
+    """Letters outside the language's script must be the name with at most a case suffix ("Udyam Saathige")."""
+    if lang != "en" and re.search("[^a-z]", other):
+        return False
+    return any(len(other) <= len(name) + (2 if lang == "en" else 12)
+               and difflib.SequenceMatcher(None, other[:len(name)], name).ratio() >= 0.7
+               for name in NAMES["en" if lang == "en" else "latin"])
+
+
+def sounds_like_sample(heard: str, lang: str) -> bool:
+    """Whether the transcript is the sample sentence. When part of it is in another script, that part must read
+    like the name, and only the own-script letters are weighed: most of them must be in the sample, and together
+    they must cover a quarter of it. A Latin name with a case suffix is too big a share of a short Kannada or Tamil
+    sentence to compare the transcript whole."""
+    said, letters = letters_of(SAMPLES[lang]), letters_of(heard)
+    own = "".join(re.findall(f"[{SCRIPTS[lang]}]", letters))
+    if own == letters:
+        return heard_ratio(SAMPLES[lang], heard) >= 0.5
+    if not own or not reads_like_the_name(re.sub(f"[{SCRIPTS[lang]}]", "", letters), lang):
+        return False
+    matched = sum(block.size for block in difflib.SequenceMatcher(None, said, own, autojunk=False).get_matching_blocks())
+    return matched >= 0.7 * len(own) and matched >= 0.25 * len(said)
 
 
 async def check_voice(sarvam: SarvamClient, lang: str) -> str:
@@ -212,26 +251,27 @@ async def check_voice(sarvam: SarvamClient, lang: str) -> str:
     as a round trip."""
     started = time.monotonic()
     opus, note = await speak(sarvam, lang, "opus")
-    if not opus.startswith(b"OggS"):  # The app labels it audio/ogg; a phone that can't decode it falls back.
-        note = note or "Sarvam's Opus audio is not Ogg-wrapped: phones may use their own voice"
     mp3, mp3_note = await speak(sarvam, lang, "mp3")
+    notes = list(dict.fromkeys(item for item in (note, mp3_note) if item))
+    if not opus.startswith(b"OggS"):  # The app labels it audio/ogg; a phone that can't decode it falls back.
+        notes.append("Sarvam's Opus audio is not Ogg-wrapped: phones may use their own voice")
     spoke = time.monotonic() - started
     started = time.monotonic()
     try:
         heard, _ = await sarvam.stt(mp3, "audio/mpeg", lang)
     except httpx.HTTPError as exc:
         raise CheckFailed(f"voice OK, speech-to-text: {sarvam_reason(exc)}") from None
-    if not heard.strip():
-        raise CheckFailed("voice OK, but speech-to-text heard nothing in it")
-    letters = re.sub(r"[\W\d_]", "", heard)
-    own = len(re.findall(f"[{SCRIPTS[lang]}]", letters))
-    if own * 2 < len(letters):
+    if not letters_of(heard):
+        raise CheckFailed(f'voice OK, but speech-to-text heard no words in it: "{short(heard, 40)}"')
+    # Speech-to-text runs in codemix mode, which may write a name like "Udyam Saathiyilekku" in Latin letters, so
+    # only a transcript mostly in another script fails. A wrong sentence with a word in the right script warns below.
+    if own_script_share(heard, lang) < 0.2:
         raise CheckFailed(f'voice OK, but speech-to-text answered in another script: "{short(heard, 40)}"')
     detail = f'Opus and MP3 voice {spoke:.1f}s, heard back in {time.monotonic() - started:.1f}s: "{short(heard, 40)}"'
-    if heard_ratio(SAMPLES[lang], heard) < 0.5:
-        raise CheckWarning(f"{detail}, which is not the sample sentence: listen to this voice before going on stage")
-    if note or mp3_note:
-        raise CheckWarning(f"{detail} ({note or mp3_note})")
+    if not sounds_like_sample(heard, lang):
+        notes.append("not the sample sentence: listen to this voice before going on stage")
+    if notes:
+        raise CheckWarning(f"{detail} ({'; '.join(notes)})")
     return detail
 
 

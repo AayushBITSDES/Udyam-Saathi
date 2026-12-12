@@ -74,6 +74,62 @@ def test_server_settings_must_match_the_portal_here(monkeypatch):
         run(preflight.compare_config({**server, "portal": "browser"}))
 
 
+def test_a_server_in_browser_mode_over_an_iframe_env_only_warns(monkeypatch):
+    # docker-compose.browser.yml sets PORTAL_MODE=browser in the container over an .env that says iframe.
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("SARVAM_API_KEY", SARVAM_KEY)
+    monkeypatch.setenv("PORTAL_MODE", "iframe")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    server = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna",
+              "portal": "browser", "official": False}
+    # The browser server still on the practice form, though PORTAL_TARGET=official here asks for the real one.
+    with pytest.raises(preflight.CheckFailed, match="fills the practice form \\(here the official site\\).*Also, "
+                                                    "the portal runs in 'browser' mode"):
+        run(preflight.compare_config(server))
+    monkeypatch.setenv("PORTAL_TARGET", "practice")
+    with pytest.raises(preflight.CheckWarning, match="^the portal runs in 'browser' mode \\(here 'iframe'\\): the "
+                                                     "server's own environment"):
+        run(preflight.compare_config(server))
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    # PORTAL_TARGET=official here too: the server on the official site is what this .env asks for, and says so.
+    with pytest.raises(preflight.CheckWarning, match="'browser' mode \\(here 'iframe'\\): .*The checks below follow"
+                                                     " the server. Also, it fills the official site at "
+                                                     "udyamregistration.gov.in, and Demo is off"):
+        run(preflight.compare_config({**server, "official": True}))
+    with pytest.raises(preflight.CheckWarning, match="model 'gpt-5'.*after editing .env. Also, the portal runs in "
+                                                     "'browser' mode .*: the server's own environment"):
+        run(preflight.compare_config({**server, "official": True, "model": "gpt-5"}))
+
+
+def test_a_matching_server_on_the_official_site_says_so(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("SARVAM_API_KEY", SARVAM_KEY)
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    server = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna",
+              "portal": "browser", "official": True}
+    assert run(preflight.compare_config(server)).endswith("portal browser, the official site (Demo off)")
+
+
+def test_a_server_still_on_the_official_site_fails(monkeypatch):
+    # .env went back to the practice form but the server was not restarted: it would type into the real site.
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("SARVAM_API_KEY", SARVAM_KEY)
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    server = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna",
+              "portal": "browser", "official": True}
+    with pytest.raises(preflight.CheckFailed, match="fills the official site \\(here PORTAL_TARGET is practice\\)"):
+        run(preflight.compare_config(server))
+    monkeypatch.setenv("PORTAL_MODE", "iframe")
+    with pytest.raises(preflight.CheckFailed, match="official site.*after editing .env. Also, the portal runs in"):
+        run(preflight.compare_config(server))
+    # A failure for another reason still says that the server types into the real form.
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    with pytest.raises(preflight.CheckFailed, match="no Sarvam key.*Also, it fills the official site at "
+                                                    "udyamregistration.gov.in, and Demo is off"):
+        run(preflight.compare_config({**server, "sarvam": False}))
+
+
 def test_a_server_without_keys_fails_the_conversation(live_server):
     config = {}
 

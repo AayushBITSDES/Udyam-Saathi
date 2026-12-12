@@ -39,7 +39,7 @@ from app.sarvam import SUPPORTED_LANGS, SarvamClient  # noqa: E402
 from app.speech import live_enabled  # noqa: E402
 from preflight_checks import (  # noqa: E402,F401  (re-exported for tests and other scripts)
     FAIL, PASS, SAMPLES, SECRETS, SKIP, WARN, CheckFailed, CheckWarning, Result, check_model, check_realtime,
-    check_voice, scrub, short,
+    check_voice, heard_ratio, own_script_share, scrub, sounds_like_sample, short,
 )
 from preflight_server import (  # noqa: E402,F401
     TURN_TEXT, check_server, check_websocket, compare_config, is_local,

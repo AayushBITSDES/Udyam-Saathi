@@ -349,14 +349,49 @@ def heard_back(transcript):
     return handler
 
 
-def test_voice_check_fails_when_speech_to_text_answers_in_another_script():
+@pytest.mark.parametrize("transcript", ["Thank you for calling, how can I help?", "नमस्ते, आप कैसे हैं?"])
+def test_voice_check_fails_when_speech_to_text_answers_in_another_script(transcript):
     with pytest.raises(preflight.CheckFailed, match="another script"):
-        sarvam_check(heard_back("Thank you for calling, how can I help?"), lambda s: preflight.check_voice(s, "kn"))
+        sarvam_check(heard_back(transcript), lambda s: preflight.check_voice(s, "kn"))
 
 
-def test_voice_check_warns_when_it_hears_a_different_sentence_in_the_right_script():
+@pytest.mark.parametrize("lang, transcript", [
+    ("kn", "Udyam Saathi ಸುಸ್ವಾಗತ!"), ("kn", "Udyam Saathige ಸುಸ್ವಾಗತ"), ("te", "Udyam Saathiki స్వాగతం"),
+    ("ta", "Udyam Saathikku நல்வரவு"), ("ml", "Udyam Saathiyilekku സ്വാഗതം"), ("ml", "Udhyam Saaththiyilekku സ്വാഗതം"), ("hi", "Udyam Saathi में आपका स्वागत है"),
+    ("en", "Welcome to उद्यम साथी"), ("ml", "Udhayam Saaththiyilekku സ്വാഗതം"), ("ta", "Udhyam Saathi க்கு நல்வரவு"),
+    ("hi", "Udyam साथी में आपका स्वागत है"), ("kn", "ಉದ್ಯಮ Saathige ಸುಸ್ವಾಗತ"), ("en", "Welcome to Udyam साथी"),
+])
+def test_voice_check_passes_the_sample_with_the_name_in_another_script(lang, transcript):
+    # Codemix speech-to-text may write the name in Latin letters: neither a failure nor a warning.
+    assert transcript in sarvam_check(heard_back(transcript), lambda s: preflight.check_voice(s, lang))
+
+
+def test_vowel_signs_and_viramas_count_as_letters():
+    # Python's \\w drops them: "സ്വാഗതം" would count as 4 letters beside "UdyamSaathi"'s 11.
+    assert preflight.own_script_share("Udyam Saathi സ്വാഗതം", "ml") > 0.35
+    assert preflight.heard_ratio("ಕಿವಿ", "ಕುವು") < 1
+
+
+@pytest.mark.parametrize("lang, transcript", [
+    ("kn", "ನಮಸ್ಕಾರ ನೀವು ಹೇಗಿದ್ದೀರಿ ಇವತ್ತು"), ("kn", "Hello ನಮಸ್ಕಾರ ನೀವು ಹೇಗಿದ್ದೀರಿ"), ("kn", "Thank you ಸರ್"),
+    ("kn", "Thank you ಸ್ವಾಗತ"), ("hi", "Hello, how are you, सब ठीक है"), ("hi", "Thank you आपका"),
+    ("bn", "Hello দাদা"), ("mr", "Hello, आहे"), ("kn", "Hello my name is Ravi ಸ್ವಾಗತ"),
+    ("kn", "Welcome to Udyam Saathi ಸುಸ್ವಾಗತ"), ("kn", "नमस्ते आप कैसे हैं ಸುಸ್ವಾಗತ"),
+    ("en", "Udyam Saathi में आपका स्वागत है"), ("en", "Welcome ಸ್ವಾಗತ"), ("en", "Welcome to नमस्ते"),
+])
+def test_voice_check_warns_when_it_hears_a_different_sentence_in_the_right_script(lang, transcript):
     with pytest.raises(preflight.CheckWarning, match="not the sample sentence"):
-        sarvam_check(heard_back("ನಮಸ್ಕಾರ ನೀವು ಹೇಗಿದ್ದೀರಿ ಇವತ್ತು"), lambda s: preflight.check_voice(s, "kn"))
+        sarvam_check(heard_back(transcript), lambda s: preflight.check_voice(s, lang))
+
+
+def test_voice_check_keeps_the_voice_note_beside_a_different_sentence():
+    def handler(request):
+        if request.url.path == "/text-to-speech/stream":
+            return httpx.Response(200, content=b"ID3audio")
+        return httpx.Response(200, json={"transcript": "ನಮಸ್ಕಾರ ನೀವು ಹೇಗಿದ್ದೀರಿ", "language_code": "kn-IN"})
+
+    with pytest.raises(preflight.CheckWarning, match="not Ogg-wrapped.*; not the sample sentence"):
+        sarvam_check(handler, lambda s: preflight.check_voice(s, "kn"))
 
 
 def voice_for_codec(request):
@@ -406,7 +441,8 @@ def test_voice_check_tells_empty_audio_from_a_refusal():
     (403, None, "Sarvam refused the key"),
     (429, None, "rate limit"),
     (200, httpx.Response(401, json={}), "speech-to-text: Sarvam refused the key"),
-    (200, httpx.Response(200, json={"transcript": "  ", "language_code": "hi-IN"}), "heard nothing"),
+    (200, httpx.Response(200, json={"transcript": "  ", "language_code": "hi-IN"}), "heard no words"),
+    (200, httpx.Response(200, json={"transcript": "123 ...", "language_code": "hi-IN"}), "heard no words"),
 ])
 def test_voice_check_names_what_failed(tts_status, stt, says):
     def handler(request):
