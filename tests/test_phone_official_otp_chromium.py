@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from starlette.datastructures import State
 
 from app import main
 from app.main import app
@@ -140,11 +141,9 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
     monkeypatch.setenv("PORTAL_BASE_URL", live_server)
     assert urlsplit(live_server).hostname == "127.0.0.1"
     assert urlsplit(official_fixture).hostname == "127.0.0.1"
-    monkeypatch.setattr(app.state, "sarvam", None)
     # Other tests run the app lifespan on TestClient loops. Give this server its own Chromium and
     # close it on the same loop, even if a later assertion fails.
     host = main.BrowserHost()
-    monkeypatch.setattr(app.state, "browser", host)
 
     agent, responses = make_agent(
         calls(function_call("ask_secure", kind="aadhaar", prompt="Please enter your Aadhaar number")),
@@ -158,7 +157,11 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
         say("Tick the declaration on the form, then press Validate and Generate OTP."),
         say(VERIFIED_TEXT),
     )
-    monkeypatch.setattr(app.state, "assistant", agent)
+    # State proxies attributes to a mapping. Patching individual attributes can delete them on
+    # teardown instead of restoring them, breaking the next socket on the session-scoped server.
+    monkeypatch.setattr(app, "state", State({
+        "assistant": agent, "browser": host, "sarvam": None, "connections": 0,
+    }))
 
     # Capture the server-side driver (and its event loop) so the test can read the fixture page. The
     # driver is only ever read; every interaction below goes through the phone.
