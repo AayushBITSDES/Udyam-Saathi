@@ -131,7 +131,9 @@ TOOLS = [
              "birth, address or IFSC to save and read back. Only these three documents.",
              document={**STRING, "enum": list(PHOTO_DOCUMENTS)}, prompt=STRING),
     function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
-             "Use empty strings for parts you don't know.",
+             "Use empty strings for parts you don't know. Parts may be Devanagari Hindi: common Hindi spellings "
+             "are matched, but if find_pin finds nothing for a Hindi name, retry once with the spelling in "
+             "English letters or ask the owner to type the six-digit PIN; never guess a PIN.",
              locality=STRING, city=STRING, district=STRING, state=STRING),
     function("find_nic", "Find up to five NIC codes matching a business activity.", query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
