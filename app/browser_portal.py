@@ -429,7 +429,8 @@ class PortalDriver:
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"),
+                            demo=event.get("demo") is True)
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
@@ -444,10 +445,15 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None, demo: bool = False) -> None:
         message = {"type": "fill", "name": name, "value": value}
         if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
             await self.post({**message, "revision": revision})
+            return
+        if demo:
+            # A Demo fill (the placeholder mobile number) goes through the page itself, marked demo:true:
+            # keystrokes here would look like the owner's own typing, which the portal rightly judges.
+            await self.post({**message, "demo": True})
             return
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)

@@ -5,11 +5,12 @@
    the two confirms, the final OTP and the sample certificate. Injected before the other portal scripts run,
    so index.html stays small. Labels and placeholders follow the real form. */
 (function () {
-  function text(id, label, placeholder, extra) {
+  function text(id, label, placeholder, extra, errorId) {
     const name = id.replace(/^f-/, "");
     return '<div class="row" id="row-' + name + '"><label class="l" for="' + id + '">' + label +
       '<span class="tick" data-tick="' + name + '">✓</span></label><input id="' + id + '" type="text" ' +
-      'autocomplete="off" spellcheck="false" placeholder="' + placeholder + '"' + (extra || "") + "></div>";
+      'autocomplete="off" spellcheck="false" placeholder="' + placeholder + '"' + (extra || "") + ">" +
+      (errorId ? '<p class="err" id="' + errorId + '" hidden></p>' : "") + "</div>";
   }
   function radios(name, label, values) {
     return '<div class="row" id="row-' + name + '"><span class="l">' + label + '<span class="tick" data-tick="' +
@@ -33,8 +34,8 @@
     '<div class="row"><label class="l" for="p-name-as-pan">7. Name of Entrepreneur as per PAN</label>' +
     '<input id="p-name-as-pan" type="text" readonly tabindex="-1" placeholder="Name of Entrepreneur as per PAN"></div>' +
     text("f-business_name", '8. Name of Enterprise <small class="green">(Auto filled but editable)</small>', "Name of Enterprise") +
-    text("f-mobile", "9. Mobile Number +91-", "Example:- 9999999999", ' inputmode="numeric" maxlength="10"') +
-    text("f-email", "10. Email", "Example:- info@gmail.com", ' inputmode="email"') +
+    text("f-mobile", "9. Mobile Number +91-", "Example:- 9999999999", ' inputmode="numeric" maxlength="10"', "mobile-error") +
+    text("f-email", "10. Email", "Example:- info@gmail.com", ' inputmode="email"', "email-error") +
     radios("social_category", "11. Social Category", ["General", "SC", "ST", "OBC"]) +
     radios("gender", "12. Gender", ["Male", "Female", "Others"]) +
     radios("divyang", "13. Specially Abled(DIVYANG)", ["Yes", "No"]) +
@@ -282,6 +283,8 @@ let otpRound = 0; // Changes with the Aadhaar number or name: an OTP counts only
 let identityRevisions = {};
 let challengeRevisions = {};
 let panVerified = false;
+// Only the scripted Demo's own fill may set this, and only for its exact placeholder number (see fields.js).
+let demoMobile = false;
 let generating = false;
 let validating = false;
 let validatingPan = false;

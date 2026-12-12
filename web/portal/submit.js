@@ -371,6 +371,8 @@ function resetAll() {
   validatingPan = false;
   submitting = false;
   certIssued = false;
+  demoMobile = false;
+  Object.keys(contactShown).forEach(function (name) { delete contactShown[name]; });
   answerConfirm(false);
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
@@ -416,6 +418,7 @@ function bindManual(name) {
     if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
   });
   el.addEventListener("input", function () {
+    if (name === "mobile") demoMobile = false; // A hand edit is never the Demo's fill, even to the same digits.
     if (el.value === (el.dataset.raw || "")) return;
     el.dataset.raw = el.value;
     setTick(name, false);
@@ -426,6 +429,7 @@ function bindManual(name) {
     const prevRaw = el.dataset.raw || "";
     const nextRaw = normalize(name);
     applyDisplay(name);
+    if (name === "mobile" || name === "email") revealContactError(name);
     if (nextRaw !== prevRaw) {
       syncDerived(name);
       updateSubmit();
@@ -476,7 +480,7 @@ function init() {
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "fill") {
-      enqueue(function () { return fillField(data.name, data.value, data.revision); });
+      enqueue(function () { return fillField(data.name, data.value, data.revision, data.demo === true); });
       return;
     }
     if (data.type === "action" && data.action === "generate_otp") {

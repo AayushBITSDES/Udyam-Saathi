@@ -355,6 +355,10 @@ class Session:
 
     def portal_fill(self, name: str, value: str) -> dict:
         event = {"type": "portal_fill", "name": name, "value": value}
+        if self.demo and name == "mobile":
+            # The scripted Demo's placeholder mobile number is not a real one; the practice portal lets
+            # exactly that fill through (demo:true), and hand edits of the same digits still fail there.
+            event["demo"] = True
         if name == "name" and self.otp_details.get(name) != value.strip():
             self.otp_revisions[name] = secrets.token_hex(16)
         if name in self.otp_revisions:
