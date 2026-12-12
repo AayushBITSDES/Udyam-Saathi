@@ -431,7 +431,9 @@ class PortalDriver:
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
-            await self.action(str(event.get("action", "")), event.get("demo") is True)
+            unit = event.get("unit")
+            await self.action(str(event.get("action", "")), event.get("demo") is True,
+                              unit if isinstance(unit, dict) else None)
         elif kind == "portal_reset":
             await self.post({"type": "reset"})
 
@@ -482,7 +484,7 @@ class PortalDriver:
             await self.page.press(selector, "Tab")
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
 
-    async def action(self, action: str, demo: bool) -> None:
+    async def action(self, action: str, demo: bool, unit: dict | None = None) -> None:
         if action == "generate_otp" and not demo:
             # A correction just sent may still be in the page's queue (its own fill): press only once it has
             # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
@@ -496,6 +498,8 @@ class PortalDriver:
             await self.click("#btn-generate-otp")
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})
+        elif action == "add_other_plant" and unit:
+            await self.post({"type": "action", "action": action, "demo": demo, "unit": unit})
 
     # The owner's own taps and keys on the picture of the portal.
     async def owner_input(self, message: dict) -> None:

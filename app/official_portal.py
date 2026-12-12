@@ -87,6 +87,7 @@ BUTTONS = {  # What the owner presses for each portal action, matched against th
     "generate_otp": "Validate & Generate OTP",
     "validate_pan": "PAN Validate",
     "add_plant": "Add Unit",
+    "add_other_plant": "Add Unit",
 }
 
 # Finds the control for one field, tags it data-saathi=tag, and says how to fill it. A radio group or a list

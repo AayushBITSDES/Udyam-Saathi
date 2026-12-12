@@ -346,7 +346,9 @@
         const demo = msg.action === "generate_otp" && msg.demo === true;
         // The owner types the OTP on the portal; chat comes back in front once it is verified.
         if (msg.action === "generate_otp") state.awaitingOtp = true;
-        U.portal.postToPortal({ type: "action", action: msg.action, demo });
+        const action = { type: "action", action: msg.action, demo };
+        if (msg.action === "add_other_plant" && msg.unit && typeof msg.unit === "object") action.unit = msg.unit;
+        U.portal.postToPortal(action);
         U.portal.markPortalUpdated();
         break;
 

@@ -52,6 +52,13 @@ TEXT_FIELDS = (
 )
 OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road", "workers_other"})
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
+# A plant/unit address other than the official one (section 15). These are not form fields of their own: they
+# stay in the session until portal_action add_other_plant types them into the plant rows on screen.
+PLANT_FIELDS = (
+    "plant_flat", "plant_premises", "plant_village", "plant_block", "plant_road", "plant_city",
+    "plant_pin", "plant_state", "plant_district",
+)
+SAVED_FIELDS = (*FIELDS, *PLANT_FIELDS)
 
 
 class Refused(ValueError):
@@ -70,7 +77,7 @@ def clean_field(name: str, value: str) -> str:
         raise Refused("Use a whole number, like 0 or 3.")
     if name in AMOUNTS and not AMOUNT.fullmatch(value):
         raise Refused("Use whole rupees in digits, like 50000 or 50,000.")
-    if name == "state":
+    if name in ("state", "plant_state"):
         match = next((state for state in STATES if state.casefold() == value.casefold()), None)
         if match is None:
             raise Refused("Use the state's English name, like Maharashtra.")
@@ -85,7 +92,7 @@ def clean_field(name: str, value: str) -> str:
             raise Refused("Use a valid date in DD/MM/YYYY format.") from None
     if name == "email" and not EMAIL.fullmatch(value):
         raise Refused("Use a valid email address, like name@example.com.")
-    if name == "pin" and not PIN.fullmatch(value):
+    if name in ("pin", "plant_pin") and not PIN.fullmatch(value):
         raise Refused("Use a six-digit PIN code, like 421301.")
     if name == "mobile" and not (
         PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
@@ -163,8 +170,8 @@ async def confirm_card(
         for name, value in card.snapshot:
             await send_fill(session, send, name, value, notes)
         for name, value in card.snapshot:
-            if name == "pin":
-                extra = await fill_pin_place(session, send, value)
+            if name in ("pin", "plant_pin"):
+                extra = await fill_pin_place(session, send, value, plant=name == "plant_pin")
                 if notes is not None:
                     notes.extend(extra)
     return confirmed
@@ -292,24 +299,27 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     await send_fill(session, send, name, value)
 
 
-async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
-    """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
+async def fill_pin_place(session: Session, send: Send, pin: str, *, plant: bool = False) -> list[str]:
+    """Fill state and district (plant_state and plant_district for a plant PIN) from a confirmed PIN unless a
+    confirmed value clashes."""
     place = book().place(pin)
     if not place:
         return []
-    known = {name: session.facts.get(name) for name in ("state", "district")}
+    prefix = "plant_" if plant else ""
+    known = {part: session.facts.get(prefix + part) for part in ("state", "district")}
     clashes = [
-        f"[PIN {pin} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"
-        for name, fact in known.items()
-        if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[name].casefold()
+        f"[PIN {pin} is in {place[part]} but {prefix}{part} was {fact.value}. Ask which is right.]"
+        for part, fact in known.items()
+        if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[part].casefold()
     ]
     if clashes:
         return clashes
     notes: list[str] = []
-    for name, fact in known.items():
+    done = "confirmed" if plant else "confirmed and filled"
+    for part, fact in known.items():
         if fact is None or fact.status == "pending":
-            await confirm(session, send, name, place[name])
-            notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
+            await confirm(session, send, prefix + part, place[part])
+            notes.append(f"[{prefix}{part} = {place[part]} from the PIN, {done}.]")
     return notes
 
 

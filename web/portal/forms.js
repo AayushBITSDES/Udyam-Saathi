@@ -194,7 +194,7 @@
 })();
 
 /* Practice Udyam portal: field definitions, states, demo data, shared state.
-   Accepted messages: fill, action (generate_otp | validate_pan | add_plant), reset.
+   Accepted messages: fill, action (generate_otp | validate_pan | add_plant | add_other_plant), reset.
    Nothing in a message can submit the form. */
 const FIELD = {
   aadhaar: { id: "f-aadhaar", kind: "aadhaar" },
