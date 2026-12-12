@@ -110,11 +110,24 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
   const word = (s) => norm(String(s || "").split(" / ")[0]);
+  // An option is chosen only on its exact visible text, normalised: numbering, a bilingual tail after "/"
+  // (spaces or not), case and spacing are stripped by word() and canon()'s cut at "/", and hyphens and
+  // apostrophes are punctuation, so "Co-Operative" and "Cooperative" are the same option. A prefix is
+  // never enough: "No" must not pick
+  // "None", nor "Uttar" the first of Uttar Pradesh and Uttarakhand, so a value with no exact option matches
+  // nothing and the fill fails for the owner to pick on screen. The one alias is the singular/plural of the
+  // same option ("Others" in our choices, "Other" on a form), sole such option only, and never over an exact
+  // match. Two options with the same text match nothing either: picking the first would be a guess.
+  const canon = (s) => word(s).split("/")[0].replace(/[-']/g, "").replace(/\s+/g, " ").trim();
   const pick = (items, text) => {
-    const want = word(value);
+    const want = canon(value);
     if (!want) return null;
-    return items.find((i) => word(text(i)) === want) ||
-      items.find((i) => { const t = word(text(i)); return t && (t.startsWith(want) || want.startsWith(t)); }) || null;
+    const exact = items.filter((i) => canon(text(i)) === want);
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) return null;
+    const alias = want === "others" ? "other" : want === "other" ? "others" : "";
+    const hits = alias ? items.filter((i) => canon(text(i)) === alias) : [];
+    return hits.length === 1 ? hits[0] : null;
   };
   const CONTROL = "input:not([type]), input[type=text], input[type=tel], input[type=email], input[type=number], " +
     "input[type=date], input[type=radio], select, textarea";
