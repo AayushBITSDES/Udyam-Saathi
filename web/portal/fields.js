@@ -382,14 +382,6 @@ async function typeValue(el, text, token) {
   }
 }
 
-// A visible press for buttons the assistant uses (Add Unit, Add Plant, Add Activity). Never Submit.
-async function pressButton(btn) {
-  if (btn.id === "btn-submit" || btn.id === "btn-final-submit") return;
-  btn.classList.add("pressing");
-  await pause(260);
-  btn.classList.remove("pressing");
-}
-
 function dropQueued() {
   for (const { fn, data } of queue.splice(0)) {
     if (fn === applyField) ackFill(data.fill, data.name, false);
@@ -412,19 +404,28 @@ function ackFill(fill, name, ok) {
   if (typeof fill === "string" && fill) post({ type: "fill_applied", fill: fill, name: name, ok: ok === true });
 }
 
+// A visible press for buttons the assistant uses (Add Unit, Add Plant, Add Activity). Never Submit.
+async function pressButton(btn) {
+  if (btn.id === "btn-submit" || btn.id === "btn-final-submit") return;
+  btn.classList.add("pressing");
+  await pause(260);
+  btn.classList.remove("pressing");
+}
+
 async function applyField(data) {
+  let { name, value, revision } = data;
+  if (typeof value !== "string" && typeof value !== "number") value = "";
   let applied = false;
   try {
-    applied = await fillField(data);
+    if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
+    applied = await fillField({ ...data, name, value, revision });
   } finally {
-    ackFill(data.fill, data.name, applied);
+    ackFill(data.fill, name, applied);
   }
 }
 
 async function fillField(data) {
-  let { name, value, revision } = data;
-  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
-  if (typeof value !== "string" && typeof value !== "number") value = "";
+  const { name, value, revision } = data;
   const token = epoch;
   const spec = FIELD[name];
   const el = fieldEl(name);

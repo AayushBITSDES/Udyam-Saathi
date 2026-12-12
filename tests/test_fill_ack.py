@@ -195,6 +195,69 @@ def test_the_acknowledgement_carries_no_value_back(ws_client):
     assert "SPOOFED" not in state
 
 
+def test_phone_cannot_acknowledge_a_server_browser_job(ws_client, monkeypatch):
+    from app import main
+    from tests.test_browser_portal import FakeDriver
+
+    async def opened(*args):
+        return FakeDriver()
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, responses = make_agent(
+        calls(function_call("save_field", name="gender", value="Female")), say("Noted."), say("OK."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        assert socket.receive_json()["mode"] == "browser"
+        attempt = fills(send_turn(socket, "user_text", text="Female"))[0]
+        socket.send_json({"type": "portal_fill_ack", "fill": attempt["fill"], "ok": True})
+        send_turn(socket, "user_text", text="Thanks")
+    assert "not yet confirmed taken: gender" in str(responses.calls[-1]["input"])
+
+
+def test_missing_readback_is_not_success():
+    from tests.test_browser_portal import FakePage, driver_for
+
+    async def go():
+        driver = driver_for(FakePage())  # No readback from any of the controls.
+        try:
+            for name, value in (("name", "Sunita"), ("gender", "Female"), ("state", "Maharashtra")):
+                assert await driver.fill(name, value) is False
+        finally:
+            await driver.close()
+
+    asyncio.run(go())
+
+
+def test_superseding_a_pending_pan_attempt_invalidates_approval():
+    async def go():
+        session = Session()
+        _, send = capturing(session)
+        control = DemoControl(session, send, sleep=_instant)
+        first = session.begin_fill("pan_name", "Sunita")
+        approved = control.pan_revision()
+        session.facts["pan_name"] = Fact("Sunita Devi", "confirmed")
+        second = session.begin_fill("pan_name", "Sunita Devi")
+        assert not session.apply_fill_ack(first, True)
+        assert session.apply_fill_ack(second, True)
+        assert control.pan_revision() > approved
+
+    asyncio.run(go())
+
+
+def test_rejected_dispatch_cannot_leave_a_pending_fill():
+    async def reject(event):
+        if event["type"] == "portal_fill":
+            raise Refused("Interrupted")
+
+    session = Session()
+    with pytest.raises(Refused):
+        asyncio.run(confirm(session, reject, "gender", "Female"))
+    assert session.facts["gender"].status == "confirmed"
+    assert not session.pending_fills and not session.filled
+
+
 async def _instant(_seconds):
     return None
 

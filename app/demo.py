@@ -286,10 +286,10 @@ async def run_demo(
     session.otp_revisions.clear()
     session.otp_details.clear()
     session.otp_requested = session.otp_verified = session.otp_cleared = False
+    session.clear_pending_fills()
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""
-    session.clear_pending_fills()
     session.filled.clear()
     session.lang = "hi"
     session.demo = True
