@@ -423,7 +423,8 @@ class SarvamClient:
                 await asyncio.sleep(1)
 
             async with self.client.stream(
-                "GET", f"{job}/results", headers=self.headers, params={"format": "md"},
+                "GET", f"{job}/results", headers={**self.headers, "Accept-Encoding": "identity, gzip"},
+                params={"format": "md"},
             ) as result:
                 result.raise_for_status()
                 data = await _read_result_bytes(result)
@@ -433,42 +434,40 @@ class SarvamClient:
 async def _read_result_bytes(response: httpx.Response) -> bytes:
     """Read a /results body with a hard cap, counting bytes as they arrive (headers may lie)."""
     limit = MAX_RESULT_BYTES
-    declared = response.headers.get("content-length")
-    if declared is not None:
-        try:
-            too_big = int(declared) > limit
-        except ValueError:
-            too_big = False
-        if too_big:
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in ("identity", "gzip"):
+        raise SarvamError("Sarvam returned an unreadable document.")
+    try:
+        declared = int(response.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0  # Count the actual bytes even when the header is missing or invalid.
+    if declared > limit:
+        raise SarvamError("Sarvam returned a document that is too large.")
+    if response.is_stream_consumed:  # An in-memory transport can supply an already decoded response.
+        if len(response.content) > limit:
             raise SarvamError("Sarvam returned a document that is too large.")
-    chunks = []
-    total = 0
-    async for chunk in response.aiter_bytes(chunk_size=max(1, min(8192, limit))):
-        total += len(chunk)
-        if total > limit:
+        return response.content
+
+    # aiter_bytes decodes an entire transport chunk *before* splitting it into smaller pieces.
+    # Cap raw bytes first, then put the same bound on gzip expansion ourselves.
+    body = bytearray()
+    async for chunk in response.aiter_raw():
+        if len(body) + len(chunk) > limit:
             raise SarvamError("Sarvam returned a document that is too large.")
-        chunks.append(chunk)
-    return b"".join(chunks)
+        body.extend(chunk)
+    return _gunzip_bounded(body) if encoding == "gzip" else bytes(body)
 
 
-def _gunzip_bounded(data: bytes) -> bytes:
-    """Decompress a gzip body, aborting past MAX_RESULT_BYTES instead of expanding unbounded."""
-    limit = MAX_RESULT_BYTES
-    out = bytearray()
+def _gunzip_bounded(data: bytes | bytearray) -> bytes:
+    """Bound both HTTP gzip decoding and decompression of gzip files within a response."""
     try:
         with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
-            while True:
-                chunk = stream.read(min(64 * 1024, limit + 1 - len(out)))
-                if not chunk:
-                    break
-                out.extend(chunk)
-                if len(out) > limit:
-                    raise SarvamError("Sarvam returned a document that is too large.") from None
-    except SarvamError:
-        raise
+            decoded = stream.read(MAX_RESULT_BYTES + 1)
     except (EOFError, OSError, zlib.error):
         raise SarvamError("Sarvam returned an unreadable document.") from None
-    return bytes(out)
+    if len(decoded) > MAX_RESULT_BYTES:
+        raise SarvamError("Sarvam returned a document that is too large.")
+    return decoded
 
 
 def result_text(data: bytes) -> str:

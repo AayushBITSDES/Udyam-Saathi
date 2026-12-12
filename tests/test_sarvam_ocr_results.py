@@ -108,6 +108,25 @@ def test_http_gzip_content_encoding_bomb_is_rejected(monkeypatch):
     assert SECRET not in str(excinfo.value)
 
 
+def test_http_gzip_limits_wire_bytes_even_when_decoded_text_is_small(monkeypatch):
+    compressed = gzip.compress(MARKDOWN)
+    assert len(compressed) > len(MARKDOWN)
+    monkeypatch.setattr(sarvam, "MAX_RESULT_BYTES", len(MARKDOWN))
+    stream = ChunkStream([compressed])  # No Content-Length; the wire limit alone must reject this.
+    with pytest.raises(SarvamError) as excinfo:
+        run_ocr(lambda: httpx.Response(200, stream=stream, headers={"Content-Encoding": "gzip"}))
+    assert str(excinfo.value) == TOO_LARGE
+    assert stream.closed
+
+
+def test_corrupt_http_gzip_is_rejected_without_showing_payload():
+    stream = ChunkStream([SECRET.encode()])
+    with pytest.raises(SarvamError) as excinfo:
+        run_ocr(lambda: httpx.Response(200, stream=stream, headers={"Content-Encoding": "gzip"}))
+    assert str(excinfo.value) == UNREADABLE
+    assert stream.closed
+
+
 def test_gzip_body_bomb_is_rejected(monkeypatch):
     monkeypatch.setattr(sarvam, "MAX_RESULT_BYTES", 256)
     body = gzip.compress(SECRET.encode() + b"A" * 100000)
@@ -121,15 +140,10 @@ def test_gzip_body_bomb_is_rejected(monkeypatch):
 @pytest.mark.parametrize("mode", ["body", "encoding", "body-zip"])
 def test_legit_gzip_flows_still_parse(monkeypatch, mode):
     monkeypatch.setattr(sarvam, "MAX_RESULT_BYTES", 4096)
-    if mode == "encoding":
-        make = lambda: httpx.Response(  # noqa: E731
-            200, content=gzip.compress(MARKDOWN), headers={"Content-Encoding": "gzip"},
-        )
-    elif mode == "body-zip":
-        make = lambda: httpx.Response(200, content=gzip.compress(zip_bytes({"001.md": MARKDOWN.decode()})))  # noqa: E731
-    else:
-        make = lambda: httpx.Response(200, content=gzip.compress(MARKDOWN))  # noqa: E731
-    assert run_ocr(make)["name"] == "Sunita Devi"
+    data = zip_bytes({"001.md": MARKDOWN.decode()}) if mode == "body-zip" else MARKDOWN
+    headers = {"Content-Encoding": "gzip"} if mode == "encoding" else {}
+    stream = ChunkStream([gzip.compress(data)])
+    assert run_ocr(lambda: httpx.Response(200, stream=stream, headers=headers))["name"] == "Sunita Devi"
 
 
 def test_result_at_limit_passes_and_over_limit_is_rejected(monkeypatch):
