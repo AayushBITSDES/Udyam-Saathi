@@ -156,8 +156,8 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
         driver.acknowledged = True  # An unacknowledged page relays nothing: see test_official_portal.py.
 
         step = 1
-        expected_urn = None
-        seen = set()  # Numbers shown before that were not announced: never this submission's.
+        expected = []  # Each new number a receipt shows, once: shown to check, so a later one still gets through.
+        seen = set()  # Numbers any page showed before: never this submission's.
         for snap in snapshots:
             if snap.get("receipt"):  # The page the owner's own Submit led to, just now.
                 driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
@@ -170,12 +170,12 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
             if snap.get("pan_validated"):
                 step = 3
             number = snap.get("number")
-            if expected_urn is None and step == 3 and number and snap.get("receipt") and number not in seen:
-                expected_urn = number
-            elif number and expected_urn is None:
+            if step == 3 and number and snap.get("receipt") and number not in seen:
+                expected.append(number)
+            if number:
                 seen.add(number)
             submitted = [e["data"] for e in sent if e.get("type") == "portal_relay" and e["data"]["type"] == "submitted"]
-            assert submitted == ([{"type": "submitted", "official": True, "urn": expected_urn}] if expected_urn else [])
+            assert submitted == [{"type": "submitted", "official": True, "urn": urn} for urn in expected]
 
     asyncio.run(go())
 

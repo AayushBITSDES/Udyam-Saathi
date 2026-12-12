@@ -656,9 +656,11 @@ class OfficialDriver(PortalDriver):
         if number and not steps.get("on_form") and self.step == 3 and self.receipt_load is not None \
                 and self.receipt_load == self.navigations and number not in self.seen_numbers \
                 and self.submit_armed() and self.answered_submit():
+            # Still only likely this submission's: the chat shows it as a number to check on the site, not as
+            # done, so a later receipt with another number must still get through.
             self.submit_pressed = None
-            await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
-        elif number and "submitted" not in self.relayed:
+            await self.once(f"submitted:{number}", {"type": "submitted", "official": True, "urn": number})
+        if number:
             self.seen_numbers.add(number)
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
