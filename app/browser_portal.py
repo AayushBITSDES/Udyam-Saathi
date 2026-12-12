@@ -426,9 +426,9 @@ class PortalDriver:
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
-            epoch = self.frame_epoch
             self.current = asyncio.create_task(self.apply(event))
             try:
+                epoch = self.frame_epoch
                 await self.current
                 if event.get("type") == "portal_reset" and epoch == self.frame_epoch:
                     self.frame_epoch += 1  # Ignore captures started during the reset as well.
