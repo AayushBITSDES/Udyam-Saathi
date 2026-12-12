@@ -446,9 +446,9 @@ async function pressButton(btn) {
 
 async function applyField(data) {
   let { name, value, revision } = data;
-  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   const spec = FIELD[name];
   const el = fieldEl(name);
   const prevRaw = el.dataset.raw || "";
