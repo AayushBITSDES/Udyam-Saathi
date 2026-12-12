@@ -235,7 +235,7 @@
   }
 
   const KINDS = {
-    mobile: { key: "mobile", placeholder: "98765 43210", mode: "numeric", max: 20, prefix: "+91",
+    mobile: { key: "mobile", placeholder: "98765 43210", mode: "tel", max: 20, prefix: "+91",
       clean: (v) => v.replace(/[^\p{Nd} ()+.-]/gu, "").slice(0, 20), ok: (v) => mobileDigits(v) !== null },
     pin: { key: "pin", placeholder: "421301", mode: "numeric", max: 6,
       clean: (v) => asciiDigits(v).replace(/\D/g, "").slice(0, 6), ok: (v) => /^[1-9]\d{5}$/.test(v) },
@@ -276,8 +276,8 @@
     input.type = m.mode === "email" ? "email" : "text";
     input.classList.toggle("uppercase", Boolean(m.upper));
     input.classList.remove("is-long");
-    // A mobile may be typed with spaces, "+91" or brackets, so it gets the number pad without a digits-only pattern.
-    if (m.mode === "numeric" && m.key !== "mobile") input.setAttribute("pattern", "[0-9]*");
+    // A mobile gets the phone pad ("tel"), which has "+", spaces and brackets, and no digits-only pattern.
+    if (m.mode === "numeric") input.setAttribute("pattern", "[0-9]*");
     else input.removeAttribute("pattern");
     el.secureError.textContent = error || "";
     el.secureError.hidden = !error;

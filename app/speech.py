@@ -170,9 +170,9 @@ class Reply:
 
     async def _release(self, *, final: bool) -> None:
         text = self.session.mask_prefix(self.raw, None if final else MASK_WINDOW)
-        if self.diverged or not text.startswith(self.shown):
-            # A secure value finished far from where it began, so masking reached back into text already sent.
-            # Nothing more of this reply is sent or spoken; the final `assistant` event carries the masked text.
+        if self.diverged or not (text.startswith(self.shown) or self.shown.startswith(text)):
+            # A secure value finished far from where it began, so masking rewrote text already sent. Nothing
+            # more of this reply is sent or spoken; the final `assistant` event carries the masked text.
             self.diverged = True
             if final:
                 self.shown = text

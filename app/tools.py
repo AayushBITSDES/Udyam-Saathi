@@ -38,7 +38,8 @@ from .session import (
 
 # The owner talking about a number already in the vault (to change it), in their own words this turn.
 # "acc no", "acct", "a/c", "a c number" (not "AC" alone): short ways of writing account.
-ACCOUNT_SHORT = r"\bacc(?:ts?)?\b|\ba/c\b|\ba\.? ?c\.?(?= *(?:no\b|nos?\.|num|number|#))"
+# An "AC no" for an air conditioner matches too; that only costs a hint or lets the owner reopen the box.
+ACCOUNT_SHORT = r"\bacc(?:ts?)?\b|\ba/c\b|\bac/?no\b|\ba\.? ?c\.?(?= *(?:no\b|nos?\.|num|number|#))"
 SECURE_WORDS = {
     "aadhaar": r"aadha+r|aadhar|adhar|आधार",
     "pan": r"\bpan\b|पैन",

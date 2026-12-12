@@ -78,6 +78,10 @@ _REPEAT = {
 _PLUS = "plus प्लस ಪ್ಲಸ್ பிளஸ் ப்ளஸ்"
 
 
+# Sounds speech-to-text writes for a pause. Numbers with only these between them may be one number.
+_FILLERS = frozenset("uh uhh um umm ummm hmm hm ah er erm अ उम उम्म हम्म".split())
+
+
 def _key(word: str) -> str:
     return unicodedata.normalize("NFC", word).casefold()
 
@@ -149,8 +153,8 @@ def _runs(text: str):
     """Each number said in text: (digits, whether any were words or non-Latin digits, whether "plus" or "+" came
     first). A token that is not a number ends a run; punctuation does not, so a run longer than 12 digits (two
     numbers with only a full stop between, or a bank account read out with a pause) is never one reading.
-    AMBIGUOUS words and counting words: above. Each run also carries how many other tokens came between it and
-    the run before (None for the first, more than two after a "plus")."""
+    AMBIGUOUS words and counting words: above. Each run also carries what came between it and the run before:
+    None for the first, 0 for nothing but pause sounds ("uh", "umm"), 3 for any other word or a "plus"."""
     runs, group = [], []
     plus, others = False, None
 
@@ -179,8 +183,8 @@ def _runs(text: str):
             continue
         close(item)
         group, plus = [], item[0] == "plus"
-        if others is not None:
-            others = 3 if plus else others + 1
+        if others is not None and (plus or _key(text[item[1]:item[2]]) not in _FILLERS):
+            others = 3
     close()
     return runs
 
@@ -215,17 +219,6 @@ def said_spans(text: str, value: str) -> list[tuple[int, int]]:
     return found
 
 
-def open_said(text: str, value: str) -> int | None:
-    """Where value starts being said, when its first three digits or more are said in text and the last digit
-    said is still part of it (any words between, as said_spans allows): a streamed reply may go on with the rest
-    of value, so that part waits until the reply ends. Fewer than three digits ("two or three days") never hold
-    a reply. None otherwise."""
-    for first, said, index, matched in _matches(text, value):
-        if index == len(said) - 1 and len(value) not in matched and max(matched) >= 3:
-            return said[first][0]
-    return None
-
-
 def _matches(text: str, value: str):
     """For each said digit where value may start: (first, said, index, matched) at the digit where the match
     ends: complete (len(value) in matched), failed, or the last digit said in text. said holds (start, end, digit,
@@ -257,10 +250,11 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
     digits as said (before any +91 comes off) are hidden(digits) gets no reading.
 
-    Numbers with at most two other words between them ("… zero uh one two") are read together: when the pieces
-    said in words that are not a whole PIN or mobile come to two digits or more, they may be one longer number
-    (an Aadhaar with a pause in it), and none of them gets a reading. A lone digit word ("… and one more thing")
-    and numbers already in 0-9 ("house 12, pin …") do not count."""
+    Numbers with only pause sounds between them ("… zero uh one two") may be one longer number (an Aadhaar with
+    a pause in it): when the pieces said in words that are not a whole PIN or mobile come to two digits or more,
+    or all the pieces said in words come to twelve ("… four, umm, three two …", two halves of six), none of them
+    gets a reading. Any other word between ("… hai, teen chaar din", "… and one or two more") keeps them apart,
+    and a lone digit word or a number already in 0-9 does not count."""
     runs, clusters = _runs(text), []
     for run in runs:
         if run[3] is None or run[3] > 2:
@@ -268,7 +262,8 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
         clusters[-1].append(run)
     found = []
     for cluster in clusters:
-        if sum(len(run[0]) for run in cluster if run[1] and len(run[0]) not in _WHOLE) >= 2:
+        said = [len(run[0]) for run in cluster if run[1]]
+        if sum(n for n in said if n not in _WHOLE) >= 2 or (len(said) > 1 and sum(said) == 12):
             continue
         found += [digits for digits in _readings(cluster, hidden) if digits not in found]
     return found

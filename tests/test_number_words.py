@@ -102,11 +102,14 @@ def test_digits_run_past_twelve_with_only_a_full_stop_between_are_not_read(said)
     # An Aadhaar with a pause after its tenth digit is no mobile and its last two digits.
     "nine eight seven six five four three two one zero uh one two",
     "nine eight seven six five four three two one zero, umm, one two",
-    "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಅಂದ್ರೆ ಒಂದು ಎರಡು",
-    "nau aath saat chhe paanch chaar teen do ek shunya matlab ek uh do",
+    "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ umm ಒಂದು ಎರಡು",
+    "नौ आठ सात छह पांच चार तीन दो एक शून्य अ एक तीन",
+    "nau aath saat chhe paanch chaar teen do ek shunya uh ek uh do",
     "five six zero zero zero one uh two three four five",
+    # Nor are its two halves of six two PIN codes.
+    "nine eight seven six five four, uh, three two one zero nine eight",
 ])
-def test_a_number_with_more_digits_a_word_or_two_after_it_is_not_read(said):
+def test_a_number_with_more_digits_after_a_pause_sound_is_not_read(said):
     assert spoken_numbers(said) == []
 
 
@@ -115,6 +118,10 @@ def test_a_lone_digit_a_word_after_a_number_does_not_stop_it_being_read():
     assert spoken_numbers("house 12, pin five six zero zero zero one") == ["560001"]
     assert spoken_numbers("pin paanch chhe shunya shunya shunya ek, gali number 14") == ["560001"]
     assert spoken_numbers("nau aath saat chhe paanch chaar teen do ek shunya, flat 12") == ["9876543210"]
+    # Any other word keeps an everyday phrase with digits in it apart from the number.
+    assert spoken_numbers("mera number nau aath saat chhe paanch chaar teen do ek shunya hai, teen chaar din mein "
+                          "call karna") == ["9876543210"]
+    assert spoken_numbers("pin five six zero zero zero one and one or two more questions") == ["560001"]
     # A unit of time counted in 0-9 is no last digit either.
     assert spoken_numbers("pin five six zero zero zero one, 2 minutes") == ["560001"]
     assert spoken_numbers("nine eight seven six five four three two one zero and one more thing") == ["9876543210"]
@@ -237,6 +244,7 @@ def test_the_note_never_repeats_a_value_in_the_secure_box():
     "my acc no nine eight seven six five four three two one zero",
     "acct nine eight seven six five four three two one zero",
     "ac no nine eight seven six five four three two one zero",
+    "my acno nine eight seven six five four three two one zero",
     "a.c. number nine eight seven six five four three two one zero",
 ])
 def test_a_number_said_with_account_or_bank_gets_no_note(said):
@@ -356,26 +364,21 @@ def test_a_reply_streaming_a_secure_value_in_words_shows_none_of_it_before_it_is
     assert session.mask_prefix("pin ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು, and then more words here", 0).startswith("pin ಐದು")
 
 
-def test_a_reply_streaming_a_secure_value_with_words_between_shows_none_of_it_before_it_is_masked():
-    # More than two words in the middle, and more than the 64 characters held back while a reply streams.
-    session = Session()
-    session.store_vault("aadhaar", "987654321098")
-    reply = ("Your Aadhaar starts nine eight seven six, and then, as far as I can read it on the card you showed "
-             "me, five four three two one zero nine eight. Is that right?")
-    shown = ""
-    for end in range(1, len(reply) + 1):
-        now = session.mask_prefix(reply[:end], 64)
-        assert now.startswith(shown) and not number_digits(now)
-        shown = now
-    final = session.mask_prefix(reply)
-    assert final.startswith(shown) and "AADHAAR HIDDEN" in final and final.endswith("Is that right?")
-    # Three digits that begin it wait until the reply is over, then show if nothing more of it came.
-    steps = "Step nine, then eight, then seven more steps, " + "and more words " * 6
-    assert session.mask_prefix(steps, 64) == "Step "
-    assert session.mask_prefix(steps) == steps
-    # Two never hold a reply: "nine or eight days" is no Aadhaar.
-    days = "It takes nine or eight days, " + "and more words " * 6
-    assert session.mask_prefix(days, 64).startswith("It takes nine or eight days")
+@pytest.mark.parametrize("reply", [
+    "Step two: open the Udyam portal and press the button that says Start now. Step three: type your name as on "
+    "the card. Step four: check it. And then we finish up quickly.",
+    "Step 2: open the Udyam portal and press the button that says Start now. Step 3: type your name as on the "
+    "card. Step four: check it. And then we finish up quickly.",
+])
+def test_a_reply_whose_numbers_only_happen_to_begin_a_secure_value_streams_to_the_end(ws_client, reply):
+    agent, _ = make_agent(say("Got it."), say(reply))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+        events = send_turn(socket, "user_text", text="what next")
+    final = next(event for event in events if event["type"] == "assistant")
+    streamed = "".join(event["text"] for event in events if event["type"] == "assistant_delta")
+    assert final["text"] == reply and streamed == reply
 
 
 def test_a_secure_value_finished_far_from_where_it_began_is_masked_in_the_final_reply(ws_client):
