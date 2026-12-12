@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from .agent import Agent, env, llm_config
+from .agent import Agent, env, fallback_config, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data
@@ -64,19 +64,23 @@ async def lifespan(app: FastAPI):
     uvicorn_log.addFilter(is_server_event)
     try:
         async with AsyncExitStack() as stack:
-            llm = speech = None
+            llm = speech = fallback = None
             settings = llm_config()
             if settings.ready:
                 llm = await stack.enter_async_context(
                     AsyncOpenAI(api_key=settings.api_key, base_url=settings.base_url, timeout=45),
                 )
+            if (backup := fallback_config(settings)) is not None:  # LLM_FALLBACK=1: the other provider stands by.
+                fallback = (await stack.enter_async_context(
+                    AsyncOpenAI(api_key=backup.api_key, base_url=backup.base_url, timeout=45),
+                ), backup)
             if sarvam_key := env("SARVAM_API_KEY"):
                 http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
                 speech = SarvamClient(sarvam_key, http)
                 if demo_enabled():  # The Demo's lines in Sarvam's voice, made once so they play with no wait.
                     warming = asyncio.create_task(prewarm(speech))
                     stack.callback(warming.cancel)
-            app.state.assistant = Agent(llm, config=settings)
+            app.state.assistant = Agent(llm, config=settings, fallback=fallback)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
             app.state.connections = 0
@@ -108,10 +112,11 @@ def access_ok(code: object) -> bool:
 def config() -> dict:
     sarvam = bool(env("SARVAM_API_KEY"))
     settings = llm_config()
+    backup = fallback_config(settings)
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
-        "model": settings.model, "portal": portal_mode(), "official": official_configured(),
-        "demo": demo_enabled(),
+        "model": settings.model, "fallback": backup.provider if backup else "", "portal": portal_mode(),
+        "official": official_configured(), "demo": demo_enabled(),
     }
 
 

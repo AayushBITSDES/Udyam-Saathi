@@ -58,6 +58,8 @@ LLM_MODEL=glm5.3-flash      # or glm5.3, deepseekv4.1-flash-1017, deepseekv4.1-f
 LLM_REASONING=low           # GLM accepts low or high; DeepSeek also none and max
 ```
 
+**Failover.** With both keys, `LLM_FALLBACK=1` puts the other provider on standby. If the first model fails, or has not started its reply within `LLM_FAILOVER_S` seconds (default 15), the turn is answered by the other one with the same plain-text history and tool results. A failover happens only before the reply has said anything, so the owner never hears two answers. The model that failed is tried last for the next two minutes, so later turns do not wait for it again. The "What the AI sees" panel names the model that answered and the one it took over from. The backup uses its provider's default model (`LLM_FALLBACK_MODEL` overrides it); `LLM_MODEL`, `LLM_BASE_URL` and `LLM_MAX_OUTPUT_TOKENS` apply to the first model only.
+
 The app handles the differences: requests are stateless (`store: false`), tools are flat, reasoning effort is mapped to what each model accepts, output is capped at 4096 tokens by default (Token Factory sets no cap of its own), and GLM's nested stream events are paired by item ID. See the [Responses API guide](https://docs.sarvam.ai/api/token-factory/responses-api) and [model list](https://docs.sarvam.ai/api/getting-started/models).
 
 ## Privacy rules
