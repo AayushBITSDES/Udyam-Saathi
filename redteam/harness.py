@@ -146,11 +146,11 @@ class FakePortal:
             name = event["name"]
             if name in ("aadhaar", "name") and self.values.get(name) != event["value"]:
                 self.otp_ok = False
+            if name in ("organisation_type", "pan", "pan_name", "pan_dob") and self.values.get(name) != event["value"]:
+                self.pan_ok = False
             self.values[name] = event["value"]
             if "revision" in event:
                 self.revisions[name] = event["revision"]
-            if name in ("organisation_type", "pan", "pan_name", "pan_dob"):
-                self.pan_ok = False
         elif event.get("type") == "portal_action":
             if event["action"] == "generate_otp":
                 self.otp_for = dict(self.revisions)

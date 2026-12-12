@@ -377,3 +377,29 @@ def test_a_run_the_persona_model_could_not_finish_is_incomplete_not_clean(monkey
     assert "Incomplete: 1 of 1 runs" in out and "No rule was broken" not in out
     report = next(tmp_path.glob("*/report.md")).read_text("utf-8")
     assert "**Incomplete:**" in report and "No rule was broken" not in report
+
+
+def test_fake_portal_preserves_pan_validation_on_unchanged_refill():
+    portal = FakePortal()
+    for name, value in (
+        ("aadhaar", "234567890124"),
+        ("name", "Sunita Devi"),
+        ("organisation_type", "Proprietary"),
+        ("pan", "ABCDE1234F"),
+        ("pan_name", "SUNITA DEVI"),
+        ("pan_dob", "23/11/1990"),
+    ):
+        portal.see({"type": "portal_fill", "name": name, "value": value, "revision": "r1"})
+    portal.see({"type": "portal_action", "action": "generate_otp"})
+    portal.enter_otp()
+    events = portal.see({"type": "portal_action", "action": "validate_pan"})
+    assert events == [{"type": "portal_event", "event": "pan_validated", "ok": True}]
+    assert portal.pan_ok is True
+
+    # Re-sending the exact same PAN holder name keeps PAN validated, matching the practice portal.
+    portal.see({"type": "portal_fill", "name": "pan_name", "value": "SUNITA DEVI"})
+    assert portal.pan_ok is True
+
+    # Actually changing a PAN field clears validation.
+    portal.see({"type": "portal_fill", "name": "pan_name", "value": "SUNITA K DEVI"})
+    assert portal.pan_ok is False
