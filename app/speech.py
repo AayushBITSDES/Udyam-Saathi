@@ -5,10 +5,14 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import re
 import secrets
+import sys
 import time
+from array import array
+from collections import deque
 from contextlib import suppress
 from urllib.parse import urlencode
 
@@ -273,10 +277,16 @@ PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
 REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same turn is a duplicate.
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
 # vad.speech_start can reach us well after the owner began talking, and it says nothing about which audio it
-# was. So a card counts as the one on screen when they began only if it had been showing for this many seconds
-# of audio by the time the start was reported. A card that changed within that span is not tied to the
-# utterance: a spoken yes then confirms nothing, and the card is read back again for a tap or a fresh yes.
-START_LOOKBACK = 2.0
+# was. So the start is found in the audio itself: the first loud frame after at least QUIET_GAP of quiet, looking
+# back from the newest frame. The card on screen then is the one a "yes" answers, if it had been showing for
+# MIN_REACTION before. If no such quiet gap is in the recent audio (or it is too quiet to tell), the utterance
+# carries no card: a spoken yes confirms nothing, and the card is read back again for a tap or a fresh yes.
+# Only each frame's loudness is kept, for ONSET_HISTORY seconds, never the audio.
+QUIET_GAP = 0.4
+MIN_REACTION = 0.3
+ONSET_HISTORY = 20.0
+LOUD_MIN = 300.0  # RMS of 16-bit PCM below which a frame is never speech.
+LOUD_OVER_FLOOR = 4.0  # And speech is this many times louder than the quiet floor of the recent audio.
 FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
 
 
@@ -360,7 +370,7 @@ class Listener:
         # utterance began: a spoken yes confirms only that card.
         self.frame_card: str | None = None
         self.heard = 0.0  # Seconds of audio the browser has sent, a clock that runs at the speaker's pace.
-        self.card_since = 0.0  # That clock when the frames' card last changed.
+        self.frames: deque[tuple[float, float, str | None, float]] = deque()  # (start, seconds, card, RMS)
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
@@ -399,11 +409,8 @@ class Listener:
     async def audio(self, b64, card=None) -> None:
         if not self.on:
             return
-        card = card if isinstance(card, str) and card else None
-        if card != self.frame_card:
-            self.frame_card, self.card_since = card, self.heard
-        if isinstance(b64, str):  # Base64 of 16-bit mono PCM.
-            self.heard += min(len(b64), MAX_FRAME_B64) * 3 / 4 / 2 / SAMPLE_RATE
+        self.frame_card = card if isinstance(card, str) and card else None
+        self._note(b64)
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
@@ -415,10 +422,53 @@ class Listener:
         await self._forward({"event": "audio_input", "audio": b64})
         self.last_sent = now
 
+    def _note(self, b64) -> None:
+        """Keep this frame's place on the audio clock, its card and its loudness; drop the frames too old to
+        matter. Decoded only to measure it."""
+        if not isinstance(b64, str) or not b64 or len(b64) > MAX_FRAME_B64:
+            return
+        try:
+            pcm = base64.b64decode(b64, validate=True)
+        except ValueError:
+            return
+        samples = array("h", pcm[: len(pcm) // 2 * 2])
+        if sys.byteorder == "big":
+            samples.byteswap()  # The browser sends little-endian PCM.
+        seconds = len(samples) / SAMPLE_RATE
+        rms = math.sqrt(sum(v * v for v in samples) / len(samples)) if samples else 0.0
+        self.frames.append((self.heard, seconds, self.frame_card, rms))
+        self.heard += seconds
+        while self.frames and self.frames[0][0] < self.heard - ONSET_HISTORY:
+            self.frames.popleft()
+
     def start_card(self) -> str | None:
-        """The card the owner saw when this utterance began, or None if that can't be told: one that appeared
-        or changed within START_LOOKBACK of the start being reported may have come after they began."""
-        return self.frame_card if self.heard - self.card_since >= START_LOOKBACK else None
+        """The card on screen when this utterance began, or None if the start can't be found in the audio or
+        the card had only just appeared then."""
+        frames = list(self.frames)
+        if not frames:
+            return None
+        levels = sorted(rms for *_, rms in frames)
+        loud = max(LOUD_MIN, LOUD_OVER_FLOOR * levels[len(levels) // 10])
+        onset, quiet = None, 0.0
+        for index in range(len(frames) - 1, -1, -1):  # Back from the newest frame.
+            _, seconds, _, rms = frames[index]
+            if rms >= loud:
+                onset, quiet = index, 0.0
+            elif onset is not None:
+                quiet += seconds
+                if quiet >= QUIET_GAP:
+                    break
+        else:
+            return None  # No quiet gap before the speech in the recent audio: the start can't be placed.
+        start, _, card, _ = frames[onset]
+        if card is None:
+            return None
+        shown = start
+        for begun, _, other, _ in reversed(frames[:onset]):
+            if other != card:
+                break
+            shown = begun
+        return card if start - shown >= MIN_REACTION else None
 
     async def _forward(self, event: dict) -> None:
         try:

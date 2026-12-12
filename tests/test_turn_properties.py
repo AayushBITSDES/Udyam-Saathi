@@ -16,6 +16,7 @@ from app.session import AadhaarLocked, Fact, Session
 from app.speech import Listener
 from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.test_speech import LOUD_TENTH, QUIET_HALF
 
 B64 = base64.b64encode(b"fake").decode()
 
@@ -272,11 +273,14 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
 
         for step in steps:
             kind = step[0]
-            if kind == "card":  # Shown for long enough that the next start is tied to it (START_LOOKBACK).
-                listener.frame_card, listener.card_since, listener.heard = step[1], 0.0, speech.START_LOOKBACK
-            elif kind == "vad_start":
+            if kind == "card":  # A second of quiet audio with the card showing.
+                for _ in range(2):
+                    await listener.audio(QUIET_HALF, card=step[1])
+            elif kind == "vad_start":  # The owner starts talking: a loud frame, then the provider's start.
+                await listener.audio(LOUD_TENTH, card=listener.frame_card)
+                speech_card = listener.start_card()
                 await listener._event({"event": "vad.speech_start"})
-                had_speech, speech_card = True, listener.frame_card
+                had_speech = True
             elif kind == "vad_end":
                 await listener._event({"event": "vad.speech_end"})
             elif kind == "reply":
@@ -290,7 +294,7 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
             elif kind == "final":
                 _, text, dt = step
                 now[0] += dt
-                card = speech_card if had_speech else listener.frame_card
+                card = speech_card if had_speech else listener.start_card()
                 await listener._event({"event": "transcript.final", "text": text})
                 key, turns = _REPEAT_KEYS[text], len(session.history)
                 gap = now[0] - prev_at

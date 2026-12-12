@@ -2,6 +2,7 @@
 barge-in, and what pauses the mic."""
 
 import asyncio
+import base64
 import json
 import logging
 from types import SimpleNamespace
@@ -312,7 +313,16 @@ class LiveSpeech(ScriptedSpeech):
 
 
 FRAME = "AAAA" * 100  # 300 bytes of silence-shaped PCM, base64
-HALF_SECOND = "AAAA" * 5334  # 16,000 bytes: 500 ms of 16 kHz PCM, the most one frame may carry
+
+
+def pcm(seconds, level=0):
+    """Base64 16 kHz mono PCM: silence, or a square wave at `level` (speech-loud at 3000)."""
+    samples = int(seconds * 16000)
+    one = int(level).to_bytes(2, "little", signed=True) + int(-level).to_bytes(2, "little", signed=True)
+    return base64.b64encode((one * (samples // 2 + 1))[: samples * 2]).decode()
+
+
+QUIET_HALF, LOUD_HALF, LOUD_TENTH = pcm(0.5), pcm(0.5, 3000), pcm(0.1, 3000)
 
 
 def until(socket, predicate):
@@ -559,81 +569,63 @@ def test_a_failed_stream_stops_its_audio_and_frees_the_reply(ws_client, monkeypa
     assert sessions[0].reply is None
 
 
-def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+def _hands_free_yes(ws_client, before, during, *, start_at, reply="बढ़िया।"):
+    """The owner says "Sunita Devi" and a card comes back. `before` frames are sent first (no card is on screen
+    yet), `during` frames after it appears, each as (b64, with_card). The provider reports the start with frame
+    `start_at` (counted over all frames) and the final "हाँ" with the one after, which must be sent too. Returns
+    the card id and events."""
     from tests.conftest import calls, function_call
 
-    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    speech = LiveSpeech({start_at: [speech_start(), partial("हाँ")], start_at + 1: [final("हाँ")]})
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
         say("सही है?"),
         calls(function_call("confirm_fields", names=["name"])),
-        say("किस बारे में?"),
+        say(reply),
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         socket.send_json({"type": "live_start"})
         socket.receive_json()
-        socket.send_json({"type": "live_audio", "b64": FRAME})  # The owner starts talking: no card on screen.
+        for b64 in before:
+            socket.send_json({"type": "live_audio", "b64": b64})
         socket.send_json({"type": "user_text", "text": "Sunita Devi"})
         card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})  # Their "yes" ends after it appears.
+        for b64 in during:
+            socket.send_json({"type": "live_audio", "b64": b64, "card": card})
         events = until(socket, turn_done)
-    assert "readback_confirmed" not in kinds(events)
-    assert {"type": "readback_cancelled", "id": card} in events
+    return card, events
 
 
 def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
-    from tests.conftest import calls, function_call
-
-    # The card has been showing for 2 s of audio (four half-second frames) when the start is reported.
-    speech = LiveSpeech({5: [speech_start(), partial("हाँ")], 6: [final("हाँ")]})
-    agent, _ = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
-        say("सही है?"),
-        calls(function_call("confirm_fields", names=["name"])),
-        say("बढ़िया।"),
-    )
-    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        socket.send_json({"type": "live_start"})
-        socket.receive_json()
-        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
-        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        for _ in range(6):
-            socket.send_json({"type": "live_audio", "b64": HALF_SECOND, "card": card})
-        events = until(socket, turn_done)
+    card, events = _hands_free_yes(ws_client, [], [QUIET_HALF, QUIET_HALF, LOUD_HALF, LOUD_HALF], start_at=3)
     assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
 
 
-def test_a_hands_free_yes_whose_start_is_reported_after_a_card_appeared_does_not_confirm_it(ws_client):
-    """The owner starts talking with no card on screen; the card appears; only then does the speech-start
-    event arrive. The start can't be tied to the new card, so the yes confirms nothing."""
-    from tests.conftest import calls, function_call
+def test_a_quick_hands_free_yes_reported_late_still_confirms_the_card(ws_client):
+    """Half a second after the card appears the owner says yes; the start is reported 1.5 s later. The yes began
+    after the card appeared, so it counts."""
+    during = [QUIET_HALF, LOUD_HALF, LOUD_HALF, LOUD_HALF, LOUD_HALF, QUIET_HALF]
+    card, events = _hands_free_yes(ws_client, [], during, start_at=5)
+    assert {"type": "readback_confirmed", "id": card} in events
 
-    speech = LiveSpeech({2: [speech_start(), partial("हाँ")], 3: [final("हाँ")]})
-    agent, _ = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
-        say("सही है?"),
-        calls(function_call("confirm_fields", names=["name"])),
-        say("किस बारे में?"),
-    )
-    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        socket.send_json({"type": "live_start"})
-        socket.receive_json()
-        socket.send_json({"type": "live_audio", "b64": HALF_SECOND})  # The owner starts talking: no card.
-        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
-        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        for _ in range(2):  # The delayed speech-start arrives with the first frame that carries the card.
-            socket.send_json({"type": "live_audio", "b64": HALF_SECOND, "card": card})
-        events = until(socket, turn_done)
+
+def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+    """The owner starts talking with no card on screen; the card appears mid-utterance, and the start is reported
+    only after 2.5 s of audio with the card. The yes began before the card, so it confirms nothing."""
+    before = [QUIET_HALF, QUIET_HALF, LOUD_HALF]
+    card, events = _hands_free_yes(ws_client, before, [LOUD_HALF] * 6, start_at=8, reply="किस बारे में?")
     assert "readback_confirmed" not in kinds(events)
     assert {"type": "readback_cancelled", "id": card} in events
 
 
-def test_a_card_is_tied_to_a_start_only_after_it_has_shown_for_the_lookback():
-    from types import SimpleNamespace
+def test_a_hands_free_yes_with_no_quiet_before_it_does_not_confirm_the_card(ws_client):
+    """The mic heard speech (or noise) all along: the start can't be placed, so no card goes with it."""
+    card, events = _hands_free_yes(ws_client, [LOUD_HALF] * 2, [LOUD_HALF] * 4, start_at=5, reply="किस बारे में?")
+    assert "readback_confirmed" not in kinds(events)
 
+
+def test_the_start_is_found_in_the_audio_and_tied_to_the_card_showing_then():
     from app import speech as live
     from app.session import Session
 
@@ -643,18 +635,23 @@ def test_a_card_is_tied_to_a_start_only_after_it_has_shown_for_the_lookback():
 
         listener = live.Listener(Session(), send, send, SimpleNamespace())
         listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
-        seen = []
-        for _ in range(6):  # Half a second each, all with card-1 showing.
-            await listener.audio(HALF_SECOND, "card-1")
-            seen.append(listener.start_card())
-        await listener.audio(HALF_SECOND, "card-2")  # Changed: not tied to either card yet.
-        seen.append(listener.start_card())
-        await listener.audio(HALF_SECOND, None)
-        seen.append(listener.start_card())
-        return seen
 
-    # After n frames the card has shown for n/2 s; it counts from 2 s (four frames).
-    assert asyncio.run(go()) == [None, None, None, "card-1", "card-1", "card-1", None, None]
+        async def frames(*items):  # Each case on fresh history.
+            listener.frames.clear()
+            for b64, card in items:
+                await listener.audio(b64, card)
+            return listener.start_card()
+
+        return [
+            await frames((QUIET_HALF, "c1"), (LOUD_HALF, "c1")),  # Quiet, then speech: c1 was showing.
+            await frames((QUIET_HALF, "c1"), (LOUD_HALF, "c1"), (pcm(0.2), "c1"), (LOUD_TENTH, "c1")),  # A pause.
+            await frames((QUIET_HALF, None), (pcm(0.2), "c2"), (LOUD_HALF, "c2")),  # c2 appeared 0.2 s before.
+            await frames((QUIET_HALF, "c3"), (LOUD_HALF, "c3"), (LOUD_HALF, "c4")),  # c4 came after the start.
+            await frames((QUIET_HALF, "c5"), (pcm(0.5, 100), "c5")),  # Too quiet to be speech: no start.
+            await frames((LOUD_HALF, "c6"), (LOUD_HALF, "c6")),  # No quiet gap in the recent audio.
+        ]
+
+    assert asyncio.run(go()) == ["c1", "c1", None, "c3", None, None]
 
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
