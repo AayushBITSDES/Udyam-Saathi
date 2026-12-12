@@ -44,6 +44,7 @@ from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say
     ("ಒಂಬತ್ತು ಎಂಟು seven six five ನಾಲ್ಕು ಮೂರು two one zero", "9876543210"),
     ("nine eight seven 6 5 4 3 2 1 0", "9876543210"),
     ("9 8 7 6 5 double 4 3 2 1", "9876544321"),
+    ("nine double 88 seven six five four three two", "9888765432"),  # "double eight eight", written "double 88"
     ("nine eight seven six five… four three two one zero", "9876543210"),    # "…" as one character
     # A last digit after a comma, then a word that is no unit of time: still the number's own digit.
     ("nau aath saat chhe paanch chaar teen do ek, shunya hai", "9876543210"),
@@ -93,6 +94,24 @@ def test_two_numbers_with_a_word_between_are_both_read():
 ])
 def test_digits_run_past_twelve_with_only_a_full_stop_between_are_not_read(said):
     assert spoken_numbers(said) == []
+
+
+@pytest.mark.parametrize("said", [
+    # An Aadhaar with a pause after its tenth digit is no mobile and its last two digits.
+    "nine eight seven six five four three two one zero uh one two",
+    "nine eight seven six five four three two one zero, umm, one two",
+    "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಅಂದ್ರೆ ಒಂದು ಎರಡು",
+    "nau aath saat chhe paanch chaar teen do ek shunya matlab ek uh do",
+    "five six zero zero zero one uh two three four five",
+])
+def test_a_number_with_more_digits_a_word_or_two_after_it_is_not_read(said):
+    assert spoken_numbers(said) == []
+
+
+def test_a_lone_digit_a_word_after_a_number_does_not_stop_it_being_read():
+    assert spoken_numbers("nine eight seven six five four three two one zero and one more thing") == ["9876543210"]
+    assert spoken_numbers("pin five six zero zero zero one, mobile nine eight seven six five four three two one "
+                          "zero") == ["560001", "9876543210"]
 
 
 @pytest.mark.parametrize("said", [
@@ -206,6 +225,11 @@ def test_the_note_never_repeats_a_value_in_the_secure_box():
     "ਮੇਰਾ ਬੈਂਕ ਖਾਤਾ nine eight seven six five four three two one zero",            # Punjabi
     "എന്റെ അക്കൗണ്ട് nine eight seven six five four three two one zero",            # Malayalam
     "എന്റെ ആധാർ nine eight seven six five four three two one zero nine eight",
+    # Short forms of account
+    "my acc no nine eight seven six five four three two one zero",
+    "acct nine eight seven six five four three two one zero",
+    "ac no nine eight seven six five four three two one zero",
+    "a.c. number nine eight seven six five four three two one zero",
 ])
 def test_a_number_said_with_account_or_bank_gets_no_note(said):
     # A bank account can be 10 digits starting 6 to 9; the model must not be handed it as a mobile.
@@ -322,3 +346,23 @@ def test_a_reply_streaming_a_secure_value_in_words_shows_none_of_it_before_it_is
     assert final.startswith(shown) and "AADHAAR HIDDEN" in final and final.endswith(". ಸರಿಯೇ?")
     # A number that is no secure value shows once it is over.
     assert session.mask_prefix("pin ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು, and then more words here", 0).startswith("pin ಐದು")
+
+
+def test_a_reply_streaming_a_secure_value_with_words_between_shows_none_of_it_before_it_is_masked():
+    # More than two words in the middle, and more than the 64 characters held back while a reply streams.
+    session = Session()
+    session.store_vault("aadhaar", "987654321098")
+    reply = ("Your Aadhaar starts nine eight seven six, and then, as far as I can read it on the card you showed "
+             "me, five four three two one zero nine eight. Is that right?")
+    shown = ""
+    for end in range(1, len(reply) + 1):
+        now = session.mask_prefix(reply[:end], 64)
+        assert now.startswith(shown) and not number_digits(now)
+        shown = now
+    final = session.mask_prefix(reply)
+    assert final.startswith(shown) and "AADHAAR HIDDEN" in final and final.endswith("Is that right?")
+    # Two digits that begin it wait until the reply is over, then show if nothing more of it came.
+    steps = "Step nine, then eight more steps, " + "and more words " * 6
+    assert session.mask_prefix(steps, 64) == "Step "
+    assert session.mask_prefix(steps) == steps
+    assert session.mask_prefix("Step one, then two more steps, " + "and more words " * 6, 64).startswith("Step one")

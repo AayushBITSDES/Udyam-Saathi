@@ -23,8 +23,8 @@ def mobile_digits(value: str) -> str | None:
     """A mobile number as the form takes it (10 digits, 6 to 9 first), from "+91 98765 43210", "(+91) 98765-43210",
     "91 98765 43210", "0 98765 43210" or the same in any script's digits. None when it is not one.
 
-    A 91 or 0 in front comes off only after a "+" or as its own group: run together ("919876543210",
-    "09876543211") it could as well be an Aadhaar or a bank account typed in the wrong box."""
+    A 91 or 0 in front comes off only after a "+", as its own group or as the 0 of "098765 43210": run together
+    ("919876543210", "09876543211") it could as well be an Aadhaar or a bank account typed in the wrong box."""
     value = ascii_digits(value.strip())
     if not _MOBILE_CHARS.fullmatch(value):
         return None
@@ -36,6 +36,8 @@ def mobile_digits(value: str) -> str | None:
         digits = digits[2:]
     elif len(groups) > 1 and groups[0] in ("91", "0") and len(digits) == len(groups[0]) + 10:
         digits = digits[len(groups[0]):]
+    elif len(groups) > 1 and groups[0].startswith("0") and len(groups[0]) >= 6 and len(digits) == 11:
+        digits = digits[1:]  # "098765 43210": the trunk 0 written on the first half of the number.
     return digits if MOBILE.fullmatch(digits) else None
 
 
@@ -132,8 +134,9 @@ def _tokens(text: str):
             yield "num", start, end, ascii_digits(token), not token.isascii(), False, gap
         elif key in DIGIT_WORDS:
             yield "num", start, end, DIGIT_WORDS[key] * (repeat or 1), True, key in AMBIGUOUS and not repeat, gap
-        elif token.isdecimal() and len(token) == 1:  # "double 5"
-            yield "num", start, end, ascii_digits(token) * repeat, True, False, gap
+        elif token.isdecimal():  # "double 5", "double 55": the first digit is the one said twice.
+            digits = ascii_digits(token)
+            yield "num", start, end, digits[0] * repeat + digits[1:], True, False, gap
         elif key in REPEAT_WORDS and not repeat:
             repeat, repeat_start, repeat_gap = REPEAT_WORDS[key], start, gap
             continue
@@ -146,11 +149,13 @@ def _runs(text: str):
     """Each number said in text: (digits, whether any were words or non-Latin digits, whether "plus" or "+" came
     first). A token that is not a number ends a run; punctuation does not, so a run longer than 12 digits (two
     numbers with only a full stop between, or a bank account read out with a pause) is never one reading.
-    AMBIGUOUS words and counting words: above."""
+    AMBIGUOUS words and counting words: above. Each run also carries how many other tokens came between it and
+    the run before (None for the first, more than two after a "plus")."""
     runs, group = [], []
-    plus = False
+    plus, others = False, None
 
     def close(after=None):
+        nonlocal others
         if not group:
             return
         if len(group) > 1 and _counts(group[-1], after):  # "…, ek minute": "ek" counts the minute.
@@ -165,7 +170,8 @@ def _runs(text: str):
         if group[0][5] and len(digits) not in _WHOLE and len(digits) - len(group[0][3]) in _WHOLE:
             digits = digits[len(group[0][3]):]  # "likh do nau aath …": "do" is "give".
             group.pop(0)
-        runs.append((digits, any(item[4] for item in group), plus))
+        runs.append((digits, any(item[4] for item in group), plus, others))
+        others = 0
 
     for item in _tokens(text):
         if item[0] == "num":
@@ -173,6 +179,8 @@ def _runs(text: str):
             continue
         close(item)
         group, plus = [], item[0] == "plus"
+        if others is not None:
+            others = 3 if plus else others + 1
     close()
     return runs
 
@@ -200,36 +208,73 @@ def said_spans(text: str, value: str) -> list[tuple[int, int]]:
     (Session.vault_spans). A one-digit word that counts the next word ("one sec", "ek minute") may be part of
     the value or not. Empty when no number in text is in words or non-Latin digits: digits alone are found as
     they are."""
+    found = []
+    for first, said, index, matched in _matches(text, value):
+        if len(value) in matched:
+            found.append((said[first][0], said[index][1]))
+    return found
+
+
+def open_said(text: str, value: str) -> int | None:
+    """Where the digits of value start being said, two or more of them so far, with the text ending before the
+    rest (any words between, as said_spans allows): a streamed reply may go on with the rest of value, so the
+    part said already waits. None otherwise."""
+    for first, said, index, matched in _matches(text, value):
+        if index == len(said) - 1 and len(value) not in matched and max(matched) >= 2:
+            return said[first][0]
+    return None
+
+
+def _matches(text: str, value: str):
+    """For each said digit where value may start: (first, said, index, matched) at the digit where the match
+    ends: complete (len(value) in matched), failed, or the last digit said in text. said holds (start, end, digit,
+    whether it may be a counting word); matched is how many of value's digits the said digits from first to index
+    can account for."""
     tokens = list(_tokens(text))
     if not value or not any(item[0] == "num" and item[4] for item in tokens):
-        return []
-    said = []  # (start, end, digit, whether it may be a counting word)
+        return
+    said = []
     for index, (kind, start, end, digits, word, *_) in enumerate(tokens):
         if kind != "num":
             continue
         after = tokens[index + 1] if index + 1 < len(tokens) else None
         counts = word and len(digits) == 1 and after is not None and after[0] == "other" and not after[6].strip()
         said += [(start, end, digit, counts) for digit in digits]
-    found = []
     for first in range(len(said)):
-        matched = {0}  # How many of value's digits the said digits so far can account for.
+        matched = {0}
         for index in range(first, len(said)):
-            start, end, digit, counts = said[index]
+            digit, counts = said[index][2], said[index][3]
             matched = {k + 1 for k in matched if digit == value[k]} | {k for k in matched if counts and k}
-            if len(value) in matched:
-                found.append((said[first][0], end))
+            if len(value) in matched or not matched or index == len(said) - 1:
+                if matched:
+                    yield first, said, index, matched
                 break
-            if not matched:
-                break
-    return found
 
 
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     """Mobile numbers and PIN codes the owner read out in words, as digits ("9876543210", "560001"). Numbers
     already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
-    digits as said (before any +91 comes off) are hidden(digits) gets no reading."""
+    digits as said (before any +91 comes off) are hidden(digits) gets no reading.
+
+    Numbers with at most two other words between them ("… zero uh one two") are read together: when the pieces
+    that are not a whole PIN or mobile come to two digits or more, they may be one longer number (an Aadhaar
+    with a pause in it), and none of them gets a reading. A lone digit ("… and one more thing") does not count."""
+    runs, clusters = _runs(text), []
+    for run in runs:
+        if run[3] is None or run[3] > 2:
+            clusters.append([])
+        clusters[-1].append(run)
     found = []
-    for digits, converted, plus in _runs(text):
+    for cluster in clusters:
+        if sum(len(run[0]) for run in cluster if len(run[0]) not in _WHOLE) >= 2:
+            continue
+        found += [digits for digits in _readings(cluster, hidden) if digits not in found]
+    return found
+
+
+def _readings(runs, hidden):
+    found = []
+    for digits, converted, plus, _ in runs:
         if not converted or hidden(digits):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):

@@ -215,9 +215,9 @@
     });
   }
 
-  // The server's rule (app/numbers.py mobile_digits): "+91 98765 43210", "91 98765 43210" and "0 98765 43210"
-  // give 9876543210, but a 91 or 0 run into the number ("919876543210") does not, since it could be an Aadhaar
-  // or bank account typed here by mistake. The box sends what was typed, so the server can tell the two apart.
+  // The server's rule (app/numbers.py mobile_digits): "+91 98765 43210", "91 98765 43210", "0 98765 43210" and
+  // "098765 43210" give 9876543210, but a 91 or 0 run into the number ("919876543210") does not, since it could
+  // be an Aadhaar or bank account typed here by mistake. The box sends what was typed, so the server can tell the two apart.
   function mobileDigits(value) {
     const text = asciiDigits(value.trim());
     if (!/^\(?\+?[0-9 ().-]+$/.test(text)) return null;
@@ -228,6 +228,8 @@
       digits = digits.slice(2);
     } else if (groups.length > 1 && (groups[0] === "91" || groups[0] === "0") && digits.length === groups[0].length + 10) {
       digits = digits.slice(groups[0].length);
+    } else if (groups.length > 1 && groups[0].startsWith("0") && groups[0].length >= 6 && digits.length === 11) {
+      digits = digits.slice(1); // "098765 43210": the trunk 0 written on the first half of the number.
     }
     return /^[6-9][0-9]{9}$/.test(digits) ? digits : null;
   }
@@ -269,12 +271,13 @@
     const input = el.secureInput;
     input.value = "";
     input.placeholder = m.placeholder;
-    input.removeAttribute("maxlength"); // Each kind's clean() trims, after removing spaces and +91.
+    input.removeAttribute("maxlength"); // Each kind's clean() trims to its own length.
     input.inputMode = m.mode;
     input.type = m.mode === "email" ? "email" : "text";
     input.classList.toggle("uppercase", Boolean(m.upper));
     input.classList.remove("is-long");
-    if (m.mode === "numeric") input.setAttribute("pattern", "[0-9]*");
+    // A mobile may be typed with spaces, "+91" or brackets, so it gets the number pad without a digits-only pattern.
+    if (m.mode === "numeric" && m.key !== "mobile") input.setAttribute("pattern", "[0-9]*");
     else input.removeAttribute("pattern");
     el.secureError.textContent = error || "";
     el.secureError.hidden = !error;

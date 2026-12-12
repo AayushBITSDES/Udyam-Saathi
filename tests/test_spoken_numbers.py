@@ -72,6 +72,8 @@ def test_a_mobile_read_out_in_the_owners_language_reaches_the_form_as_ten_digits
     ("(+91) 98765 43210", MOBILE),
     ("98765 43210", MOBILE),
     ("0 98765 43210", MOBILE),
+    ("098765 43210", MOBILE),
+    ("098765-43210", MOBILE),
     ("91 98765 43210", MOBILE),
     ("91-98765-43210", MOBILE),
     ("೯೮೭೬೫೪೩೨೧೦", MOBILE),      # Kannada digits
@@ -85,7 +87,7 @@ def test_a_saved_mobile_is_the_ten_digits_the_form_box_takes(value, expected):
 @pytest.mark.parametrize("value", ["1234567890", "+9876543210", "98765 4321", "9876543210 9", "98765abcde43210",
                                    "+1 415 555 0100", "00919876543210", "+0 98765 43210", "+09876543210",
                                    # 91 or 0 run into the number: it could be an Aadhaar or a bank account.
-                                   "919876543210", "09876543210", "098765 43210", "9198 7654 3210"])
+                                   "919876543210", "09876543210", "09876 543210", "9198 7654 3210"])
 def test_a_saved_mobile_that_is_not_an_indian_mobile_is_refused(value):
     with pytest.raises(Refused):
         clean_field("mobile", value)

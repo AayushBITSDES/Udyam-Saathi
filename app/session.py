@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .numbers import ascii_digits, open_number, said_spans
+from .numbers import ascii_digits, open_number, open_said, said_spans
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -469,6 +469,9 @@ class Session:
         end = max(0, len(text) - hold) if held else len(text)
         if held and (said := open_number(text)) is not None:
             end = min(end, said)  # Twelve digit words run past the window; wait for the whole number.
+        for _, value in self.secrets() if held else ():
+            if value.isdecimal() and (said := open_said(text, value)) is not None:
+                end = min(end, said)  # Begun, with words between ("nine eight seven, let me check, six …").
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start
