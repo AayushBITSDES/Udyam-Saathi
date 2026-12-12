@@ -8,8 +8,9 @@ from datetime import datetime
 from .fields import (
     CHOICES,
     DATES,
-    FIELDS,
     INPUT_NAMES,
+    PLANT_FIELDS,
+    SAVED_FIELDS,
     WORKERS,
     InputBox,
     Refused,
@@ -74,13 +75,16 @@ def function(name: str, description: str, /, **properties: dict) -> dict:
 
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
-NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
+NAMES = {"type": "array", "items": {**STRING, "enum": list(SAVED_FIELDS)}}
 # Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
 # What the portal copies into the first plant/unit when the owner says the work happens at the office.
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
+# A plant/unit elsewhere: the confirmed plant_* address the portal types in, under the business name as the unit.
+OTHER_PLANT_NEEDS = ("plant_flat", "plant_village", "plant_city", "plant_pin", "plant_state", "plant_district")
+PORTAL_ACTIONS = ("generate_otp", "validate_pan", "add_plant", "add_other_plant")
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and values
 # looked up from reference data (state, district, bank_name, nic_code), do not need a read-back card.
-NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name", "nic_code"})
+NO_CARD = frozenset({*CHOICES, "state", "district", "plant_state", "plant_district", "bank_name", "nic_code"})
 # The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
 PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
 
@@ -101,7 +105,7 @@ TOOLS = [
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
              "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
              "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
-             name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
+             name={**STRING, "enum": [name for name in SAVED_FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
              "For a secure value from a photo, ask the owner to check the masked value on their screen.", names=NAMES),
@@ -113,10 +117,11 @@ TOOLS = [
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.
-    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). For generate_otp, "
-             "first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
-             "add_plant adds the official address as the first plant/unit.",
-             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant, add_other_plant). For "
+             "generate_otp, first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
+             "add_plant adds the official address as the plant/unit. add_other_plant adds the separate plant/unit "
+             "address saved and confirmed in the plant_* fields instead.",
+             action={**STRING, "enum": list(PORTAL_ACTIONS)}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
              "ask about the selected field. For a question about another field, do not call this tool. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
@@ -144,7 +149,7 @@ def field_event(name: str, fact: Fact) -> dict:
 
 
 def check_names(names: list[str]) -> list[str]:
-    if not isinstance(names, list) or not names or any(name not in FIELDS for name in names):
+    if not isinstance(names, list) or not names or any(name not in SAVED_FIELDS for name in names):
         raise Refused("Provide a nonempty list of known field names.")
     return list(dict.fromkeys(names))
 
@@ -210,7 +215,7 @@ class ToolRunner:
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
             raise Refused("Use the secure box for this field.")
-        if name not in FIELDS:
+        if name not in SAVED_FIELDS:
             raise Refused("Unknown field.")
         value = clean_field(name, value)
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
@@ -375,7 +380,10 @@ class ToolRunner:
 
     async def fill_portal(self, names: list[str]) -> str:
         values = {}
-        for name in check_names(names):
+        names = check_names(names)
+        if plant := [name for name in names if name in PLANT_FIELDS]:
+            raise Refused(f"{', '.join(plant)} reach the portal with portal_action add_other_plant, not fill_portal.")
+        for name in names:
             if name in VAULT_KINDS:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
@@ -447,6 +455,22 @@ class ToolRunner:
                 return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             return "The official address was added as the first plant/unit on the portal."
+        if action == "add_other_plant":
+            if "business_name" not in self.session.filled:
+                raise Refused("Fill business_name on the portal before adding the plant.")
+            unit = {}
+            for name in PLANT_FIELDS:
+                fact = self.session.facts.get(name)
+                if fact is not None and fact.status == "confirmed":
+                    unit[name.removeprefix("plant_")] = fact.value
+            if missing := [name for name in OTHER_PLANT_NEEDS if name.removeprefix("plant_") not in unit]:
+                raise Refused(f"Save and confirm {', '.join(missing)} before adding the plant.")
+            if official:
+                await self.send(event)
+                return ("On the official site the owner adds the plant/unit: Add Unit, then this address, then "
+                        f"Add Plant: {plant_text(unit)}. Guide them through it on screen.")
+            await self.send({**event, "unit": unit})
+            return f"The plant/unit at {plant_text(unit)} was added on the portal."
         if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
             await self.send({"type": "show_tab", "tab": "portal"})
             return "The form is in view for the owner."
@@ -462,8 +486,14 @@ SECTIONS = {
                  "itr_filed", "gstin", *WORKERS),
     "address": ("address_flat", "address_premises", "address_village", "address_block", "address_road",
                 "address_city", "district", "state", "pin"),
+    "plant": PLANT_FIELDS,
     "money": ("investment", "turnover", "bank_name", "ifsc", "bank_account"),
 }
+
+
+def plant_text(unit: dict[str, str]) -> str:
+    parts = ("flat", "premises", "village", "block", "road", "city", "district", "state")
+    return ", ".join(unit[part] for part in parts if part in unit) + f" - {unit['pin']}"
 
 
 def sections(names) -> list[str]:

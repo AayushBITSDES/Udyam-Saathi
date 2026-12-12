@@ -218,6 +218,7 @@ VAULT_KINDS = ("aadhaar", "pan", "bank_account")
 KEYTERM_FIELDS = (
     "name", "pan_name", "business_name", "address_premises", "address_village", "address_road",
     "address_block", "address_city", "district", "bank_name",
+    "plant_premises", "plant_village", "plant_road", "plant_block", "plant_city", "plant_district",
 )
 
 

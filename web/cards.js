@@ -77,9 +77,16 @@
   ];
 
   const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields.map((f) => f.id));
+  // A plant/unit address other than the official one: shown on check cards, not counted in progress.
+  const PLANT_LABELS = {
+    plant_flat: "Unit flat / door", plant_premises: "Unit premises", plant_village: "Unit village / town",
+    plant_block: "Unit block", plant_road: "Unit road / street", plant_city: "Unit city", plant_pin: "Unit PIN code",
+    plant_state: "Unit state", plant_district: "Unit district"
+  };
 
   function fieldLabel(name) {
     const id = String(name || "");
+    if (Object.prototype.hasOwnProperty.call(PLANT_LABELS, id)) return PLANT_LABELS[id];
     for (let g = 0; g < FIELD_GROUPS.length; g += 1) {
       const fields = FIELD_GROUPS[g].fields;
       for (let i = 0; i < fields.length; i += 1) {
@@ -251,7 +258,7 @@
     title.textContent = U.i18n.t("pleaseCheck", lang);
     card.setAttribute("aria-label", title.textContent);
     // One card per form section ("Business details · Address"), not one per field.
-    const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
+    const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", plant: "secPlant", money: "secMoney" };
     const sections = (Array.isArray(msg.sections) ? msg.sections : [])
       .map((key) => SECTION_KEYS[key] && U.i18n.t(SECTION_KEYS[key], lang)).filter(Boolean);
     let section = null;
