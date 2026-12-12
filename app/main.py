@@ -104,6 +104,48 @@ def access_ok(code: object) -> bool:
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
 
 
+QUEUE_MAX_MESSAGES = 8
+# Per socket, in decoded bytes. Fits two 1.4 MB photos from the browser, not eight.
+QUEUE_MAX_MEDIA_BYTES = 4 * 1024 * 1024
+MEDIA_TYPES = {"audio", "document"}
+
+
+def media_message_bytes(message: dict) -> int:
+    """Count base64 bytes without decoding a second copy. The turn still validates the payload."""
+    if message.get("type") not in MEDIA_TYPES:
+        return 0
+    b64 = message.get("b64", "")
+    if not isinstance(b64, str) or not b64.isascii():
+        raise BadMessage("The upload could not be read.")
+    # The last quartet encodes only one or two bytes when padded.
+    padding = 2 if b64.endswith("==") else 1 if b64.endswith("=") else 0
+    return ((len(b64) + 3) // 4) * 3 - padding
+
+
+class TurnQueue(asyncio.Queue):
+    """Budget media waiting for the worker. Reset replaces the whole queue, including its charge."""
+
+    def __init__(self, max_messages: int = QUEUE_MAX_MESSAGES, max_media_bytes: int | None = None):
+        super().__init__(maxsize=max_messages)
+        self.max_media_bytes = QUEUE_MAX_MEDIA_BYTES if max_media_bytes is None else max_media_bytes
+        self.media_bytes = 0
+
+    def put_nowait(self, message: dict) -> None:
+        cost = media_message_bytes(message)
+        if cost > self.max_media_bytes:
+            raise BadMessage("That upload is too large. Please send a smaller one.")
+        if self.media_bytes + cost > self.max_media_bytes:
+            raise asyncio.QueueFull
+        super().put_nowait(message)
+        self.media_bytes += cost
+
+    def get_nowait(self) -> dict:
+        # asyncio.Queue.get() also uses get_nowait once an item is available.
+        message = super().get_nowait()
+        self.media_bytes -= media_message_bytes(message)
+        return message
+
+
 @app.get("/api/config")
 def config() -> dict:
     sarvam = bool(env("SARVAM_API_KEY"))
@@ -338,7 +380,7 @@ async def serve(socket: WebSocket):
     usage = {"turns": 0}
 
     def worker(wait_for: asyncio.Task | None = None):
-        queue: asyncio.Queue = asyncio.Queue(maxsize=8)
+        queue = TurnQueue()
 
         async def run() -> None:
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
@@ -447,6 +489,8 @@ async def serve(socket: WebSocket):
             else:
                 try:
                     queue.put_nowait(message)
+                except BadMessage as exc:
+                    await with_message_id(send, message_id(message))({"type": "error", "message": str(exc)})
                 except asyncio.QueueFull:
                     err = {"type": "error", "message": "Wait for the current reply and try again."}
                     if msg_id := message_id(message):
