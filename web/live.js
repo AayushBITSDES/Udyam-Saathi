@@ -8,6 +8,11 @@
   const state = U.state;
   const el = U.el;
   const STALE = new Error("stale");
+  // Drop mic frames while more than this is already queued unsent on the socket. A 100 ms frame is
+  // 3200 bytes of PCM, about 4.3 KB as base64 JSON, so 32 KiB is roughly 0.75 s of audio: brief stalls
+  // are absorbed, but on a slow link stale speech is skipped instead of piling up without bound and
+  // arriving seconds late. Only live_audio is gated; control messages are still sent.
+  const LIVE_AUDIO_HIGH_WATER = 32 * 1024;
   const live = {
     wanted: false, // the toggle
     running: false, // the server has a speech-to-text socket open
@@ -95,6 +100,9 @@
     setLevel(why ? 0 : data.level);
     render();
     if (why || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    // Congested socket: skip this frame rather than queue it. Nothing is held back and no flag latches,
+    // so the next 100 ms frame after the socket drains goes out on its own.
+    if ((state.ws.bufferedAmount || 0) > LIVE_AUDIO_HIGH_WATER) return;
     // The read-back card on screen as this audio was heard, so a spoken yes confirms that card.
     const card = U.readback && U.readback.activeId ? U.readback.activeId() : null;
     state.ws.send(JSON.stringify({ type: "live_audio", b64: toBase64(data.pcm), card }));
