@@ -472,14 +472,19 @@ def sections(names) -> list[str]:
     return [key for key in ("owner", *SECTIONS) if key in found]
 
 
+# Inclusive rupee limits for the tool and model guidance. The standalone portal mirrors them;
+# tests/test_classification.py exercises both implementations at the boundaries.
+CLASSIFICATION_BANDS = (
+    ("Micro", 25_000_000, 100_000_000),
+    ("Small", 250_000_000, 1_000_000_000),
+    ("Medium", 1_250_000_000, 5_000_000_000),
+)
+
+
 async def classify(investment: int, turnover: int) -> str:
     if any(type(amount) is not int or amount < 0 for amount in (investment, turnover)):
         raise Refused("Give nonnegative whole rupee amounts.")
-    for name, max_investment, max_turnover in (
-        ("Micro", 25_000_000, 100_000_000),
-        ("Small", 250_000_000, 1_000_000_000),
-        ("Medium", 1_250_000_000, 5_000_000_000),
-    ):
+    for name, max_investment, max_turnover in CLASSIFICATION_BANDS:
         if investment <= max_investment and turnover <= max_turnover:
             return name
     return "Above the Medium limits."
