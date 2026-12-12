@@ -6,6 +6,12 @@ import secrets
 import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:  # fields, speech and demo all import this module: type-only references, no runtime cycle.
+    from .demo import DemoControl
+    from .fields import InputBox
+    from .speech import Reply
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -214,6 +220,15 @@ def language_note(lang: str, style: str, *, picker: str | None, stt_language: st
 # State owned by a single connected browser.
 
 Send = Callable[[dict], Awaitable[None]]
+
+
+class HistoryEntry(TypedDict):
+    """One prior turn kept for the model: a user message or the assistant's text (agent.py)."""
+
+    role: str
+    content: str
+
+
 VAULT_KINDS = ("aadhaar", "pan", "bank_account")
 KEYTERM_FIELDS = (
     "name", "pan_name", "business_name", "address_premises", "address_village", "address_road",
@@ -277,7 +292,7 @@ class AadhaarLocked(Exception):
 
 @dataclass
 class Session:
-    history: list[dict] = field(default_factory=list)
+    history: list[HistoryEntry] = field(default_factory=list)
     facts: dict[str, Fact] = field(default_factory=dict)
     vault: dict[str, str] = field(default_factory=dict, repr=False)
     lang: str = "en"
@@ -298,9 +313,9 @@ class Session:
     lang_style: str = "native"
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
-    reply: object | None = field(default=None, repr=False)
+    reply: "Reply | None" = field(default=None, repr=False)
     # The input box or tap options under the last reply (fields.InputBox), until answered or replaced.
-    input_box: object | None = None
+    input_box: "InputBox | None" = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
@@ -325,7 +340,7 @@ class Session:
     official: bool = False
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
-    demo_ctl: object | None = field(default=None, repr=False)
+    demo_ctl: "DemoControl | None" = field(default=None, repr=False)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
