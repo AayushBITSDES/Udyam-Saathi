@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
+from .numbers import ascii_digits, date_digits, mobile_digits
 from .sarvam import IFSC_CODE, shield_ids
 from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session, masked
 
@@ -39,11 +40,10 @@ WORKERS = ("workers_male", "workers_female", "workers_other")
 AMOUNTS = ("investment", "turnover")
 COUNTS = (*WORKERS, *AMOUNTS)
 DATES = ("pan_dob", "incorporation_date", "start_date")
-# Adapted from Bizki's skills/formats.py. These checks preserve the owner's string.
-PHONE = re.compile(r"\+?[0-9 -]+")
+DEMO_MOBILE = "0000000042"  # The Demo's made-up mobile: no real phone has it, so it is no one's number.
+# Adapted from Bizki's skills/formats.py. Numbers are made 0-9 and put in the form's shape; text is kept as given.
 AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
 EMAIL = re.compile(r"[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}")
-MOBILE = re.compile(r"[6-9][0-9]{9}")
 IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
 TEXT_FIELDS = (
     "name", "pan_name", "pan_dob", "mobile", "email", "business_name",
@@ -58,10 +58,16 @@ class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 
 
-def clean_field(name: str, value: str) -> str:
-    """Validate and normalize one non-vault field value according to SPEC."""
+def clean_field(name: str, value: str, *, demo: bool = False) -> str:
+    """Validate and normalize one non-vault field value according to SPEC. demo: the scripted Demo is saving it."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise Refused("Provide a nonempty string without surrounding whitespace.")
+    if name in (*COUNTS, "pin"):
+        value = ascii_digits(value)  # "೨", "௫௦௦௦௦" or "५६०००१" as speech-to-text or a keyboard may write them.
+    if name == "pin":
+        value = re.sub(r"(?<=[0-9])[ -](?=[0-9])", "", value)  # "560 001"
+    if name in DATES:
+        value = date_digits(value)
     if name in CHOICES:
         choices = CHOICES[name]
         if value not in choices:
@@ -87,10 +93,12 @@ def clean_field(name: str, value: str) -> str:
         raise Refused("Use a valid email address, like name@example.com.")
     if name == "pin" and not PIN.fullmatch(value):
         raise Refused("Use a six-digit PIN code, like 421301.")
-    if name == "mobile" and not (
-        PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
-    ):
-        raise Refused("Use a phone number with 10 to 13 digits.")
+    if name == "mobile":
+        # The form's box takes 10 digits: "+91 98765 43210" would reach it as 919876543210.
+        if not (demo and value == DEMO_MOBILE):
+            if (digits := mobile_digits(value)) is None:
+                raise Refused("Use the 10-digit mobile number, starting with 6, 7, 8 or 9.")
+            value = digits
     if name == "ifsc" and not IFSC.fullmatch(value):
         raise Refused("Use an 11-character uppercase IFSC with zero in the fifth position.")
     if name == "nic_code":
@@ -240,12 +248,11 @@ def clean_value(box: InputBox, value: str) -> str:
             raise Refused("Choose one of the options.")
         return value
     if box.name == "mobile":
-        digits = re.sub(r"[\s-]", "", value)
-        digits = digits[3:] if digits.startswith("+91") and len(digits) == 13 else digits
-        if not MOBILE.fullmatch(digits):
+        if (digits := mobile_digits(value)) is None:
             raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
         return digits
     if box.name == "pin":
+        value = re.sub(r"(?<=[0-9])[ -](?=[0-9])", "", ascii_digits(value))  # "560 001", as save_field takes it.
         if not PIN.fullmatch(value):
             raise Refused("A PIN code has 6 digits, like 421301.")
         return value
@@ -315,8 +322,11 @@ async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
 
 async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
     """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
+    # Checked as typed and as cleaned: "+91" or a leading 0 comes off a mobile, which could leave the rest of a
+    # secure value (an Aadhaar 91…, a bank account 0…) looking like a new number.
+    typed = value
     value = clean_value(box, value)
-    if session.mask_vault(value) != value:
+    if session.mask_vault(typed) != typed or session.mask_vault(value) != value:
         raise Refused("That looks like a number from the secure box. Keep it there.")
     session.input_box = None
     await cancel_card(session, send)

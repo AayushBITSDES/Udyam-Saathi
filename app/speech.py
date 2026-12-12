@@ -130,6 +130,8 @@ class Reply:
         self.raw = ""
         self.shown = ""
         self.pending = ""
+        self.diverged = False
+        self.said = 0  # Characters of shown text already given to the voice, when the reply diverged.
         self.lang: str | None = None
         self.started = self.finished = self.cancelled = False
         self.queue: asyncio.Queue | None = None
@@ -169,6 +171,20 @@ class Reply:
 
     async def _release(self, *, final: bool) -> None:
         text = self.session.mask_prefix(self.raw, None if final else MASK_WINDOW)
+        if self.diverged or not (text.startswith(self.shown) or self.shown.startswith(text)):
+            # A secure value finished far from where it began, so masking rewrote text already sent. Nothing
+            # more streams; the final `assistant` event carries the masked text, and the voice goes on with it
+            # from where the text first changed or the last sentence spoken ended, whichever is earlier.
+            if not self.diverged:
+                self.diverged = True
+                self.said = len(self.shown) - len(self.pending)
+            if final:
+                start = min(len(os.path.commonprefix([text, self.shown])), self.said)
+                self.shown = text
+                if self.queue is not None and not self.cancelled:
+                    for sentence in split_sentences(text[start:], final=True)[0]:
+                        self._speak(sentence)
+            return
         new = text[len(self.shown):]
         if new:
             self.shown = text

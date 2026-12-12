@@ -37,10 +37,14 @@ from .session import (
 # Form tools.
 
 # The owner talking about a number already in the vault (to change it), in their own words this turn.
+# "acc no", "acct", "a/c", "a c number" (not "AC" alone): short ways of writing account.
+# "acc to" (according to) and an "AC no" for an air conditioner match too; that only costs a hint or lets the
+# owner reopen the box, and "change my acc to …" must reopen it.
+ACCOUNT_SHORT = r"\bacc(?:ts?)?\b|\ba/c\b|\bac/?no\b|\ba\.? ?c\.?(?= *(?:no\b|nos?\.|num|number|#))"
 SECURE_WORDS = {
     "aadhaar": r"aadha+r|aadhar|adhar|आधार",
     "pan": r"\bpan\b|पैन",
-    "bank_account": r"\bbank\b|account|khata|खाता|बैंक",
+    "bank_account": rf"\bbank\b|account|{ACCOUNT_SHORT}|khata|खाता|बैंक",
 }
 BRACKETED_NOTE = re.compile(r"\[[^\]]*\]")
 INPUT_FIELD_WORDS = {
@@ -198,6 +202,7 @@ class ToolRunner:
             self.answering_card = None
             await cancel_card(self.session, self.send)
         prompt = self.session.mask_vault(prompt)
+        self.session.secure_asked = kind
         event = {"type": "secure_box", "kind": kind, "prompt": prompt}
         if self.defer_readback:
             if self.pending_secure is not None:
@@ -212,8 +217,13 @@ class ToolRunner:
             raise Refused("Use the secure box for this field.")
         if name not in FIELDS:
             raise Refused("Unknown field.")
-        value = clean_field(name, value)
+        if not isinstance(value, str):
+            raise Refused("Provide a nonempty string without surrounding whitespace.")
+        # Checked as given and as cleaned (cleaning takes "+91" or a leading 0 off a mobile; see apply_input).
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
+            raise Refused("A hidden value cannot be saved in a regular field.")
+        value = clean_field(name, value, demo=self.session.demo)
+        if self.session.mask_vault(value) != value:
             raise Refused("A hidden value cannot be saved in a regular field.")
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""

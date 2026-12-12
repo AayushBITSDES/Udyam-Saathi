@@ -4,6 +4,7 @@ both speak the stateless Responses API with flat function tools) and the turn lo
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,10 +12,12 @@ from pathlib import Path
 from openai import AsyncOpenAI, OpenAIError
 
 from .fields import cancel_card
+from .lookup import book
+from .numbers import spoken_numbers
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
-from .tools import TOOLS, ToolRunner
+from .tools import ACCOUNT_SHORT, TOOLS, ToolRunner
 
 LOG = logging.getLogger("uvicorn.error")
 
@@ -185,6 +188,9 @@ class Agent:
             else:
                 await cancel_card(session, send)
         card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
+        if owner_text:
+            card_note += digits_note(session, safe_text)
+            session.secure_asked = ""  # Answered (or not); the model asks again if it still wants it.
 
         voice = voice or Voice(send, session, None, live=True)
 
@@ -372,6 +378,43 @@ class Agent:
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
         output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
         return replay, output
+
+
+_GAP = r"[\s.]*"
+OTP_WORDS = re.compile(
+    rf"\bo{_GAP}t{_GAP}p\b|ओ{_GAP}ट[ीि]{_GAP}प[ीि]|[ಒಓ]{_GAP}ಟ[ಿೀ]{_GAP}ಪ[ಿೀ]|[ஒஓ]{_GAP}டி{_GAP}பி"
+    rf"|[ఒఓ]{_GAP}ట[ిీ]{_GAP}ప[ిీ]|ও{_GAP}ট[িী]{_GAP}প[িী]|ઓ{_GAP}ટ[ીિ]{_GAP}પ[ીિ]|ਓ{_GAP}ਟ[ੀਿ]{_GAP}ਪ[ੀਿ]"
+    rf"|[ഒഓ]{_GAP}ട[ിീ]{_GAP}പ[ിീ]", re.I)
+
+
+# A message about an account or Aadhaar number: digits read out there may be a secure value, never a mobile.
+SECURE_WORDS = re.compile(
+    rf"\b(?:accounts?|akaunt|khaa?t[ae]|aadhaa?r|adhaar|adhar|bank)\b|{ACCOUNT_SHORT}"
+    r"|खात[ाे]|अकाउंट|अकाऊंट|एकाउंट|आधार|बैंक|ಖಾತೆ|ಅಕೌಂಟ|ಆಧಾರ|ಬ್ಯಾಂಕ|கணக்க|அக்கவுண்ட|அக்கௌண்ட|ஆதார|வங்கி"
+    r"|ఖాతా|అకౌంట|ఆధార|బ్యాంక|অ্যাকাউন্ট|একাউন্ট|আধার|ব্যাংক|ব্যাঙ্ক|ખાત[ાુે]|એકાઉન્ટ|આધાર|બેંક|બેન્ક"
+    r"|ਖਾਤ[ਾੇ]|ਅਕਾਊਂਟ|ਆਧਾਰ|ਬੈਂਕ|അക്കൗണ്ട|ആധാ[രർ]|ബാങ്ക", re.I)
+
+
+def digits_note(session: Session, text: str) -> str:
+    """The digits of a mobile number or PIN the owner read out in words ("ಒಂಬತ್ತು ಎಂಟು …", "double five"), so
+    the model need not work them out. A PIN is read only while the form still needs one and no OTP is
+    awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated, and a message that
+    names an account, a bank or Aadhaar (or answers a request for one, or comes while the secure box is open)
+    gets no note at all."""
+    if session.secure_open or session.secure_asked in ("aadhaar", "bank_account") or SECURE_WORDS.search(text):
+        return ""
+    pins = not (
+        session.otp_requested or session.otp_awaited or OTP_WORDS.search(text)
+        or getattr(session.facts.get("pin"), "status", "") == "confirmed"
+    )
+    readings = [
+        digits for digits in spoken_numbers(text, hidden=lambda run: session.mask_vault(run) != run)
+        if len(digits) == 10 or (pins and digits in book().pins)
+    ]
+    if not readings:
+        return ""
+    return (f"\n[The owner said these numbers in words; as digits: {', '.join(readings)}. "
+            "Use these digits if they were giving their mobile number or PIN code.]")
 
 
 def speaks(event, current: bool, seen: set, spoken: set) -> bool:

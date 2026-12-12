@@ -7,6 +7,8 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from .numbers import ascii_digits, open_number, said_spans
+
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
 
@@ -303,12 +305,17 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
+    # The model's last reply asked for this secure value: digits the owner says next may be it, not a mobile.
+    secure_asked: str = ""
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
     # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
     otp_requested: bool = False
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
+    # The portal sent an OTP (by the owner's own button or the model's) and it is not verified, dropped or used
+    # yet, so six digits the owner says now may be that OTP, never a PIN code to read back.
+    otp_awaited: bool = False
     # The portal validated the PAN details on the current page.
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
@@ -343,6 +350,8 @@ class Session:
         value = str(value).strip()
         changed = name in self.otp_details and self.otp_details[name] != value
         self.otp_details[name] = value
+        if changed:
+            self.otp_awaited = False  # The portal drops an OTP sent for the old details.
         if changed and (self.otp_verified or self.otp_requested):
             self.clear_otp()
             return True
@@ -350,7 +359,7 @@ class Session:
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
-        self.otp_verified = self.otp_requested = False
+        self.otp_verified = self.otp_requested = self.otp_awaited = False
         self.otp_cleared = True
 
     def portal_fill(self, name: str, value: str) -> dict:
@@ -369,7 +378,7 @@ class Session:
         if not self.matches_otp_revision(revision):
             return False
         self.otp_verified, self.otp_cleared = True, False
-        self.otp_requested = False
+        self.otp_requested = self.otp_awaited = False
         self.reverify_otp = False
         return True
 
@@ -379,6 +388,7 @@ class Session:
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
         """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
+        self.otp_awaited = False
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
         if reopened:
@@ -393,6 +403,8 @@ class Session:
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
+        if self.secure_asked == kind:
+            self.secure_asked = ""
         if kind == "aadhaar" and self.otp_verified and not self.demo:
             if self.vault.get(kind) != value:
                 raise AadhaarLocked()
@@ -429,13 +441,20 @@ class Session:
         return self.mask_prefix(text)
 
     def vault_spans(self, text: str) -> list[tuple[int, int, str]]:
-        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f").
-        Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
-        spans: list[tuple[int, int, str]] = []
-        for start, end, kind in sorted(
-            (start, end, kind) for kind, value in self.secrets()
+        """Where secure values sit in text, however spaced or punctuated ("9876, 5432, 10", "abcdp 1234 f"), or
+        read out in words ("nine eight seven …", "ಒಂಬತ್ತು ಎಂಟು …", "double zero …", with "uh" or "one sec"
+        between). Overlapping matches (one value starts another) merge, so no digit of either is left showing."""
+        secrets = self.secrets()
+        found = [
+            (start, end, kind) for kind, value in secrets
             for start, end in compact_find(text, re.escape(value.upper()), letters=not value.isdecimal())
-        ):
+        ]
+        found += [
+            (start, end, kind) for kind, value in secrets if value.isdecimal()
+            for start, end in said_spans(text, value)
+        ]
+        spans: list[tuple[int, int, str]] = []
+        for start, end, kind in sorted(found):
             if spans and start < spans[-1][1]:
                 spans[-1] = (spans[-1][0], max(end, spans[-1][1]), spans[-1][2])
             else:
@@ -448,6 +467,8 @@ class Session:
         held = hold is not None and bool(self.secrets())
         spans = self.vault_spans(text)
         end = max(0, len(text) - hold) if held else len(text)
+        if held and (said := open_number(text)) is not None:
+            end = min(end, said)  # Twelve digit words run past the window; wait for the whole number.
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start
@@ -516,8 +537,11 @@ class Session:
 
 
 def normalize_secret(kind: str, value: str) -> str:
-    if kind == "pan" and re.fullmatch(PAN, value.strip(), re.I | re.ASCII):
-        return value.strip().upper()
+    if kind == "pan":
+        # "abcde 1234 f" or "ABCDE-1234-F", and the four digits in any script ("ABCDE೧೨೩೪F").
+        compact = ascii_digits(re.sub(r"[\s-]+", "", value))
+        if re.fullmatch(PAN, compact, re.I | re.ASCII):
+            return compact.upper()
     if kind in ("aadhaar", "bank_account"):
         compact = re.sub(r"[\s-]+", "", value)
         valid_length = len(compact) == 12 if kind == "aadhaar" else 9 <= len(compact) <= 18

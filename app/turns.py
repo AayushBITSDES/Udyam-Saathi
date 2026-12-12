@@ -169,12 +169,15 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         raise BadMessage("Reset to replay Demo mode.")
     if event == "portal_event":
         if message.get("event") == "otp_sent":
+            session.otp_awaited = True
             return
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
+            session.otp_awaited = False  # Whatever it was for, the portal's OTP box is empty again.
             if session.matches_otp_revision(message.get("revision")):
                 session.clear_otp()
             return
         if message.get("event") == "submitted":
+            session.otp_awaited = False
             # The iframe sends the certificate details directly to the chat page.
             await cancel_card(session, send)
             return
