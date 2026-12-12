@@ -282,3 +282,85 @@ def test_one_model_reports_who_answered(ws_client):
         socket.receive_json()
         events = send_turn(socket, "user_text", text="namaste")
     assert stats(events) == [{"type": "ai_stats", "provider": "openai", "model": "gpt-6-luna"}]
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Cancelling the turn (Reset, a disconnect) while a round waits or closes never starts the backup, and a turn
+# stays on one provider, so encrypted reasoning only goes back to the provider that wrote it.
+
+class SlowClose:
+    """Never answers; closing its stream takes until `gate` opens."""
+
+    def __init__(self):
+        self.calls, self.closing, self.gate, self.closed = [], asyncio.Event(), asyncio.Event(), 0
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        owner = self
+
+        class Stream:
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                await asyncio.sleep(3600)
+
+            async def close(self):
+                owner.closing.set()
+                await owner.gate.wait()
+                owner.closed += 1
+
+        return Stream()
+
+
+def run_turn(agent):
+    from app.session import Session
+
+    async def send(event):
+        pass
+
+    return asyncio.create_task(agent.turn(Session(), send, "namaste", owner_text=True))
+
+
+@pytest.mark.parametrize("when", ["waiting", "closing"])
+def test_a_cancelled_turn_closes_the_stream_and_never_starts_the_backup(when):
+    async def go():
+        primary, backup = SlowClose(), FakeResponses(say("Namaste!"))
+        agent = pair(primary, backup, after=0.05 if when == "closing" else 30)
+        turn = run_turn(agent)
+        if when == "closing":
+            await primary.closing.wait()  # Past the deadline: the stalled stream is closing.
+        else:
+            while not primary.calls:
+                await asyncio.sleep(0.01)
+        turn.cancel()
+        await asyncio.sleep(0.05)
+        still_running = not turn.done()  # It waits for the stream to finish closing.
+        primary.gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        return still_running, primary.closed, backup.calls
+
+    still_running, closed, backup_calls = asyncio.run(go())
+    assert closed == 1 and backup_calls == []
+    assert still_running
+
+
+def test_a_turn_stays_on_the_model_that_answered_its_first_round(ws_client):
+    class Backup(FakeResponses):
+        async def create(self, **kwargs):
+            if not self.calls:
+                agent.backends[0].down_until = 0.0  # The first model's cool-down ends mid-turn.
+            return await super().create(**kwargs)
+
+    first_round = calls(function_call("save_field", name="business_name", value="Sunita Catering"))
+    first_round.output.insert(0, SimpleNamespace(type="reasoning", id="rs_b", encrypted_content="sarvam-only"))
+    primary, backup = Down(), Backup(first_round, say("Likh liya."))
+    agent = pair(primary, backup)
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="Sunita Catering")
+    assert len(primary.calls) == 1 and len(backup.calls) == 2
+    reasoning = [item for item in backup.calls[1]["input"] if item.get("type") == "reasoning"]
+    assert [item["encrypted_content"] for item in reasoning] == ["sarvam-only"]  # Back to its own provider.
+    assert stats(events)[0]["provider"] == "sarvam"

@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import time
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +33,7 @@ SARVAM_MAX_OUTPUT_TOKENS = 4096
 # failed is tried last.
 FAILOVER_AFTER_S = 15.0
 COOL_DOWN_S = 120.0
+CLOSE_WAIT_S = 2.0  # How long a cancelled round may take to close its stream.
 
 
 @dataclass(frozen=True)
@@ -287,12 +287,15 @@ class Agent:
         now = time.monotonic()
         return sorted(self.backends, key=lambda backend: max(0.0, backend.down_until - now))
 
-    async def _round(self, inputs: list, reply: Reply, voice: Voice):
-        """One model round on the first backend that answers. Until this round's reply has said something, a
-        backend that fails or stalls gives way to the next, which gets the same plain-text history and tool
-        results (reasoning items are the first provider's own, so they are dropped). Once words are out, an
-        error ends the turn as before."""
+    async def _round(self, inputs: list, reply: Reply, voice: Voice, pinned: Backend | None = None):
+        """One model round on the first backend that answers; returns (response, backend). A turn stays on the
+        backend that answered its first round (`pinned`), so the reasoning items in its input are always that
+        provider's own. Until this round's reply has said something, a backend that fails or stalls gives way to
+        the next, which gets the same plain-text history and tool results, with the reasoning dropped. Once words
+        are out, an error ends the turn as before."""
         order = self._order()
+        if pinned is not None:
+            order = [pinned, *(backend for backend in order if backend is not pinned)]
         before = reply.raw.rstrip()
         for index, backend in enumerate(order):
             last = index == len(order) - 1
@@ -309,7 +312,7 @@ class Agent:
                 inputs[:] = [item for item in inputs if item.get("type") != "reasoning"]
                 continue
             voice.route = {"provider": backend.config.provider, "model": backend.config.model}
-            return response
+            return response, backend
         raise OpenAIError("No model is configured.")
 
     async def _attempt(self, backend: Backend, inputs: list, reply: Reply, before: str, deadline: float | None):
@@ -319,15 +322,15 @@ class Agent:
         task = asyncio.create_task(self._create(inputs, reply, backend))
         try:
             done, _ = await asyncio.wait({task}, timeout=deadline)
-            if not done and reply.raw.rstrip() == before:
-                task.cancel()
-                with suppress(asyncio.CancelledError, Exception):
-                    await task
-                raise Stalled("The model did not start answering in time.")
-            return await task
-        finally:
-            if not task.done():  # The turn itself was cancelled (Reset, a disconnect).
-                task.cancel()
+        except asyncio.CancelledError:  # The turn was cancelled (Reset, a disconnect): close the stream first.
+            task.cancel()
+            await join(task)
+            raise
+        if done or reply.raw.rstrip() != before:
+            return await task  # Cancelling the turn here cancels the stream too, and waits for it.
+        task.cancel()
+        await join(task)  # Raises CancelledError if the turn was cancelled meanwhile: no backup then.
+        raise Stalled("The model did not start answering in time.")
 
     async def _create(self, inputs: list, reply: Reply, backend: Backend | None = None):
         """One model round. Streams speakable text into the reply; None if the owner cut it off."""
@@ -392,9 +395,10 @@ class Agent:
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
         reply = voice.reply()
 
+        pinned: Backend | None = None
         for round_no in range(MAX_ROUNDS):
             started = time.monotonic()
-            response = await self._round(inputs, reply, voice)
+            response, pinned = await self._round(inputs, reply, voice, pinned)
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]
                 LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)
@@ -481,6 +485,21 @@ class Agent:
         replay = {"type": "function_call", "call_id": item.call_id, "name": item.name, "arguments": arguments}
         output = {"type": "function_call_output", "call_id": item.call_id, "output": session.mask_vault(result)}
         return replay, output
+
+
+async def join(task: asyncio.Task, limit: float = CLOSE_WAIT_S) -> None:
+    """Wait (up to `limit`) for a cancelled round to close its stream, uninterrupted. If the turn is cancelled
+    meanwhile, that cancellation is kept and raised once the round has finished."""
+    cancelled, end = False, time.monotonic() + limit
+    while not task.done() and (left := end - time.monotonic()) > 0:
+        try:
+            await asyncio.wait({task}, timeout=left)
+        except asyncio.CancelledError:
+            cancelled = True
+    if task.done() and not task.cancelled():
+        task.exception()  # Retrieved: the round was given up on, so its error is not reported.
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 def speaks(event, current: bool, seen: set, spoken: set) -> bool:
