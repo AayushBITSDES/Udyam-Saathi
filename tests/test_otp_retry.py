@@ -121,6 +121,34 @@ def test_the_aadhaar_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_ve
     assert WRONG not in json.dumps(sent) and RIGHT not in json.dumps(sent)  # Only why, never the code.
 
 
+@pytest.mark.parametrize("presses", ["validateOtp(); generateOtp(false);", "generateOtp(false); validateOtp();"])
+def test_an_expired_code_never_verifies_when_generate_and_validate_overlap(server, presses):
+    # Validate checks the code typed for the old OTP. A Generate during its postback must not make it count.
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        async with chromium() as browser:
+            driver = await open_form(browser, server, send)
+            page = driver.page
+            await start_aadhaar_otp(driver)
+            await page.clock.fast_forward("10:01")
+            await page.fill("#otp", RIGHT)
+            await page.evaluate(f"() => {{ {presses} }}")
+            await page.wait_for_function("() => !validating && !generating", timeout=10000)
+            await asyncio.sleep(0.3)
+            verified = await page.is_visible("#aadhaar-ok")
+            await driver.close()
+        return sent, verified
+
+    sent, verified = asyncio.run(run())
+    assert not verified
+    assert "otp_verified" not in [data["type"] for data in relayed(sent)]
+
+
+
 def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_submits(server):
     async def run():
         sent = []

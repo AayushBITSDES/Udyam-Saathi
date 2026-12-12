@@ -41,7 +41,7 @@ function revealBox(box, inputEl) {
 
 async function generateOtp(demoFill) {
   while (resending) await delay(50); // A Resend's postback first, so this press is not lost.
-  if (generating || otpVerified) return;
+  if (generating || validating || otpVerified) return; // The site disables Generate while it checks a code.
   const err = $("aadhaar-error");
   if (aadhaarDigits().length !== 12) {
     err.hidden = false;
@@ -92,11 +92,14 @@ async function validateOtp() {
   $("otp-error").hidden = true;
   const token = epoch;
   const round = otpRound;
+  const issue = otpIssues;
+  const sentAt = otpSentAt.aadhaar;
   validating = true;
   await postbackWait("btn-validate-otp");
   validating = false;
   if (token !== epoch || round !== otpRound) return; // The Aadhaar details changed meanwhile.
-  const problem = otpProblem("aadhaar", val); // Checked as the site does, after the postback.
+  if (issue !== otpIssues) return; // A new code was sent meanwhile: the one typed was for the old code.
+  const problem = otpProblem("aadhaar", val, sentAt); // Checked as the site does, after the postback.
   if (problem) {
     rejectOtp("aadhaar", problem);
     return;
@@ -203,7 +206,7 @@ async function validatePan(fromAction) {
 
 // Only after the owner pressed Submit and OK on both confirms (trusted clicks, see fields.js).
 async function openFinalOtp() {
-  if (!readyToSubmit()) return;
+  if (submitting || !readyToSubmit()) return; // Not while a final code is being checked.
   const token = epoch;
   await postbackWait("btn-submit");
   if (token !== epoch || !readyToSubmit()) return;
@@ -224,16 +227,18 @@ async function submitFinalOtp() {
   }
   $("final-otp-error").hidden = true;
   const token = epoch;
+  const issue = otpIssues;
+  const sentAt = otpSentAt.final;
   submitting = true;
   $("btn-final-submit").disabled = true;
   await postbackWait("btn-final-submit");
   if (token !== epoch) return;
   submitting = false;
-  if (certIssued || !readyToSubmit()) {
+  if (certIssued || !readyToSubmit() || issue !== otpIssues) { // A new code meanwhile: the typed one is old.
     $("btn-final-submit").disabled = certIssued;
     return;
   }
-  const problem = otpProblem("final", val);
+  const problem = otpProblem("final", val, sentAt);
   if (problem) {
     $("btn-final-submit").disabled = false;
     rejectOtp("final", problem);

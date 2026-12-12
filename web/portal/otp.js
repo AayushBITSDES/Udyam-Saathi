@@ -32,9 +32,11 @@ function issueOtp(box) {
   $(ids.resent).hidden = true;
 }
 
-function otpProblem(box, value) {
+// sentAt: when the code being checked was sent. A check that waits on a postback passes the time it read before
+// waiting, so a code sent meanwhile cannot make an old, expired one count.
+function otpProblem(box, value, sentAt = otpSentAt[box]) {
   if (!/^\d{6}$/.test(value)) return "format";
-  if (!otpSentAt[box] || Date.now() - otpSentAt[box] > OTP_VALID_MS) return "expired";
+  if (!sentAt || Date.now() - sentAt > OTP_VALID_MS) return "expired";
   if (value === PRACTICE_WRONG_OTP) return "wrong";
   return "";
 }
