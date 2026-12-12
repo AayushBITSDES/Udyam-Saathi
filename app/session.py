@@ -295,6 +295,7 @@ class Session:
     selected_lang: str | None = None
     # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
     lang_lock: str | None = None
+    on_language_change: Callable[[], None] | None = field(default=None, repr=False, compare=False)
     lang_style: str = "native"
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
@@ -491,10 +492,17 @@ class Session:
                "to fill these on the portal screen themselves." if self.on_screen else "")
         )
 
+    def set_language_lock(self, language: str | None) -> None:
+        """An explicit request sets the recognition language; the picker restores auto-detection."""
+        if language != self.lang_lock:
+            self.lang_lock = language
+            if self.on_language_change is not None:
+                self.on_language_change()
+
     def hear_owner(self, text: str, stt_language: str = "") -> str:
         """Follow the owner's language from their message; an explicit request locks it."""
         if requested := explicit_switch(text):
-            self.lang_lock = requested
+            self.set_language_lock(requested)
         self.stt_language = stt_language
         self.lang, self.lang_style = owner_lang(text, stt_language, self.lang, self.lang_lock)
         return self.lang

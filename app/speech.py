@@ -399,6 +399,7 @@ class Listener:
             self.starting = False
         self.conn = conn
         self.opened_lang = params["language_code"]
+        self.session.on_language_change = self.language_changed
         self.last_sent = time.monotonic()
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
@@ -422,11 +423,13 @@ class Listener:
         self.last_sent = now
 
     async def _forward(self, event: dict) -> None:
+        conn = self.conn
         try:
-            await self.conn.send(event)
+            await conn.send(event)
         except Exception as exc:
             LOG.info("live_send_failed %s", type(exc).__name__)
-            await self.stop(reason="ended")
+            if self.conn is conn:  # A late failure of the old stream must not stop its replacement.
+                await self.stop(reason="ended")
 
     def _schedule_restart(self) -> None:
         if self.restart is None or self.restart.done():
@@ -458,6 +461,9 @@ class Listener:
             self.restart.cancel()  # A Reset or a closed socket: no reconnect after it.
         conn, self.conn = self.conn, None
         self.opened_lang = None
+        self.session.on_language_change = None
+        self.frame_card = self.card = None
+        self.heard_from = False
         reader, self.reader = self.reader, None
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()  # Before the close below: nothing the old connection sends meanwhile is read.
@@ -478,6 +484,8 @@ class Listener:
     async def _read(self, conn) -> None:
         try:
             async for event in conn.events():
+                if self.conn is not conn:
+                    return
                 await self._event(event)
                 if event.get("event") == "error" and event.get("is_fatal"):
                     LOG.info("live_error %s", str(event.get("code", ""))[:40])

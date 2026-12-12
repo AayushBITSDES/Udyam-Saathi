@@ -163,7 +163,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     event = message["type"]
     if event == "set_lang":
         session.lang = session.selected_lang = normalize_lang(message.get("lang"))
-        session.lang_lock = None
+        session.set_language_lock(None)
         return
     if event == "demo":  # run_messages starts the Demo, so one is already running here.
         raise BadMessage("Reset to replay Demo mode.")
