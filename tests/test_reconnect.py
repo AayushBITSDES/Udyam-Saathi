@@ -4,6 +4,7 @@ sent, starts a new conversation as before."""
 
 import asyncio
 import time
+from types import SimpleNamespace
 
 import pytest
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
@@ -11,8 +12,9 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from app import link as link_module
 from app import main
 from app.browser_portal import PortalDriver
+from app.agent import Agent
 from app.link import LINKS, Link, Resumed
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import FakeResponses, calls, function_call, make_agent, say, send_turn
 from tests.test_browser_portal import FakeCdp, FakePage
 
 CHECK = "Please check the business name."
@@ -409,3 +411,76 @@ def test_back_after_the_form_closed_the_phone_still_shows_it_closed(ws_client, m
                 again.append(event)
     # The form shown again (which unlocks the screen) is shown closed, with its Reopen button.
     assert again == [mode, {"type": "portal_closed"}]
+
+
+class StuckSocket:
+    """A socket to a phone that is gone but never reported it: reads, sends and the close all wait forever."""
+
+    async def receive_json(self):
+        await asyncio.Event().wait()
+
+    send_json = close = receive_json
+
+
+def test_a_stalled_send_to_a_phone_that_never_comes_back_ends_the_conversation_in_time(monkeypatch):
+    """Uvicorn's close waits behind a full write buffer, and a dead phone may not be noticed for many minutes:
+    the conversation (its portal page and vault) must still end RESUME_SECONDS after the stall."""
+    monkeypatch.setenv("RESUME_SECONDS", "0.3")
+    monkeypatch.setattr(link_module, "SEND_SECONDS", 0.1)
+
+    async def go():
+        link = Link(StuckSocket(), lambda: {"type": "hello"})
+        receiving = asyncio.ensure_future(link.receive())
+        await asyncio.sleep(0.05)  # The handler is waiting for the phone's next message.
+        await link.send({"type": "assistant", "text": "a long reply"})  # Times out: the server gives up on it.
+        assert link.socket is None
+        done, _ = await asyncio.wait({receiving}, timeout=2)
+        ended = receiving in done and isinstance(receiving.exception(), WebSocketDisconnect)
+        receiving.cancel()
+        back = await link.wait_back() if ended else None  # The time counts from the stall, not from here.
+        link.finish()
+        for task in list(link_module.CLOSING):
+            task.cancel()
+        return ended, back
+
+    assert asyncio.run(go()) == (True, False)
+
+
+def test_back_while_a_reopen_waits_its_turn_the_phone_waits_for_the_new_form(ws_client, monkeypatch):
+    """Reopen was pressed during a reply, so it waits behind it with input locked. The phone, back, is not shown the
+    old form as ready (or closed again): the new form's mode comes when the reopen runs."""
+    page = FakePage()
+    pages = [page, FakePage()]
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        return PortalDriver(pages.pop(0), FakeCdp(), send, send_bytes=send_bytes)
+
+    class Slow(FakeResponses):  # The second reply takes a while.
+        async def create(self, **kwargs):
+            if self.calls:
+                await asyncio.sleep(1)
+            return await super().create(**kwargs)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent = Agent(SimpleNamespace(responses=Slow(say("Ok"), say("Namaste"))))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello, mode = first.receive_json(), first.receive_json()
+        client.portal.call(page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        got = send_turn(first, "user_text", text="check")
+        assert {"type": "portal_closed"} in got
+        first.send_json({"type": "user_text", "text": "namaste"})
+        got.append(first.receive_json())  # Thinking: the slow reply is under way.
+        first.send_json({"type": "portal_reopen"})  # Waits behind it.
+        time.sleep(0.2)
+        first.close(1001)
+        with client.websocket_connect(back(hello, 2 + len(got))) as second:
+            assert second.receive_json()["resumed"] is True
+            after = []
+            while (event := second.receive_json()) != {"type": "thinking", "on": False}:
+                after.append(event)
+            after.append(second.receive_json())  # The reopen runs after the reply.
+    assert got[-1] == {"type": "thinking", "on": True}
+    assert [e for e in after if e["type"] in ("portal_mode", "portal_closed")] == [mode]
+    assert after[-1] == mode

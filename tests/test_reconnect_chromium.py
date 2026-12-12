@@ -3,6 +3,7 @@ did is lost. Skipped unless Python Playwright and a Chromium are installed (CI i
 
 import asyncio
 import re
+from contextlib import suppress
 from types import SimpleNamespace
 
 from app import main
@@ -37,7 +38,8 @@ class Pipe:
 
     def __init__(self, ws):
         self.ws, self.server = ws, ws.connect_to_server()
-        self.cut, self.down, self.lost = False, [], []
+        self.cut, self.up, self.down, self.lost = False, [], [], []
+        self.waiting = None  # A list while what the server sends is held back (the wifi is slow to deliver it).
         ws.on_message(self.to_server)
         self.server.on_message(self.to_page)
         # Neither side closing closes the other: the test decides what each side sees.
@@ -46,11 +48,14 @@ class Pipe:
 
     def to_server(self, message):
         if not self.cut:
+            self.up.append(message)
             self.server.send(message)
 
     def to_page(self, message):
         if self.cut:
             self.lost.append(message)
+        elif self.waiting is not None:
+            self.waiting.append(message)
         else:
             self.down.append(message)
             self.ws.send(message)
@@ -256,4 +261,101 @@ def test_a_reset_the_server_never_got_starts_a_new_conversation_when_the_phone_c
     seen, errors = asyncio.run(run())
     # Before the fix the phone resumed the old conversation: same token, and the server kept the old fills.
     assert seen == {"new": True, "old kept": False, "org filled": False, "asked": 0, "notes": 0}
+    assert errors == []
+
+
+def test_coming_back_keeps_the_language_the_owner_spoke_in(server, monkeypatch):
+    """The owner said "speak English" after picking Tamil: the server keeps that. Coming back must not send the
+    Tamil pick again, which would undo it; a pick made while away is sent once back."""
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())), raising=False)
+    pipes = []
+
+    async def route(ws):
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    def picks(pipe):
+        return [m for m in pipe.up if isinstance(m, str) and '"set_lang"' in m]
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await page.evaluate("window.Udyam.config.setLang('ta', true)")
+            await pipes[0].drop_both_sides()
+            await wait_live(page, pipes, 2)
+            on_return = picks(pipes[1])
+            await pipes[1].drop_page_side()
+            await page.wait_for_function("() => !window.Udyam.state.wsConnected")
+            await page.evaluate("window.Udyam.config.setLang('kn', true)")  # Picked while away.
+            await wait_live(page, pipes, 3)
+            after_pick = picks(pipes[2])
+            pipes[2].cut = True
+            await pipes[2].server.close()
+            return picks(pipes[0]), on_return, after_pick, page.errors
+
+    first, on_return, after_pick, errors = asyncio.run(run())
+    assert len(first) >= 2  # The page's first pick, then Tamil.
+    assert on_return == []  # Before the fix every socket sent the pick on open.
+    assert [m.replace(" ", "") for m in after_pick] == ['{"type":"set_lang","lang":"kn"}']
+    assert errors == []
+
+
+def test_a_reset_pressed_before_the_server_answers_a_return_shows_nothing_from_before_it(server, monkeypatch):
+    """The phone is back on a socket whose first messages (what it missed) are slow to arrive, and the owner presses
+    Reset. Nothing from before the Reset may land on the cleared screen or form."""
+    responses = SlowResponses(
+        calls(function_call("save_field", name="organisation_type", value=ORG)), say(ASK_NAME), slow_call=1, delay=1,
+    )
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
+    pipes = []
+
+    async def route(ws):
+        pipe = Pipe(ws)
+        if len(pipes) == 1:
+            pipe.waiting = []
+        pipes.append(pipe)
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            token = await page.evaluate("window.Udyam.state.resumeToken")
+            await page.evaluate("(text) => window.Udyam.messages.sendUserText(text)", "proprietary")
+            for _ in range(100):
+                if any('"type":"thinking","on":true' in m for m in pipes[0].down if isinstance(m, str)):
+                    break
+                await asyncio.sleep(0.05)
+            await pipes[0].drop_page_side()  # The fill and the reply go into nothing.
+            for _ in range(200):
+                if len(pipes) >= 2:
+                    break
+                await asyncio.sleep(0.05)
+            await page.wait_for_function("() => window.Udyam.state.wsConnected")
+            await asyncio.sleep(1.5)  # The server has resumed and sent what was missed; it has not arrived.
+            await page.evaluate("document.getElementById('btn-reset').click()")
+            held, pipes[1].waiting = pipes[1].waiting, None
+            for message in held:  # Now it arrives, on a socket the page may still be listening to.
+                with suppress(Exception):
+                    pipes[1].to_page(message)
+            await wait_live(page, pipes, 3)
+            await asyncio.sleep(0.5)
+            seen = {
+                "held": any(f'"value":"{ORG}"' in m for m in held if isinstance(m, str)),
+                "new": await page.evaluate("window.Udyam.state.resumeToken") not in (None, token),
+                "old kept": token in LINKS,
+                "org filled": bool(await form(page, "organisation_type")),
+                "asked": await times_said(page, ASK_NAME),
+            }
+            for pipe in pipes:
+                pipe.cut = True
+                await pipe.server.close()
+            return seen, page.errors
+
+    seen, errors = asyncio.run(run())
+    # Before the fix the Reset went on that socket after the replay, and the old fill and question were drawn.
+    assert seen == {"held": True, "new": True, "old kept": False, "org filled": False, "asked": 0}
     assert errors == []
