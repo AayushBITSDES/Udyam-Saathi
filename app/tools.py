@@ -37,10 +37,12 @@ from .session import (
 # Form tools.
 
 # The owner talking about a number already in the vault (to change it), in their own words this turn.
+# "acc no", "acct", "a/c", "a c number" (not "AC" alone): short ways of writing account.
+ACCOUNT_SHORT = r"\bacc(?:ts?)?\b|\ba/c\b|\ba\.? ?c\.?(?= *(?:no\b|nos?\.|num|number|#))"
 SECURE_WORDS = {
     "aadhaar": r"aadha+r|aadhar|adhar|आधार",
     "pan": r"\bpan\b|पैन",
-    "bank_account": r"\bbank\b|account|khata|खाता|बैंक",
+    "bank_account": rf"\bbank\b|account|{ACCOUNT_SHORT}|khata|खाता|बैंक",
 }
 BRACKETED_NOTE = re.compile(r"\[[^\]]*\]")
 INPUT_FIELD_WORDS = {

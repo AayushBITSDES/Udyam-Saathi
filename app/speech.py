@@ -130,6 +130,7 @@ class Reply:
         self.raw = ""
         self.shown = ""
         self.pending = ""
+        self.diverged = False
         self.lang: str | None = None
         self.started = self.finished = self.cancelled = False
         self.queue: asyncio.Queue | None = None
@@ -169,6 +170,13 @@ class Reply:
 
     async def _release(self, *, final: bool) -> None:
         text = self.session.mask_prefix(self.raw, None if final else MASK_WINDOW)
+        if self.diverged or not text.startswith(self.shown):
+            # A secure value finished far from where it began, so masking reached back into text already sent.
+            # Nothing more of this reply is sent or spoken; the final `assistant` event carries the masked text.
+            self.diverged = True
+            if final:
+                self.shown = text
+            return
         new = text[len(self.shown):]
         if new:
             self.shown = text

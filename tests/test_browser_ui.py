@@ -185,7 +185,8 @@ def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
             enabled, told = {}, {}
             for typed in ("919876543210", "09876543210", "+0 98765 43210", "1234567890",
                           "0 98765 43210", "+91 98765 43210", "(+91) 98765-43210", "೯೮೭೬೫ ೪೩೨೧೦", "๙๘๗๖๕๔๓๒๑๐",
-                          "098765 43210", "098765-43210", "09876 543210", "௯௮௭௬௫௪௩௨௧௦"):
+                          "098765 43210", "098765-43210", "09876 543210", "0987654-3210",
+                          "௯௮௭௬௫௪௩௨௧௦"):
                 box = {"id": "m1", "name": "mobile", "kind": "mobile", "prompt": "Mobile?", "options": [], "lang": "en"}
                 await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
                 await page.fill("#secure-input", typed)
@@ -206,7 +207,7 @@ def test_the_mobile_box_sends_what_was_typed_and_reads_indian_digits(server):
                        "0 98765 43210": True, "+91 98765 43210": True, "(+91) 98765-43210": True,
                        "೯೮೭೬೫ ೪೩೨೧೦": True, "๙๘๗๖๕๔๓๒๑๐": True,  # Thai digits read too, as on the server.
                        "௯௮௭௬௫௪௩௨௧௦": True, "098765 43210": True, "098765-43210": True,
-                       "09876 543210": False}
+                       "09876 543210": False, "0987654-3210": False}
     assert pin == "560001"
     assert {"type": "input_value", "box": "m1", "value": "௯௮௭௬௫௪௩௨௧௦"} in sent
     assert {"type": "input_value", "box": "p1", "value": "560001"} in sent

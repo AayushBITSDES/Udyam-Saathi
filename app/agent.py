@@ -17,7 +17,7 @@ from .numbers import spoken_numbers
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
-from .tools import TOOLS, ToolRunner
+from .tools import ACCOUNT_SHORT, TOOLS, ToolRunner
 
 LOG = logging.getLogger("uvicorn.error")
 
@@ -389,8 +389,7 @@ OTP_WORDS = re.compile(
 
 # A message about an account or Aadhaar number: digits read out there may be a secure value, never a mobile.
 SECURE_WORDS = re.compile(
-    r"\b(?:accounts?|accts?|acc|a/c|akaunt|khaa?t[ae]|aadhaa?r|adhaar|adhar|bank)\b"
-    r"|\ba\.? ?c\.?(?= *(?:no\b|nos?\.|num|number|#))"  # "ac no", "a c number", "a.c. no." (not "AC" alone).
+    rf"\b(?:accounts?|akaunt|khaa?t[ae]|aadhaa?r|adhaar|adhar|bank)\b|{ACCOUNT_SHORT}"
     r"|खात[ाे]|अकाउंट|अकाऊंट|एकाउंट|आधार|बैंक|ಖಾತೆ|ಅಕೌಂಟ|ಆಧಾರ|ಬ್ಯಾಂಕ|கணக்க|அக்கவுண்ட|அக்கௌண்ட|ஆதார|வங்கி"
     r"|ఖాతా|అకౌంట|ఆధార|బ్యాంక|অ্যাকাউন্ট|একাউন্ট|আধার|ব্যাংক|ব্যাঙ্ক|ખાત[ાુે]|એકાઉન્ટ|આધાર|બેંક|બેન્ક"
     r"|ਖਾਤ[ਾੇ]|ਅਕਾਊਂਟ|ਆਧਾਰ|ਬੈਂਕ|അക്കൗണ്ട|ആധാ[രർ]|ബാങ്ക", re.I)

@@ -36,7 +36,7 @@ def mobile_digits(value: str) -> str | None:
         digits = digits[2:]
     elif len(groups) > 1 and groups[0] in ("91", "0") and len(digits) == len(groups[0]) + 10:
         digits = digits[len(groups[0]):]
-    elif len(groups) > 1 and groups[0].startswith("0") and len(groups[0]) >= 6 and len(digits) == 11:
+    elif len(groups) == 2 and groups[0].startswith("0") and len(groups[0]) == 6 and len(groups[1]) == 5:
         digits = digits[1:]  # "098765 43210": the trunk 0 written on the first half of the number.
     return digits if MOBILE.fullmatch(digits) else None
 
@@ -186,10 +186,10 @@ def _runs(text: str):
 
 
 def _counts(item, after) -> bool:
-    """Whether a digit word counts the word right after it ("ek minute", "one moment", "ಒಂದು ನಿಮಿಷ") rather than
-    ending a number: one digit said as a word, set off from the number before it by a comma or full stop, with
-    only a space before the next word."""
-    return (after is not None and after[0] == "other" and not after[6].strip() and item[4] and len(item[3]) == 1
+    """Whether a digit counts the word right after it ("ek minute", "one moment", "ಒಂದು ನಿಮಿಷ", "2 minutes") rather
+    than ending a number: one digit, said as a word or written, set off from the number before it by a comma or
+    full stop, with only a space before the next word."""
+    return (after is not None and after[0] == "other" and not after[6].strip() and len(item[3]) == 1
             and _pause(item[6]))
 
 
@@ -216,11 +216,12 @@ def said_spans(text: str, value: str) -> list[tuple[int, int]]:
 
 
 def open_said(text: str, value: str) -> int | None:
-    """Where the digits of value start being said, two or more of them so far, with the text ending before the
-    rest (any words between, as said_spans allows): a streamed reply may go on with the rest of value, so the
-    part said already waits. None otherwise."""
+    """Where value starts being said, when its first three digits or more are said in text and the last digit
+    said is still part of it (any words between, as said_spans allows): a streamed reply may go on with the rest
+    of value, so that part waits until the reply ends. Fewer than three digits ("two or three days") never hold
+    a reply. None otherwise."""
     for first, said, index, matched in _matches(text, value):
-        if index == len(said) - 1 and len(value) not in matched and max(matched) >= 2:
+        if index == len(said) - 1 and len(value) not in matched and max(matched) >= 3:
             return said[first][0]
     return None
 
@@ -238,7 +239,7 @@ def _matches(text: str, value: str):
         if kind != "num":
             continue
         after = tokens[index + 1] if index + 1 < len(tokens) else None
-        counts = word and len(digits) == 1 and after is not None and after[0] == "other" and not after[6].strip()
+        counts = len(digits) == 1 and after is not None and after[0] == "other" and not after[6].strip()
         said += [(start, end, digit, counts) for digit in digits]
     for first in range(len(said)):
         matched = {0}
@@ -257,8 +258,9 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     digits as said (before any +91 comes off) are hidden(digits) gets no reading.
 
     Numbers with at most two other words between them ("… zero uh one two") are read together: when the pieces
-    that are not a whole PIN or mobile come to two digits or more, they may be one longer number (an Aadhaar
-    with a pause in it), and none of them gets a reading. A lone digit ("… and one more thing") does not count."""
+    said in words that are not a whole PIN or mobile come to two digits or more, they may be one longer number
+    (an Aadhaar with a pause in it), and none of them gets a reading. A lone digit word ("… and one more thing")
+    and numbers already in 0-9 ("house 12, pin …") do not count."""
     runs, clusters = _runs(text), []
     for run in runs:
         if run[3] is None or run[3] > 2:
@@ -266,7 +268,7 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
         clusters[-1].append(run)
     found = []
     for cluster in clusters:
-        if sum(len(run[0]) for run in cluster if len(run[0]) not in _WHOLE) >= 2:
+        if sum(len(run[0]) for run in cluster if run[1] and len(run[0]) not in _WHOLE) >= 2:
             continue
         found += [digits for digits in _readings(cluster, hidden) if digits not in found]
     return found

@@ -1,6 +1,7 @@
 """Reading a mobile or PIN that the owner said in words, in Kannada, Tamil, Hindi, Hinglish or English, and when
 the model is told those digits. Speech-to-text and the model are scripted; the reading and the note are real."""
 
+import asyncio
 import base64
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from app.agent import digits_note
 from app.numbers import number_digits, spoken_numbers
 from app.session import Fact, Session
+from app.tools import ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 
@@ -109,6 +111,12 @@ def test_a_number_with_more_digits_a_word_or_two_after_it_is_not_read(said):
 
 
 def test_a_lone_digit_a_word_after_a_number_does_not_stop_it_being_read():
+    # Nor does a house or street number written in 0-9 beside it.
+    assert spoken_numbers("house 12, pin five six zero zero zero one") == ["560001"]
+    assert spoken_numbers("pin paanch chhe shunya shunya shunya ek, gali number 14") == ["560001"]
+    assert spoken_numbers("nau aath saat chhe paanch chaar teen do ek shunya, flat 12") == ["9876543210"]
+    # A unit of time counted in 0-9 is no last digit either.
+    assert spoken_numbers("pin five six zero zero zero one, 2 minutes") == ["560001"]
     assert spoken_numbers("nine eight seven six five four three two one zero and one more thing") == ["9876543210"]
     assert spoken_numbers("pin five six zero zero zero one, mobile nine eight seven six five four three two one "
                           "zero") == ["560001", "9876543210"]
@@ -361,8 +369,39 @@ def test_a_reply_streaming_a_secure_value_with_words_between_shows_none_of_it_be
         shown = now
     final = session.mask_prefix(reply)
     assert final.startswith(shown) and "AADHAAR HIDDEN" in final and final.endswith("Is that right?")
-    # Two digits that begin it wait until the reply is over, then show if nothing more of it came.
-    steps = "Step nine, then eight more steps, " + "and more words " * 6
+    # Three digits that begin it wait until the reply is over, then show if nothing more of it came.
+    steps = "Step nine, then eight, then seven more steps, " + "and more words " * 6
     assert session.mask_prefix(steps, 64) == "Step "
     assert session.mask_prefix(steps) == steps
-    assert session.mask_prefix("Step one, then two more steps, " + "and more words " * 6, 64).startswith("Step one")
+    # Two never hold a reply: "nine or eight days" is no Aadhaar.
+    days = "It takes nine or eight days, " + "and more words " * 6
+    assert session.mask_prefix(days, 64).startswith("It takes nine or eight days")
+
+
+def test_a_secure_value_finished_far_from_where_it_began_is_masked_in_the_final_reply(ws_client):
+    # The first digit shows before the rest arrives; once masking reaches back into it, nothing more streams, and
+    # the final reply carries the masked text, not the digits shown or a misaligned slice.
+    reply = ("Your Aadhaar begins with nine, and after that, reading slowly from the photo you sent a while ago, "
+             "eight seven six five four three two one zero nine eight. Is that right?")
+    agent, _ = make_agent(say("Got it."), say(reply))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="aadhaar", value="987654321098")
+        events = send_turn(socket, "user_text", text="check it")
+    final = next(event for event in events if event["type"] == "assistant")
+    streamed = "".join(event["text"] for event in events if event["type"] == "assistant_delta")
+    assert "AADHAAR HIDDEN" in final["text"] and final["text"].endswith("Is that right?")
+    assert number_digits(final["text"]) == [] and "eight" not in streamed
+    assert streamed and streamed == reply[:len(streamed)]  # What streamed is the reply as it was, never a slice.
+
+
+@pytest.mark.parametrize("heard", ["my acc no is wrong, I want to change it", "acct number galat hai"])
+def test_an_owner_who_says_acc_no_can_reopen_the_bank_account_box(heard):
+    async def send(event):
+        pass
+
+    session = Session()
+    session.store_vault("bank_account", "12345678901")
+    result = asyncio.run(ToolRunner(session, send, heard=heard).run(
+        "ask_secure", {"kind": "bank_account", "prompt": "Enter your bank account number"}))
+    assert not result.startswith("refused"), result

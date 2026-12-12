@@ -228,7 +228,7 @@
       digits = digits.slice(2);
     } else if (groups.length > 1 && (groups[0] === "91" || groups[0] === "0") && digits.length === groups[0].length + 10) {
       digits = digits.slice(groups[0].length);
-    } else if (groups.length > 1 && groups[0].startsWith("0") && groups[0].length >= 6 && digits.length === 11) {
+    } else if (groups.length === 2 && groups[0].startsWith("0") && groups[0].length === 6 && groups[1].length === 5) {
       digits = digits.slice(1); // "098765 43210": the trunk 0 written on the first half of the number.
     }
     return /^[6-9][0-9]{9}$/.test(digits) ? digits : null;
