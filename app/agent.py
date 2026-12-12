@@ -164,27 +164,25 @@ def _prior_history(session: Session) -> list[dict]:
     the request is built, hides secrets stored after a message was spoken. Incomplete
     items (a stray assistant, or a user message never answered) form no pair.
     """
-    pairs: list[tuple[dict, dict]] = []
-    user: dict | None = None
-    for item in session.history:
-        if item.get("role") == "user":
-            user = item
-        elif item.get("role") == "assistant" and user is not None:
-            pairs.append((user, item))
-            user = None
-
     kept: list[list[dict]] = []
-    used = 0
-    for user_item, assistant_item in reversed(pairs):
-        pair = [
-            {"role": "user", "content": session.mask_vault(user_item["content"])},
-            {"role": "assistant", "content": session.mask_vault(assistant_item["content"])},
-        ]
-        cost = len(pair[0]["content"]) + len(pair[1]["content"])
-        if len(kept) >= MAX_PRIOR_PAIRS or used + cost > MAX_PRIOR_CHARS:
+    answer: str | None = None
+    remaining = MAX_PRIOR_CHARS
+    for item in reversed(session.history):
+        if len(kept) >= MAX_PRIOR_PAIRS:
             break
-        kept.append(pair)
-        used += cost
+        if item["role"] == "assistant":
+            answer = item["content"]
+        elif item["role"] == "user" and answer is not None:
+            user_text = session.mask_vault(item["content"])
+            reply_text = session.mask_vault(answer)
+            remaining -= len(user_text) + len(reply_text)
+            if remaining < 0:
+                break
+            kept.append([
+                {"role": "user", "content": user_text},
+                {"role": "assistant", "content": reply_text},
+            ])
+            answer = None
     return [item for pair in reversed(kept) for item in pair]
 
 

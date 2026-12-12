@@ -102,6 +102,21 @@ def test_long_history_replays_only_the_newest_complete_pairs_in_order():
     assert len(session.history) == 2 * total + 2  # stored history untouched by the bound
 
 
+def test_replay_stops_masking_at_the_pair_limit(monkeypatch):
+    session = session_with([pair(i) for i in range(MAX_PRIOR_PAIRS + 1)])
+    masked = []
+    mask = session.mask_vault
+
+    def track(text):
+        masked.append(text)
+        return mask(text)
+
+    monkeypatch.setattr(session, "mask_vault", track)
+    responses, _ = run_turn(session)
+    assert pair_indices(prior_of(responses.calls[0]["input"])) == list(range(1, MAX_PRIOR_PAIRS + 1))
+    assert "user 0" not in masked and "assistant 0" not in masked
+
+
 def test_char_budget_binds_for_verbose_pairs():
     total = 30
     session = session_with([
