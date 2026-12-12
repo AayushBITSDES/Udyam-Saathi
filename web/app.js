@@ -123,7 +123,6 @@
     ws.addEventListener("open", () => {
       if (state.ws !== ws) return;
       state.wsConnected = true;
-      state.reconnectAttempt = 0;
       setConnStatus("open");
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
@@ -200,6 +199,9 @@
 
     switch (msg.type) {
       case "hello":
+        // Transport open is not acceptance: the server may still turn the socket away (4429 busy) after
+        // accepting it, so only its hello proves this session landed and the backoff can start over.
+        state.reconnectAttempt = 0;
         setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
         if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
         if (msg.config) applyConfig(msg.config);
