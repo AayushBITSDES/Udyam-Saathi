@@ -287,7 +287,15 @@ async def run_demo(
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""
+    # The Demo starts on a fresh form: no widget from the old conversation stays open, and the old page's
+    # PAN approval and fill counts mean nothing here (the browser drops the chat and form on demo_state).
+    session.input_box = None
+    session.secure_open = False
+    session.reverify_otp = session.reverify_pan = False
     session.filled.clear()
+    session.fill_counts.clear()
+    session.on_screen.clear()
+    session.lang_lock = None
     session.lang = "hi"
     session.demo = True
     control = session.demo_ctl = DemoControl(session, send, sleep=sleep, speech=speech, gender=gender)

@@ -123,7 +123,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
-    reopen_portal,
+    reopen_portal, reset_portal,
 ):
     demo_task: asyncio.Task | None = None
 
@@ -156,6 +156,7 @@ async def run_messages(
                     if session.otp_verified:
                         raise AadhaarLocked()
                     session.demo = True
+                    reset_portal()
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
                 elif reopen:
                     await reopen_portal()
@@ -337,6 +338,13 @@ async def serve(socket: WebSocket):
 
     usage = {"turns": 0}
 
+    def reset_portal() -> None:
+        """Both Demo and New conversation start with a fresh browser form."""
+        if portal["pending"] is not None:
+            portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
+        if portal["driver"] is not None:
+            portal["driver"].enqueue({"type": "portal_reset"})
+
     def worker(wait_for: asyncio.Task | None = None):
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
 
@@ -344,7 +352,8 @@ async def serve(socket: WebSocket):
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
                 with suppress(Exception):
                     await asyncio.shield(wait_for)
-            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
+            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal,
+                               reset_portal)
 
         return queue, asyncio.create_task(run())
 
@@ -440,10 +449,7 @@ async def serve(socket: WebSocket):
                 if reopen_wanted:  # The old queue held that reopen, and the destination stays locked for it.
                     queue.put_nowait({"type": "portal_reopen"})
                 listener = listener_for(session)
-                if portal["pending"] is not None:  # Fills waiting for the browser portal belong to the old session.
-                    portal["pending"].clear()
-                if portal["driver"] is not None:
-                    portal["driver"].enqueue({"type": "portal_reset"})
+                reset_portal()
             else:
                 try:
                     queue.put_nowait(message)
