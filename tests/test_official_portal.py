@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from app.fields import FIELDS
-from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, official_url, origin, portal_target, typed
+from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, kept, official_url, origin, portal_target, typed
 from app.session import Fact, Session
 from app.tools import ToolRunner
 
@@ -22,6 +22,20 @@ def test_values_are_typed_the_way_the_official_boxes_accept_them():
     assert typed("investment", "5,00,000") == "500000"
     assert typed("pan", "abcde 1234f") == "ABCDE1234F"
     assert typed("business_name", "  Sunita Catering ") == "Sunita Catering"
+
+
+def test_only_a_value_the_box_still_holds_after_settling_counts_as_kept():
+    # The readback behind an official fill acknowledgement: regrouped digits and upper-cased codes are
+    # the same value; a redrawn-empty, different, or cleared box never is.
+    assert kept("aadhaar", "234567890124", "2345 6789 0124")
+    assert kept("investment", "500000", "5,00,000")
+    assert kept("pan", "ABCDE1234F", "abcde1234f")
+    assert kept("business_name", "Sunita Catering", " Sunita Catering ")
+    assert not kept("aadhaar", "234567890124", "")
+    assert not kept("aadhaar", "234567890124", "2345 6789 0125")
+    assert not kept("workers_female", "0", "")
+    assert not kept("pan", "ABCDE1234F", None)
+    assert not kept("business_name", "Sunita Catering", "Sunita Foods")
 
 
 def test_the_target_is_practice_unless_official_is_asked_for(monkeypatch):

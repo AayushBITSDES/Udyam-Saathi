@@ -14,7 +14,7 @@ from app.fields import apply_input, build_box, confirm, confirm_card
 from app.session import Fact, ReadbackCard, Session
 from app.tools import ToolRunner
 from app.turns import demo_message
-from tests.conftest import calls, function_call, make_agent, say
+from tests.conftest import ack_fill, calls, function_call, make_agent, say
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 REAL_PORTAL = demo_script.ScriptSteps.portal
@@ -32,7 +32,7 @@ def run_script(**kwargs):
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     asyncio.run(run_demo(session, send, sleep=kwargs.pop("sleep", instant), **kwargs))
     return session, events
@@ -43,7 +43,7 @@ async def start(sleep_for=0.01):
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def short(_seconds):
         await asyncio.sleep(sleep_for)
@@ -89,7 +89,7 @@ def changed_workers(on_waiting):
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
         if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
             assert session.facts["workers_female"] == Fact("3", "pending")  # The script did not approve it.
             asyncio.ensure_future(on_waiting(session, send))
@@ -130,7 +130,7 @@ def test_scripted_tap_leaves_the_viewers_tap(quick):
     session, events, tapped = Session(), [], []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         box = session.input_box
@@ -149,7 +149,7 @@ def test_a_dismissed_name_never_reaches_the_pan_or_a_ready_form(quick):
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
         if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
             asyncio.ensure_future(session.demo_ctl.resume())  # ▶ instead of Correct: the card is dismissed.
 
@@ -173,7 +173,7 @@ def test_scripted_secure_value_leaves_the_viewers_entry():
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         if events[-1].get("type") == "secure_box" and events[-1]["kind"] == "aadhaar" and not session.vault:
@@ -192,7 +192,7 @@ def test_cutting_into_a_card_summary_still_shows_the_card(quick):
 
         async def send(event):
             nonlocal cut
-            events.append(event)
+            events.append(event); ack_fill(session, event)
             control = session.demo_ctl
             if event.get("type") == "assistant" and "महिलाएँ 3" in event["text"] and not cut:
                 cut = True  # Someone cuts in while the summary is spoken, before the card is out.
@@ -222,7 +222,7 @@ def run_with_portal(message, when):
     no_ai = SimpleNamespace(client=None)
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal sent
@@ -270,7 +270,7 @@ def pan_run(monkeypatch, *answers, values=("13/08/1986",), in_flight=False):
     done = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal done
@@ -319,7 +319,7 @@ def test_continue_during_the_answer_is_honoured_when_it_ends(quick):
         session, events = Session(), []
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         control = DemoControl(session, send, sleep=asyncio.sleep)
         await control.pause()
@@ -339,7 +339,7 @@ def test_script_follows_a_changed_name_and_category():
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal changed
@@ -402,7 +402,7 @@ def test_resume_button_closes_open_widgets():
         session, events = Session(), []
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         control = DemoControl(session, send, sleep=asyncio.sleep)
         await control.pause()
@@ -433,7 +433,7 @@ def test_line_waits_for_the_browser_ack():
         session.vault["pan"] = "ABCDE1234F"
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         async def never(_seconds):
             await asyncio.Event().wait()

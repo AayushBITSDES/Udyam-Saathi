@@ -103,6 +103,8 @@ def demo_with_aadhaar_correction(monkeypatch, answers: int):
     async def send(event):
         nonlocal left
         events.append(event)
+        if event.get("type") == "portal_fill":  # The stand-in portal takes every fill it is sent.
+            session.apply_fill_ack(event.get("fill"), True)
         if event.get("action") == "generate_otp" and left:
             left -= 1
             asyncio.ensure_future(portal_event(event="otp_verified", revision=session.otp_revisions.copy()))

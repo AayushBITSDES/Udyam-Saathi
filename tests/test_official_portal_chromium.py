@@ -52,6 +52,51 @@ def official_form(monkeypatch):
     server.shutdown()
 
 
+def test_real_chromium_acknowledges_an_official_fill_only_when_the_form_takes_it(official_form):
+    """F008: a fill for a step the form has not reached stays merely sent (no acknowledgement, no
+    on-screen report) while held, and is acknowledged when the step arrives and the form takes it;
+    fills the form takes at once are acknowledged then. No acknowledgement carries a value."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        acks, report = [], []
+
+        async def send(_event):
+            return None
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.fill_done = lambda fill_id, ok: acks.append((fill_id, ok))
+            driver.report = lambda name, ok: report.append((name, ok))
+            driver.acknowledged = True
+            page = driver.page
+
+            async def fill(name, value, fill_id, revision=None):
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value,
+                                "revision": revision, "fill": fill_id})
+                await driver.jobs.join()
+
+            await fill("aadhaar", "2345 6789 0124", "a-1", "number-v1")
+            await fill("name", "Sunita Devi", "n-1", "name-v1")
+            await fill("organisation_type", "Proprietary", "o-1")  # Step 2 only: held, unacknowledged.
+            assert acks == [("a-1", True), ("n-1", True)]
+            assert ("organisation_type", True) not in report and ("organisation_type", False) not in report
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "123456"})
+            await until(lambda: ("o-1", True) in acks)
+            await driver.close()
+            await browser.close()
+        return acks
+
+    assert asyncio.run(run()) == [("a-1", True), ("n-1", True), ("o-1", True)]
+
+
 async def tap(driver, selector, wait=True):
     """The owner's tap on the picture, at the control's centre."""
     page = driver.page

@@ -1,6 +1,7 @@
 """The form: field registry, choices and format validators matching SPEC.md; read-back cards and their
 confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options); and document photos."""
 
+import asyncio
 import json
 import re
 import secrets
@@ -276,12 +277,19 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
 
 
 async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
-    """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
-    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    """The one way a value is dispatched to the form, and only while it is still confirmed: a fill already under
+    way when the owner moves to the other kind of form stops here. Returns whether it was sent, not whether the
+    form took it: that is known only when the portal acknowledges this attempt (session.apply_fill_ack)."""
     if (name, value) not in confirmed_values(session):
         return False
-    await send(session.portal_fill(name, value))
-    if session.mark_filled(name, value) and notes is not None:
+    event = session.portal_fill(name, value)
+    event["fill"] = session.begin_fill(name, value)
+    try:
+        await send(event)
+    except (Exception, asyncio.CancelledError):
+        session.apply_fill_ack(event["fill"], False)
+        raise
+    if session.note_fill_sent(name, value) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)
     return True
 
@@ -309,7 +317,7 @@ async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
     for name, fact in known.items():
         if fact is None or fact.status == "pending":
             await confirm(session, send, name, place[name])
-            notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
+            notes.append(f"[{name} = {place[name]} from the PIN, confirmed and sent to the portal.]")
     return notes
 
 
@@ -323,7 +331,8 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
     await confirm(session, send, box.name, value)
     shown = next((label for option, label in box.options if option == value), value)
     notes = [f"[Owner answered {box.name} = {value} in the {'tap options' if box.kind == 'choice' else 'input box'}. "
-             "Saved, confirmed and filled on the portal; no check needed.]"]
+             "Saved, confirmed and sent to the portal; no check needed. Do not say it is on the form until the "
+             "form state lists it as confirmed taken.]"]
     if box.name == "pin":
         notes.extend(await fill_pin_place(session, send, value))
     if box.name == "ifsc":
@@ -332,7 +341,7 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
             notes.append("[The bank code in this IFSC is not one I know. Ask the owner to check it on the passbook.]")
         elif "bank_name" not in session.facts:
             await confirm(session, send, "bank_name", bank)
-            notes.append(f"[bank_name = {bank} from the IFSC, confirmed and filled.]")
+            notes.append(f"[bank_name = {bank} from the IFSC, confirmed and sent to the portal.]")
         else:
             notes.append(f"[This IFSC belongs to {bank}.]")
     return shown, "\n".join(notes)

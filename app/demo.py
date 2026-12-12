@@ -36,6 +36,8 @@ async def script_lines() -> list[tuple[str, str]]:
     async def collect(event: dict) -> None:
         if event.get("type") == "assistant":
             lines.append((event["text"], event["lang"]))
+        elif event.get("type") == "portal_fill":  # Stands in for the portal taking the value.
+            session.apply_fill_ack(event.get("fill"), True)
         elif event.get("action") == "validate_pan":  # Stands in for the portal approving it.
             asyncio.get_running_loop().call_soon(session.demo_ctl.pan_result, True)
 
@@ -284,6 +286,7 @@ async def run_demo(
     session.otp_revisions.clear()
     session.otp_details.clear()
     session.otp_requested = session.otp_verified = session.otp_cleared = False
+    session.clear_pending_fills()
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""

@@ -106,6 +106,21 @@ def portal_window() -> bool:
     return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
 
+def _typed_matches(name: str, value: str, raw: str) -> bool:
+    """The raw value the page kept (after its blur normalizes masked and money boxes) is the value typed,
+    the way that box keeps it. Only the page's own copy is compared; nothing about it leaves the driver."""
+    if name in ("investment", "turnover"):
+        digits = re.sub(r"\D", "", value)
+        return bool(digits) and raw.strip() in (digits.lstrip("0") or "0", digits)
+    if name == "aadhaar":
+        return re.sub(r"\D", "", raw) == re.sub(r"\D", "", value)
+    if name in ("pan", "ifsc"):
+        return re.sub(r"[^A-Za-z0-9]", "", raw).upper() == re.sub(r"[^A-Za-z0-9]", "", value).upper()
+    if name == "bank_account":
+        return re.sub(r"\s", "", raw) == re.sub(r"\s", "", value)
+    return raw.strip() == value.strip()
+
+
 def max_sessions() -> int:
     try:
         return max(1, int(os.getenv("PORTAL_MAX_SESSIONS", "") or 4))
@@ -217,6 +232,9 @@ class PortalDriver:
 
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
+        # Set by the socket: called with (fill id, taken) when this driver, or the page for a fill posted
+        # to it, has finished one attempt. The id alone crosses back, never the value.
+        self.fill_done: Callable[[str, bool], None] | None = None
         self.jobs: asyncio.Queue = asyncio.Queue()
         self.current: asyncio.Task | None = None
         self.worker = asyncio.create_task(self._work())
@@ -342,9 +360,15 @@ class PortalDriver:
         driver_ref.append(driver)
         return driver
 
+    def _fill_done(self, fill_id: object, ok: bool) -> None:
+        if isinstance(fill_id, str) and self.fill_done is not None:
+            self.fill_done(fill_id, ok)
+
     # Portal → app: the page's events go to the browser, which handles them as it does the iframe's.
     async def relay(self, data: dict) -> None:
-        if data.get("type") in RELAYED:
+        if data.get("type") == "fill_applied":  # A fill posted to the page finished there: answer that attempt.
+            self._fill_done(data.get("fill"), data.get("ok") is True)
+        elif data.get("type") in RELAYED:
             await self.send({"type": "portal_relay", "data": json.loads(json.dumps(data))})
 
     async def start_screencast(self) -> None:
@@ -405,7 +429,9 @@ class PortalDriver:
         if event.get("type") == "portal_reset":
             # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
             while not self.jobs.empty():
-                self.jobs.get_nowait()
+                dropped = self.jobs.get_nowait()
+                if dropped.get("type") == "portal_fill":
+                    self._fill_done(dropped.get("fill"), False)
                 self.jobs.task_done()
             if self.current is not None and not self.current.done():
                 self.current.cancel()
@@ -418,9 +444,13 @@ class PortalDriver:
             try:
                 await self.current
             except asyncio.CancelledError:
+                if event.get("type") == "portal_fill":
+                    self._fill_done(event.get("fill"), False)
                 if asyncio.current_task().cancelling():
                     raise
             except Exception as exc:
+                if event.get("type") == "portal_fill":
+                    self._fill_done(event.get("fill"), False)
                 LOG.info("portal_job_failed %s", type(exc).__name__)
             finally:
                 self.current = None
@@ -429,7 +459,10 @@ class PortalDriver:
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
+            taken = await self.fill(str(event.get("name", "")), str(event.get("value", "")),
+                                    event.get("revision"), event.get("fill"))
+            if taken is not None:  # None: posted to the page, whose own acknowledgement answers the attempt.
+                self._fill_done(event.get("fill"), taken)
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
@@ -444,11 +477,15 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None, fill_id: object = None) -> bool | None:
+        """Fill one field. True/False when this driver applied (or failed) it and can say so; None when the
+        fill was posted to the page, which acknowledges it itself when its own queue reaches it."""
         message = {"type": "fill", "name": name, "value": value}
+        if isinstance(fill_id, str):
+            message["fill"] = fill_id
         if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
             await self.post({**message, "revision": revision})
-            return
+            return None
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
         if not visible or await self.page.evaluate(LOCKED, selector):
@@ -456,31 +493,42 @@ class PortalDriver:
             # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
             # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
             await self.post(message)
-            return
+            return None
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
-            if await self.page.is_visible(radio):
-                await self.page.check(radio)
-            else:
+            if not await self.page.is_visible(radio):
                 await self.post(message)
-        elif name in SELECTS:
+                return None
+            await self.page.check(radio)
+            checked = await self.page.is_checked(radio)
+            await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+            return checked is True
+        if name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
                 ".find(o => o.value.toLowerCase() === w || o.text.toLowerCase() === w); return o ? o.value : ''; }",
                 [selector, value],
             )
-            if option:
-                await self.page.select_option(selector, value=option)
-            else:  # Not in the list (another spelling of a district): the page adds it as an option.
+            if not option:  # Not in the list (another spelling of a district): the page adds it as an option.
                 await self.post(message)
-        elif await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
-                                      [selector, value]):
+                return None
+            await self.page.select_option(selector, value=option)
+            picked = await self.page.evaluate(
+                "sel => { const el = document.querySelector(sel); return el ? el.value : null; }", selector)
+            await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+            return picked == option
+        if await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
+                                    [selector, value]):
             await self.post(message)  # Keystrokes would be cut off.
-        else:
-            await self.page.fill(selector, "")
-            await self.page.type(selector, value, delay=TYPE_DELAY_MS)
-            await self.page.press(selector, "Tab")
+            return None
+        await self.page.fill(selector, "")
+        await self.page.type(selector, value, delay=TYPE_DELAY_MS)
+        await self.page.press(selector, "Tab")
+        raw = await self.page.evaluate(
+            "sel => { const el = document.querySelector(sel); return el ? (el.dataset.raw ?? el.value) : null; }",
+            selector)
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+        return isinstance(raw, str) and bool(raw.strip()) and _typed_matches(name, value, raw)
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "generate_otp" and not demo:

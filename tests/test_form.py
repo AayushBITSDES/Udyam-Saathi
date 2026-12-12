@@ -14,7 +14,7 @@ from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, has_fill, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -55,8 +55,8 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
         await runner.run("save_field", {"name": name, "value": value})
         # "It is {value}" names the choice, including Yes and No, so it is confirmed and filled at once.
         if name in NO_CARD:
-            assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
-                              {"type": "portal_fill", "name": name, "value": display}]
+            assert events[0] == {"type": "field", "name": name, "status": "confirmed", "display": display}
+            assert has_fill(events, name, display) and len(events) == 2
         else:
             assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
 
@@ -121,7 +121,7 @@ def test_nic_eligibility_and_trade_hint():
         assert trade["code"] == "47110"
         assert trade["activity_hint"] == "Services"
         assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
-        assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert "confirmed and sent to the portal" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
 
@@ -405,7 +405,7 @@ def test_an_owner_named_choice_fills_with_no_card(ws_client, heard, name, value)
         socket.receive_json()
         events = send_turn(socket, "user_text", text=heard)
     assert name in NO_CARD
-    assert {"type": "portal_fill", "name": name, "value": value} in events
+    assert has_fill(events, name, value)
     assert not [event for event in events if event["type"] == "readback"]
 
 
