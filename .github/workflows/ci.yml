@@ -34,17 +34,28 @@ jobs:
       - name: Start with no keys and no .env; app answers on port 3000
         run: |
           uvicorn app.main:app --port 3000 > server.log 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
+            kill -0 $pid 2>/dev/null || { echo "uvicorn exited"; cat server.log; exit 1; }
             curl -fsS http://localhost:3000/api/config && curl -fsS -o /dev/null http://localhost:3000/ && exit 0
             sleep 1
           done
-          cat server.log
+          echo "no answer on port 3000 after 30 s"; cat server.log
           exit 1
       - run: pip install -r requirements-browser.txt && python -m playwright install --with-deps --only-shell chromium
       - name: In PORTAL_MODE=browser a session gets the server-side portal
         run: |
           PORTAL_MODE=browser uvicorn app.main:app --port 3001 > browser.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS http://localhost:3001/api/config && break; sleep 1; done
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          ready=
+          for i in $(seq 1 30); do
+            kill -0 $pid 2>/dev/null || { echo "uvicorn exited"; cat browser.log; exit 1; }
+            curl -fsS http://localhost:3001/api/config && { ready=1; break; }
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "no answer on port 3001 after 30 s"; cat browser.log; exit 1; }
           python - <<'PY'
           import asyncio, json
           from websockets.asyncio.client import connect
@@ -65,4 +76,4 @@ jobs:
           asyncio.run(main())
           PY
       - if: failure()
-        run: cat server.log browser.log 2>/dev/null || true
+        run: cat browser.log 2>/dev/null || true

@@ -301,8 +301,9 @@ document.currentScript.insertAdjacentHTML("beforebegin", `
             <h3 style="margin-top: 12px;">Run it yourself</h3>
             <div class="code-mono" style="margin-top: 10px; font-size: 14px;">
               git clone https://github.com/AayushBITSDES/Udyam-Saathi<br/>
-              cd Udyam-Saathi &amp;&amp; pip install -r requirements.txt<br/>
-              uvicorn app.main:app --port 3000
+              cd Udyam-Saathi &amp;&amp; python -m venv .venv<br/>
+              .venv/bin/pip install -r requirements.txt<br/>
+              .venv/bin/uvicorn app.main:app --port 3000
             </div>
             <p class="small-note" style="margin-top: 10px;">Opens on <strong>port 3000</strong>. Every key is optional; <code>.env.example</code> lists them all.</p>
           </div>

@@ -158,9 +158,27 @@ Each WebSocket connection carries its own session and nothing is written to disk
 A reference setup for a pilot:
 
 1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Python 3.12; a `t3a.large` for browser mode.
-2. `uvicorn app.main:app --host 0.0.0.0 --port 3000 --env-file .env` under systemd (`Restart=always`), with `.env` filled from AWS Secrets Manager or Parameter Store.
-3. A Cloudflare Tunnel for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
-4. To update, pull, reinstall the requirements and restart the service at a quiet hour; sessions in progress end when the process restarts.
+2. As a `udyam` user, clone the repo to `/opt/udyam-saathi` and install it there: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. For browser mode, install `requirements-browser.txt` instead, run `sudo .venv/bin/playwright install-deps chromium` once, then `.venv/bin/playwright install chromium` as `udyam` so the browser lands in that user's cache. Fill `/opt/udyam-saathi/.env` from AWS Secrets Manager or Parameter Store.
+3. Run it under systemd, for example `/etc/systemd/system/udyam-saathi.service`:
+
+   ```ini
+   [Unit]
+   Description=Udyam Saathi
+   After=network-online.target
+
+   [Service]
+   User=udyam
+   WorkingDirectory=/opt/udyam-saathi
+   ExecStart=/opt/udyam-saathi/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 3000 --env-file /opt/udyam-saathi/.env
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then `sudo systemctl enable --now udyam-saathi`.
+4. A Cloudflare Tunnel to `localhost:3000` for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
+5. To update, `git pull`, reinstall the requirements and `sudo systemctl restart udyam-saathi` at a quiet hour; sessions in progress end when the process restarts.
 
 ## Using this code in your product
 

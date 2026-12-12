@@ -7,7 +7,7 @@ This spec is the contract that every builder works to. Keep it short, and change
 Udyam Saathi is a mobile-first web app. A first-time business owner talks, in Hindi, English or a mix of both, to an assistant that helps prepare *their* Udyam (MSME) registration on a **practice** Udyam portal (a copy of the real form's layout, clearly marked as practice). The owner sees the portal filling up live. The owner types the OTP and presses Submit; the assistant never does either. The app stores nothing. Registration is free.
 
 Hackathon rules (Scaler × Wispr "India Runs on Voice"):
-- `uvicorn app.main:app --port 3000` starts the app on **port 3000**. The main screen must show with **no API keys and no `.env` file**.
+- The app starts on **port 3000** with `uvicorn app.main:app --port 3000`. (The hackathon asked for `docker compose up`; Docker support has since been removed.) The main screen must show with **no API keys and no `.env` file**.
 - Any feature that needs a key shows a friendly "key not set" message. **Demo mode** works with no keys at all.
 
 ## Hard rules (code enforces these, nothing more)
@@ -61,7 +61,8 @@ web/             chat UI (single page, no build step), scripts loaded in this or
                    table, demo data), fields.js (fields, fills, confirms), activity.js (NIC, plants), submit.js
                    (OTPs, certificate, startup)
 tests/           pytest: privacy, form, inputs, language, speech, app, browser portal
-deck/            Udyam-Saathi-deck.pdf (exported from the Figma deck) + an earlier HTML version
+deck/            Udyam-Saathi-deck.pdf (the hackathon submission, exported from the Figma deck; its run
+                 steps predate the removal of Docker) + an earlier HTML version
 ```
 
 ## Env (`.env.example`, every variable optional)
@@ -95,7 +96,6 @@ ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
-PORT=3000
 ```
 
 `GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
