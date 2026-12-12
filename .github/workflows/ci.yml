@@ -36,6 +36,14 @@ jobs:
           done
           docker compose logs
           exit 1
+      - name: The pre-stage check runs in the container (no keys, so it must report them and exit 1)
+        run: |
+          set +e
+          docker compose exec -T app python scripts/preflight.py > preflight.txt
+          code=$?
+          cat preflight.txt
+          test $code -eq 1 && grep -q "^FAIL  Model key" preflight.txt && grep -q "^PASS  Server: " preflight.txt \
+            && grep -q "^PASS  WebSocket: connected" preflight.txt
       - if: always()
         run: docker compose down
 
@@ -67,6 +75,12 @@ jobs:
 
           asyncio.run(main())
           PY
+      - name: The pre-stage check sees Chromium showing the form
+        run: |
+          set +e
+          docker compose exec -T app python scripts/preflight.py --no-turn > preflight.txt
+          cat preflight.txt
+          grep -q "^PASS  Browser portal: Chromium is showing the form" preflight.txt
       - name: Image size
         if: always()
         run: docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | head -5

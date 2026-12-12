@@ -47,6 +47,27 @@ cp .env.example .env
 
 `GET /api/config` shows which features are active.
 
+### Before a live demo
+
+With the server running, one command checks that everything a live demo needs answers:
+
+```bash
+docker compose exec app python scripts/preflight.py      # in the running container
+.venv/bin/python scripts/preflight.py                    # or with the dev setup; reads .env
+```
+
+It prints one `PASS`, `WARN` or `FAIL` line per check and exits with 1 if anything failed:
+
+- **Keys and settings:** a model key and `SARVAM_API_KEY` are set, hands-free is on, the portal is the practice form.
+- **Model:** the app's own request (prompt, tools, reasoning, output limit) gets a whole reply, with the time to the first word.
+- **Voice and speech-to-text:** for each language, Sarvam reads a sentence aloud in the app's voice for that language, in both formats phones get (Ogg Opus and MP3), and speech-to-text hears it back in that language's script (the name may come back in Latin letters). A transcript mostly in another script, a different sentence, or a voice that falls back to `bulbul:v3` is a warning; one with no words fails.
+- **Hands-free:** Sarvam's realtime speech socket opens and stays open.
+- **The server:** the app page, the practice form and its lists load; the server has the keys and model this check has, and the same portal (browser mode or the official site set here but not on the server fails; a server on the official site always says so, and fails if `.env` here says practice); with `PORTAL_MODE=browser`, Chromium shows the form; hands-free opens through the server; and one message in the first language gets a reply in that language, with audio. A key the server has but Sarvam or the model refuses shows up in that conversation.
+
+After editing `.env`, restart the server before the check (`docker compose up -d`, which recreates the container): a running server, and `docker compose exec`, still have the old values.
+
+Options: `--langs kn,ta` (or `all`; default `en,hi,kn,ta`, the first is also the conversation's language), `--url http://192.168.1.5:3000` for another machine (the shared link with `?code=` works too; the key checks read the `.env` where the check runs, so keep a copy of the server's there), `--no-turn` to skip the conversation, `--no-server` for the providers only. It reads `ACCESS_CODE` and connects with it. It never prints a key or the access code. It spends a little provider credit: three model calls (one direct, and the server's warm-up and reply), two Sarvam voice calls and one speech-to-text call per language, the server's voice for its reply, and two short hands-free sockets.
+
 ## Open-weight models on Sarvam Token Factory
 
 The conversation runs on OpenAI or on open-weight models served by [Sarvam Token Factory](https://docs.sarvam.ai/api/token-factory). Both use the Responses API with function tools, so the turn loop is the same; one Sarvam key then covers the model, speech and document reading.
