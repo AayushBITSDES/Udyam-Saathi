@@ -394,8 +394,8 @@ async def serve(socket: WebSocket):
         driver, mode = portal["driver"], portal.get("mode")
         if driver is not None:
             await driver.repaint()  # A picture sent while the phone was away never reached it.
-        if mode is None or portal["pending"] is not None:  # No form yet, or one opening: its own mode is coming.
-            return
+        if mode is None or portal["pending"] is not None or reopen_wanted:
+            return  # No form yet, or one opening or about to: its own mode is coming, and input stays locked.
         if isinstance(driver, OfficialDriver):
             destination_ready = False
             listener.destination_changed()

@@ -590,7 +590,7 @@ def test_browser_acks_lines_and_offers_continue():
     speech = (WEB / "speech.js").read_text()
     drain = speech[speech.index("function drain()"):speech.index("function playOne")]
     assert drain.index("token !== state.token") < drain.index("item.onDone")  # Only a natural end acks.
-    app = (WEB / "app.js").read_text()
+    app = (WEB / "app.js").read_text() + (WEB / "page.js").read_text()
     assert '"demo_spoken"' in app and '"demo_resume"' in app and '"demo_audio"' in app
     assert 'id="btn-demo-continue"' in (WEB / "index.html").read_text()
     recorder = (WEB / "recorder.js").read_text()

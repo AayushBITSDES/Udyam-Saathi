@@ -329,7 +329,7 @@ def test_a_reset_pressed_before_the_server_answers_a_return_shows_nothing_from_b
                 if any('"type":"thinking","on":true' in m for m in pipes[0].down if isinstance(m, str)):
                     break
                 await asyncio.sleep(0.05)
-            await pipes[0].drop_page_side()  # The fill and the reply go into nothing.
+            await pipes[0].drop_page_side()  # The reply goes into nothing.
             for _ in range(200):
                 if len(pipes) >= 2:
                     break
@@ -344,7 +344,7 @@ def test_a_reset_pressed_before_the_server_answers_a_return_shows_nothing_from_b
             await wait_live(page, pipes, 3)
             await asyncio.sleep(0.5)
             seen = {
-                "held": any(f'"value":"{ORG}"' in m for m in held if isinstance(m, str)),
+                "held": any(ASK_NAME in m for m in held if isinstance(m, str)),  # The reply the phone missed.
                 "new": await page.evaluate("window.Udyam.state.resumeToken") not in (None, token),
                 "old kept": token in LINKS,
                 "org filled": bool(await form(page, "organisation_type")),

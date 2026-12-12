@@ -49,6 +49,8 @@ class Link:
         self.offers: asyncio.Queue = asyncio.Queue()
         self.lent: asyncio.Event | None = None  # Set to give a socket back to the handler that accepted it.
         self.held = None  # A phone that came back while a message from the old socket was being handled.
+        self.dropped_at: float | None = None  # When the server stopped writing to the phone's socket.
+        self.stalled = asyncio.Event()  # Set then, to wake a handler waiting on that socket.
         self.closed = False
         if self.token:
             LINKS[self.token] = self
@@ -82,6 +84,8 @@ class Link:
         except Exception:
             if self.socket is socket:  # Closed, so the phone notices and comes back for what it missed.
                 self.socket = None
+                self.dropped_at = asyncio.get_running_loop().time()
+                self.stalled.set()
                 self._let_go(socket)
 
     async def receive(self) -> dict:
@@ -93,15 +97,30 @@ class Link:
         incoming = asyncio.ensure_future(socket.receive_json())
         try:
             while True:
+                left = None
+                if self.socket is not socket:
+                    # The server gave up writing to this socket after a stalled send, and its close goes out once
+                    # the wifi clears. A message already on its way is still taken (later ones are lost), but only
+                    # until the phone's time to come back is up: a socket to a phone that is gone may never report
+                    # the drop.
+                    left = (self.dropped_at or 0) + resume_seconds() - asyncio.get_running_loop().time()
+                    if left <= 0 and self.held is None and not incoming.done():
+                        raise WebSocketDisconnect(1006)
                 if self.held is None and not incoming.done():
                     offer = asyncio.ensure_future(self.offers.get())
+                    waits = {incoming, offer}
+                    if left is None:  # Woken if a send stalls meanwhile, to start counting.
+                        waits.add(asyncio.ensure_future(self.stalled.wait()))
                     try:
-                        await asyncio.wait({incoming, offer}, return_when=asyncio.FIRST_COMPLETED)
+                        await asyncio.wait(waits, timeout=left, return_when=asyncio.FIRST_COMPLETED)
                     finally:
-                        if not offer.done():
-                            offer.cancel()
+                        for waiting in waits - {incoming}:
+                            if not waiting.done():
+                                waiting.cancel()
                     if offer.done() and not offer.cancelled():
                         self.held = offer.result()
+                    if self.held is None and not incoming.done():
+                        continue  # A send stalled, or the time to come back ran out.
                 dropped = incoming.done() and isinstance(incoming.exception(), WebSocketDisconnect)
                 if dropped and self.held is None and self.socket is not socket:
                     raise WebSocketDisconnect(1006)  # Closed here after a stalled send: wait for the phone.
@@ -127,7 +146,9 @@ class Link:
         RESUME_SECONDS (counted from the drop, however many tries fail in between)."""
         self._let_go(self.socket)
         self.socket = None
-        deadline = asyncio.get_running_loop().time() + resume_seconds()
+        now = asyncio.get_running_loop().time()
+        self.dropped_at = self.dropped_at if self.dropped_at is not None else now
+        deadline = self.dropped_at + resume_seconds()
         while self.token:
             if self.held is not None:
                 offer, self.held = self.held, None
@@ -193,6 +214,8 @@ class Link:
             self._let_go(socket)  # That socket dropped too: the phone can come back once more.
             return LOST
         self.socket = socket  # Caught up, with no await since the last check: nothing slips past.
+        self.dropped_at = None
+        self.stalled.clear()
         return TAKEN
 
     def forget(self) -> None:
@@ -227,5 +250,7 @@ class Link:
 
 
 async def _close(socket: WebSocket) -> None:
+    # Not cut short: on a congested socket the close waits behind what is already buffered, and goes out once the
+    # wifi clears, so the phone notices and comes back. A socket that never clears is given up with the phone.
     with suppress(Exception):
-        await asyncio.wait_for(socket.close(), 1)
+        await asyncio.wait_for(socket.close(), resume_seconds() + SEND_SECONDS)
