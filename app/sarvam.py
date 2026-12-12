@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import unicodedata
+import zlib
 from io import BytesIO
 from urllib.parse import quote
 from zipfile import BadZipFile, ZipFile
@@ -290,6 +291,10 @@ TTS_MIME = {"mp3": "audio/mpeg", "opus": "audio/ogg"}
 IMAGE_FILES = {"image/jpeg": "page.jpg", "image/png": "page.png", "image/jpg": "page.jpg"}
 DOCUMENT_KINDS = ("aadhaar", "pan", "passbook")
 MAX_MARKDOWN_BYTES = 2 * 1024 * 1024
+# Hard cap on the /results body and on gzip-body expansion. The Content-Length header is never
+# trusted alone: bytes are counted as they stream in and the read aborts past this size. It sits
+# above MAX_MARKDOWN_BYTES so a zip or JSON container around a capped markdown still fits.
+MAX_RESULT_BYTES = 8 * 1024 * 1024
 IFSC_CODE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I | re.ASCII)
 LABELS = {
     "name": r"(?:(?:full|cardholder(?:'s)?|account holder(?:'s)?) +)?name|नाम",
@@ -417,14 +422,59 @@ class SarvamClient:
                     raise SarvamError("Sarvam could not read the photo.")
                 await asyncio.sleep(1)
 
-            result = await self.client.get(f"{job}/results", headers=self.headers, params={"format": "md"})
-            result.raise_for_status()
-            return extract_fields(result_text(result.content), kind)
+            async with self.client.stream(
+                "GET", f"{job}/results", headers={**self.headers, "Accept-Encoding": "identity, gzip"},
+                params={"format": "md"},
+            ) as result:
+                result.raise_for_status()
+                data = await _read_result_bytes(result)
+            return extract_fields(result_text(data), kind)
+
+
+async def _read_result_bytes(response: httpx.Response) -> bytes:
+    """Read a /results body with a hard cap, counting bytes as they arrive (headers may lie)."""
+    limit = MAX_RESULT_BYTES
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in ("identity", "gzip"):
+        raise SarvamError("Sarvam returned an unreadable document.")
+    try:
+        declared = int(response.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0  # Count the actual bytes even when the header is missing or invalid.
+    if declared > limit:
+        raise SarvamError("Sarvam returned a document that is too large.")
+    if response.is_stream_consumed:  # An in-memory transport can supply an already decoded response.
+        if len(response.content) > limit:
+            raise SarvamError("Sarvam returned a document that is too large.")
+        return response.content
+
+    # aiter_bytes decodes an entire transport chunk *before* splitting it into smaller pieces.
+    # Cap raw bytes first, then put the same bound on gzip expansion ourselves.
+    body = bytearray()
+    async for chunk in response.aiter_raw():
+        if len(body) + len(chunk) > limit:
+            raise SarvamError("Sarvam returned a document that is too large.")
+        body.extend(chunk)
+    return _gunzip_bounded(body) if encoding == "gzip" else bytes(body)
+
+
+def _gunzip_bounded(data: bytes | bytearray) -> bytes:
+    """Bound both HTTP gzip decoding and decompression of gzip files within a response."""
+    try:
+        with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
+            decoded = stream.read(MAX_RESULT_BYTES + 1)
+    except (EOFError, OSError, zlib.error):
+        raise SarvamError("Sarvam returned an unreadable document.") from None
+    if len(decoded) > MAX_RESULT_BYTES:
+        raise SarvamError("Sarvam returned a document that is too large.")
+    return decoded
 
 
 def result_text(data: bytes) -> str:
+    if len(data) > MAX_RESULT_BYTES:
+        raise SarvamError("Sarvam returned a document that is too large.")
     if data.startswith(b"\x1f\x8b"):
-        data = gzip.decompress(data)
+        data = _gunzip_bounded(data)
     if data.startswith(b"PK\x03\x04"):
         try:
             with ZipFile(BytesIO(data)) as archive:
