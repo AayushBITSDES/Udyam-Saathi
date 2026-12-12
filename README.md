@@ -60,7 +60,7 @@ It prints one `PASS`, `WARN` or `FAIL` line per check and exits with 1 if anythi
 
 - **Keys and settings:** a model key and `SARVAM_API_KEY` are set, hands-free is on, the portal is the practice form.
 - **Model:** the app's own request (prompt, tools, reasoning, output limit) gets a whole reply, with the time to the first word.
-- **Voice and speech-to-text:** for each language, Sarvam reads a sentence aloud in the app's voice for that language, in both formats phones get (Ogg Opus and MP3), and speech-to-text hears it back in that language's script (the name may come back in Latin letters). A transcript in another script fails; a different sentence, or a voice that falls back to `bulbul:v3`, is a warning.
+- **Voice and speech-to-text:** for each language, Sarvam reads a sentence aloud in the app's voice for that language, in both formats phones get (Ogg Opus and MP3), and speech-to-text hears it back in that language's script (the name may come back in Latin letters). A transcript mostly in another script, a different sentence, or a voice that falls back to `bulbul:v3` is a warning; one with no words fails.
 - **Hands-free:** Sarvam's realtime speech socket opens and stays open.
 - **The server:** the app page, the practice form and its lists load; the server has the keys and model this check has, and the same portal (browser mode or the official site set here but not on the server fails; a server on the official site always says so, and fails if `.env` here says practice); with `PORTAL_MODE=browser`, Chromium shows the form; hands-free opens through the server; and one message in the first language gets a reply in that language, with audio. A key the server has but Sarvam or the model refuses shows up in that conversation.
 

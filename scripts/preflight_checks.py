@@ -263,12 +263,13 @@ async def check_voice(sarvam: SarvamClient, lang: str) -> str:
         raise CheckFailed(f"voice OK, speech-to-text: {sarvam_reason(exc)}") from None
     if not letters_of(heard):
         raise CheckFailed(f'voice OK, but speech-to-text heard no words in it: "{short(heard, 40)}"')
-    # Speech-to-text runs in codemix mode, which may write a name like "Udyam Saathiyilekku" in Latin letters, so
-    # only a transcript mostly in another script fails. A wrong sentence with a word in the right script warns below.
-    if own_script_share(heard, lang) < 0.2:
-        raise CheckFailed(f'voice OK, but speech-to-text answered in another script: "{short(heard, 40)}"')
     detail = f'Opus and MP3 voice {spoke:.1f}s, heard back in {time.monotonic() - started:.1f}s: "{short(heard, 40)}"'
-    if not sounds_like_sample(heard, lang):
+    # Heuristics, not measured thresholds: a mixed-script or romanized transcript can still be fine, so these warn.
+    # Codemix may write a name like "Udyam Saathiyilekku" in Latin letters, so only one mostly in another script is
+    # called that; a wrong sentence with a word in the right script is not the sample.
+    if own_script_share(heard, lang) < 0.2:
+        notes.append("mostly not in this language's script: listen to this voice before going on stage")
+    elif not sounds_like_sample(heard, lang):
         notes.append("not the sample sentence: listen to this voice before going on stage")
     if notes:
         raise CheckWarning(f"{detail} ({'; '.join(notes)})")

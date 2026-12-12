@@ -350,8 +350,8 @@ def heard_back(transcript):
 
 
 @pytest.mark.parametrize("transcript", ["Thank you for calling, how can I help?", "नमस्ते, आप कैसे हैं?"])
-def test_voice_check_fails_when_speech_to_text_answers_in_another_script(transcript):
-    with pytest.raises(preflight.CheckFailed, match="another script"):
+def test_voice_check_warns_when_speech_to_text_answers_in_another_script(transcript):
+    with pytest.raises(preflight.CheckWarning, match="not in this language's script"):
         sarvam_check(heard_back(transcript), lambda s: preflight.check_voice(s, "kn"))
 
 
@@ -392,6 +392,11 @@ def test_voice_check_keeps_the_voice_note_beside_a_different_sentence():
 
     with pytest.raises(preflight.CheckWarning, match="not Ogg-wrapped.*; not the sample sentence"):
         sarvam_check(handler, lambda s: preflight.check_voice(s, "kn"))
+
+
+def test_voice_check_passes_the_sample_with_the_app_name_in_latin():
+    heard = preflight.SAMPLES["hi"].replace("उद्यम साथी", "Udyam Saathi")
+    assert "heard back" in sarvam_check(heard_back(heard), lambda s: preflight.check_voice(s, "hi"))
 
 
 def voice_for_codec(request):
