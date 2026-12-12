@@ -34,8 +34,136 @@ PIN_DATA = Path(__file__).parent / "data" / "pincodes.json.gz"
 MAX_RESULTS = 3
 
 
+# Devanagari place names are transliterated to the English spellings in the bundled list, so a Hindi
+# locality, city, district or state can be searched. This is partial by design: regular spellings go
+# through the transliteration (शहाड -> shahad, कल्याण -> kalyan), while common names whose English
+# spelling is conventional rather than phonetic (दिल्ली -> delhi, लक्ष्मी -> laxmi) are listed here.
+# Medial inherent vowels are kept as spelled; the aliases cover the conventional deletions. A Hindi
+# part that resolves to no word in the list is reported as unmatched (see PinBook.search), never
+# silently dropped, and find_pin then asks for an English-letter spelling or the PIN itself.
+_CONSONANTS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh",
+    "ञ": "ny", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d",
+    "ध": "dh", "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r",
+    "ल": "l", "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क़": "k", "ख़": "kh", "ग़": "g", "ज़": "z", "फ़": "f", "ड़": "r", "ढ़": "rh",
+}
+_VOWELS = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "uu", "ऋ": "ri", "ॠ": "ri", "ऌ": "li",
+    "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ॐ": "om", "ऍ": "e", "ऑ": "o",
+}
+_MATRAS = {
+    "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "uu", "ृ": "ri", "ॄ": "ri", "ॢ": "li",
+    "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॅ": "e", "ॊ": "o",
+}
+_NUKTA = {"d": "r", "dh": "rh", "j": "z", "ph": "f"}  # ड़ ढ़ ज़ फ़; क़ ख़ ग़ keep their base.
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_PIN_WORD_ALIASES = {
+    "दिल्ली": "delhi", "मुंबई": "mumbai", "कोलकाता": "kolkata", "चेन्नई": "chennai",
+    "बैंगलोर": "bangalore", "हैदराबाद": "hyderabad", "अहमदाबाद": "ahmedabad", "नागपुर": "nagpur",
+    "जयपुर": "jaipur", "लखनऊ": "lucknow", "कानपुर": "kanpur", "इंदौर": "indore", "इन्दौर": "indore",
+    "पटना": "patna", "अमृतसर": "amritsar", "हरिद्वार": "haridwar", "गुवाहाटी": "guwahati",
+    "देहरादून": "dehradun", "भुवनेश्वर": "bhubaneswar", "आगरा": "agra", "मेरठ": "meerut",
+    "ग्वालियर": "gwalior", "जबलपुर": "jabalpur", "रायपुर": "raipur", "प्रयागराज": "prayagraj",
+    "इलाहाबाद": "allahabad", "नोएडा": "noida", "गोवा": "goa", "लक्ष्मी": "laxmi",
+    "गोरखपुर": "gorakhpur", "अलीगढ़": "aligarh", "झाँसी": "jhansi", "सहारनपुर": "saharanpur",
+    "बरेली": "bareilly", "अहमदनगर": "ahmednagar", "सांगली": "sangli", "गुड़गाँव": "gurgaon",
+    "लुधियाना": "ludhiana", "गाजियाबाद": "ghaziabad", "शिमला": "shimla", "श्रीनगर": "srinagar",
+    "अगरतला": "agartala", "आईजोल": "aizawl", "इंफाल": "imphal", "शिलांग": "shillong",
+    "गंगटोक": "gangtok", "ठाणे": "thane",
+}
+_PIN_PHRASE_ALIASES = {
+    "अंडमान और निकोबार द्वीप": "andaman and nicobar islands", "आंध्र प्रदेश": "andhra pradesh",
+    "अरुणाचल प्रदेश": "arunachal pradesh", "असम": "assam", "बिहार": "bihar", "चंडीगढ़": "chandigarh",
+    "छत्तीसगढ़": "chhattisgarh", "दादर और नगर हवेली और दमन और दीव": "dadra and nagar haveli and daman and diu",
+    "दिल्ली": "delhi", "गोवा": "goa", "गुजरात": "gujarat", "हरियाणा": "haryana",
+    "हिमाचल प्रदेश": "himachal pradesh", "जम्मू और कश्मीर": "jammu and kashmir", "झारखंड": "jharkhand",
+    "कर्नाटक": "karnataka", "केरल": "kerala", "लद्दाख": "ladakh", "लक्षद्वीप": "lakshadweep",
+    "मध्य प्रदेश": "madhya pradesh", "महाराष्ट्र": "maharashtra", "मणिपुर": "manipur",
+    "मेघालय": "meghalaya", "मिज़ोरम": "mizoram", "मिजोरम": "mizoram", "नागालैंड": "nagaland",
+    "ओडिशा": "odisha", "पुडुचेरी": "puducherry", "पंजाब": "punjab", "राजस्थान": "rajasthan",
+    "सिक्किम": "sikkim", "तमिल नाडु": "tamil nadu", "तेलंगाना": "telangana", "त्रिपुरा": "tripura",
+    "उत्तर प्रदेश": "uttar pradesh", "उत्तराखंड": "uttarakhand", "पश्चिम बंगाल": "west bengal",
+}
+# Transliterated forms of the same common names, for spelling variants of the Hindi word.
+_PIN_FOLDED_ALIASES = {
+    "dili": "delhi", "dilli": "delhi", "lakshami": "laxmi", "lakshmi": "laxmi",
+    "munbai": "mumbai", "munbi": "mumbai", "shrinagar": "srinagar", "shimala": "shimla",
+    "kolakata": "kolkata", "indaur": "indore", "indor": "indore", "pashchim": "west", "paschim": "west",
+    "bangal": "bengal", "bangala": "bengal", "aur": "and", "asam": "assam", "gova": "goa",
+    "keral": "kerala", "karnatak": "karnataka", "maharashtr": "maharashtra",
+    "chandigadh": "chandigarh", "chhattisagarh": "chhattisgarh",
+}
+
+
+def _transliterate(token: str) -> str:
+    """One Devanagari (possibly mixed) token to folded Latin: long vowels fold to short ones
+    (कल्याण -> kalyan) and a word-final inherent vowel drops (शहाड -> shahad)."""
+    pieces: list[str] = []
+    inherent: list[bool] = []  # Whether the piece still ends in its inherent "a".
+    for ch in token.translate(_DIGITS):
+        if ch == "\u093c" and pieces:  # Nukta modifies the consonant just written.
+            base = pieces[-1][:-1] if inherent[-1] else pieces[-1]
+            pieces[-1] = _NUKTA.get(base, base) + ("a" if inherent[-1] else "")
+        elif ch in _CONSONANTS:
+            pieces.append(_CONSONANTS[ch] + "a")
+            inherent.append(True)
+        elif ch in _VOWELS:
+            pieces.append(_VOWELS[ch])
+            inherent.append(False)
+        elif ch in _MATRAS:
+            if pieces and inherent[-1]:
+                pieces[-1] = pieces[-1][:-1] + _MATRAS[ch]
+                inherent[-1] = False
+            else:
+                pieces.append(_MATRAS[ch])
+                inherent.append(False)
+        elif ch == "\u094d":  # Virama: close the syllable, dropping its inherent vowel.
+            if pieces and inherent[-1]:
+                pieces[-1] = pieces[-1][:-1]
+                inherent[-1] = False
+        elif ch in ("ं", "ँ"):
+            if pieces:
+                pieces[-1] += "n"
+                inherent[-1] = False
+            else:
+                pieces.append("n")
+                inherent.append(False)
+        elif ch == "ः":
+            if pieces:
+                pieces[-1] += "h"
+                inherent[-1] = False
+            else:
+                pieces.append("h")
+                inherent.append(False)
+        elif ch.isascii() and ch.isalnum():
+            pieces.append(ch)
+            inherent.append(False)
+    if len(pieces) > 1 and inherent[-1] and pieces[-1].endswith("a"):  # Final inherent vowel drops.
+        pieces[-1] = pieces[-1][:-1]
+    folded = "".join(pieces)
+    folded = re.sub(r"aa+", "a", folded)
+    folded = re.sub(r"ee+", "i", folded)
+    folded = re.sub(r"uu+", "u", folded)
+    return _PIN_FOLDED_ALIASES.get(folded, folded)
+
+
 def norm(text: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+    if text.isascii():  # Includes the hot path when building the index from the bundled office list.
+        return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+    tokens = re.findall(r"[a-z0-9\u0900-\u097f]+", unicodedata.normalize("NFC", text).casefold())
+    phrase = " ".join(tokens)
+    if phrase in _PIN_PHRASE_ALIASES:
+        return _PIN_PHRASE_ALIASES[phrase]
+    out = []
+    for token in tokens:
+        if not any("\u0900" <= ch <= "\u097f" for ch in token):
+            out.append(token)
+        elif token in _PIN_WORD_ALIASES:
+            out.append(_PIN_WORD_ALIASES[token])
+        elif folded := _transliterate(token):
+            out.append(folded)
+    return " ".join(out)
 
 
 class PinBook:
@@ -62,7 +190,20 @@ class PinBook:
                 "places": places}
 
     def search(self, locality: str, city: str = "", district: str = "", state: str = "") -> list[dict]:
-        locality, city, district, state = (norm(part) for part in (locality, city, district, state))
+        raw = (locality, city, district, state)
+        locality, city, district, state = (norm(part) for part in raw)
+        normed = (locality, city, district, state)
+        # Never drop an unsupported script and return matches for only the English part.
+        if any(ch.isalpha() and not ch.isascii() and not "\u0900" <= ch <= "\u097f"
+               for part in raw for ch in part):
+            return []
+        if any(original.strip() and not folded for original, folded in zip(raw, normed)):
+            return []
+        # A transliteration is tentative. Require every supplied part to match the same PIN,
+        # rather than matching e.g. an unknown locality's generic 'Nagar' or just its city.
+        strict = any("\u0900" <= ch <= "\u097f" for part in raw[:3] for ch in part)
+        if strict and not state and (city or locality) == "delhi":
+            state = "delhi"  # The list also has offices named Delhi in Madhya Pradesh.
         candidates: set[str] = set()
         for part in (locality, city, district):
             for word in part.split():
@@ -75,6 +216,13 @@ class PinBook:
                 continue
             names = [norm(label(place)) for place in places]
             area, dist, state_name = norm(self.subs[sub]), norm(self.districts[d]), norm(self.states[s])
+            if strict:
+                if district and not set(district.split()) <= set(dist.split()):
+                    continue
+                names_here = [set(name.split()) for name in (*names, area, dist, state_name)]
+                if any(part and not any(set(part.split()) <= words for words in names_here)
+                       for part in (locality, city)):
+                    continue
             score, best = 0.0, None
             for target, exact, partial in ((locality, 10, 6), (city, 5, 3)):
                 if not target:
@@ -116,7 +264,13 @@ def find_pin(locality: str, city: str = "", district: str = "", state: str = "")
         return "refused: Give the locality, area or city name."
     results = book().search(locality, city, district, state)
     if not results:
-        return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
+        unrecognised = any(not part.isascii() for part in (locality, city, district, state))
+        if unrecognised:
+            return ("No PIN found for that place in the spelling given. Do not guess a PIN: ask the owner to spell "
+                    "the locality or city in English letters, give a nearby landmark or city in English letters, "
+                    "or type the six-digit PIN directly.")
+        return ("No PIN found for that place. Ask the owner for a nearby landmark, area or the city, "
+                "or to type the six-digit PIN directly.")
     lines = [
         f"{row['label']} ({', '.join(dict.fromkeys(p for p in (row['area'], row['district'], row['state']) if p != 'NA'))})"
         for row in results

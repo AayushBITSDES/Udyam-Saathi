@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from app import main
 from app.agent import instructions
 from app.fields import Refused, clean_field
-from app.lookup import book, find_pin
+from app.lookup import book, find_pin, norm
 from app.session import VAULT_KINDS, Fact, normalize_secret
 from app.tools import NO_CARD, same_name
 from tests.conftest import (
@@ -153,6 +153,63 @@ def test_find_pin_offers_shahad_and_kalyan():
     assert "110092" in find_pin("Laxmi Nagar", "Delhi").split(";")[0]
     assert find_pin("", "").startswith("refused")
     assert book().place("421301")["district"] == "Thane"
+
+
+def test_norm_transliterates_devanagari_place_names():
+    # English behaviour is unchanged; only Devanagari tokens are transliterated or aliased.
+    assert norm("Laxmi  Nagar!") == "laxmi nagar"
+    assert norm("शहाड") == "shahad"
+    assert norm("कल्याण") == "kalyan"
+    assert norm("लक्ष्मी नगर") == "laxmi nagar"
+    assert norm("दिल्ली") == "delhi"
+    assert norm("महाराष्ट्र") == "maharashtra"
+    assert norm("पश्चिम बंगाल") == "west bengal"
+    assert norm("मुंबई") == "mumbai"
+    assert norm("फ़रीदाबाद") == "faridabad"
+
+
+def test_find_pin_hindi_matches_the_same_bundled_pin_as_english():
+    for locality, city in (("शहाड", "कल्याण"), ("शहाड", "Kalyan"), ("Shahad", "कल्याण")):
+        assert "421103 · Shahad" in find_pin(locality, city, "ठाणे").split(";")[0]
+    delhi = find_pin("लक्ष्मी नगर", "दिल्ली")
+    assert "110092" in delhi.split(";")[0] and "Uttar Pradesh" not in delhi
+    assert "Madhya Pradesh" not in find_pin("दिल्ली")
+    assert find_pin("मुंबई", "", "", "महाराष्ट्र") == find_pin("Mumbai", "", "", "Maharashtra")
+
+
+def test_find_pin_hindi_state_is_a_filter_not_discarded():
+    assert "421103" in find_pin("शहाड", "कल्याण", "", "महाराष्ट्र")
+    # A Hindi state that does not match is not dropped to return the Maharashtra PINs anyway.
+    result = find_pin("शहाड", "कल्याण", "", "गुजरात")
+    assert result.startswith("No PIN found") and "421103" not in result
+    # English state filtering keeps its existing behaviour.
+    assert find_pin("Shahad", "", "", "Gujarat").startswith("No PIN found")
+
+
+def test_find_pin_unrecognised_hindi_name_guesses_no_pin():
+    # An invented Hindi place resolves to no word in the list: no PIN is offered, and the owner is
+    # asked for an English-letter spelling or the PIN itself rather than a transliteration guess.
+    result = find_pin("अजगरपुर", "")
+    assert result.startswith("No PIN found") and "PIN matches" not in result
+    assert "English letters" in result and "six-digit PIN" in result
+    # The same holds when only the Hindi part is unrecognised and another part would match alone.
+    result = find_pin("Shahad", "अजगरपुर")
+    assert result.startswith("No PIN found") and "421103" not in result
+
+
+@pytest.mark.parametrize("parts", [
+    ("अजगरपुर नगर", "दिल्ली"), ("शहाड", "दिल्ली"), ("शहाड", "Kalyan", "दिल्ली"),
+    ("Shahad", "Kalyan", "", "মহারাষ্ট্র"), ("अजगरपुर", "Kalyan"),
+])
+def test_hindi_lookup_does_not_match_only_one_part(parts):
+    result = find_pin(*parts)
+    assert result.startswith("No PIN found") and "English letters" in result
+
+
+def test_find_pin_ambiguous_hindi_name_behaves_like_english():
+    # नगर alone is ambiguous in the list; like "Nagar" it offers tappable matches for the owner to pick.
+    assert find_pin("नगर", "") == find_pin("Nagar", "")
+    assert find_pin("नगर", "").startswith("PIN matches")
 
 
 def test_chosen_pin_fills_state_and_district(ws_client):
