@@ -60,7 +60,8 @@ def test_mobile_box_accepts_only_ten_digits_starting_6_to_9(ws_client, bad):
         box, _ = open_box(socket, "mobile")
         assert box["kind"] == "mobile" and box["options"] == []
         rejected = send_turn(socket, "input_value", box=box["id"], value=bad)
-        assert of(rejected, "input_error") and not of(rejected, "field") and len(responses.calls) == 2
+        assert [e["code"] for e in of(rejected, "input_error")] == ["format"]
+        assert not of(rejected, "field") and len(responses.calls) == 2
         events = send_turn(socket, "input_value", box=box["id"], value="+91 98765 43210")
     assert {"type": "field", "name": "mobile", "status": "confirmed", "display": "9876543210"} in events
     assert {"type": "portal_fill", "name": "mobile", "value": "9876543210"} in events
@@ -257,7 +258,9 @@ def test_a_secure_number_typed_into_an_input_box_is_refused(ws_client):
         send_turn(socket, "secure_value", kind="bank_account", value=bank)
         box, _ = open_box(socket, "mobile")
         events = send_turn(socket, "input_value", box=box["id"], value=bank)
-    assert of(events, "input_error") and not of(events, "portal_fill") and not of(events, "transcript")
+    assert [e["code"] for e in of(events, "input_error")] == ["secure_value"]
+    assert bank not in str(events)
+    assert not of(events, "portal_fill") and not of(events, "transcript")
     assert all(bank not in str(call["input"]) for call in responses.calls)
 
 

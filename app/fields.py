@@ -58,6 +58,10 @@ class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 
 
+class SecureInputRefused(Refused):
+    """A checked input matched a vault value, even though its format was correct."""
+
+
 def clean_field(name: str, value: str) -> str:
     """Validate and normalize one non-vault field value according to SPEC."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
@@ -317,7 +321,7 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
     """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
     value = clean_value(box, value)
     if session.mask_vault(value) != value:
-        raise Refused("That looks like a number from the secure box. Keep it there.")
+        raise SecureInputRefused("That looks like a number from the secure box. Keep it there.")
     session.input_box = None
     await cancel_card(session, send)
     await confirm(session, send, box.name, value)

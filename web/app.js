@@ -300,7 +300,7 @@
         break;
 
       case "input_error":
-        U.choices.refused(msg.id);
+        U.choices.refused(msg.id, msg.code);
         break;
 
       case "demo_tap_input":
