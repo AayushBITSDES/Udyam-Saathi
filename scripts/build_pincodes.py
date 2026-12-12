@@ -47,7 +47,10 @@ def build(
     Raises ValueError (writing nothing) if ``expected_input_sha256`` is given and does
     not match the SHA-256 of the input file's bytes.
     """
-    raw_input = Path(input_path).read_bytes()
+    input_path, output_path = Path(input_path), Path(output_path)
+    if output_path.exists() and output_path.samefile(input_path):
+        raise ValueError("output would overwrite the source file; nothing written")
+    raw_input = input_path.read_bytes()
     input_sha256 = hashlib.sha256(raw_input).hexdigest()
     if expected_input_sha256 is not None and expected_input_sha256.strip().lower() != input_sha256:
         raise ValueError(
@@ -81,7 +84,6 @@ def build(
     }
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     gzipped = gzip.compress(raw, mtime=0)
-    output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(gzipped)
     return {

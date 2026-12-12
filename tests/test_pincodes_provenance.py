@@ -82,7 +82,7 @@ def test_build_records_input_hash_and_applies_documented_adaptations(tmp_path):
 
     result = builder.build(source, output)
 
-    input_sha256 = hashlib.sha256(SYNTHETIC.encode()).hexdigest()
+    input_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     assert result["input_sha256"] == input_sha256
     assert result["output_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
     assert result["pins"] == 3
@@ -118,12 +118,20 @@ def test_build_refuses_an_unexpected_input_hash_and_writes_nothing(tmp_path):
     assert not output.exists()
 
 
+def test_build_cannot_overwrite_its_source(tmp_path):
+    source = tmp_path / "IN.txt"
+    source.write_bytes(SYNTHETIC.encode())
+    with pytest.raises(ValueError, match="overwrite the source"):
+        load_builder().build(source, source)
+    assert source.read_bytes() == SYNTHETIC.encode()
+
+
 def test_cli_prints_input_and_output_hashes(tmp_path, capsys):
     builder = load_builder()
     source = tmp_path / "IN.txt"
     source.write_text(SYNTHETIC, encoding="utf-8")
     output = tmp_path / "pincodes.json.gz"
-    input_sha256 = hashlib.sha256(SYNTHETIC.encode()).hexdigest()
+    input_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
 
     assert builder.main([str(source), "--output", str(output), "--expected-input-sha256", input_sha256]) == 0
     shown = capsys.readouterr().out
