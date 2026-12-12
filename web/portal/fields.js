@@ -35,7 +35,7 @@ function enableAadhaar(on) {
 
 function setTick(name, on) {
   const tick = document.querySelector('[data-tick="' + name + '"]');
-  if (tick) tick.classList.toggle("on", !!on);
+  if (tick) tick.classList.toggle("on", !!on && !contactError(name));
 }
 
 function flash(el) {
@@ -398,8 +398,8 @@ function bindPortalOnly() {
   bindPlants();
 }
 
-function enqueue(fn) {
-  queue.push(fn);
+function enqueue(fn, data) {
+  queue.push({ fn, data });
   if (running) return;
   running = true;
   pump();
@@ -407,8 +407,8 @@ function enqueue(fn) {
 
 async function pump() {
   while (queue.length) {
-    const fn = queue.shift();
-    try { await fn(); }
+    const { fn, data } = queue.shift();
+    try { await fn(data); }
     catch (err) { console.error(err); }
   }
   running = false;
@@ -444,7 +444,8 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
-async function fillField(name, value, revision, demo) {
+async function applyField(data) {
+  let { name, value, revision } = data;
   if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
@@ -482,13 +483,13 @@ async function fillField(name, value, revision, demo) {
   // The Demo's placeholder number passes only when the Demo itself filled it (demo:true on the fill);
   // any other fill, like a hand edit, is judged by the same rule as every mobile number.
   if (name === "mobile") {
-    demoMobile = demo === true && text === "0000000042";
+    demoMobile = data.demo === true && text === "0000000042";
   }
   if (name === "mobile" || name === "email") revealContactError(name);
   updateSubmit();
   await pause(visible ? 320 : 0);
   if (token !== epoch) return;
-  setTick(name, isFilled(name) && !contactError(name));
+  setTick(name, isFilled(name));
 }
 
 /* The two confirms the real site shows after "Submit & Get Final OTP". Only the owner's own clicks

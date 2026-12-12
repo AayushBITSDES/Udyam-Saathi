@@ -236,7 +236,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"readback_cancelled","id":str}`: marks an older or invalidated card inactive (button disabled)
 - `{"type":"field","name":str,"status":"pending|confirmed","display":str}`: the progress card. Vault values display masked as `XXXX XXXX 1234`.
 - `{"type":"secure_box","kind":str,"prompt":str}`: opens the secure keypad
-- `{"type":"portal_fill","name":str,"value":str,"demo"?:bool}`: Demo mobile fills carry `demo:true` so the practice portal can distinguish the scripted placeholder from an owner edit.
+- `{"type":"portal_fill","name":str,"value":str}`
 - `{"type":"portal_action","action":"generate_otp"|"validate_pan"|"add_plant","demo"?:true}`. `demo` is present during the scripted demo.
 - `{"type":"show_tab","tab":"chat|portal"}`
 - `{"type":"portal_mode","mode":"browser"|"iframe","window"?:true}`: browser mode only (`window` with `PORTAL_WINDOW=1`), once per socket, after Chromium has (or has not) opened the portal for this session, and again after `portal_reopen`; on the official site, again whenever the page leaves the configured origin (without `hostname`) or comes back to it. `iframe` means it fell back.
@@ -248,7 +248,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 
 ## Chat page ↔ portal iframe (`postMessage`, same origin)
 
-- parent → portal: `{"type":"fill","name","value","revision"?,"demo"?}`, `{"type":"action","action":"generate_otp"|"validate_pan"|"add_plant","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP, and a demo `mobile` fill so the portal accepts the script's placeholder number (see Defaults above).
+- parent → portal: `{"type":"fill","name","value"}`, `{"type":"action","action":"generate_otp"|"validate_pan"|"add_plant","demo":bool}`, `{"type":"reset"}`. `demo:true` accompanies `generate_otp` during the scripted demo so the portal enters the mock OTP.
 - portal → parent: `{"type":"otp_sent","box":"aadhaar"|"final"}` (Generate/Resend or Submit pressed), `{"type":"otp_cleared","revision":{...}}` (the Aadhaar number or name changed, dropping a verified or pending OTP), `{"type":"otp_verified","revision":{"aadhaar":str,"name"?:str}}`, `{"type":"pan_validated","ok":bool,"code"?:"missing_fields"|"pan_format"|"dob_format"|"no_consent"|"no_otp"|"other"}`, `{"type":"submitted","urn":str,"enterprise":str,"owner":str,"org":str,"etype":str,"activity":str,"nic":str,"date":str}`
 
 The parent forwards the event types to the server as `portal_event`, with the result fields for `pan_validated`. The certificate fields stay in the browser and feed the chat's certificate and next-steps cards.

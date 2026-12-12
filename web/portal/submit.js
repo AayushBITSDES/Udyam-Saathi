@@ -481,7 +481,7 @@ function init() {
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "fill") {
-      enqueue(function () { return fillField(data.name, data.value, data.revision, data.demo === true); });
+      enqueue(applyField, data);
       return;
     }
     if (data.type === "action" && data.action === "generate_otp") {
