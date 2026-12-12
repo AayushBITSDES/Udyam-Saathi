@@ -95,14 +95,16 @@ def test_practice_portal_blocks_bad_contact_edits_until_corrected(live_server, m
             await page.wait_for_function("() => !document.getElementById('btn-submit').disabled", timeout=60000)
             assert await page.is_hidden("#mobile-error") and await page.is_hidden("#email-error")
 
-            # Mobile: a number starting with 5, then a short one, both refused with the 6-to-9 rule.
-            for bad in ("5876543210", "98765"):
+            # Do not silently truncate a pasted 11-digit number to a valid-looking 10-digit one.
+            for bad in ("5876543210", "98765", "98765432101"):
                 await edit(page, "#f-mobile", bad)
+                assert await page.input_value("#f-mobile") == bad
                 await page.wait_for_selector("#mobile-error:not([hidden])")
                 assert "10 digits starting with 6, 7, 8 or 9" in await page.locator("#mobile-error").inner_text()
                 assert "10 digits starting with 6, 7, 8 or 9" in await page.locator("#submit-missing").inner_text()
                 await submit_state(page, enabled=False)
-            await edit(page, "#f-mobile", "6123456789")  # Corrected: the error clears and Submit is back.
+            await edit(page, "#f-mobile", "+91 61234-56789")
+            assert await page.input_value("#f-mobile") == "6123456789"
             await page.wait_for_selector("#mobile-error", state="hidden")
             await submit_state(page, enabled=True)
 
@@ -123,18 +125,20 @@ def test_practice_portal_blocks_bad_contact_edits_until_corrected(live_server, m
 
             # A plain (non-Demo) fill of it does not pass either: the driver types it in like any value.
             driver.enqueue({"type": "portal_fill", "name": "mobile", "value": PLACEHOLDER})
-            await asyncio.wait_for(driver.jobs.join(), timeout=10000)
+            await asyncio.wait_for(driver.jobs.join(), timeout=10)
             assert await page.input_value("#f-mobile") == PLACEHOLDER
             await page.wait_for_selector("#mobile-error:not([hidden])")
             await submit_state(page, enabled=False)
 
             # Only the Demo's own marked fill lets the placeholder through Submit.
             driver.enqueue({"type": "portal_fill", "name": "mobile", "value": PLACEHOLDER, "demo": True})
-            await asyncio.wait_for(driver.jobs.join(), timeout=10000)
+            await asyncio.wait_for(driver.jobs.join(), timeout=10)
             await page.wait_for_selector("#mobile-error", state="hidden")
             await submit_state(page, enabled=True)
 
-            # And a hand edit after that is judged again: away to a real number, then the placeholder by hand.
+            # Even pasting the same digits is an owner edit and invalidates the Demo exception.
+            await page.dispatch_event("#f-mobile", "input")
+            await submit_state(page, enabled=False)
             await edit(page, "#f-mobile", "7123456789")
             await submit_state(page, enabled=True)
             await edit(page, "#f-mobile", PLACEHOLDER)

@@ -34,7 +34,7 @@
     '<div class="row"><label class="l" for="p-name-as-pan">7. Name of Entrepreneur as per PAN</label>' +
     '<input id="p-name-as-pan" type="text" readonly tabindex="-1" placeholder="Name of Entrepreneur as per PAN"></div>' +
     text("f-business_name", '8. Name of Enterprise <small class="green">(Auto filled but editable)</small>', "Name of Enterprise") +
-    text("f-mobile", "9. Mobile Number +91-", "Example:- 9999999999", ' inputmode="numeric" maxlength="10"', "mobile-error") +
+    text("f-mobile", "9. Mobile Number +91-", "Example:- 9999999999", ' inputmode="tel"', "mobile-error") +
     text("f-email", "10. Email", "Example:- info@gmail.com", ' inputmode="email"', "email-error") +
     radios("social_category", "11. Social Category", ["General", "SC", "ST", "OBC"]) +
     radios("gender", "12. Gender", ["Male", "Female", "Others"]) +

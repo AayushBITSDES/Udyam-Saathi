@@ -418,8 +418,9 @@ function bindManual(name) {
     if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
   });
   el.addEventListener("input", function () {
-    if (name === "mobile") demoMobile = false; // A hand edit is never the Demo's fill, even to the same digits.
-    if (el.value === (el.dataset.raw || "")) return;
+    // Even replacing the Demo's placeholder with identical digits must recheck Submit.
+    if (name === "mobile" && demoMobile) demoMobile = false;
+    else if (el.value === (el.dataset.raw || "")) return;
     el.dataset.raw = el.value;
     setTick(name, false);
     syncDerived(name);

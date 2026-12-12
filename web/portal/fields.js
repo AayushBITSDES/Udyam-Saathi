@@ -108,7 +108,9 @@ function normalize(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
   let raw = el.dataset.raw != null ? el.dataset.raw : el.value;
-  if (kind === "aadhaar") raw = String(raw).replace(/\D/g, "");
+  if (name === "mobile") raw = mobileDigits(raw);
+  else if (name === "email") raw = raw.trim();
+  else if (kind === "aadhaar") raw = String(raw).replace(/\D/g, "");
   else if (kind === "pan") raw = String(raw).replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   else if (kind === "bank") raw = String(raw).replace(/\s/g, "");
   else if (kind === "money") {
@@ -480,7 +482,7 @@ async function fillField(name, value, revision, demo) {
   // The Demo's placeholder number passes only when the Demo itself filled it (demo:true on the fill);
   // any other fill, like a hand edit, is judged by the same rule as every mobile number.
   if (name === "mobile") {
-    demoMobile = demo === true && mobileDigits(el.dataset.raw || "") === "0000000042";
+    demoMobile = demo === true && text === "0000000042";
   }
   if (name === "mobile" || name === "email") revealContactError(name);
   updateSubmit();
