@@ -11,7 +11,8 @@ from hypothesis import example, given, settings, strategies as st
 
 from app.agent import Agent
 from app.sarvam import TTS_MAX_CHARS
-from app.speech import split_sentences
+from app.session import Session
+from app.speech import Listener, split_sentences
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
@@ -303,9 +304,11 @@ class LiveSpeech(ScriptedSpeech):
         super().__init__()
         self.script = script
         self.conns = []
+        self.all_params = []
 
     async def realtime(self, params):
         self.params = params
+        self.all_params.append(params)
         conn = FakeRealtime(self.script)
         self.conns.append(conn)
         return conn
@@ -634,3 +637,203 @@ def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_clie
         until(socket, turn_done)
     owner_turns = [call["input"][-1]["content"] for call in responses.calls]
     assert owner_turns == ["Hey, what's up?", "Services", "Services", "Yes", "Yes"]
+
+
+# ------------------------------------------------------------------------------------------------------------
+# F023: the realtime connection fixes its language at connect time, so a language switch must replace it
+# (when listening) and must start nothing (when idle or stopped).
+
+class FakeConn:
+    """One fake realtime socket whose events the test pushes by hand."""
+
+    def __init__(self):
+        self.sent, self.closed, self.late_on_close = [], False, None
+        self.queue: asyncio.Queue = asyncio.Queue()
+
+    async def send(self, event):
+        self.sent.append(event)
+
+    async def events(self):
+        while (event := await self.queue.get()) is not None:
+            yield event
+
+    async def close(self):
+        self.closed = True
+        if self.late_on_close is not None:
+            self.queue.put_nowait(self.late_on_close)
+        self.queue.put_nowait(None)
+
+    def push(self, event):
+        self.queue.put_nowait(event)
+
+
+class FakeProvider:
+    def __init__(self):
+        self.conns, self.params_list, self.on_connect = [], [], None
+
+    async def realtime(self, params):
+        self.params_list.append(dict(params))
+        if self.on_connect is not None:
+            self.on_connect(len(self.conns))
+        conn = FakeConn()
+        self.conns.append(conn)
+        return conn
+
+
+def make_listener():
+    session, provider, sent, submitted = Session(), FakeProvider(), [], []
+
+    async def send(event):
+        sent.append(event)
+
+    async def submit(message):
+        submitted.append(message)
+
+    return Listener(session, send, submit, provider), session, provider, sent, submitted
+
+
+async def wait_until(predicate):
+    for _ in range(100):
+        if predicate():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("condition never happened")
+
+
+def test_listener_reopens_with_new_language_when_active_and_not_when_unchanged():
+    async def run():
+        listener, session, provider, sent, submitted = make_listener()
+        await listener.start()
+        assert provider.params_list[0]["language_code"] == "auto"
+        session.lang_lock = "hi"
+        listener.language_changed()
+        await listener.restart
+        assert [p["language_code"] for p in provider.params_list] == ["auto", "hi-IN"]
+        assert provider.conns[0].closed and {"event": "end"} in provider.conns[0].sent
+        assert [e for e in sent if e["type"] == "live_state"] == [{"type": "live_state", "on": True}] * 2
+        listener.language_changed()  # Unchanged: no extra start.
+        await asyncio.sleep(0.02)
+        assert len(provider.conns) == 2
+        await listener.audio(FRAME)
+        assert [e["event"] for e in provider.conns[1].sent] == ["audio_input"]
+        provider.conns[1].push(final("नमस्ते"))
+        await wait_until(lambda: len(submitted) == 1)
+        assert submitted[0]["text"] == "नमस्ते" and submitted[0]["language_code"] == "hi-IN"
+        await listener.stop()
+
+    asyncio.run(run())
+
+
+def test_language_change_while_idle_or_stopped_starts_nothing():
+    async def run():
+        listener, session, provider, sent, submitted = make_listener()
+        session.lang_lock = "hi"
+        listener.language_changed()
+        await asyncio.sleep(0.02)
+        assert provider.conns == [] and listener.restart is None
+        await listener.start()
+        assert [p["language_code"] for p in provider.params_list] == ["hi-IN"]
+        await listener.stop()
+        session.lang_lock = "en"
+        listener.language_changed()
+        await asyncio.sleep(0.02)
+        assert len(provider.conns) == 1 and listener.restart is None
+        await listener.start()  # Hands-free resumes only on an explicit start, in the new language.
+        assert [p["language_code"] for p in provider.params_list] == ["hi-IN", "en-IN"]
+        await listener.stop()
+
+    asyncio.run(run())
+
+
+def test_language_change_while_connecting_never_listens_in_old_language():
+    async def run():
+        listener, session, provider, sent, submitted = make_listener()
+
+        def flip(index):
+            if index == 0:
+                session.lang_lock = "hi"
+                listener.language_changed()  # Still starting: start() itself must not settle for `auto`.
+
+        provider.on_connect = flip
+        await listener.start()
+        assert [p["language_code"] for p in provider.params_list] == ["auto", "hi-IN"]
+        assert provider.conns[0].closed and provider.conns[0].sent == [{"event": "end"}]
+        assert listener.opened_lang == "hi-IN"
+        assert [e for e in sent if e["type"] == "live_state"] == [{"type": "live_state", "on": True}]
+        await listener.audio(FRAME)
+        assert provider.conns[0].sent == [{"event": "end"}]
+        assert [e["event"] for e in provider.conns[1].sent] == ["audio_input"]
+        await listener.stop()
+
+    asyncio.run(run())
+
+
+def test_language_change_mid_utterance_drops_old_speech_without_duplicate():
+    async def run():
+        listener, session, provider, sent, submitted = make_listener()
+        await listener.start()
+        old = provider.conns[0]
+        old.late_on_close = final("पुराना जवाब")
+        old.push(speech_start())
+        old.push(partial("मेरा नाम"))
+        await wait_until(lambda: any(e["type"] == "live_partial" and e["text"] for e in sent))
+        utterance = next(e["id"] for e in sent if e["type"] == "live_partial")
+        session.lang_lock = "hi"
+        listener.language_changed()
+        await listener.restart
+        assert {"type": "live_partial", "id": utterance, "text": "", "done": True} in sent
+        await asyncio.sleep(0.02)
+        assert submitted == [] and old.closed  # The late final arriving during close is never read.
+        new = provider.conns[1]
+        await listener.audio(FRAME)
+        new.push(speech_start())
+        new.push(final("मेरा नाम Sunita"))
+        await wait_until(lambda: len(submitted) == 1)
+        new.push(final("मेरा नाम Sunita"))  # A duplicate final on the new connection is still dropped.
+        await asyncio.sleep(0.02)
+        assert [message["text"] for message in submitted] == ["मेरा नाम Sunita"]
+        await listener.stop()
+
+    asyncio.run(run())
+
+
+def test_listening_reopens_when_owner_asks_for_a_language_and_when_picker_clears_it(ws_client):
+    speech = LiveSpeech({})
+    agent, _ = make_agent(say("ज़रूर, हिंदी में।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": True}
+        send_turn(socket, "user_text", text="Can you speak to me in Hindi?")
+        reopened = until(socket, lambda e: e == {"type": "live_state", "on": True})
+        assert {"type": "live_state", "on": False} not in reopened
+        assert [p["language_code"] for p in speech.all_params] == ["auto", "hi-IN"]
+        assert speech.conns[0].closed
+        socket.send_json({"type": "set_lang", "lang": "kn"})  # The picker clears the requested language.
+        until(socket, lambda e: e == {"type": "live_state", "on": True})
+        assert [p["language_code"] for p in speech.all_params] == ["auto", "hi-IN", "auto"]
+        assert speech.conns[1].closed
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        socket.send_json({"type": "live_stop"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "stopped"}
+    assert [conn.frames for conn in speech.conns] == [0, 0, 1]
+
+
+def test_spoken_language_request_reopens_listening_for_next_utterance(ws_client):
+    speech = LiveSpeech({1: [speech_start(), final("English please", "en-IN")]})
+    agent, responses = make_agent(say("Of course, English from now on."), say("Hello again."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": True}
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+        reopened = until(socket, lambda e: e == {"type": "live_state", "on": True})
+        assert {"type": "live_state", "on": False} not in reopened
+        assert [p["language_code"] for p in speech.all_params] == ["auto", "en-IN"]
+        assert speech.conns[0].closed
+        speech.conns[1].script = {1: [speech_start(), final("Hello again", "en-IN")]}
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        until(socket, turn_done)
+    assert [call["input"][-1]["content"] for call in responses.calls] == ["English please", "Hello again"]
+    assert len(speech.conns) == 2

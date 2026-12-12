@@ -357,12 +357,17 @@ class Listener:
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
+        self.opened_lang: str | None = None  # Recognition language the open connection was started with.
         self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
         self.last_final: tuple[str, float, str | None, int] = ("", 0.0, None, -1)  # (key, time, card, history_len)
 
     @property
     def on(self) -> bool:
         return self.conn is not None
+
+    def _recognition_lang(self) -> str:
+        """The language_code the next connection would use: the owner's requested language, else auto-detect."""
+        return sarvam_lang(self.session.lang_lock) if self.session.lang_lock else "auto"
 
     async def start(self) -> None:
         if self.on:
@@ -371,26 +376,38 @@ class Listener:
         if self.starting:
             return
         connect = getattr(self.sarvam, "realtime", None)
-        reason = "demo" if self.session.demo else "off" if connect is None or not live_enabled() else ""
-        if reason:
-            await self.send({"type": "live_state", "on": False, "reason": reason})
-            return
         self.starting = True
         try:
-            params = realtime_params(self.session.lang_lock, self.session.keyterms())
-            self.conn = await asyncio.wait_for(connect(params), 12)
-        except Exception as exc:  # Any failure falls back to press-to-talk; log the type only.
-            LOG.info("live_failed %s", type(exc).__name__)
-            await self.send({"type": "live_state", "on": False, "reason": "unavailable"})
-            return
+            while True:
+                reason = "demo" if self.session.demo else "off" if connect is None or not live_enabled() else ""
+                if reason:
+                    await self.send({"type": "live_state", "on": False, "reason": reason})
+                    return
+                params = realtime_params(self.session.lang_lock, self.session.keyterms())
+                try:
+                    conn = await asyncio.wait_for(connect(params), 12)
+                except Exception as exc:  # Any failure falls back to press-to-talk; log the type only.
+                    LOG.info("live_failed %s", type(exc).__name__)
+                    await self.send({"type": "live_state", "on": False, "reason": "unavailable"})
+                    return
+                if params["language_code"] == self._recognition_lang():
+                    break
+                # The requested language changed while connecting: close this connection unused and retry
+                # with the new one, so no speech is ever recognised in the old language.
+                await asyncio.shield(close_connection(conn))
         finally:
             self.starting = False
+        self.conn = conn
+        self.opened_lang = params["language_code"]
         self.last_sent = time.monotonic()
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
 
     async def audio(self, b64, card=None) -> None:
         if not self.on:
+            return
+        if self.opened_lang != self._recognition_lang():
+            self.language_changed()  # Never forward speech to a connection in the old language.
             return
         self.frame_card = card if isinstance(card, str) and card else None
         now = time.monotonic()
@@ -411,20 +428,36 @@ class Listener:
             LOG.info("live_send_failed %s", type(exc).__name__)
             await self.stop(reason="ended")
 
+    def _schedule_restart(self) -> None:
+        if self.restart is None or self.restart.done():
+            self.restart = asyncio.create_task(self._restart())
+
     def destination_changed(self) -> None:
         """The portal destination changed. Sarvam may still hold speech meant for the old form (even audio it
         has not reported yet), so a fresh connection replaces the one that heard it."""
-        if self.conn is not None and (self.restart is None or self.restart.done()):
-            self.restart = asyncio.create_task(self._restart())
+        if self.conn is not None:
+            self._schedule_restart()
+
+    def language_changed(self) -> None:
+        """The requested recognition language may have changed (the picker clears it, an explicit request
+        sets it). Sarvam fixes language_code at connect time, so an active connection in the old language is
+        replaced; an idle or stopped listener starts nothing, and its next start() uses the new language."""
+        if self.starting or self.conn is None or self.opened_lang == self._recognition_lang():
+            return
+        self._schedule_restart()
 
     async def _restart(self) -> None:
         await self.stop(notify=False)
         await self.start()
+        if self.restart is asyncio.current_task():
+            self.restart = None
+            self.language_changed()  # A change that landed while start() was sending is not lost.
 
     async def stop(self, *, reason: str = "stopped", notify: bool = True) -> None:
         if self.restart is not None and self.restart is not asyncio.current_task():
             self.restart.cancel()  # A Reset or a closed socket: no reconnect after it.
         conn, self.conn = self.conn, None
+        self.opened_lang = None
         reader, self.reader = self.reader, None
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()  # Before the close below: nothing the old connection sends meanwhile is read.
@@ -457,6 +490,8 @@ class Listener:
             await self.stop(reason="ended")
 
     async def _event(self, event: dict) -> None:
+        if self.opened_lang is not None and self.opened_lang != self._recognition_lang():
+            return  # Heard in the old language: a fresh connection replaces this one, so drop it.
         kind = event.get("event")
         if kind == "vad.speech_start":
             self.card, self.heard_from = self.frame_card, True

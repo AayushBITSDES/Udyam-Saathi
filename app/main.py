@@ -123,7 +123,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
-    reopen_portal,
+    reopen_portal, after_message=None,
 ):
     demo_task: asyncio.Task | None = None
 
@@ -176,6 +176,8 @@ async def run_messages(
                 await turn_send({"type": "error", "message": "Something went wrong. Please try again."})
             finally:
                 message.clear()
+            if after_message is not None:
+                after_message()  # A turn may have requested a new recognition language: let the listener check.
     finally:
         if demo_task is not None and not demo_task.done():
             demo_task.cancel()
@@ -344,7 +346,10 @@ async def serve(socket: WebSocket):
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
                 with suppress(Exception):
                     await asyncio.shield(wait_for)
-            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
+            await run_messages(
+                queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal,
+                after_message=lambda: listener.language_changed(),
+            )
 
         return queue, asyncio.create_task(run())
 
