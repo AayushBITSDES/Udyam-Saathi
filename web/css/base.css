@@ -363,9 +363,12 @@ button { cursor: pointer; }
 #portal-frame { flex: 1; width: 100%; border: 0; background: #fff; }
 #portal-frame[hidden] { display: none; }
 /* PORTAL_MODE=browser: the server's portal page as a picture the owner can tap and type into. */
-.portal-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e9eef3; outline: none; }
+.portal-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e9eef3; }
+.portal-view:focus-within { outline: 2px solid var(--primary); outline-offset: -2px; }
 .portal-view[hidden] { display: none; }
 .portal-view img { display: block; width: 100%; height: auto; touch-action: none; user-select: none; cursor: pointer; }
+/* Read by screen readers (and referenced by aria-describedby); never shown over the form picture. */
+.portal-view-help { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); border: 0; }
 .portal-keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
 .pane-portal.highlight-pulse { box-shadow: 0 0 0 3px var(--primary-line), 0 25px 50px -12px rgba(15, 23, 42, 0.25); }
 

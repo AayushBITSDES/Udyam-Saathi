@@ -169,7 +169,9 @@
    owner types the OTPs and presses Submit themselves. A hidden text box brings up the phone keyboard.
    Frames arrive as binary messages (12-byte header: width, height, scroll y; then a JPEG). Each one is
    acked only after it is drawn, so the server never sends faster than this phone can show them, and
-   the view tells the server when the portal is out of sight so it stops sending altogether. */
+   the view tells the server when the portal is out of sight so it stops sending altogether.
+   The frames are only pixels: the image, region and typing box get translated names and instructions
+   that say a screen reader cannot read the form's fields or buttons from the picture (see SPEC). */
 (function () {
   "use strict";
 
@@ -181,7 +183,8 @@
     seen: false, reported: null, held: null, url: null
   };
   const HEADER = 12;
-  const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
+  // Leave Tab and Shift+Tab local so keyboard users can leave the typing box in either direction.
+  const KEYS = new Set(["Backspace", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
 
   function send(msg) {
     U.ws.send(Object.assign({ type: "portal_input" }, msg));
@@ -191,19 +194,43 @@
     view.box = document.createElement("div");
     view.box.className = "portal-view";
     view.box.tabIndex = 0;
-    view.box.setAttribute("role", "application");
+    // A group, not an application: pixels have no widget semantics to hand a screen reader.
+    view.box.setAttribute("role", "group");
+    view.box.dataset.i18nAria = "practicePortalAria"; // setTarget() clears this for the official host.
+    view.box.setAttribute("aria-label", U.tr("practicePortalAria"));
+    view.box.setAttribute("aria-describedby", "portal-view-instructions");
     view.img = document.createElement("img");
-    view.img.alt = "";
+    // Alt text names the picture honestly; it cannot describe the form's fields or buttons.
+    view.img.alt = U.tr("portalViewImageAlt");
+    view.img.dataset.i18nAlt = "portalViewImageAlt";
     view.img.draggable = false;
+    const help = document.createElement("p");
+    help.id = "portal-view-instructions";
+    help.className = "portal-view-help";
+    help.dataset.i18n = "portalViewInstructions";
+    help.textContent = U.tr("portalViewInstructions");
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.setAttribute("aria-label", "Type into the portal");
+    view.keys.dataset.i18nAria = "portalViewKeysLabel";
+    view.keys.setAttribute("aria-label", U.tr("portalViewKeysLabel"));
+    view.keys.setAttribute("aria-describedby", "portal-view-instructions");
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
+    view.box.appendChild(help);
     view.box.appendChild(view.keys);
     el.portalFrame.insertAdjacentElement("afterend", view.box);
+    view.box.addEventListener("keydown", scrollPicture);
     bind();
+  }
+
+  function scrollPicture(e) {
+    if (e.target !== view.box || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (!shown() || !view.img.naturalWidth || !view.img.complete) return;
+    const dy = { ArrowDown: 260, ArrowUp: -260, PageDown: view.h, PageUp: -view.h }[e.key];
+    if (!Number.isFinite(dy) || !dy) return;
+    e.preventDefault();
+    send({ kind: "scroll", x: Math.round(view.w / 2), y: Math.round(view.h / 2), dy });
   }
 
   // Where on the page (CSS pixels of the server's viewport) the owner touched.
