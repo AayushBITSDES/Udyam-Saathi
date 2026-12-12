@@ -322,6 +322,8 @@ async def serve(socket: WebSocket):
                     for event in pending:
                         if event.get("type") != "portal_fill":
                             driver.enqueue(event)
+            if isinstance(driver, PortalDriver) and not isinstance(driver, OfficialDriver):
+                await driver.announce_submit_state()  # For the review sheet: is the form's Submit unlocked?
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
     reopen_task: asyncio.Task | None = None

@@ -177,12 +177,18 @@ function readyToSubmit() {
   return missingItems().length === 0;
 }
 
+let submitReady = null; // What the chat page last heard: it offers the review sheet only once Submit unlocks.
+
 function updateSubmit() {
   const missing = missingItems();
   $("btn-submit").disabled = missing.length > 0;
   const note = $("submit-missing");
   note.hidden = missing.length === 0 || stage < 2;
   note.textContent = missing.length ? "Still needed: " + missing.join(", ") : "";
+  if (submitReady !== (missing.length === 0)) {
+    submitReady = missing.length === 0;
+    post({ type: "submit_state", ready: submitReady });
+  }
 }
 
 // Picks the option whose value or text matches (any case). With add, a missing value becomes an option.

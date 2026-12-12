@@ -193,7 +193,7 @@
   }
 
   U.progress = {
-    resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
+    groups: FIELD_GROUPS, resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary, fieldLabel, displayValue, refreshValues
   };
 })();
 
@@ -204,6 +204,10 @@
   const U = window.Udyam;
   const el = U.el;
 
+  // Read-back cards still waiting for "Correct". Other chat cards share the look (the review prompt, document cards)
+  // but carry no data-readback, so closing read-back cards never touches them.
+  const OPEN = ".readback-card[data-readback]:not(.is-confirmed):not(.is-cancelled)";
+
   function findCard(id) {
     if (!el.transcript) return null;
     if (id) {
@@ -213,13 +217,13 @@
       }
       return null;
     }
-    const open = el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)");
+    const open = el.transcript.querySelectorAll(OPEN);
     return open.length ? open[open.length - 1] : null;
   }
 
   function cancelOpenCards() {
     if (!el.transcript) return;
-    el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)").forEach((card) => {
+    el.transcript.querySelectorAll(OPEN).forEach((card) => {
       card.classList.add("is-cancelled");
       const btn = card.querySelector(".readback-yes-btn");
       if (btn) btn.disabled = true;
@@ -285,7 +289,7 @@
   function relabel(lang) {
     if (!el.transcript) return;
     const code = U.i18n.normalize(lang);
-    el.transcript.querySelectorAll(".readback-card:not(.is-confirmed):not(.is-cancelled)").forEach((card) => {
+    el.transcript.querySelectorAll(OPEN).forEach((card) => {
       const msg = messages.get(card);
       const btn = card.querySelector(".readback-yes-btn");
       if (msg && btn && card.dataset.lang !== code) fill(card, btn, msg, code);
@@ -305,6 +309,7 @@
 
     const card = document.createElement("section");
     card.className = "readback-card";
+    card.dataset.readback = "";
     if (cardId) card.dataset.cardId = cardId;
 
     const btn = document.createElement("button");

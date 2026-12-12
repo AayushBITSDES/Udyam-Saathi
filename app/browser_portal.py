@@ -68,7 +68,7 @@ def post_js(ms: int) -> str:
 
 POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
-RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
+RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submit_state", "submitted"})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -342,6 +342,14 @@ class PortalDriver:
         driver_ref.append(driver)
         return driver
 
+    async def announce_submit_state(self) -> None:
+        """The page reported whether Submit is unlocked while it loaded, before the phone knew it was in browser
+        mode, so the review sheet never heard it. Once portal_mode is out: report it again."""
+        try:
+            await self.page.evaluate("() => { submitReady = null; updateSubmit(); }")
+        except Exception:  # noqa: BLE001 (a closed page has nothing to report)
+            LOG.debug("Could not re-announce the Submit state", exc_info=True)
+
     # Portal → app: the page's events go to the browser, which handles them as it does the iframe's.
     async def relay(self, data: dict) -> None:
         if data.get("type") in RELAYED:
@@ -535,6 +543,10 @@ class PortalDriver:
                 if key == "Enter" and event == "rawKeyDown":
                     params["text"] = "\r"
                 await self.cdp.send("Input.dispatchKeyEvent", params)
+        elif kind == "show_submit":  # The review sheet's "Looks right": Submit scrolls into view; nothing is pressed.
+            await self.post({"type": "show_submit"})
+            if self.casting:
+                await self._snapshot()
         elif kind == "resize" and not portal_window():
             width, height = int(num("w", *VIEW_W)), int(num("h", *VIEW_H))
             if (width, height) != self.size:

@@ -393,6 +393,7 @@ function resetAll() {
   enableAadhaar(true);
   lockPan(false);
   showStage(0);
+  submitReady = null; // A new session on the chat page: tell it again, even if nothing changed here.
   updateSubmit();
   window.scrollTo(0, 0);
 }
@@ -431,6 +432,15 @@ function bindManual(name) {
       updateSubmit();
     }
   });
+}
+
+// The app's review sheet sends the owner here once they have checked the form. It only brings Submit into view and
+// marks it for a few seconds; the owner presses it (and OK twice, and types the OTP) themselves.
+function showSubmit() {
+  const button = $("btn-submit");
+  button.scrollIntoView({ block: "center" });
+  button.classList.add("is-pointed");
+  setTimeout(function () { button.classList.remove("is-pointed"); }, 4000);
 }
 
 function init() {
@@ -492,6 +502,7 @@ function init() {
       enqueue(addPlantFromOffice);
       return;
     }
+    if (data.type === "show_submit") showSubmit();
     if (data.type === "reset") resetAll();
   });
 
