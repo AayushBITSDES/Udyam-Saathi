@@ -14,12 +14,11 @@ Skipped unless Playwright and a Chromium are installed; REQUIRE_BROWSER=1 turns 
 """
 
 import asyncio
-import functools
 import json
 import os
 import threading
 from contextlib import asynccontextmanager, suppress
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -51,7 +50,7 @@ SERVER_STATE_JS = """() => {
 }""".replace("__PREFIX__", json.dumps(PREFIX))
 
 
-class FixtureHandler(SimpleHTTPRequestHandler):
+class FixtureHandler(BaseHTTPRequestHandler):
     """The stand-in form only, on loopback. receipt.html is deliberately not served: this journey
     never submits, and the fixture must not be able to complete a registration."""
 
@@ -73,7 +72,7 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 
 @pytest.fixture
 def official_fixture():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(FixtureHandler, directory=str(FIXTURES)))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/official.html"
@@ -81,6 +80,7 @@ def official_fixture():
     yield url
     server.shutdown()
     server.server_close()
+    thread.join(timeout=5)
 
 
 @asynccontextmanager
@@ -134,12 +134,17 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_WINDOW", "0")
     monkeypatch.setenv("PORTAL_TARGET", "official")
     monkeypatch.setenv("PORTAL_OFFICIAL_URL", official_fixture)
     monkeypatch.setenv("PORTAL_BASE_URL", live_server)
     assert urlsplit(live_server).hostname == "127.0.0.1"
     assert urlsplit(official_fixture).hostname == "127.0.0.1"
     monkeypatch.setattr(app.state, "sarvam", None)
+    # Other tests run the app lifespan on TestClient loops. Give this server its own Chromium and
+    # close it on the same loop, even if a later assertion fails.
+    host = main.BrowserHost()
+    monkeypatch.setattr(app.state, "browser", host)
 
     agent, responses = make_agent(
         calls(function_call("ask_secure", kind="aadhaar", prompt="Please enter your Aadhaar number")),
@@ -173,11 +178,7 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
             page.set_default_timeout(20000)
             # The phone stays locked until it has acknowledged the official destination itself.
             await page.wait_for_function("() => !document.getElementById('pane-chat').inert", timeout=45000)
-            for _ in range(450):
-                if "driver" in captured:
-                    break
-                await asyncio.sleep(0.1)
-            assert "driver" in captured, "the server-side browser never opened the fixture form"
+            await page.wait_for_function("() => window.Udyam.state.portalMode === 'browser'", timeout=45000)
             driver, loop = captured["driver"], captured["loop"]
             assert driver.page.url.startswith(official_fixture.rsplit("/", 1)[0] + "/")
 
@@ -209,7 +210,7 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
                 centre = (found["x"] + found["width"] / 2, found["y"] + found["height"] / 2)
                 await page.wait_for_function(
                     "(w) => { const el = document.querySelector('.portal-view img');"
-                    " return el && el.naturalWidth === w && el.naturalHeight > 0; }",
+                    " return el && el.complete && el.naturalWidth === w && el.naturalHeight > 0; }",
                     arg=driver.size[0], timeout=20000)
                 img_box = await page.locator(".portal-view img").bounding_box()
                 natural = await page.evaluate(
@@ -250,9 +251,11 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
 
             # The model's generate_otp only brought the button into view: nothing ticked, nothing pressed,
             # and no otp_sent has been relayed yet. Ticking and pressing are the owner's taps below.
-            before_taps = await wait_state(
+            await wait_state(
                 lambda s: s["aadhaar"] == AADHAAR and s["name"] == NAME and s["btnInView"],
                 "Aadhaar and name filled on the fixture form")
+            await on_server(driver.jobs.join())  # Include the completed generate_otp action in this check.
+            before_taps = await server_state()
             received_before_taps = list(page.received)
 
             await tap_portal(f"#{PREFIX}chkDecarationA")
@@ -280,7 +283,11 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
                 "origin": official_fixture.rsplit("/", 1)[0],
             }
 
-    result = asyncio.run(run())
+    try:
+        result = asyncio.run(run())
+    finally:
+        if "loop" in captured:
+            asyncio.run_coroutine_threadsafe(host.close(), captured["loop"]).result(timeout=15)
     before, after_tick, final = result["before_taps"], result["after_tick"], result["final"]
 
     # Owner-only: after the model's generate_otp the declaration was unticked and the OTP box hidden, and
