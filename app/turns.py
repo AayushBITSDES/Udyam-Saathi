@@ -1,6 +1,7 @@
 """One client message in, the events for one turn out: message checks, the owner's turns and the Demo's."""
 
 import base64
+import time
 
 from .agent import Agent
 from .demo import DONE_LINE
@@ -187,6 +188,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
 
     owner_text = event in ("user_text", "audio", "live_text")
     language_code = ""
+    stt_ms: int | None = None
     await send({"type": "thinking", "on": True})
     try:
         if event == "user_text":
@@ -196,9 +198,11 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             language_code = str(message.get("language_code") or "")
         elif event == "audio":
             audio, mime = media(message)
+            heard_at = time.monotonic()
             text, language_code = await sarvam.stt(
                 audio, mime, session.lang_lock, keyterms=session.keyterms(),
             )
+            stt_ms = int((time.monotonic() - heard_at) * 1000)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -265,6 +269,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             raise BadMessage("Unrecognized message type.")
 
         voice = Voice(send, session, sarvam, live=agent.client is not None)
+        voice.stt_ms = stt_ms
         try:
             reply, lang = await agent.turn(
                 session, send, text, owner_text=owner_text, language_code=language_code,
