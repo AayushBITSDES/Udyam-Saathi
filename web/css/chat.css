@@ -380,6 +380,19 @@
   color: var(--primary);
 }
 
+.ai-view-stats {
+  margin: 0;
+  padding: 8px 12px 0;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.ai-view-stats[hidden] { display: none; }
+.ai-view-stats.is-failover { color: var(--amber); }
+
 .ai-view-text {
   margin: 0;
   max-height: 180px;

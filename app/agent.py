@@ -1,10 +1,12 @@
 """The conversation: which model runs it (OpenAI, or GLM, DeepSeek or Sarvam 105B on Sarvam Token Factory;
 both speak the stateless Responses API with flat function tools) and the turn loop with tools."""
 
+import asyncio
 import json
 import logging
 import os
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,10 @@ OPENAI_MODEL = "gpt-6-luna"
 SARVAM_MODEL = "glm5.3-flash"
 # Token Factory has no default cap on output, and reasoning tokens count against it.
 SARVAM_MAX_OUTPUT_TOKENS = 4096
+# With a fallback set: how long the first model may go without starting its reply, and how long a model that
+# failed is tried last.
+FAILOVER_AFTER_S = 15.0
+COOL_DOWN_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -73,11 +79,15 @@ def reasoning_for(provider: str, model: str, effort: str) -> str:
     return "high" if effort in ("medium", "xhigh") else "low"
 
 
+def default_model(provider: str) -> str:
+    return SARVAM_MODEL if provider == "sarvam" else env("OPENAI_MODEL") or OPENAI_MODEL
+
+
 def llm_config() -> LLMConfig:
     openai_key, sarvam_key = env("OPENAI_API_KEY"), env("SARVAM_API_KEY")
     provider = pick_provider(openai_key, sarvam_key)
     sarvam = provider == "sarvam"
-    model = env("LLM_MODEL") or (SARVAM_MODEL if sarvam else env("OPENAI_MODEL") or OPENAI_MODEL)
+    model = env("LLM_MODEL") or default_model(provider)
     effort = env("LLM_REASONING", "OPENAI_REASONING") or "low"
     try:
         limit = int(env("LLM_MAX_OUTPUT_TOKENS")) or None
@@ -91,6 +101,35 @@ def llm_config() -> LLMConfig:
         reasoning=reasoning_for(provider, model, effort),
         max_output_tokens=limit or (SARVAM_MAX_OUTPUT_TOKENS if sarvam else None),
     )
+
+
+def fallback_config(primary: LLMConfig) -> LLMConfig | None:
+    """LLM_FALLBACK=1 with both keys set: the other provider, on its own defaults (LLM_MODEL, LLM_BASE_URL and
+    LLM_MAX_OUTPUT_TOKENS belong to the first one), answers a turn the first one fails or stalls on."""
+    if env("LLM_FALLBACK") != "1" or not primary.ready:
+        return None
+    provider = "openai" if primary.provider == "sarvam" else "sarvam"
+    key = env("OPENAI_API_KEY" if provider == "openai" else "SARVAM_API_KEY")
+    if not key:
+        return None
+    model = env("LLM_FALLBACK_MODEL") or default_model(provider)
+    effort = env("LLM_REASONING", "OPENAI_REASONING") or "low"
+    return LLMConfig(
+        provider=provider,
+        api_key=key,
+        base_url=SARVAM_BASE_URL if provider == "sarvam" else None,
+        model=model,
+        reasoning=reasoning_for(provider, model, effort),
+        max_output_tokens=SARVAM_MAX_OUTPUT_TOKENS if provider == "sarvam" else None,
+    )
+
+
+def failover_after() -> float:
+    """Seconds a model may take before its reply starts, when another one can take over (LLM_FAILOVER_S)."""
+    try:
+        return max(1.0, float(env("LLM_FAILOVER_S") or FAILOVER_AFTER_S))
+    except ValueError:
+        return FAILOVER_AFTER_S
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -145,13 +184,32 @@ def instructions() -> str:
     return "\n\n".join(part for part in [*parts, skill.strip()] if part)
 
 
+class Stalled(OpenAIError):
+    """The model had not started its reply by the failover deadline."""
+
+
+@dataclass
+class Backend:
+    """One model the conversation can run on. A backend that failed is tried last until its cool-down ends."""
+    client: object
+    config: LLMConfig
+    down_until: float = 0.0
+
+
 class Agent:
-    def __init__(self, client: AsyncOpenAI | None, *, stream: bool | None = None, config: LLMConfig | None = None):
+    def __init__(
+        self, client: AsyncOpenAI | None, *, stream: bool | None = None, config: LLMConfig | None = None,
+        fallback: tuple[object, LLMConfig] | None = None,
+    ):
         self.client = client
         config = config or llm_config()
         self.model = config.model
         self.reasoning = config.reasoning
         self.max_output_tokens = config.max_output_tokens
+        self.backends = [Backend(client, config)]
+        if client is not None and fallback is not None:
+            self.backends.append(Backend(*fallback))
+        self.failover_after = failover_after()
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
         self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
@@ -199,10 +257,11 @@ class Agent:
             session, send, safe_text, card_note, voice, heard=heard, answering_card=answering_card,
         )
 
-    def _request(self, inputs: list) -> dict:
+    def _request(self, inputs: list, config: LLMConfig | None = None) -> dict:
+        config = config or self.backends[0].config
         return dict(
-            model=self.model,
-            reasoning={"effort": self.reasoning},
+            model=config.model,
+            reasoning={"effort": config.reasoning},
             include=["reasoning.encrypted_content"],
             store=False,
             instructions=self.instructions,
@@ -214,23 +273,73 @@ class Agent:
 
     async def warm(self) -> None:
         """Prime the shared prompt prefix without any session data or scripted model calls."""
-        if not isinstance(self.client, AsyncOpenAI):
-            return
-        try:
-            request = self._request([{"role": "user", "content": "hi"}])
-            await self.client.responses.create(**request, max_output_tokens=16)
-        except Exception as exc:
-            LOG.info("prompt_warmup_failed %s", type(exc).__name__)
+        for backend in self.backends:
+            if not isinstance(backend.client, AsyncOpenAI):
+                continue
+            try:
+                request = self._request([{"role": "user", "content": "hi"}], backend.config)
+                await backend.client.responses.create(**request, max_output_tokens=16)
+            except Exception as exc:
+                LOG.info("prompt_warmup_failed %s", type(exc).__name__)
 
-    async def _create(self, inputs: list, reply: Reply):
+    def _order(self) -> list[Backend]:
+        """Backends in the configured order, any still cooling down after a failure last."""
+        now = time.monotonic()
+        return sorted(self.backends, key=lambda backend: max(0.0, backend.down_until - now))
+
+    async def _round(self, inputs: list, reply: Reply, voice: Voice):
+        """One model round on the first backend that answers. Until this round's reply has said something, a
+        backend that fails or stalls gives way to the next, which gets the same plain-text history and tool
+        results (reasoning items are the first provider's own, so they are dropped). Once words are out, an
+        error ends the turn as before."""
+        order = self._order()
+        before = reply.raw.rstrip()
+        for index, backend in enumerate(order):
+            last = index == len(order) - 1
+            try:
+                response = await self._attempt(backend, inputs, reply, before, None if last else self.failover_after)
+            except OpenAIError as exc:
+                if last or reply.raw.rstrip() != before:
+                    raise
+                reason = "stall" if isinstance(exc, Stalled) else "error"
+                backend.down_until = time.monotonic() + COOL_DOWN_S
+                LOG.info("llm_failover from=%s to=%s reason=%s", backend.config.provider,
+                         order[index + 1].config.provider, reason)  # Providers and reason only, never content.
+                voice.failover = {"from": backend.config.provider, "reason": reason}
+                inputs[:] = [item for item in inputs if item.get("type") != "reasoning"]
+                continue
+            voice.route = {"provider": backend.config.provider, "model": backend.config.model}
+            return response
+        raise OpenAIError("No model is configured.")
+
+    async def _attempt(self, backend: Backend, inputs: list, reply: Reply, before: str, deadline: float | None):
+        """One round on one backend. With a deadline, a backend that has said nothing by then is cut off."""
+        if deadline is None:
+            return await self._create(inputs, reply, backend)
+        task = asyncio.create_task(self._create(inputs, reply, backend))
+        try:
+            done, _ = await asyncio.wait({task}, timeout=deadline)
+            if not done and reply.raw.rstrip() == before:
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+                raise Stalled("The model did not start answering in time.")
+            return await task
+        finally:
+            if not task.done():  # The turn itself was cancelled (Reset, a disconnect).
+                task.cancel()
+
+    async def _create(self, inputs: list, reply: Reply, backend: Backend | None = None):
         """One model round. Streams speakable text into the reply; None if the owner cut it off."""
-        request = self._request(inputs)
-        if self.max_output_tokens:
-            request["max_output_tokens"] = self.max_output_tokens
+        backend = backend or self.backends[0]
+        client, config = backend.client, backend.config
+        request = self._request(inputs, config)
+        if config.max_output_tokens:
+            request["max_output_tokens"] = config.max_output_tokens
         if not self.stream:
-            return await self.client.responses.create(**request)
+            return await client.responses.create(**request)
         started = time.monotonic()
-        stream = await self.client.responses.create(**request, stream=True)
+        stream = await client.responses.create(**request, stream=True)
         response, current, seen, spoken = None, False, set(), set()
         first = True
         try:
@@ -285,7 +394,7 @@ class Agent:
 
         for round_no in range(MAX_ROUNDS):
             started = time.monotonic()
-            response = await self._create(inputs, reply)
+            response = await self._round(inputs, reply, voice)
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]
                 LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)

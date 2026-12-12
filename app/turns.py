@@ -274,6 +274,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 await voice.say(reply, lang)
                 session.note_sent("assistant")
             await voice.drain()
+            if (stats := voice.stats()) is not None:
+                await send(stats)
         except BaseException:  # A model error, Reset or a disconnect: nothing of this reply may keep running.
             await voice.abort()
             raise

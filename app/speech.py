@@ -89,6 +89,9 @@ class Voice:
         self.started_at = time.monotonic()
         self.replies: list["Reply"] = []
         self.on_start = None  # Set by the agent: cancels a stale card before the first word.
+        # Which model answered ({provider, model}), and the one it took over from ({from, reason}) if any.
+        self.route: dict | None = None
+        self.failover: dict | None = None
 
     @property
     def used(self) -> bool:
@@ -117,6 +120,15 @@ class Voice:
         """The turn failed or was cancelled (an error, Reset, a disconnect): stop every reply's audio now."""
         for reply in self.replies:
             await reply.abort()
+
+    def stats(self) -> dict | None:
+        """The `ai_stats` event for the "What the AI sees" panel: who answered. Never content."""
+        if self.route is None:
+            return None
+        event = {"type": "ai_stats", **self.route}
+        if self.failover is not None:
+            event["failover"] = self.failover
+        return event
 
     def mark(self, name: str) -> None:
         if timing_on():

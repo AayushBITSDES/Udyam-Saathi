@@ -30,7 +30,7 @@ app/
   turns.py       handle(): one client message → one turn (STT, secure values, documents, read-back taps,
                  portal events), and the same for a message while the Demo runs
   agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
-                 Responses API + tools; stops when the model replies with text
+                 Responses API + tools; stops when the model replies with text; failover to the other provider
   tools.py       tool schemas + implementations (operate on Session)
   demo.py        the scripted Demo (no keys needed): pause/resume and the AI cutting in
   demo_script.py the Demo's steps (each reads the form first) and the cache of Sarvam audio for its lines
@@ -52,7 +52,8 @@ app/
 web/             chat UI (single page, no build step), scripts loaded in this order:
   i18n-strings.js  UI strings per language        base.js     feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
-  cards.js         progress, read-back card, AI panel   portal.js   portal tab: iframe bridge or browser-mode frames
+  cards.js         progress, read-back card, AI panel   ai-stats.js  the AI panel's line: which model answered
+  portal.js        portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   recorder.js  press-to-talk
   live.js          hands-free mic stream          screens.js  document photos, menu, language picker
   app.js           socket, server message dispatch, startup
@@ -74,6 +75,9 @@ LLM_MODEL=             # either provider; Token Factory default glm5.3-flash (or
 LLM_REASONING=low      # OPENAI_REASONING also works; mapped to what Token Factory accepts (GLM: low|high)
 LLM_MAX_OUTPUT_TOKENS= # Token Factory default 4096 (it has no cap of its own and reasoning counts against it)
 LLM_BASE_URL=          # Token Factory default https://api.sarvam.ai/v2
+LLM_FALLBACK=          # 1 with both keys: the other provider answers a turn the first one fails or stalls on (see below)
+LLM_FALLBACK_MODEL=    # the backup's model; default its provider's (OPENAI_MODEL, or glm5.3-flash)
+LLM_FAILOVER_S=15      # seconds the first model may take before its reply starts, when a backup is set
 SARVAM_API_KEY=        # speech-to-text, text-to-speech, document OCR, Token Factory; without it the browser speech API is used and no photo buttons show
 SARVAM_STT_MODEL=saaras:v4      # mode=codemix, language_code=unknown, keyterms from names the owner gave
 SARVAM_TTS_MODEL=bulbul:v4-flash  # enable_preprocessing=true; ml (no v4 personas) and any rejected persona use bulbul:v3 "shubh"
@@ -98,7 +102,9 @@ DEMO=1                 # 0 turns the scripted Demo off (no button, no script aud
 PORT=3000
 ```
 
-`GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
+`GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "fallback": "openai"|"sarvam"|"", "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `fallback` is the backup provider, or empty when `LLM_FALLBACK` is off or a key is missing.
+
+**Failover** (`app/agent.py`, `LLM_FALLBACK=1`). Each model round goes to the first model; the other is the backup. If the first raises a provider error, or has not started this round's reply within `LLM_FAILOVER_S` (it is then cancelled), the same round goes to the backup with the same input: the plain-text history, the turn's tool calls and their results, minus the first provider's encrypted reasoning items. Tools that already ran are not run again. Once the round's reply has said anything, nothing fails over: an error then ends the turn as it does without a backup. A model that failed is tried last for 120 s. The log records `llm_failover` with the two providers and the reason, never content. With both models down the turn ends with the usual error. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
 
 ## Fields
 
@@ -223,6 +229,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"demo_state","state":"running"|"paused"|"waiting"|"done"}`: the Demo is playing, paused for someone who cut in, waiting on a card or box the AI opened, or finished. The browser shows **▶ Continue demo** while paused or waiting. The phone enters Demo mode (hands-free off) on the first `demo_state`, not when it asks, so a refused request leaves it as it was.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
+- `{"type":"ai_stats","provider":"openai"|"sarvam","model":str,"failover"?:{"from":"openai"|"sarvam","reason":"error"|"stall"}}`: after each model turn (not the Demo's own lines), which model answered, shown as a line at the top of the "What the AI sees" panel. `failover` names the model that failed (`error`) or had not started its reply in time (`stall`) before the backup answered.
 - `{"type":"live_state","on":bool,"reason"?:"off"|"unavailable"|"ended"|"stopped"|"demo"}`: hands-free listening is on or off. `ended` means Sarvam closed the socket (the browser retries once); otherwise the browser falls back to press-to-talk.
 - `{"type":"live_speech","on":bool}`: Sarvam heard speech start or stop (the mic ring brightens)
 - `{"type":"live_partial","id":str,"text":str,"done"?:true}`: the owner's words so far (secure values masked), shown in their bubble and stopping playback; `done` with empty text drops a bubble that came to nothing
