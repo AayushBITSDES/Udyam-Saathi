@@ -136,32 +136,30 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     }
     return null;
   };
-  // Only a box tied to this label: its for=, one inside it, or the next box in the label's own field group
-  // (.form-group, else its parent) with no other label in between. Never a neighbour's box.
-  const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // Only a box positively tied to this label, never one inferred from text nearby: its for=, a <label> that
+  // wraps it, or the one field in the label's own .form-group when that group holds no other field's label.
+  // A row whose text starts with this label can hold the next field's group, and its box is not this field's.
+  // Anything less and the fill fails: the owner types it.
   // A radio or checkbox option's own text ("Yes", "OBC") is not another field's label.
   const option = (o) => !!o.querySelector("input[type=radio], input[type=checkbox]") ||
     (o.htmlFor && /^(radio|checkbox)$/.test((document.getElementById(o.htmlFor) || {}).type || ""));
+  const usable = (c) => seen(c) || c.type === "radio";
   const boxFor = (h) => {
     if (h.htmlFor) { const c = document.getElementById(h.htmlFor); return c && seen(c) && c.matches(CONTROL) ? c : null; }
-    // A box inside counts only when no other field's label is in there with it: a row whose text starts with
-    // this label can hold the next field's group, and its box is not this field's.
-    const want = norm(label);
-    const inside = Array.from(h.querySelectorAll(CONTROL)).find(seen);
-    if (inside) {
-      const foreign = Array.from(h.querySelectorAll("b, strong, label")).some((o) => {
-        const t = norm(o.textContent);
-        return t && !o.contains(h) && !o.contains(inside) && !option(o) && !t.startsWith(want);
-      });
-      return foreign ? null : inside;
-    }
-    const group = h.closest(".form-group") || h.parentElement;
+    if (h.tagName === "LABEL") return Array.from(h.querySelectorAll(CONTROL)).find(seen) || null;
+    const group = h.closest(".form-group");
     if (!group) return null;
-    const c = Array.from(group.querySelectorAll(CONTROL)).find((c) => seen(c) && after(h, c));
-    if (!c) return null;
-    const other = Array.from(group.querySelectorAll("b, strong, label")).some((o) => o !== h && !h.contains(o) &&
-      !o.contains(c) && !o.contains(h) && norm(o.textContent) && after(h, o) && after(o, c));
-    return other ? null : c;
+    const controls = Array.from(group.querySelectorAll(CONTROL)).filter(usable);
+    // One field: a single box, or a single radio group (its options share a name).
+    if (new Set(controls.map((c) => (c.type === "radio" && c.name ? "radio:" + c.name : c))).size !== 1) return null;
+    const want = norm(label);
+    const foreign = Array.from(group.querySelectorAll("b, strong, label, span, legend")).some((o) => {
+      const t = norm(o.textContent);
+      return t && seen(o) && !o.contains(h) && !(h !== group && h.contains(o)) && !option(o) && !t.startsWith(want);
+    });
+    if (foreign) return null;
+    const c = controls[0];
+    return c.type === "radio" ? controls.find(seen) || c : c;
   };
   const el = find();
   if (!el) return { kind: "" };

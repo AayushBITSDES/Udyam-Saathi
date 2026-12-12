@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.official_portal import OfficialDriver
+from app.official_portal import LOCATE_JS, OfficialDriver
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -388,3 +388,53 @@ def test_real_chromium_a_fill_held_off_the_form_keeps_its_otp_revision(official_
         return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
 
     assert asyncio.run(run())["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
+
+
+BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box; IFS Code's box sits next to it in each of these.
+    "row of two groups": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                         '<div class="form-group"><b>IFS Code</b><input id="x"></div></div>',
+    "IFSC label wraps its box": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                                '<div class="form-group"><label>IFS Code <input id="x"></label></div></div>',
+    "IFSC heading is a span": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                              '<div class="form-group"><span>IFS Code</span><input id="x"></div></div>',
+    "one group, two labels": '<div class="form-group"><b>Bank Account Number</b><b>IFS Code</b><input id="x"></div>',
+    "no group at all": '<div><b>Bank Account Number</b><input id="x"></div>',
+}
+BANK_OWN_BOX = {  # The box really is the bank account's.
+    "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
+    "label wraps the box": '<label>Bank Account Number <input id="x"></label>',
+    "label for the box": '<label for="x">Bank Account Number</label><div><input id="x"></div>',
+    "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
+                                  '<input id="x"></div>',
+}
+
+
+def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
+    playwright = pytest.importorskip("playwright.async_api")
+
+    async def run():
+        found = {}
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await browser.new_page()
+            for name, html in {**BANK_NEXT_TO_IFSC, **BANK_OWN_BOX}.items():
+                await page.set_content(f"<form>{html}</form>")
+                result = await page.evaluate(LOCATE_JS, {"id": "", "label": "Bank Account Number", "value": "1",
+                                                         "tag": "t"})
+                tagged = await page.evaluate("() => !!document.querySelector('#x[data-saathi=t]')")
+                found[name] = result.get("kind") == "text" and tagged
+            await page.set_content('<div class="form-group"><b>11. Social Category</b><span id="c">'
+                                   '<input type="radio" id="r0" name="cat"><label for="r0">General</label>'
+                                   '<input type="radio" id="r1" name="cat"><label for="r1">OBC</label></span></div>')
+            found["radio group"] = await page.evaluate(LOCATE_JS, {"id": "", "label": "Social Category",
+                                                                   "value": "OBC", "tag": "t"})
+            await browser.close()
+        return found
+
+    found = asyncio.run(run())
+    assert {name: found[name] for name in BANK_NEXT_TO_IFSC} == dict.fromkeys(BANK_NEXT_TO_IFSC, False)
+    assert {name: found[name] for name in BANK_OWN_BOX} == dict.fromkeys(BANK_OWN_BOX, True)
+    assert found["radio group"] == {"kind": "radio", "found": True}
