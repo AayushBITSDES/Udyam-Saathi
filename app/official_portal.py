@@ -657,8 +657,7 @@ class OfficialDriver(PortalDriver):
                 and self.receipt_load == self.navigations and number not in self.seen_numbers \
                 and self.submit_armed() and self.answered_submit():
             # Still only likely this submission's: the chat shows it as a number to check on the site, not as
-            # done, so a later receipt with another number must still get through.
-            self.submit_pressed = None
+            # done, and the press stays armed so a later page in the same chain with another number gets through.
             await self.once(f"submitted:{number}", {"type": "submitted", "official": True, "urn": number})
         if number:
             self.seen_numbers.add(number)

@@ -314,6 +314,31 @@ def test_a_number_any_page_showed_before_is_not_this_submission():
     assert asyncio.run(go()) == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012346"}]
 
 
+def test_a_later_page_in_the_same_chain_with_another_number_still_gets_through():
+    """Each number is only one to check on the site, so showing the first does not take the press back: the real
+    receipt that loads next, with another number, is shown too. A number already shown is not shown again."""
+    async def go():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged, driver.step = True, 3
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0077777"})  # A page the site opened on its own.
+        await driver.advance({"number": "UDYAM-MH-21-0077777"})  # Read again a second later.
+        driver.navigations += 1
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # The real receipt, next in the chain.
+        return [e["data"]["urn"] for e in sent]
+
+    assert asyncio.run(go()) == ["UDYAM-MH-21-0077777", "UDYAM-MH-21-0012345"]
+
+
 def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
     """A fill held until the phone acknowledges the form is retried with the revision it came with, so the
     OTP is still bound to the exact Aadhaar details on screen."""
