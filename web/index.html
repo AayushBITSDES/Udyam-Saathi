@@ -2,8 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Udyam Saathi — Free Udyam Registration</title>
+  <script>
+    /* Hosted links carry the access code in the fragment (/#code=...), which is never sent to the server.
+       Capture it into memory and strip it from the address/history before anything else runs; app.js takes
+       it from here (and deletes this property) for the WebSocket handshake. Nothing is put in storage. */
+    (function () {
+      try {
+        const url = new URL(location.href);
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        if (!fragment.has("code") && !url.searchParams.has("code")) return;
+        /* A legacy /?code=... link still works for this demo, but its code was already in the initial
+           HTTP request URL (server/proxy logs, referrers); prefer /#code=... for new links. */
+        window.UdyamAccessCode = fragment.get("code") ?? url.searchParams.get("code");
+        if (fragment.has("code")) {
+          fragment.delete("code");
+          url.hash = fragment.toString();
+        }
+        if (url.searchParams.has("code")) url.searchParams.delete("code");
+        history.replaceState(history.state, "", url);
+      } catch (_) { /* A malformed fragment just means no code; the socket gate answers as before. */ }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700&family=Anek+Devanagari:wght@400;500;600;700&family=Anek+Gujarati:wght@400;600;700&family=Anek+Gurmukhi:wght@400;600;700&family=Anek+Kannada:wght@400;600;700&family=Anek+Latin:wght@400;500;600;700&family=Anek+Malayalam:wght@400;600;700&family=Anek+Tamil:wght@400;600;700&family=Anek+Telugu:wght@400;600;700&display=swap">

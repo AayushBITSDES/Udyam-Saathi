@@ -74,15 +74,22 @@
     }
   }
 
+  // index.html stripped the link before loading resources. Keep the handshake offer in memory for
+  // reconnects. Only the public protocol can be selected; base64url is encoding, not encryption.
+  const wsProtocols = (() => {
+    const code = window.UdyamAccessCode;
+    delete window.UdyamAccessCode;
+    if (!code) return [];
+    let bytes = "";
+    for (const byte of new TextEncoder().encode(code)) bytes += String.fromCharCode(byte);
+    const token = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return ["udyam1", `udyam-auth.${token}`];
+  })();
+
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
-    const code = new URLSearchParams(window.location.search).get("code");
-    const params = new URLSearchParams();
-    if (code) params.set("code", code);
-    if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
-    const query = params.toString();
-    return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
+    const query = U.audioQueue.opus ? "?audio=opus" : ""; // Smaller replies when this browser decodes Opus.
+    return `${proto}//${window.location.host}/ws${query}`;
   }
 
   function setConnStatus(status) {
@@ -111,7 +118,7 @@
     setConnStatus("connecting");
     let ws;
     try {
-      ws = new WebSocket(getWsUrl());
+      ws = new WebSocket(getWsUrl(), wsProtocols);
       ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();

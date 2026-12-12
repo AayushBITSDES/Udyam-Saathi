@@ -91,7 +91,7 @@ PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past
 PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "Official site" below)
 PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
-ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
+ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., sent as a WebSocket subprotocol; legacy /?code= still works, see below); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
@@ -174,7 +174,9 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 ## WebSocket `/ws` (JSON messages)
 
-Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decoded a short Ogg Opus test clip. Without it, reply audio is MP3.
+- **Access.** With `ACCESS_CODE` set, a missing or incorrect code gets an error and close 4401 before the session starts. Unset means open local mode. Share `/#code=...` with a URL-encoded code. `web/index.html` removes it from the current history entry before loading the app. The page keeps the credential only in memory for reconnects; a full reload requires the original link.
+- **Handshake.** With a code, the browser offers `udyam1` and `udyam-auth.<base64url>` (UTF-8 without padding). The server selects only `udyam1`, never the credential. Require HTTPS/WSS and forward `Sec-WebSocket-Protocol` without logging it: encoding is reversible. The app still accepts deprecated `/?code=...` and `/ws?code=...` links, which expose the code in the initial request URL. A credential offer takes precedence; malformed or duplicate credential offers cannot fall back to a query code.
+- **Audio.** The browser sends `audio=opus` in the socket query when it can decode an Ogg Opus clip. Otherwise replies use MP3.
 
 **Client → server**
 - `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)

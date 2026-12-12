@@ -1,6 +1,7 @@
 """HTTP and WebSocket entry points: config, the portal's data, and one socket per conversation."""
 
 import asyncio
+import base64
 import logging
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -99,7 +100,7 @@ def limit(name: str, default: int) -> int:
 
 
 def access_ok(code: object) -> bool:
-    """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
+    """Legacy query-code gate. Unset ACCESS_CODE means open local use."""
     expected = env("ACCESS_CODE")
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
 
@@ -183,11 +184,30 @@ async def run_messages(
                 await demo_task
 
 
+def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
+    """Only negotiate the public protocol. The credential is an offer, never echoed or logged.
+
+    Compare the canonical base64url spelling so malformed or duplicate offers fail closed, even
+    alongside a correct legacy query code. TLS is still required to protect the handshake.
+    """
+    offered = socket.scope.get("subprotocols") or []
+    selected = "udyam1" if "udyam1" in offered else None
+    tokens = [p for p in offered if p.startswith("udyam-auth.")]
+    if not tokens:
+        return access_ok(socket.query_params.get("code")), selected
+    expected = env("ACCESS_CODE")
+    if not expected:
+        return True, selected
+    token = b"udyam-auth." + base64.urlsafe_b64encode(expected.encode()).rstrip(b"=")
+    return len(tokens) == 1 and secrets.compare_digest(tokens[0].encode(), token), selected
+
+
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
-    await socket.accept()
+    allowed, subprotocol = socket_access(socket)
+    await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
-    if not access_ok(socket.query_params.get("code")):
+    if not allowed:
         await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
         await socket.close(code=4401)
         return
