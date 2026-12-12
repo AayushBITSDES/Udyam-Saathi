@@ -106,14 +106,14 @@ _POLITE = (
     r"(?:(?:please|plz|pls|kindly|kripya|कृपया|can you|could you|would you|will you|"
     r"i want to|i'd like to|i would like to|let's|lets|just|ab|ji)\s+)*"
 )
+_LANG_ALONE = re.compile(rf"^\W*(?:in\s+)?(?:{_ANY_LANG})(?:\s+(?:me|mein|में))?\W*$", re.I)
 _SWITCH = (
     re.compile(rf"(?:{_SPEAK})\b[^.?!।]{{0,24}}?\b(?:in|to|into)\s+(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:please|plz|pls|only)\b", re.I),
     re.compile(rf"(?<!\w)(?:only|just)\s+(?:in\s+)?(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:me|mein|mai|mei|में|मे)(?:\s+\S+){{0,2}}?\s*(?:{_HINDI_VERB})(?!\w)", re.I),
-    re.compile(rf"^\W*(?:in\s+)?(?:{_ANY_LANG})(?:\s+(?:me|mein|में))?\W*$", re.I),
     re.compile(
-        rf"(?:^|(?<=[.!?।,;]))\s*{_POLITE}(?:{_SPEAK})\b"
+        rf"^\s*{_POLITE}(?:{_SPEAK})\b"
         rf"(?:\s+(?:to\s+(?:me|us)|in|to|into|mein|में|मे))?\s*(?:{_ANY_LANG})(?!\w)",
         re.I,
     ),
@@ -123,27 +123,25 @@ _SWITCH = (
 # language's own clause only, so a refused language on one side of a comma can't cancel a positive request on
 # the other ("Don't speak in Hindi, speak English").
 _NEGATION = re.compile(
-    r"\b(?:don'?t|dont|do not|not|never|no|stop|avoid|won'?t|will not|can'?t|cannot|mat|मत|नहीं|ना)\b",
+    r"(?<!\w)(?:don'?t|not|never|no|stop|avoid|won'?t|can'?t|cannot|mat|मत|नहीं|ना)(?!\w)",
     re.I,
 )
-_CLAUSE_BREAK = ".!?।,;\n"
-
-
-def _negated(text: str, start: int, end: int) -> bool:
-    left = max(text.rfind(char, 0, start) for char in _CLAUSE_BREAK) + 1
-    right = min((pos for char in _CLAUSE_BREAK if (pos := text.find(char, end)) >= 0), default=len(text))
-    return bool(_NEGATION.search(text[left:right]))
+_CLAUSE_BREAK = re.compile(r"[.!?।,;\n]+|\b(?:and|but)\b", re.I)
 
 
 def explicit_switch(text: str) -> str | None:
     """Return the language the owner explicitly asked for ("Speak Hindi", "हिंदी में बोलो", "English
     please"), if any. A refused language is skipped; a positive request for another language in the same
     message still counts."""
-    for pattern in _SWITCH:
-        for match in pattern.finditer(text):
-            if _negated(text, match.start(), match.end()):
-                continue
-            return next(code for code in _LANG_WORDS if match.group(code))
+    # A language alone is a request only as a whole message, not in a list like "Hindi and English".
+    if match := _LANG_ALONE.fullmatch(text):
+        return match.lastgroup
+    for clause in _CLAUSE_BREAK.split(text.replace("’", "'")):
+        if _NEGATION.search(clause):
+            continue
+        for pattern in _SWITCH:
+            if match := pattern.search(clause):
+                return match.lastgroup
     return None
 
 

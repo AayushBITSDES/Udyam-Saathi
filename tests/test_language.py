@@ -267,7 +267,7 @@ def test_explicit_language_requests(text, lang):
 @pytest.mark.parametrize("text", [
     "My name is Aayush", "PAN pe naam English mein hai", "Hindustan Traders", "mera naam Aayush hai",
     "I speak Hindi at home", "We speak English in the office", "People here speak Hindi",
-    "She speaks Hindi", "Hindi is spoken in North India", "My Hindi is weak",
+    "She speaks Hindi", "Hindi is spoken in North India", "My Hindi is weak", "I speak Hindi and English",
 ])
 def test_ordinary_messages_are_not_language_requests(text):
     assert explicit_switch(text) is None
@@ -281,6 +281,10 @@ def test_ordinary_messages_are_not_language_requests(text):
     "Don't switch to Hindi",
     "I don't want to speak in Hindi",
     "हिंदी में मत बोलो",
+    "हिंदी में नहीं बोलो",
+    "हिंदी में ना बोलो",
+    "I don’t want Hindi please",
+    "Don’t switch to Hindi",
     "Never reply in Tamil",
     "No English please",
 ])
@@ -293,6 +297,8 @@ def test_negated_language_requests_do_not_switch(text):
     ("Do not speak in Tamil, reply in English", "en"),
     ("I don't want Hindi, please speak English", "en"),
     ("Don't switch to Hindi, speak Marathi", "mr"),
+    ("Speak Hindi and don’t switch to English", "hi"),
+    ("Don’t speak in Hindi but speak English", "en"),
 ])
 def test_positive_alternative_wins_over_a_refusal(text, lang):
     assert explicit_switch(text) == lang
