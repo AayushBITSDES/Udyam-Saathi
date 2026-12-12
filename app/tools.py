@@ -20,7 +20,8 @@ from .fields import (
     confirm_card,
     send_fill,
 )
-from .lookup import NicError, find_nic, find_pin
+from .lookup import find_pin
+from .nic import SEPARATOR, NicError, Search, find_nic
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -100,7 +101,8 @@ TOOLS = [
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
              "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
-             "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
+             "Use digits for counts and amounts, DD/MM/YYYY for dates, and codes from find_nic for nic_code: the main "
+             f"activity first, then up to two more for other work the owner does, separated by '{SEPARATOR}'.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
@@ -133,7 +135,14 @@ TOOLS = [
     function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
              "Use empty strings for parts you don't know.",
              locality=STRING, city=STRING, district=STRING, state=STRING),
-    function("find_nic", "Find up to five NIC codes matching a business activity.", query=STRING),
+    function("find_nic", "Find NIC codes for the owner's work. query is a short English description of what "
+             "they actually do, keeping the specific product or trade and whether they make it, sell it or do it as a "
+             "service: \"makes cricket bats\", \"sells vegetables from a handcart\", \"repairs mobile phones and "
+             "sells phones\", never the owner's own sentence. It returns up to ten codes nearest in meaning first, "
+             "each with its official title and everyday names; pick the one that fits. If it returns divisions "
+             "instead, call again with a division's two digits for its classes, then a class's four digits for its "
+             "codes. Divisions and classes are not codes.",
+             query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
              investment=INTEGER, turnover=INTEGER),
 ]
@@ -154,8 +163,10 @@ class ToolRunner:
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
         allow_portal: bool = True,
+        nic_search: Search | None = None,
     ):
         self.session = session
+        self.nic_search = nic_search
         self.send = send
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
         self.defer_readback = defer_readback
@@ -171,7 +182,7 @@ class ToolRunner:
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
-            "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
+            "portal_action": self.portal_action, "find_nic": self.find_nic, "classify": classify,
             "ask_input": self.ask_input, "ask_photo": self.ask_photo, "find_pin": pin_lookup,
         }
         if tool not in handlers:
@@ -182,6 +193,9 @@ class ToolRunner:
             return f"refused: {exc}"
         except TypeError:
             return "refused: Invalid tool arguments."
+
+    async def find_nic(self, query: str) -> str:
+        return await find_nic(query, self.nic_search)
 
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
@@ -225,7 +239,8 @@ class ToolRunner:
         if name == "nic_code":
             await confirm(self.session, self.send, name, value)
             return (f"{name} = {value} saved, confirmed and filled on the portal. "
-                    "Tell the owner in plain words what category you picked; no card needed.")
+                    "Tell the owner in plain words what you registered their work as (use the everyday names, "
+                    "in their language, never the official title); no card needed.")
         if name in NO_CARD and not self.heard.strip():
             fact = Fact(value, "pending")
             self.session.facts[name] = fact

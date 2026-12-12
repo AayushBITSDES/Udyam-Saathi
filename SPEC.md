@@ -41,12 +41,14 @@ app/
   speech.py      streamed replies (deltas, sentence splitter, per-sentence TTS, barge-in) and hands-free mode
                  (relays browser PCM to Sarvam realtime STT: VAD, partials, barge-in)
   sarvam.py      SarvamClient: stt, tts, ocr; Sarvam model + speaker per language, voice gender
-  lookup.py      states, find_pin over data/pincodes.json.gz, NIC search, the portal's lookup data
+  lookup.py      states, find_pin over data/pincodes.json.gz, the portal's lookup data
+  nic.py         NIC-2008 codes, Udyam exclusions, check_nic, find_nic (embedding search over the whole list)
   browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
   official_portal.py PORTAL_TARGET=official: the same page on the real Udyam form; the owner presses every button (the OTP sheet's Send presses Validate)
   prompts/system.md
   skills/udyam.md   Udyam domain knowledge (fields, classification, NIC, what the owner does)
-  data/nic.json     ~40 common micro-business activities: [{code, title, keywords}]
+  data/nic/         nic2008.tsv (codes), nic2008_heads.tsv (2/4-digit), udyam_excluded.tsv, nic_names.tsv
+                    (everyday English names per code, from scripts/build_nic_names.py)
   data/pincodes.json.gz  India Post offices by PIN (GeoNames, CC BY 4.0), built by scripts/build_pincodes.py
   data/banks.json   IFSC bank code → bank name (razorpay/ifsc, MIT)
 web/             chat UI (single page, no build step), scripts loaded in this order:
@@ -137,7 +139,7 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`. The
 | 6 Other | ifsc | 18. IFS Code | text (ABCD0XXXXXX) |
 | 6 Other | bank_account | 18. Bank Account Number | **vault** |
 | 6 Other | activity | 19. Major Activity of Unit | choice (radios): Manufacturing, Services (trading counts as Services) |
-| 6 Other | nic_code | 20. NIC code (the first activity added) | text (from find_nic); the portal types the code into Search NIC Code, picks the 2/4/5-digit dropdowns and presses Add Activity |
+| 6 Other | nic_code | 20. NIC code (the first activity added is the main one) | one to three codes from find_nic, main first, separated by `\|` (each a code alone or with its official title); for each, the portal types the code into Search NIC Code, picks the 2/4/5-digit dropdowns and presses Add Activity |
 | 6 Other | workers_male | 21. Persons employed: Male | int |
 | 6 Other | workers_female | 21. Persons employed: Female | int |
 | 6 Other | workers_other | 21. Persons employed: Others | int, opt (0 if empty) |
@@ -167,7 +169,7 @@ OTP is not a field. The owner types both OTPs (any 6 digits) into the portal's O
 | `confirm_fields` | names[] | confirms and fills the open read-back card when the owner agreed without changes, or verifies fields already confirmed; refuses pending fields otherwise |
 | `fill_portal` | names[] | sends `portal_fill` for confirmed fields and vault kinds; refuses pending or unknown fields |
 | `portal_action` | action: generate_otp\|validate_pan\|add_plant | sends `portal_action`; `generate_otp` also sends `show_tab` portal (the model has no tab tools: each would cost a model round). `validate_pan` needs organisation_type, pan, pan_name and pan_dob on the portal; the portal checks the Aadhaar OTP, them and PAN consent and sends `pan_validated`. `add_plant` needs business_name, address_flat, address_village, address_city, pin, state and district on the portal |
-| `find_nic` | query | top 5 matches from data/nic.json |
+| `find_nic` | query | a short English description: it is embedded (OpenAI `text-embedding-3-small`, or `embeddinggemma-2` on Sarvam) and the 10 NIC-2008 codes whose title and everyday names are nearest in meaning come back, with title, everyday names, activity hint and any Udyam note; the model picks one. The code vectors are made on the first search and kept in memory. Digits browse instead: 2 → a division's classes, 4 → a class's codes, 5 → that code. If the search fails, the divisions come back to browse. |
 | `classify` | investment, turnover | Micro / Small / Medium (₹2.5cr/₹10cr, ₹25cr/₹100cr, ₹125cr/₹500cr; whichever limit is crossed decides) |
 
 Tool errors come back as text (`"refused: ..."`) so the model can recover. The turn loop runs until the model answers with text (a safety cap of 12 tool rounds).

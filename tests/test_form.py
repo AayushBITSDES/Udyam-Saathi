@@ -1,20 +1,23 @@
-"""The form: field rules, the NIC activity search, and the practice portal's fidelity to the real form."""
+"""The form: field rules, NIC codes and find_nic, and the practice portal's fidelity to the real form."""
 
 import asyncio
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
+from app.agent import Agent
 from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin_place
-from app.lookup import book, find_nic, nic_rule, nic_titles, words
+from app.lookup import book
+from app.nic import NicError, NicSearch, find_nic, nic_documents, nic_names, nic_rule, nic_titles
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import FakeResponses, ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -141,173 +144,107 @@ def test_classification_at_thresholds(investment, turnover, label):
 
 
 # ------------------------------------------------------------------------------------------------------------
-# Everyday NIC search: English, Hinglish, and Hindi rank the curated code first.
+# find_nic: embedding search over the whole NIC list; only known codes come back; browsing when it cannot.
 
-CATALOG = Path(__file__).resolve().parents[1] / "app" / "data" / "nic.json"
-
-# Natural queries, not only the stored keyword. The code is the one a first-time owner needs.
-CASES = [
-    ("मिट्टी के बर्तन", "23931"),
-    ("potter clay pots", "23931"),
-    ("kumhar", "23931"),
-    ("सिलाई", "14105"),
-    ("tailoring", "14105"),
-    ("boutique", "47711"),
-    ("kirana", "47110"),
-    ("general store", "47110"),
-    ("सब्जी वाला", "47212"),
-    ("fruit seller", "47212"),
-    ("चाय की दुकान", "56302"),
-    ("chai", "56302"),
-    ("ढाबा", "56101"),
-    ("शादियों और पार्टियों के लिए खाना बनाती हूँ", "56210"),
-    ("home tiffin delivery", "56291"),
-    ("मेरी टिफिन सर्विस", "56291"),
-    ("ghar ka khana delivery", "56291"),
-    ("I run a canteen in a factory", "56292"),
-    ("स्कूल की कैंटीन का ठेका", "56292"),
-    ("बेकरी", "10711"),
-    ("मिठाई", "10734"),
-    ("अचार", "10306"),
-    ("पापड़", "10796"),
-    ("घी", "10504"),
-    ("दूध की दुकान", "47214"),
-    ("beauty parlour", "96020"),
-    ("नाई", "96020"),
-    ("mobile repair", "95120"),
-    ("मोबाइल दुकान", "47414"),
-    ("electrician", "43211"),
-    ("plumber", "43221"),
-    ("बढ़ई", "31001"),
-    ("welding", "25111"),
-    ("tyre puncture", "45200"),
-    ("बाइक रिपेयर", "45403"),
-    ("cyber cafe", "63992"),
-    ("xerox", "82191"),
-    ("प्रिंटिंग", "18112"),
-    ("ट्यूशन", "85491"),
-    ("coaching", "85491"),
-    ("yoga", "85410"),
-    ("gym", "93110"),
-    ("फोटोग्राफी", "74201"),
-    ("tent house", "77291"),
-    ("event decoration", "77291"),
-    ("DJ", "90009"),
-    ("tempo", "49231"),
-    ("taxi", "49224"),
-    ("कूरियर", "53200"),
-    ("धोबी", "96010"),
-    ("dry cleaning", "96010"),
-    ("handloom", "13121"),
-    ("कढ़ाई", "13991"),
-    ("सुनार", "32111"),
-    ("अगरबत्ती", "20238"),
-    ("मोमबत्ती", "32909"),
-    ("साबुन", "20231"),
-    ("हस्तशिल्प", "32909"),
-    ("shoe making", "15201"),
-    ("मोची", "95230"),
-    ("चक्की", "10611"),
-    ("तेल मिल", "10402"),
-    ("चावल मिल", "10612"),
-    ("poultry-feed", "10802"),
-    ("सॉफ्टवेयर", "62011"),
-    ("वेब डिजाइन", "62012"),
-    ("डिजिटल मार्केटिंग", "73100"),
-    ("chartered accountant", "69201"),
-    ("रियल एस्टेट", "68200"),
-    ("ट्रैवल एजेंट", "79110"),
-    ("इंटीरियर डिजाइन", "74102"),
-    ("ठेकेदार", "41001"),
-    ("पेंटर", "43303"),
-    ("एसी रिपेयर", "95221"),
-    ("कंप्यूटर रिपेयर", "95111"),
-    ("knives manufacturing", "25931"),
-    ("bicycle manufacturing", "30921"),
-]
+def _find(query: str, search=None) -> list[dict]:
+    return json.loads(asyncio.run(find_nic(query, search)))
 
 
-def _search(query: str) -> list[dict]:
-    return json.loads(asyncio.run(find_nic(query)))
+def _fake_embeddings():
+    """Two-word meaning space: how much a text is about tiffin, and about kirana."""
+    def vector(text):
+        text = text.lower()
+        return [float("tiffin" in text), float("kirana" in text), 0.001]
+
+    async def create(**request):
+        create.requests.append(request)
+        return SimpleNamespace(data=[SimpleNamespace(embedding=vector(text)) for text in request["input"]])
+    create.requests = []
+    return SimpleNamespace(embeddings=SimpleNamespace(create=create)), create.requests
 
 
-@pytest.mark.parametrize("query,code", CASES)
-def test_common_query_ranks_expected_code_first(query, code):
-    hits = _search(query)
-    assert hits, query
-    assert hits[0]["code"] == code
+def test_the_search_returns_the_nearest_ten_and_embeds_the_list_once():
+    client, requests = _fake_embeddings()
+    search = NicSearch(client, "embed-model")
+
+    async def go():
+        return await find_nic("daily tiffin delivery from home", search), await find_nic("kirana shop", search)
+
+    tiffin, kirana = (json.loads(result) for result in asyncio.run(go()))
+    assert len(tiffin) == 10 and "tiffin" in tiffin[0]["everyday"].lower()
+    assert tiffin[0]["title"] == nic_titles()[tiffin[0]["code"]] and "activity_hint" in tiffin[0]
+    assert "kirana" in (kirana[0]["everyday"] + kirana[0]["title"]).lower()
+    documents = [text for request in requests[:-2] for text in request["input"]]
+    assert documents == list(nic_documents().values())  # Every code, once, by title and everyday names.
+    assert [request["input"] for request in requests[-2:]] == [["daily tiffin delivery from home"], ["kirana shop"]]
+    assert all(request["model"] == "embed-model" for request in requests)
 
 
-@pytest.mark.parametrize(("query", "code"), [
-    ("कल्याण में शादियों और पार्टियों के लिए खाना बनाती हूँ।", "56210"),
-    ("home tiffin delivery", "56291"),
-    ("मेरी टिफिन सर्विस", "56291"),
-    ("I run a school canteen", "56292"),
-])
-def test_food_nic_search_on_provider_path(ws_client, query, code):
-    agent, responses = make_agent(calls(function_call("find_nic", query=query)), say("I checked the catalog."))
+@pytest.mark.parametrize("outcome", ["nothing", "error", "timeout", "no search"])
+def test_a_search_that_fails_returns_the_divisions_to_browse(monkeypatch, outcome):
+    async def search(_query):
+        if outcome == "error":
+            raise RuntimeError("embeddings down")
+        if outcome == "timeout":
+            await asyncio.sleep(1)
+        return ["no code here"] if outcome == "nothing" else []
+
+    monkeypatch.setattr("app.nic.SEARCH_TIMEOUT_S", 0.01)
+    hits = _find("makes cricket bats", None if outcome == "no search" else search)
+    assert hits and all(hit["level"] == "division" and len(hit["code"]) == 2 for hit in hits)
+    codes = {hit["code"] for hit in hits}
+    assert {"14", "47", "56"} <= codes
+    assert not codes & {"02", "03", "92", "97", "98", "99"}  # Udyam covers nothing in these.
+
+
+def test_browsing_goes_division_to_class_to_code():
+    classes = _find("14")
+    assert classes and all(hit["level"] == "class" and hit["code"].startswith("14") for hit in classes)
+    codes = _find("1410")
+    assert codes and all(len(hit["code"]) == 5 and hit["code"].startswith("1410") for hit in codes)
+    assert "everyday" in codes[0]
+    assert "2031" in {hit["code"] for hit in _find("20")}  # Its code has no class row in MoSPI's list.
+    for query in ("1", "141", "999999"):
+        with pytest.raises(NicError):
+            _find(query)
+
+
+def test_every_code_has_everyday_names():
+    assert set(nic_names()) == set(nic_titles())
+    assert all(names.strip() for names in nic_names().values())
+
+
+def test_excluded_codes_carry_their_note():
+    assert _find("01111")[0]["note"] == "excluded: not covered by Udyam"
+    assert "note" not in _find("01462")[0]
+    assert _find("10711")[0]["activity_hint"] == "Manufacturing"
+    assert _find("33140")[0]["activity_hint"] == "Manufacturing"  # Section C runs to division 33.
+
+
+def test_nic_code_takes_up_to_three_activities_main_first():
+    async def go():
+        runner = ToolRunner(Session(), lambda _event: asyncio.sleep(0))
+        title = nic_titles()["95120"]
+        for value in ("95120 | 47414", f"95120 {title} | 47414 | 56210 Event catering"):
+            assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": value})
+        for value in ("95120 | 47414 | 56210 | 47110", "95120 | 95120", "95120 | 01111", "95120 |", "95120, 47414"):
+            assert (await runner.run("save_field", {"name": "nic_code", "value": value})).startswith("refused:")
+
+    asyncio.run(go())
+
+
+def test_find_nic_on_provider_path_searches_without_a_second_model_call(ws_client):
+    query = "daily tiffin delivery from home"
+    responses = FakeResponses(calls(function_call("find_nic", query=query)), say("I picked tiffin service."))
+    embeddings, requests = _fake_embeddings()
+    agent = Agent(SimpleNamespace(responses=responses, embeddings=embeddings.embeddings))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        send_turn(socket, "user_text", text=query)
-    lookup = responses.calls[1]
-    hits = json.loads(lookup["input"][-1]["output"])
-    assert "56291 for regular daily meals or tiffin delivery" in lookup["instructions"]
-    assert hits[0] == {"code": code, "title": nic_titles()[code], "activity_hint": "Services"}
-
-
-@pytest.mark.parametrize("query", ["delivery", "home widget delivery", "manufacturing"])
-def test_weak_title_overlap_returns_no_matches(query):
-    assert _search(query) == []
-
-
-def test_devanagari_and_short_business_words_stay_in_the_query():
-    assert {"मिट्टी", "बर्तन"} <= words("मिट्टी के बर्तन")
-    assert "के" not in words("मिट्टी के बर्तन")
-    assert "मेरी" not in words("मेरी टिफिन सर्विस")
-    assert "घी" in words("घी")
-    assert "dj" in words("DJ")
-    assert "ca" in words("CA")
-
-
-def test_catalog_matches_official_titles_and_udyam_notes():
-    entries = json.loads(CATALOG.read_text(encoding="utf-8"))
-    titles = nic_titles()
-    assert len(entries) >= 110
-    codes = [entry["code"] for entry in entries]
-    assert codes == list(dict.fromkeys(codes))
-
-    async def run():
-        for entry in entries:
-            code = entry["code"]
-            assert code in titles
-            assert entry["title"] == titles[code]
-            assert entry["activity"] in ("Manufacturing", "Services")
-            if entry["activity"] == "Manufacturing":
-                assert 10 <= int(code[:2]) <= 32
-            hits = json.loads(await find_nic(code))
-            assert hits[0]["code"] == code
-            assert hits[0]["title"] == entry["title"]
-            assert hits[0]["activity_hint"] == entry["activity"]
-            rule = nic_rule(code)
-            assert rule != "excluded"
-            if rule == "trade":
-                assert hits[0]["note"].startswith("trade:")
-            else:
-                assert "note" not in hits[0]
-
-    asyncio.run(run())
-
-
-def test_every_keyword_ranks_its_own_code_first():
-    entries = json.loads(CATALOG.read_text(encoding="utf-8"))
-
-    async def run():
-        for entry in entries:
-            for keyword in entry["keywords"]:
-                hits = json.loads(await find_nic(keyword))
-                assert hits and hits[0]["code"] == entry["code"], keyword
-
-    asyncio.run(run())
+        send_turn(socket, "user_text", text="ghar se tiffin deti hoon")
+    assert len(responses.calls) == 2  # The assistant reads the results; no model call of its own for the lookup.
+    assert requests[-1]["input"] == [query] and requests[-1]["model"] == "text-embedding-3-small"
+    hits = json.loads(responses.calls[1]["input"][-1]["output"])
+    assert len(hits) == 10 and "tiffin" in hits[0]["everyday"].lower()
 
 
 # ------------------------------------------------------------------------------------------------------------
