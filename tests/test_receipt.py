@@ -1,13 +1,20 @@
 """The privacy receipt (`privacy_receipt`): after Submit, or from the menu at any time, counts of what reached
 the AI and what was kept from it. Counts and ID kinds only, never a value."""
 
+import asyncio
 import base64
 
+import pytest
+
+from app.fields import document_note
+from app.session import Session
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 AADHAAR = "234567890124"
 PAN = "ABCDE1234F"
 PHOTO = base64.b64encode(b"fake photo").decode()
+ACCOUNT = "50100123456789"
+ADDRESS = f"Shop 4, Near {ACCOUNT} MG Road, Pune PIN 411001"
 
 
 def receipt(socket):
@@ -88,3 +95,39 @@ def test_new_conversation_starts_a_new_receipt(ws_client):
         assert receipt(socket) == {
             "type": "privacy_receipt", "model_messages": 0, "ids_hidden": 0, "vault": [], "photos": 0,
         }
+
+
+@pytest.mark.parametrize(("kind", "fields", "hidden"), [
+    ("pan", {"pan": PAN, "address": ADDRESS}, 2),  # The PAN read into the vault and the account in the address.
+    ("passbook", {"bank_account": ACCOUNT, "address": ADDRESS}, 1),  # The same account, counted once.
+])
+def test_an_account_number_hidden_in_photo_text_is_counted(kind, fields, hidden):
+    async def scenario():
+        session = Session()
+
+        async def send(_event):
+            pass
+
+        return session, await document_note(session, send, kind, fields)
+
+    session, note = asyncio.run(scenario())
+    assert "[BANK ACCOUNT HIDDEN]" in note and ACCOUNT not in note
+    assert session.ids_hidden == hidden
+
+
+def test_a_message_counts_only_once_a_request_to_the_ai_starts():
+    agent, responses = make_agent(say("Namaste!"))
+
+    async def scenario():
+        session = Session()
+
+        async def send(event):
+            if event["type"] == "ai_view":
+                raise ConnectionError("The page went away.")
+
+        with pytest.raises(ConnectionError):
+            await agent.turn(session, send, "namaste")
+        return session
+
+    session = asyncio.run(scenario())
+    assert responses.calls == [] and session.model_messages == 0

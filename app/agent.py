@@ -275,7 +275,6 @@ class Agent:
         )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
-        session.model_messages += 1
         history = [
             {"role": item["role"], "content": session.mask_vault(item["content"])}
             for item in session.history
@@ -286,6 +285,8 @@ class Agent:
 
         for round_no in range(MAX_ROUNDS):
             started = time.monotonic()
+            if round_no == 0:  # The receipt counts a message once its first request to the model starts.
+                session.model_messages += 1
             response = await self._create(inputs, reply)
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]

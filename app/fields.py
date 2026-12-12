@@ -372,14 +372,15 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             details[name] = value
     candidates: dict[str, set[str]] = {"aadhaar": set(), "pan": set()}
     found: list[tuple[str, str]] = []
+    accounts: list[str] = []
     bank_accounts = (session.vault.get("bank_account"), fields.get("bank_account"))
     if isinstance(address := fields.get("address"), str) and address.strip():
-        safe_address, found = shield_ids(address.strip())
+        safe_address, found, accounts = shield_ids(address.strip())
         if safe_address is None:
             note.append("[address from photo withheld — ask the owner]")
         else:
             details["address"] = safe_address
-        session.ids_hidden += len(found)  # Taken out of the address before the model sees it.
+        session.ids_hidden += len(found) + len(accounts)  # Taken out of the address before the model sees it.
         for id_kind, secret in found:
             if id_kind in candidates and secret not in bank_accounts:
                 candidates[id_kind].add(secret)
@@ -398,8 +399,9 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = None
             continue
         await send(field)
-        if not any(secret == value for _, secret in found):  # Read into the vault, never put in the note.
-            session.ids_hidden += 1
+        stored = session.vault.get(id_kind, value)
+        if stored not in accounts and not any(secret in (value, stored) for _, secret in found):
+            session.ids_hidden += 1  # Read into the vault, never put in the note.
         if id_kind == "aadhaar" and session.otp_verified:
             note.append("[Aadhaar is already verified.]")
             continue

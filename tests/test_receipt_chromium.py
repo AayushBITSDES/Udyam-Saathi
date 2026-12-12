@@ -32,14 +32,17 @@ def test_the_menu_shows_the_receipt_and_submit_brings_it_in_hindi(server):  # no
     assert label == "Privacy receipt" and hindi_label == "प्राइवेसी रसीद"
     assert first == [{
         "title": "Privacy receipt",
-        "tiles": [["Messages sent to the AI", "0"], ["IDs masked before reaching the AI", "0"],
-                  ["Photos read, then deleted", "0"]],
-        "lines": ["No Aadhaar, PAN or bank account entered yet.",
-                  "OTPs: typed by you on the form, never sent to the AI.",
-                  "This app saves nothing. Closing this page clears it all."],
+        "tiles": [["Your messages sent to the AI", "0"], ["IDs masked before reaching the AI", "0"],
+                  ["Photos read (this app kept no copy)", "0"]],
+        "lines": ["Nothing in the secure box yet.",
+                  "What you type or say in the chat goes to the AI. Give Aadhaar, PAN and bank account only in the "
+                  "secure box.",
+                  "OTPs go only into the portal form, never to the AI.",
+                  "This app keeps nothing from this conversation once it ends. The AI, speech and photo-reading "
+                  "services keep data under their own policies, and your own photos stay on your device."],
     }]
     hindi = cards[1]
     assert hindi["title"] == "प्राइवेसी रसीद"
     assert [value for _, value in hindi["tiles"]] == ["14", "2", "1"]
-    assert hindi["lines"][0] == "सुरक्षित बॉक्स में रहे, AI को कभी नहीं भेजे गए: आधार, पैन, बैंक खाता"
+    assert hindi["lines"][0] == "सुरक्षित बॉक्स में रखे गए, जो इन्हें कभी AI को नहीं भेजता: आधार, पैन, बैंक खाता"
     assert errors == []
