@@ -139,10 +139,22 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   // Only a box tied to this label: its for=, one inside it, or the next box in the label's own field group
   // (.form-group, else its parent) with no other label in between. Never a neighbour's box.
   const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // A radio or checkbox option's own text ("Yes", "OBC") is not another field's label.
+  const option = (o) => !!o.querySelector("input[type=radio], input[type=checkbox]") ||
+    (o.htmlFor && /^(radio|checkbox)$/.test((document.getElementById(o.htmlFor) || {}).type || ""));
   const boxFor = (h) => {
     if (h.htmlFor) { const c = document.getElementById(h.htmlFor); return c && seen(c) && c.matches(CONTROL) ? c : null; }
+    // A box inside counts only when no other field's label is in there with it: a row whose text starts with
+    // this label can hold the next field's group, and its box is not this field's.
+    const want = norm(label);
     const inside = Array.from(h.querySelectorAll(CONTROL)).find(seen);
-    if (inside) return inside;
+    if (inside) {
+      const foreign = Array.from(h.querySelectorAll("b, strong, label")).some((o) => {
+        const t = norm(o.textContent);
+        return t && !o.contains(h) && !o.contains(inside) && !option(o) && !t.startsWith(want);
+      });
+      return foreign ? null : inside;
+    }
     const group = h.closest(".form-group") || h.parentElement;
     if (!group) return null;
     const c = Array.from(group.querySelectorAll(CONTROL)).find((c) => seen(c) && after(h, c));

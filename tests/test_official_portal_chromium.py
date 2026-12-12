@@ -144,7 +144,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await fill("investment", "5,00,000")
             await fill("email", "s@example.com")  # No such box here: the owner fills it.
             await fill("nic_code", "56210 Event catering")
-            await fill("bank_account", "1234567890")  # Its label is there but its box is not; it would fit IFSC.
+            # Its label is there but its box is not, and the row it shares with IFSC starts with its label.
+            await fill("bank_account", "1234567890")
             assert await value(P + "txtifsc") == ""
             await fill("ifsc", "sbin0001624")
             assert await value(P + "txtifsc") == "SBIN0001624"
