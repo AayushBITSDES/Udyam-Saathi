@@ -299,10 +299,11 @@
     }
   }
 
-  // The server refused the value (input_error): show the kind's message in the sheet again.
-  function refused(box) {
+  // A missing or unknown reason keeps the localized format hint. Never display raw server text.
+
+  function refused(box, code) {
     const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
-    if (m) open(box, U.tr(`${m.key}Err`));
+    if (m) open(box, U.tr(code === "secure_value" ? "inputSecureErr" : `${m.key}Err`));
   }
 
   function isOpenFor(id) {
@@ -508,7 +509,7 @@
   }
 
   // input_error: unlock the widget so the owner can try again.
-  function refused(id) {
+  function refused(id, code) {
     const box = state.inputBox;
     const row = widget(id);
     if (!box || box.id !== id) return;
@@ -519,7 +520,7 @@
         node.classList.remove("is-chosen");
       });
     }
-    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box);
+    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box, code);
   }
 
   // Demo mode: show the scripted tap; the server saves the answer itself.

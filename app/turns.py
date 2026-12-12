@@ -4,7 +4,7 @@ import base64
 
 from .agent import Agent
 from .demo import DONE_LINE
-from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .fields import InputBox, Refused, SecureInputRefused, apply_input, cancel_card, confirm_card, document_note
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
 from .speech import Voice
@@ -60,6 +60,12 @@ def with_message_id(send: Send, msg_id: str | None) -> Send:
     return tagged_send
 
 
+def refused_event(box: InputBox, exc: Refused) -> dict:
+    """Let the screen translate the reason without sending the rejected input back."""
+    code = "secure_value" if isinstance(exc, SecureInputRefused) else "format"
+    return {"type": "input_error", "id": box.id, "message": str(exc), "code": code}
+
+
 def pan_validated_note(message: dict) -> str:
     ok = message.get("ok")
     if not isinstance(ok, bool):
@@ -98,7 +104,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         try:
             shown, _ = await apply_input(session, send, box, message.get("value"))
         except Refused as exc:
-            await send({"type": "input_error", "id": box.id, "message": str(exc)})
+            await send(refused_event(box, exc))
             return
         await send({"type": "transcript", "text": shown, "input": box.name})
     elif event == "secure_value":
@@ -237,7 +243,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             try:
                 shown, text = await apply_input(session, send, box, message.get("value"))
             except Refused as exc:
-                await send({"type": "input_error", "id": box.id, "message": str(exc)})
+                await send(refused_event(box, exc))
                 return
             await send({"type": "transcript", "text": shown, "input": box.name})
         elif event == "readback_yes":
