@@ -1,5 +1,5 @@
 """Bundled reference data: states, PIN codes (India Post office list, GeoNames, CC BY 4.0), NIC 2008
-activity codes, and the portal's lookup data. All read from app/data at first use."""
+activity codes, and the portal's lookup data. The PIN index is warmed at startup."""
 
 import asyncio
 import gzip
@@ -9,6 +9,7 @@ import math
 import re
 import threading
 import unicodedata
+import zlib
 from collections import Counter
 from functools import cache, lru_cache
 from pathlib import Path
@@ -48,13 +49,20 @@ class PinBook:
         self.states = data["states"]
         self.districts = data["districts"]
         self.subs = data["subs"]
+        for table in (self.states, self.districts, self.subs):
+            if not isinstance(table, list) or not all(isinstance(name, str) for name in table):
+                raise ValueError("Invalid PIN place table")
         self.pins: dict[str, tuple[int, int, int, list[str]]] = {
             pin: (s, d, sub, places.split("|") if places else [])
             for pin, (s, d, sub, places) in data["pins"].items()
         }
         # Every word of a place, sub-district or district name points at its PINs.
         self.words: dict[str, set[str]] = {}
-        for pin, (_, d, sub, places) in self.pins.items():
+        for pin, (s, d, sub, places) in self.pins.items():
+            # Check all three references before caching, including the state (not used in the index).
+            for index, table in ((s, self.states), (d, self.districts), (sub, self.subs)):
+                if type(index) is not int or not 0 <= index < len(table):
+                    raise ValueError("Invalid PIN place reference")
             for name in (*places, self.subs[sub], self.districts[d]):
                 for word in norm(name).split():
                     self.words.setdefault(word, set()).add(pin)
@@ -111,45 +119,25 @@ def label(place: str) -> str:
 
 
 _PIN_LOCK = threading.Lock()
-_pin_book: PinBook | None = None
 
 
+@cache
 def _load_pin_book() -> PinBook:
     return PinBook(json.loads(gzip.decompress(PIN_DATA.read_bytes())))
 
 
 def book() -> PinBook:
-    """The shared PIN book, built at most once across threads.
-
-    Building it (decompress, parse, word index) takes a noticeable chunk of a second, so
-    concurrent first uses — the event loop, the portal-data threadpool — must not each
-    build their own copy. Waiters block on the lock in their own thread while the one
-    builder runs. A failed build is not cached: the next call retries, so data restored
-    after a missing/malformed file is picked up without a restart.
-    """
-    global _pin_book
-    if _pin_book is None:
-        with _PIN_LOCK:
-            if _pin_book is None:
-                _pin_book = _load_pin_book()
-    return _pin_book
-
-
-def _clear_pin_book() -> None:
-    global _pin_book
+    # Lock outside the cache: racing misses would otherwise build several copies.
+    # Exceptions aren't cached, so a restored file is picked up on the next lookup.
     with _PIN_LOCK:
-        _pin_book = None
-
-
-# Tests (and the old lru_cache interface) call book.cache_clear().
-book.cache_clear = _clear_pin_book  # type: ignore[attr-defined]
+        return _load_pin_book()
 
 
 def book_or_none() -> PinBook | None:
     """The PIN book, or None when the bundled data is missing or malformed. Logs the type only."""
     try:
         return book()
-    except Exception as exc:
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError) as exc:
         LOG.info("pin_book_unavailable %s", type(exc).__name__)
         return None
 
@@ -161,18 +149,8 @@ def pin_place(pin: str) -> dict | None:
 
 
 async def prewarm_pin_book() -> bool:
-    """Build the shared PIN book in a thread, once, before first use. Never raises.
-
-    Startup awaits this so the first owner lookup does not construct the book on the
-    event loop; a missing or malformed data file only disables PIN lookups (see
-    find_pin / pin_place), it must not stop the app from starting.
-    """
-    try:
-        await asyncio.to_thread(book)
-    except Exception as exc:
-        LOG.info("pin_book_unavailable %s", type(exc).__name__)
-        return False
-    return True
+    """Build the index before serving; missing PIN data must not prevent startup."""
+    return await asyncio.to_thread(book_or_none) is not None
 
 
 def find_pin(locality: str, city: str = "", district: str = "", state: str = "") -> str:
@@ -181,7 +159,7 @@ def find_pin(locality: str, city: str = "", district: str = "", state: str = "")
         return "refused: Give the locality, area or city name."
     available = book_or_none()
     if available is None:
-        return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
+        return "PIN lookup is unavailable. Ask the owner to enter the six-digit PIN directly."
     results = available.search(locality, city, district, state)
     if not results:
         return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."

@@ -295,11 +295,12 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
     """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
-    # Off the event loop (a cold PIN book builds there) and never raises: without PIN
-    # data the PIN itself still confirms, only the state/district fill is skipped.
+    source = session.facts.get("pin")
     place = await asyncio.to_thread(pin_place, pin)
-    if not place:
+    if session.facts.get("pin") is not source:  # Cleared or corrected during the lookup.
         return []
+    if not place:
+        return ["[No location resolved from the PIN. Ask for any missing state and district.]"]
     known = {name: session.facts.get(name) for name in ("state", "district")}
     clashes = [
         f"[PIN {pin} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"

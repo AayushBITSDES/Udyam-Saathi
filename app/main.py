@@ -81,10 +81,7 @@ async def lifespan(app: FastAPI):
             app.state.browser = BrowserHost()
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
-            # Build the shared PIN book in a thread before serving: a first lookup would
-            # otherwise construct it (a noticeable fraction of a second) on the event loop.
-            # prewarm_pin_book never raises, so bad PIN data cannot stop startup.
-            await prewarm_pin_book()
+            await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
             if (llm or speech) and not env("ACCESS_CODE"):
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
