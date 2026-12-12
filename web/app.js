@@ -323,6 +323,10 @@
         U.aiView.setText(msg.text || "");
         break;
 
+      case "privacy_receipt":
+        U.receipt.show(msg);
+        break;
+
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.

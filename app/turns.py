@@ -175,8 +175,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 session.clear_otp()
             return
         if message.get("event") == "submitted":
-            # The iframe sends the certificate details directly to the chat page.
+            # The iframe sends the certificate details directly to the chat page; the receipt follows them.
             await cancel_card(session, send)
+            await send(session.receipt())
             return
     if session.demo:
         await demo_message(session, send, agent, sarvam, message)
@@ -225,6 +226,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 session.input_box = None
             fields = await sarvam.ocr(image, mime, kind)
             del image
+            session.photos_read += 1
             await send({"type": "document_read"})  # Tagged with this upload's id: the photo was read.
             text = await document_note(session, send, kind, fields)
             del fields

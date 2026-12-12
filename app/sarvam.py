@@ -237,9 +237,11 @@ def _address_pin(text: str) -> tuple[int, int] | None:
     return None
 
 
-def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
-    """Mask IDs and withhold addresses with OTP context or ambiguous numbers."""
+def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]], list[str]]:
+    """Mask IDs and withhold addresses with OTP context or ambiguous numbers. Also returns the digits of the
+    account-like numbers it hid, which are never offered as IDs (memory only, for the privacy receipt)."""
     found = []
+    accounts: list[str] = []
     has_otp_context = bool(_OTP_CONTEXT.search(text))
 
     def replace_pan(match: re.Match[str]) -> str:
@@ -269,14 +271,15 @@ def shield_ids(text: str) -> tuple[str | None, list[tuple[str, str]]]:
         ids = [(kind, value) for _, _, kind, value in _numeric_photo_ids(match[0])]
         # A valid fragment inside a longer number can still be part of an account number.
         if sum(len(value) for _, value in ids) < len(digits):
+            accounts.append(digits)
             return "[BANK ACCOUNT HIDDEN]"
         found.extend(ids)
         return " ".join(_ID_LABEL[kind] for kind, _ in ids)
 
     masked = _ID_RUN.sub(replace_number, text)
     if has_otp_context or (not kept_pin and (masked_short_number or pin_span is not None)):
-        return None, found
-    return masked, found
+        return None, found, accounts
+    return masked, found, accounts
 
 
 AUDIO_FILES = {
