@@ -25,16 +25,21 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 
 ## Quick start
 
+Needs Python 3.12.
+
 ```bash
-docker compose up --build
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 3000
 ```
 
-Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed. Needs Docker Compose 2.24 or newer (`docker compose version`), which treats a missing `.env` as optional.
+Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed.
 
-For live conversations, copy `.env.example` to `.env`, set a key, and restart:
+For live conversations, copy `.env.example` to `.env`, set a key, and restart with `--env-file .env`:
 
 ```bash
 cp .env.example .env
+.venv/bin/uvicorn app.main:app --port 3000 --env-file .env
 ```
 
 | Capability | No keys | `OPENAI_API_KEY` | `SARVAM_API_KEY` | Both |
@@ -104,7 +109,8 @@ FastAPI app (one session per connection, in memory)
 By default the practice portal runs in an iframe on the phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server: fills are real keystrokes, the owner sees a live picture of the page and taps and types on it, and only those taps can submit.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build
+.venv/bin/pip install -r requirements-browser.txt && .venv/bin/playwright install --with-deps chromium
+PORTAL_MODE=browser .venv/bin/uvicorn app.main:app --port 3000
 ```
 
 It is built to be light on a phone connection:
@@ -115,11 +121,10 @@ It is built to be light on a phone connection:
 - The page can only reach its own server, and Chromium runs with background features off.
 - `PORTAL_MAX_SESSIONS` (default 4) caps pages per server; further sessions use the iframe.
 
-To show the form in its own window instead, for a demo on one screen, run outside Docker with `PORTAL_MODE=browser PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window. In a window at least 420px wide the app sits in an Android phone frame.
+To show the form in its own window instead, for a demo on one screen, add `PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window. In a window at least 420px wide the app sits in an Android phone frame.
 
 ```bash
-pip install -r requirements-browser.txt && playwright install chromium
-PORTAL_MODE=browser PORTAL_WINDOW=1 uvicorn app.main:app --port 3000 --env-file .env
+PORTAL_MODE=browser PORTAL_WINDOW=1 .venv/bin/uvicorn app.main:app --port 3000 --env-file .env
 ```
 
 A full Demo sends about 17 frames, roughly 650 KB. The pacing approach follows [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser).
@@ -147,17 +152,15 @@ Each WebSocket connection carries its own session and nothing is written to disk
 - **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per connection) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
-- **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.
+- **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page.
 - **Health check.** `GET /api/config` returns 200 without calling a model.
 
 A reference setup for a pilot:
 
-1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Docker; a `t3a.large` for browser mode.
-2. `docker compose up -d`, with `.env` filled from AWS Secrets Manager or Parameter Store.
+1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Python 3.12; a `t3a.large` for browser mode.
+2. `uvicorn app.main:app --host 0.0.0.0 --port 3000 --env-file .env` under systemd (`Restart=always`), with `.env` filled from AWS Secrets Manager or Parameter Store.
 3. A Cloudflare Tunnel for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
-4. To update, pull and run `docker compose up -d --build` at a quiet hour; sessions in progress end when the container restarts.
-
-Container platforms with WebSocket support, such as Cloud Run, ECS Fargate or Azure Container Apps, also work for iframe mode. Set the request timeout to the platform maximum.
+4. To update, pull, reinstall the requirements and restart the service at a quiet hour; sessions in progress end when the process restarts.
 
 ## Using this code in your product
 
@@ -189,7 +192,7 @@ python -m venv .venv
 .venv/bin/pytest -q
 ```
 
-For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser tests run when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one). CI installs both and sets `REQUIRE_BROWSER=1`, so a browser test that skips fails the build.
+For browser mode, also run `.venv/bin/pip install -r requirements-browser.txt && .venv/bin/playwright install --with-deps chromium` and start with `PORTAL_MODE=browser`. The real-browser tests run when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one). CI installs both and sets `REQUIRE_BROWSER=1`, so a browser test that skips fails the build.
 
 Source files aim for 400 to 500 lines, grouped by responsibility.
 

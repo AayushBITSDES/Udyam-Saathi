@@ -22,38 +22,35 @@ jobs:
         env:
           REQUIRE_BROWSER: "1"
 
-  docker:
+  smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start with no keys
-        run: docker compose up --build -d
-      - name: App answers on port 3000
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Start with no keys and no .env; app answers on port 3000
         run: |
+          uvicorn app.main:app --port 3000 > server.log 2>&1 &
           for i in $(seq 1 30); do
             curl -fsS http://localhost:3000/api/config && curl -fsS -o /dev/null http://localhost:3000/ && exit 0
-            sleep 2
+            sleep 1
           done
-          docker compose logs
+          cat server.log
           exit 1
-      - if: always()
-        run: docker compose down
-
-  docker-browser:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and start the PORTAL_MODE=browser image with no keys
-        run: docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build -d
-      - name: A session gets the server-side portal
+      - run: pip install -r requirements-browser.txt && python -m playwright install --with-deps --only-shell chromium
+      - name: In PORTAL_MODE=browser a session gets the server-side portal
         run: |
-          for i in $(seq 1 30); do curl -fsS http://localhost:3000/api/config && break; sleep 2; done
-          docker compose exec -T app python - <<'PY'
+          PORTAL_MODE=browser uvicorn app.main:app --port 3001 > browser.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:3001/api/config && break; sleep 1; done
+          python - <<'PY'
           import asyncio, json
           from websockets.asyncio.client import connect
 
           async def main():
-              async with connect("ws://127.0.0.1:3000/ws") as ws:
+              async with connect("ws://127.0.0.1:3001/ws") as ws:
                   while True:
                       msg = json.loads(await asyncio.wait_for(ws.recv(), 60))
                       if msg["type"] == "portal_mode":
@@ -67,10 +64,5 @@ jobs:
 
           asyncio.run(main())
           PY
-      - name: Image size
-        if: always()
-        run: docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | head -5
       - if: failure()
-        run: docker compose logs
-      - if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.browser.yml down
+        run: cat server.log browser.log 2>/dev/null || true
