@@ -454,6 +454,7 @@ class ScriptSteps:
         if self.has("nic_code"):
             await self.say(f"Your activity code is {self.session.facts['nic_code'].value}.")
         else:
+            await self.runner.find_nic("56210")  # Check the scripted example against the same local list.
             await self.say("Wedding and party catering is NIC code 56210, under Services.")
         await self.hear(activity="Services", nic_code="56210 Event catering")
 

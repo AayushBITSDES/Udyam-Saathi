@@ -279,6 +279,7 @@ async def run_demo(
     """Start the walkthrough on a fresh form. The control is on the session at once, before any wait."""
     session.history.clear()
     session.facts.clear()
+    session.nic_suggested.clear()
     session.vault.clear()
     session.vault_pending.clear()
     session.otp_revisions.clear()
