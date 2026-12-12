@@ -3,7 +3,8 @@
 Udyam Saathi: a voice assistant (Hindi/English) that helps a first-time business owner prepare their Udyam registration on a mock portal. Python FastAPI + plain JS, no build step.
 
 - `SPEC.md` is the contract: fields, tools, WebSocket messages, and the hard rules.
-- The model decides wording and order. Code enforces only these: Aadhaar, PAN, bank account and OTP never reach the model; only confirmed values reach the portal; only the owner presses Submit; nothing is stored.
+- The model decides wording and order. Only confirmed values reach the portal, only the owner presses Submit, and this app does not persist applications.
+- The secure box keeps Aadhaar, PAN and bank account numbers out of chat model requests. The OTP box sends codes only to the portal. Never promise the same protection for ordinary chat or speech: the app masks known vault values, but new private numbers can reach the model.
 - Never say "agent" or "on your behalf" in user-facing copy.
 - Run it: `docker compose up --build` and open http://localhost:3000. With no keys, press Demo.
 - Tests: `python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/pytest -q`.

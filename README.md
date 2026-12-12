@@ -1,8 +1,8 @@
 # Udyam Saathi
 
-A voice assistant that helps a first-time business owner prepare their Udyam (MSME) registration, in 10 Indian languages, with nothing saved.
+A voice assistant that helps a first-time business owner prepare their Udyam (MSME) registration, in 10 Indian languages. The app does not save applications.
 
-The owner talks or types on a phone-sized screen. The assistant asks for what Udyam needs, one thing at a time, reads values back for confirmation, and fills a practice Udyam portal while the owner watches. The owner types the OTPs into the portal and presses Submit themselves.
+The owner talks or types on a phone-sized screen. The assistant asks for what Udyam needs, one thing at a time, reads values back for confirmation, and fills a practice Udyam portal by default. [Official site mode](#the-official-udyam-site) opens the real government form instead. The owner types the OTPs into the portal and presses Submit themselves.
 
 <p>
   <img src="docs/screens/01-language-picker.png" width="150" alt="Language picker with 10 Indian languages">
@@ -64,10 +64,10 @@ The app handles the differences: requests are stateless (`store: false`), tools 
 
 Four rules are enforced in code and covered by tests:
 
-1. **Aadhaar, PAN and bank account numbers entered in the secure box or read from a photo, and the portal OTPs, never reach the model.** They go to a server-side vault; the model sees placeholders such as `[AADHAAR ✓]`, and a vault value that shows up in OCR, tool output or later chat is masked. OTPs are typed on the portal itself. Everything else the owner says or types, including the other input boxes, does go to the model, and the screen says so.
+1. **Use the secure box for Aadhaar, PAN and bank account numbers, and the OTP box for codes.** The chat model gets placeholders for secure entries. OTPs go only to the portal, including when entered through the app's OTP sheet. Sarvam processes document photos; the app masks detected IDs before sharing extracted details with the chat model. Ordinary chat, speech transcripts and other input boxes can reach the model. The app masks known vault values, but it may not recognise a new private number. Don't type these numbers in chat or say them aloud.
 2. **Only confirmed values reach the portal.** The fill tool refuses anything still pending.
 3. **Only the owner presses Submit.** There is no submit tool, and in browser mode a scripted click on Submit, OK or Final Submit raises an error.
-4. **Nothing is stored.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
+4. **The app doesn't save applications.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
 
 The "What the AI sees" panel shows the owner's last message exactly as the model received it.
 
@@ -195,9 +195,9 @@ Source files aim for 400 to 500 lines, grouped by responsibility.
 
 ## Limits
 
-- The portal is a practice copy. Nothing here files a real registration, and the project is not affiliated with the Ministry of MSME. All identities shown are fictional.
+- Demo and the default practice portal cannot file a registration. In official site mode, the owner can submit a real application to the government. This project is not affiliated with the Ministry of MSME. Demo identities are fictional.
 - The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills one NIC activity and one unit; the owner can add more.
-- The official sample form ends at the first Submit; the final OTP step here is modelled.
+- The official sample form ends at the first Submit; the practice portal simulates the final OTP step.
 - Browser mode needs a steady connection, and phone autocorrect may not reach the page.
 
 Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon.
