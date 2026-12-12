@@ -32,6 +32,9 @@ class SlowResponses(FakeResponses):
         return await super().create(**kwargs)
 
 
+CLOSES = []  # Closes the page asked for, held until they finish.
+
+
 class Pipe:
     """One page socket passed through to the real server, which the test can cut from either side. Once cut,
     what the server sends is lost, as it is when the hall wifi drops and the server has not noticed yet."""
@@ -42,9 +45,21 @@ class Pipe:
         self.waiting = None  # A list while what the server sends is held back (the wifi is slow to deliver it).
         ws.on_message(self.to_server)
         self.server.on_message(self.to_page)
-        # Neither side closing closes the other: the test decides what each side sees.
-        ws.on_close(lambda *_: None)
+        # A drop closes neither side for the other: the test decides what each side sees. A close the page asks
+        # for goes through, to the server too (unless the test already cut the connection).
+        ws.on_close(self.page_closed)
         self.server.on_close(lambda *_: None)
+
+    def page_closed(self, code=None, reason=None):
+        async def finish():
+            with suppress(Exception):
+                await self.ws.close(code=code or 1000, reason=reason or "")
+            if not self.cut:
+                self.cut = True
+                with suppress(Exception):
+                    await self.server.close(code=code or 1000, reason=reason or "")
+
+        CLOSES.append(asyncio.ensure_future(finish()))
 
     def to_server(self, message):
         if not self.cut:
