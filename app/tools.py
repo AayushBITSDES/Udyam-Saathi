@@ -472,8 +472,8 @@ def sections(names) -> list[str]:
     return [key for key in ("owner", *SECTIONS) if key in found]
 
 
-# Must match the portal's CLASSIFICATION_BANDS (web/portal/fields.js) and the classification
-# section of app/skills/udyam.md; tests/test_form.py checks all three at every boundary.
+# Inclusive rupee limits for the tool and model guidance. The standalone portal mirrors them;
+# tests/test_classification.py exercises both implementations at the boundaries.
 CLASSIFICATION_BANDS = (
     ("Micro", 25_000_000, 100_000_000),
     ("Small", 250_000_000, 1_000_000_000),

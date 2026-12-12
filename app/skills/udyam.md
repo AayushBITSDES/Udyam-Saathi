@@ -58,10 +58,8 @@ For food cooked to order, use 56210 for events at the customer's venue, 56291 fo
 Use `find_nic` (never invent a code from memory). Pick the matching 5-digit code + official title and save it (`save_field` confirms and fills `nic_code` directly with no read-back card). Explain your choice in plain words rather than reading out bureaucratic NIC titles; ask a plain-language clarifying question only if their work could fit more than one category. Excluded codes (divisions 01 except allowed codes, 02, 03, 92, 97–99) are not covered by Udyam; search again if hit.
 
 ## Classification from 1 April 2025
-`classify` applies these limits (higher one wins if either limit is crossed). These limits must match `CLASSIFICATION_BANDS` in `app/tools.py` and `web/portal/fields.js`:
-- Micro: investment up to ₹2.5 crore, turnover up to ₹10 crore.
-- Small: investment up to ₹25 crore, turnover up to ₹100 crore.
-- Medium: investment up to ₹125 crore, turnover up to ₹500 crore.
+`classify` applies these limits (higher one wins if either limit is crossed):
+{{classification_limits}}
 
 ## Hindi number words
 - sau = 100, hazaar = 1,000, lakh = 1,00,000, crore = 1,00,00,000.

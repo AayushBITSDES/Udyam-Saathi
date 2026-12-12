@@ -6,6 +6,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from openai import AsyncOpenAI, OpenAIError
@@ -14,7 +15,7 @@ from .fields import cancel_card
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
-from .tools import TOOLS, ToolRunner
+from .tools import CLASSIFICATION_BANDS, TOOLS, ToolRunner
 
 LOG = logging.getLogger("uvicorn.error")
 
@@ -130,6 +131,12 @@ def instructions() -> str:
     skill_path = ROOT / "skills" / "udyam.md"
     system = system_path.read_text(encoding="utf-8") if system_path.is_file() else ""
     skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
+    crore = Decimal(10_000_000)
+    limits = "\n".join(
+        f"- {name}: investment up to ₹{investment / crore:f} crore, turnover up to ₹{turnover / crore:f} crore."
+        for name, investment, turnover in CLASSIFICATION_BANDS
+    )
+    skill = skill.replace("{{classification_limits}}", limits)
     basics = (
         "Help the owner prepare their own application on a mock Udyam portal, talking the way they talk: "
         "English, Hindi, Hinglish, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, or Malayalam. "

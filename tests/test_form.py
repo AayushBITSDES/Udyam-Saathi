@@ -3,9 +3,6 @@
 import asyncio
 import json
 import re
-import shutil
-import subprocess
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -16,7 +13,7 @@ from app import official_portal
 from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
-from app.tools import CLASSIFICATION_BANDS, NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
+from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
@@ -131,94 +128,16 @@ def test_nic_eligibility_and_trade_hint():
     asyncio.run(go())
 
 
-# ------------------------------------------------------------------------------------------------------------
-# Classification limits live in three places: CLASSIFICATION_BANDS in app/tools.py, the portal's
-# classify() in web/portal/fields.js, and the classification section of app/skills/udyam.md. One
-# runtime definition for all three would need an async load or server-templated portal files, which
-# would risk the portal's synchronous submit-time classification and its standalone use, so these
-# tests pin every boundary in each layer instead: the actual Python classify(), the actual JS
-# classify() run under Node, and the crore figures the skill text states.
-
-CLASSIFICATION_BANDS_EXPECTED = (
-    ("Micro", 25_000_000, 100_000_000),
-    ("Small", 250_000_000, 1_000_000_000),
-    ("Medium", 1_250_000_000, 5_000_000_000),
-)
-
-# At each band's limits, one rupee over on investment alone, on turnover alone, and on both, plus
-# zero and above-Medium on each side. The portal answers "Above Medium" where the tool answers
-# "Above the Medium limits."; both wordings are pinned here as they stand today.
-CLASSIFICATION_CASES = [
-    (0, 0, "Micro"),
+@pytest.mark.parametrize(("investment", "turnover", "label"), [
     (25_000_000, 100_000_000, "Micro"),
-    (25_000_001, 100_000_000, "Small"),
     (25_000_000, 100_000_001, "Small"),
-    (25_000_001, 100_000_001, "Small"),
-    (25_000_001, 0, "Small"),
-    (0, 100_000_001, "Small"),
     (250_000_000, 1_000_000_000, "Small"),
-    (250_000_001, 1_000_000_000, "Medium"),
-    (250_000_000, 1_000_000_001, "Medium"),
-    (250_000_001, 1_000_000_001, "Medium"),
-    (250_000_001, 0, "Medium"),
-    (0, 1_000_000_001, "Medium"),
+    (250_000_001, 1, "Medium"),
     (1_250_000_000, 5_000_000_000, "Medium"),
-    (1_250_000_001, 5_000_000_000, "Above the Medium limits."),
     (1_250_000_000, 5_000_000_001, "Above the Medium limits."),
-    (1_250_000_001, 5_000_000_001, "Above the Medium limits."),
-    (1_250_000_001, 0, "Above the Medium limits."),
-    (0, 5_000_000_001, "Above the Medium limits."),
-]
-
-
-def portal_fields_js():
-    return (Path(__file__).resolve().parents[1] / "web" / "portal" / "fields.js").read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(("investment", "turnover", "label"), CLASSIFICATION_CASES)
+])
 def test_classification_at_thresholds(investment, turnover, label):
     assert asyncio.run(classify(investment, turnover)) == label
-
-
-def test_classification_thresholds_match_across_python_js_and_skill():
-    assert CLASSIFICATION_BANDS == CLASSIFICATION_BANDS_EXPECTED
-    # The portal's bands as written in fields.js (its classify() itself runs in the next test).
-    js_bands = tuple(
-        (name, int(investment), int(turnover))
-        for name, investment, turnover in re.findall(
-            r'\["(Micro|Small|Medium)", (\d+), (\d+)\]', portal_fields_js())
-    )
-    assert js_bands == CLASSIFICATION_BANDS_EXPECTED
-    # The skill guidance the model reads, stated in crores.
-    skill = (Path(__file__).resolve().parents[1] / "app" / "skills" / "udyam.md").read_text(encoding="utf-8")
-    assert "higher one wins if either limit is crossed" in skill
-    skill_bands = tuple(
-        (name, int(Decimal(investment) * 10_000_000), int(Decimal(turnover) * 10_000_000))
-        for name, investment, turnover in re.findall(
-            r"- (Micro|Small|Medium): investment up to ₹([\d.]+) crore, turnover up to ₹([\d.]+) crore\.", skill)
-    )
-    assert skill_bands == CLASSIFICATION_BANDS_EXPECTED
-
-
-def test_portal_js_classify_matches_at_every_boundary():
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is needed to run the portal's classify() (CI fails skips under REQUIRE_BROWSER=1)")
-    fields = portal_fields_js()
-    start = fields.index("const CLASSIFICATION_BANDS")
-    source = fields[start:fields.index("\nfunction fieldEl", start)]
-    assert "function classify(" in source and '"Above Medium"' in source
-    driver = source + (
-        "\nconst cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
-        "console.log(JSON.stringify(cases.map(([inv, turn]) => classify(inv, turn))));\n"
-    )
-    cases = [[investment, turnover] for investment, turnover, _label in CLASSIFICATION_CASES]
-    run = subprocess.run([node, "-e", driver], input=json.dumps(cases),
-                         capture_output=True, text=True, timeout=10)
-    assert run.returncode == 0, run.stderr
-    expected = [label if label != "Above the Medium limits." else "Above Medium"
-                for _investment, _turnover, label in CLASSIFICATION_CASES]
-    assert json.loads(run.stdout) == expected
 
 
 # ------------------------------------------------------------------------------------------------------------
