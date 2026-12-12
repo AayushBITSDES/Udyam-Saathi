@@ -32,6 +32,20 @@ class FixtureHandler(SimpleHTTPRequestHandler):
         if not path.is_file():
             self.send_error(404)
             return
+        self.serve(path)
+
+    def do_POST(self):  # noqa: N802 (http.server's name)
+        """The form's Submit postback, answered the way ASP.NET's Response.Redirect does: on to the next page."""
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.split("?")[0] != "/official.html":
+            self.send_error(404)
+            return
+        self.send_response(302)
+        self.send_header("Location", "processing.html")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def serve(self, path):
         body = path.read_bytes().replace(b"__PORT__", str(self.server.server_port).encode())
         self.send_response(200)
         self.send_header("Content-Type", "text/html" if path.suffix == ".html" else "text/javascript")
@@ -182,6 +196,89 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
 
 async def _is(pending, expected):
     return await pending == expected
+
+
+def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_the_owners_submit(official_form):
+    """Past PAN validation, a same-origin verification page shows a Udyam number, opened from the header and again
+    after the owner declined "are you sure?", and other pages show new numbers after the site refused Submit with an
+    inline message or an alert: none is announced. The receipt the site's answer to the owner's Submit leads to,
+    through a processing page, is."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.acknowledged, driver.step = True, 3  # Past PAN validation.
+            page = driver.page
+
+            await tap(driver, "#verifyLink")  # The owner opens the verification page from the header.
+            await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)  # The watcher reads the page every second.
+            dialogs = lambda: relayed().count("dialog")  # noqa: E731
+
+            async def submit(ok):  # Back on the form, the owner taps Submit and answers "are you sure?".
+                await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+                driver.acknowledged = True  # The phone acknowledges the form again.
+                await page.evaluate("p => { document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+                before = dialogs()
+                await tap(driver, P + "btnsubmit", wait=False)
+                await until(lambda: dialogs() > before)
+                await driver.owner_input({"kind": "dialog", "ok": ok})
+
+            await submit(False)  # Declined; then the site moves to the verification page by itself.
+            await page.evaluate("() => { location.href = 'verify.html'; }")
+            await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an inline message (no dialog, no postback), then moves to a page with a
+            # number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.inlineRefuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            await tap(driver, P + "btnsubmit", wait=False)
+            await page.wait_for_function("p => document.getElementById(p + 'lblmsg').textContent !== ''", arg=P[1:])
+            await page.evaluate("() => { location.href = 'notice.html'; }")
+            await page.wait_for_url("**/notice.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an alert the owner OKs, then moves to a page with a number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.refuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            before = dialogs()
+            await tap(driver, P + "btnsubmit", wait=False)
+            await until(lambda: dialogs() > before)
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await page.evaluate("() => { location.href = 'other.html'; }")
+            await page.wait_for_url("**/other.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            await submit(True)  # Through the processing page to the receipt.
+            await page.wait_for_url("**/processing.html")
+            await until(lambda: "submitted" in relayed())
+            await driver.close()
+            await browser.close()
+        return sent
+
+    sent = asyncio.run(run())
+    submitted = [e["data"] for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == "submitted"]
+    assert submitted == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}]
 
 
 @pytest.mark.parametrize("corrected", [False, True])

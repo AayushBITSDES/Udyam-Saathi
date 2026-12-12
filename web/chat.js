@@ -310,12 +310,10 @@
     const t = (key) => U.i18n.t(key, lang);
     const info = data && typeof data === "object" ? data : {};
     cardRow(t("certTitle"), (card) => {
-      if (info.official !== true) { // The official site's Udyam number is real; the practice one is a sample.
-        const sample = document.createElement("p");
-        sample.className = "cert-kicker";
-        sample.textContent = t("certSample");
-        card.appendChild(sample);
-      }
+      const sample = document.createElement("p");  // The practice portal's certificate is a sample.
+      sample.className = "cert-kicker";
+      sample.textContent = t("certSample");
+      card.appendChild(sample);
       const list = document.createElement("dl");
       list.className = "readback-list";
       tile(list, t("certUrn"), info.urn, true);
@@ -336,6 +334,23 @@
         item.textContent = t(key);
         list.appendChild(item);
       });
+      card.appendChild(list);
+    });
+    scrollTranscript();
+  }
+
+  // A Udyam number read off the official site. No page can prove it is this submission's receipt, so it is
+  // not shown as a certificate or as done: the owner checks it on the site's own receipt.
+  function showOfficialNumber(urn) {
+    const t = (key) => U.i18n.t(key, U.state.lang);
+    cardRow(t("officialNumberTitle"), (card) => {
+      const note = document.createElement("p");
+      note.className = "cert-kicker";
+      note.textContent = t("certOfficial");
+      card.appendChild(note);
+      const list = document.createElement("dl");
+      list.className = "readback-list";
+      tile(list, t("certUrn"), urn, true);
       card.appendChild(list);
     });
     scrollTranscript();
@@ -387,6 +402,7 @@
     finishStream,
     addBubbleAudio,
     showSubmitted,
+    showOfficialNumber,
     appendSystemNote,
     appendErrorBubble,
     setThinking,

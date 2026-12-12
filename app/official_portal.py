@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -34,6 +35,8 @@ OFFICIAL_URL = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
 PREFIX = "ctl00_ContentPlaceHolder1_"
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
+RECEIPT_WINDOW = 120.0  # Seconds from the owner's Submit press within which the page it leads to is the receipt.
+RECEIPT_STEP = 30.0  # And each load on the way must come within this long of the step before it.
 Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
@@ -104,6 +107,15 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
     if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
   }
   window.udyamOtpRequest(revision);
+}, true);
+// Every trusted tap says whether it was the form's Submit / Final Submit, so a receipt counts only on the page
+// that press led to. Any other tap (a header link to the verification page, say) takes the press back.
+document.addEventListener('click', event => {
+  if (!event.isTrusted) return;
+  const button = event.target.closest('input[type=submit],input[type=button],button,a');
+  const caption = button ? (button.value || button.textContent || '').trim().toLowerCase() : '';
+  window.udyamPress(!!button && (button.id.endsWith('_btnsubmit') || caption.startsWith('submit & get final otp') ||
+    caption.startsWith('final submit')));
 }, true);"""
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
@@ -169,8 +181,9 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
 
-# Where the owner has got to, read off the page. The Udyam number counts only on a page other than the form
-# (the receipt after Final Submit): on the form itself one is an "already registered" notice or other text.
+# Where the owner has got to, read off the page. A Udyam number is read on every page, the form included (there it
+# is an "already registered" notice or other text): one seen anywhere before is never this submission's. Whether
+# a page is the receipt is the driver's call (`receipt_load`), not the page's.
 STEPS_JS = r"""({prefix, form}) => {
   const seen = (el) => !!el && el.getClientRects().length > 0;
   const shown = (name) => seen(document.getElementById(prefix + name));
@@ -181,7 +194,8 @@ STEPS_JS = r"""({prefix, form}) => {
     otp_sent: otp,
     otp_verified: shown("ddlTypeofOrg") || shown("txtPan"),
     pan_validated: shown("txtmobile") || shown("txtemail"),
-    number: location.pathname.toLowerCase() === form ? "" : (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
+    number: (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
+    on_form: location.pathname.toLowerCase() === form,
   };
 }"""
 
@@ -259,6 +273,20 @@ class OfficialDriver(PortalDriver):
         self.moved: Moved | None = None
         self.at = origin(page.url)
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
+        # The owner's own Submit press on the form (when it began, and when the chain it started last moved), and
+        # the latest load off the form since: the only pages whose Udyam number can be this submission's. The press
+        # stays armed across loads (a "processing" page, then the receipt) while each comes within RECEIPT_STEP of
+        # the step before (the press, an accepted "are you sure?", the previous load) and all within
+        # RECEIPT_WINDOW. Another tap, any alert (a refusal, say), a declined confirm or a load off the site takes it
+        # back. And the site must have answered the Submit by sending the page on (`answered`): its postback as a
+        # page load from the form, through any redirects, or an async postback that redirects (ASP.NET's
+        # pageRedirect). The postback coming back as the form itself is a refusal. A verification page or an old
+        # receipt reached any other way never counts.
+        self.submit_started: float | None = None
+        self.answered: float | None = None  # When the form's own postback last sent the page on.
+        self.submit_pressed: float | None = None
+        self.receipt_load: int | None = None
+        self.seen_numbers: set[str] = set()  # Udyam numbers any page showed that were not this submission's.
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
@@ -291,8 +319,11 @@ class OfficialDriver(PortalDriver):
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
         await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
+        await page.expose_binding("udyamPress", driver.capture_press)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
         page.on("framenavigated", driver.on_navigated)
+        page.on("request", driver.on_request)
+        page.on("response", lambda response: asyncio.ensure_future(driver.on_response(response)))
         return driver
 
     def on_origin(self) -> bool:
@@ -305,14 +336,69 @@ class OfficialDriver(PortalDriver):
         if frame is not self.page.main_frame:
             return
         self.navigations += 1
+        # A load off the form while the owner's Submit press is armed may be the receipt; any other load is not.
+        self.receipt_load = None
+        if self.submit_armed():
+            now = time.monotonic()
+            if now - self.submit_pressed > RECEIPT_STEP or origin(frame.url) != origin(official_url()):
+                self.submit_pressed = None
+            elif urlsplit(frame.url).path.lower() == self.form:
+                if self.answered_submit():
+                    self.submit_pressed = None  # The postback came back as the form: the site refused it.
+                else:
+                    self.submit_pressed = now
+            else:
+                self.submit_pressed = now  # The chain moved on: the next load has its own RECEIPT_STEP.
+                self.receipt_load = self.navigations
         if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
         if self.moved is not None:
             asyncio.ensure_future(self.moved(at == origin(official_url())))
 
+    def from_form(self, url: str) -> bool:
+        return origin(url) == origin(official_url()) and urlsplit(url).path.lower() == self.form
+
+    def on_request(self, request) -> None:
+        """A page load that began as a POST from the form, through any redirects: the site answering a postback."""
+        with suppress(Exception):
+            if request.frame != self.page.main_frame or not request.is_navigation_request():
+                return
+            first = request
+            while first.redirected_from is not None:
+                first = first.redirected_from
+            if first.method == "POST" and self.from_form(first.url):
+                self.answered = time.monotonic()
+
+    async def on_response(self, response) -> None:
+        """An async postback from the form that sends the page elsewhere (ASP.NET's pageRedirect). Only while a
+        Submit is armed; the reply is searched for that marker and nothing else is read or kept."""
+        if not self.submit_armed():
+            return
+        with suppress(Exception):
+            request = response.request
+            if request.resource_type in ("xhr", "fetch") and request.method == "POST" and self.from_form(request.url) \
+                    and "|pageRedirect|" in await response.text():
+                self.answered = time.monotonic()
+
+    def answered_submit(self) -> bool:
+        """The site answered the owner's armed Submit by sending the page on (a second of slack for event order)."""
+        return self.answered is not None and self.submit_started is not None and \
+            self.answered >= self.submit_started - 1.0
+
+    def submit_armed(self) -> bool:
+        """The owner's Submit press still stands, within RECEIPT_WINDOW of when they made it."""
+        if self.submit_pressed is None or self.submit_started is None:
+            return False
+        if time.monotonic() - self.submit_started > RECEIPT_WINDOW:
+            self.submit_pressed = None
+            return False
+        return True
+
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
+        if dialog.type != "confirm":
+            self.submit_pressed = None  # An alert after Submit is a refusal or a message, not the receipt.
         if dialog.type not in ("alert", "confirm") or self.dialog is not None:
             with suppress(Exception):
                 await dialog.dismiss()
@@ -332,8 +418,19 @@ class OfficialDriver(PortalDriver):
             await super().owner_input(message)
         elif (dialog := self.dialog) is not None:
             self.dialog = None
+            if message.get("ok") is not True:
+                self.submit_pressed = None  # "Are you sure?" declined: whatever loads next is no receipt.
+            elif self.submit_armed():
+                self.submit_pressed = time.monotonic()  # Accepted: the site's response starts from now.
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
+
+    def capture_press(self, source: dict, submit) -> None:
+        """A trusted tap on the page: Submit on the form arms the receipt check, any other tap disarms it."""
+        frame = source["frame"]
+        on_form = (frame == self.page.main_frame and self.on_acknowledged_host()
+                   and urlsplit(frame.url).path.lower() == self.form)
+        self.submit_pressed = self.submit_started = time.monotonic() if submit is True and on_form else None
 
     def capture_challenge(self, source: dict, revision: dict) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
@@ -403,6 +500,8 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
+            self.submit_pressed = self.submit_started = self.receipt_load = self.answered = None
+            self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
@@ -552,9 +651,16 @@ class OfficialDriver(PortalDriver):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})
         number = steps.get("number")
-        # Only after the whole form was reached and on its receipt page: never from text on the form itself.
-        if number and self.step == 3:
-            await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
+        # Only after the whole form was reached, only on a page the owner's own Submit led to, and only a number
+        # no page showed before: never text on the form itself, a verification page or an old receipt.
+        if number and not steps.get("on_form") and self.step == 3 and self.receipt_load is not None \
+                and self.receipt_load == self.navigations and number not in self.seen_numbers \
+                and self.submit_armed() and self.answered_submit():
+            # Still only likely this submission's: the chat shows it as a number to check on the site, not as
+            # done, and the press stays armed so a later page in the same chain with another number gets through.
+            await self.once(f"submitted:{number}", {"type": "submitted", "official": True, "urn": number})
+        if number:
+            self.seen_numbers.add(number)
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
                 self.jobs.put_nowait(self.held.pop(name))

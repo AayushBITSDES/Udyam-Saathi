@@ -43,11 +43,18 @@
     if ($("chkDecarationP").checked && $("txtPan").value.length === 10) $("restBlock").hidden = false;
   }
   function submitForm() {
-    if (confirm("Are you sure you want to submit?")) location.href = "receipt.html";
+    if (window.refuse) { alert("Please fill all mandatory fields"); return; }  // The site refuses it.
+    if (window.inlineRefuse) { $("lblmsg").textContent = "Please fill all mandatory fields"; return; }  // No dialog.
+    if (!confirm("Are you sure you want to submit?")) return;
+    var form = document.getElementById("aspnetForm");  // A postback, as the real site's Submit is.
+    form.method = "post";
+    form.action = "official.html";  // Back to the form's own address; the stand-in server redirects it on.
+    form.submit();
   }
 </script>
 </head>
 <body>
+<a id="verifyLink" href="verify.html">Print / Verify Udyam Certificate</a>
 <form id="aspnetForm">
   <h3>Aadhaar Verification With OTP</h3>
   <div class="form-group"><b>1. Aadhaar Number/ आधार संख्या</b>
