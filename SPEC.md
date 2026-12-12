@@ -211,7 +211,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"hello","config":{...}}`
 - **A reply with the AI key streams** (`app/speech.py`), all events sharing one `id`:
   - `{"type":"assistant_start","id":str,"lang":str}`: open an empty bubble; hide "•••".
-  - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. While a secure value is in the vault the last 64 characters wait, so a value split across deltas is masked whole.
+  - `{"type":"assistant_delta","id":str,"text":str}`: append to the bubble. Hold back any suffix that could still become a current or retired secure value, ignoring separators as in vault masking. Mask complete matches before display or speech. On interruption, discard the unresolved suffix rather than flushing it into chat and history.
   - `{"type":"audio_chunk","id":str,"seq":int,"b64":str,"mime":"audio/mpeg"|"audio/ogg"}`: one complete clip per sentence (MP3 at 128k, or Ogg Opus at 24 kHz and 32k with `audio=opus`) (split at `। . ? !` or a newline, at least about 20 characters, never inside `1.5`, `₹1,50,000.00`, "Dr." or an initial). Play in `seq` order with no gaps. The first goes out after the first sentence, before the text finishes.
   - `{"type":"assistant","id":str,"text":str,"lang":str,"audio_b64":null,"audio"?:"stream"}`: the final text, always sent. `audio:"stream"` means chunks follow or have arrived; without it the browser speaks the text with `speechSynthesis`.
   - `{"type":"audio_end","id":str}`: no more chunks. If none arrived (TTS failed) or none decoded, the browser speaks the final text itself, and "Listen again" does the same.

@@ -31,14 +31,20 @@ def hidden(kind: str) -> str:
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in the secure box]"
 
 
-def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
-    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
-    overlap, so a value written next to a similar one is found at every place it could be."""
-    keep = [
+def _compact(text: str, *, letters: bool = False, start: int = 0) -> list[tuple[int, str]]:
+    """The digits (and, for alphanumeric values, ASCII letters) of text with separators removed, each with its
+    index in the original text."""
+    return [
         (i, str(unicodedata.decimal(c)) if c.isdecimal() else c.upper())
         for i, c in enumerate(text)
         if i >= start and (c.isdecimal() or (letters and c.isascii() and c.isalpha()))
     ]
+
+
+def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
+    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
+    overlap, so a value written next to a similar one is found at every place it could be."""
+    keep = _compact(text, letters=letters, start=start)
     joined = "".join(c for _, c in keep)
     for match in re.finditer(f"(?=({pattern}))", joined):
         yield keep[match.start(1)][0], keep[match.end(1) - 1][0] + 1
@@ -442,12 +448,35 @@ class Session:
                 spans.append((start, end, kind))
         return spans
 
-    def mask_prefix(self, text: str, hold: int | None = None) -> str:
-        """Masked text that is safe to show now. With secure values stored, the last `hold` characters
-        wait (a value may still be arriving), and the cut never falls inside a value."""
-        held = hold is not None and bool(self.secrets())
+    def _partial_start(self, text: str) -> int | None:
+        """Earliest index where a secure value could still be arriving at the tail of text: the longest tail
+        (separators ignored, as in compact_find) that is a proper prefix of a secure value, active or retired.
+        A value arriving with long separators between its characters starts far back in raw characters, however
+        few of its characters have arrived, so no fixed raw-character wait can hold it. None when no secure
+        value is arriving, so ordinary text is not held back."""
+        starts = []
+        for letters in (False, True):
+            values = [value.upper() for _, value in self.secrets() if (not value.isdecimal()) == letters]
+            if not values:
+                continue
+            keep = _compact(text, letters=letters)
+            joined = "".join(char for _, char in keep)
+            for value in values:
+                for size in range(min(len(value) - 1, len(joined)), 0, -1):
+                    if joined.endswith(value[:size]):
+                        starts.append(keep[-size][0])
+                        break
+        return min(starts, default=None)
+
+    def mask_prefix(self, text: str, streaming: bool = False) -> str:
+        """Masked text that is safe to show now. Whole text when final; while streaming, text waits only from
+        the earliest point where a secure value could still be arriving (see _partial_start), and the cut
+        never falls inside a value. The result only grows as text grows, so streamed deltas never retract."""
         spans = self.vault_spans(text)
-        end = max(0, len(text) - hold) if held else len(text)
+        end = len(text)
+        if streaming and self.secrets():
+            if (start := self._partial_start(text)) is not None:
+                end = start
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start
