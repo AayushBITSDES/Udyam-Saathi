@@ -247,6 +247,9 @@
     document.querySelectorAll("[data-i18n-title]").forEach((node) => {
       node.setAttribute("title", U.i18n.t(node.dataset.i18nTitle, key));
     });
+    document.querySelectorAll("[data-i18n-alt]").forEach((node) => {
+      node.setAttribute("alt", U.i18n.t(node.dataset.i18nAlt, key));
+    });
     const trust = document.getElementById("secure-trust-text");
     if (trust && state.currentInput) {
       trust.textContent = U.i18n.t("inputTrust", key);

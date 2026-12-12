@@ -169,7 +169,9 @@
    owner types the OTPs and presses Submit themselves. A hidden text box brings up the phone keyboard.
    Frames arrive as binary messages (12-byte header: width, height, scroll y; then a JPEG). Each one is
    acked only after it is drawn, so the server never sends faster than this phone can show them, and
-   the view tells the server when the portal is out of sight so it stops sending altogether. */
+   the view tells the server when the portal is out of sight so it stops sending altogether.
+   The frames are only pixels: the image, region and typing box get translated names and instructions
+   that say a screen reader cannot read the form's fields or buttons from the picture (see SPEC). */
 (function () {
   "use strict";
 
@@ -177,7 +179,7 @@
   const state = U.state;
   const el = U.el;
   const view = {
-    on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
+    on: false, w: 0, h: 0, box: null, img: null, help: null, keys: null, down: null, moved: 0, lastY: 0,
     seen: false, reported: null, held: null, url: null
   };
   const HEADER = 12;
@@ -191,16 +193,30 @@
     view.box = document.createElement("div");
     view.box.className = "portal-view";
     view.box.tabIndex = 0;
-    view.box.setAttribute("role", "application");
+    // A group, not an application: pixels have no widget semantics to hand a screen reader.
+    view.box.setAttribute("role", "group");
+    view.box.dataset.i18nAria = "practicePortalAria"; // setTarget() clears this for the official host.
+    view.box.setAttribute("aria-label", U.tr("practicePortalAria"));
+    view.box.setAttribute("aria-describedby", "portal-view-instructions");
     view.img = document.createElement("img");
-    view.img.alt = "";
+    // Alt text names the picture honestly; it cannot describe the form's fields or buttons.
+    view.img.alt = U.tr("portalViewImageAlt");
+    view.img.dataset.i18nAlt = "portalViewImageAlt";
     view.img.draggable = false;
+    view.help = document.createElement("p");
+    view.help.id = "portal-view-instructions";
+    view.help.className = "portal-view-help";
+    view.help.dataset.i18n = "portalViewInstructions";
+    view.help.textContent = U.tr("portalViewInstructions");
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.setAttribute("aria-label", "Type into the portal");
+    view.keys.dataset.i18nAria = "portalViewKeysLabel";
+    view.keys.setAttribute("aria-label", U.tr("portalViewKeysLabel"));
+    view.keys.setAttribute("aria-describedby", "portal-view-instructions");
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
+    view.box.appendChild(view.help);
     view.box.appendChild(view.keys);
     el.portalFrame.insertAdjacentElement("afterend", view.box);
     bind();
@@ -239,6 +255,23 @@
       e.preventDefault();
       send(Object.assign({ kind: "scroll", dy: e.deltaY }, point(e)));
     }, { passive: false });
+    // Keyboard on the region itself scrolls the picture only. Tab, Enter, Space and typing are not
+    // intercepted here: Tab moves on (to the typing box), and no key presses a button for the owner.
+    // Keys typed in the typing box keep their own handler below and never reach this one.
+    view.box.addEventListener("keydown", (e) => {
+      if (e.target !== view.box || e.metaKey || e.ctrlKey || e.altKey) return;
+      const page = view.img.clientHeight || view.h || 600;
+      const dy = e.key === "ArrowDown" ? 260 : e.key === "ArrowUp" ? -260
+        : e.key === "PageDown" ? page : e.key === "PageUp" ? -page : 0;
+      if (!dy) return;
+      e.preventDefault();
+      send({
+        kind: "scroll",
+        x: Math.round((view.w || view.img.clientWidth || 0) / 2),
+        y: Math.round((view.h || view.img.clientHeight || 0) / 2),
+        dy
+      });
+    });
     view.keys.addEventListener("input", () => {
       if (view.keys.value) send({ kind: "text", text: view.keys.value.replace(/\n/g, "") });
       view.keys.value = "";
