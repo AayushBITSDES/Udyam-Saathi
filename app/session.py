@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from .numbers import ascii_digits, said_spans
+from .numbers import ascii_digits, open_number, said_spans
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -305,6 +305,8 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
+    # The model's last reply asked for this secure value: digits the owner says next may be it, not a mobile.
+    secure_asked: str = ""
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
     # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
@@ -401,6 +403,8 @@ class Session:
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
+        if self.secure_asked == kind:
+            self.secure_asked = ""
         if kind == "aadhaar" and self.otp_verified and not self.demo:
             if self.vault.get(kind) != value:
                 raise AadhaarLocked()
@@ -410,7 +414,6 @@ class Session:
                 self.retire(kind)
                 if kind == "aadhaar":
                     self.otp_revisions[kind] = secrets.token_hex(16)
-                    self.otp_awaited = False
                     if self.otp_verified or self.otp_requested:
                         self.clear_otp()
             self.vault[kind] = value
@@ -464,6 +467,8 @@ class Session:
         held = hold is not None and bool(self.secrets())
         spans = self.vault_spans(text)
         end = max(0, len(text) - hold) if held else len(text)
+        if held and (said := open_number(text)) is not None:
+            end = min(end, said)  # Twelve digit words run past the window; wait for the whole number.
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start

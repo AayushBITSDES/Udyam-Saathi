@@ -87,9 +87,7 @@ PLUS_WORDS = frozenset(_key(word) for word in _PLUS.split())
 # the end of a number counts only if another number follows it, so "… ek do" loses its last digit (no reading)
 # rather than gaining one; one in front is dropped when that leaves a whole number ("likh do nau aath …").
 AMBIGUOUS = frozenset(_key(word) for word in ("do", "दो", "chhe", "chah"))
-# Sentence punctuation can split a run that is not one whole number (6, 10 or 12 digits) into whole ones.
-_SENTENCE_END = re.compile(r"[.!?।॥|]")
-_WHOLE = (6, 10, 12)
+_WHOLE = (6, 10, 12)  # A PIN, a mobile, a mobile with 91 in front.
 # Words a lone "one" can count rather than end a number with ("…, ek minute", "…, one moment").
 _WAIT = frozenset(_key(word) for word in (
     "min minute minutes minit mint sec secs second seconds moment pal "
@@ -146,9 +144,9 @@ def _tokens(text: str):
 
 def _runs(text: str):
     """Each number said in text: (digits, whether any were words or non-Latin digits, whether "plus" or "+" came
-    first, all the digits of the run it came from). A token that is not a number ends a run. A run that is not a
-    whole number splits at sentence punctuation into whole ones ("… zero one. nine eight …" is a PIN and a
-    mobile; "seven zero zero. zero zero one. two three four five" stays one mobile). AMBIGUOUS words: above."""
+    first). A token that is not a number ends a run; punctuation does not, so a run longer than 12 digits (two
+    numbers with only a full stop between, or a bank account read out with a pause) is never one reading.
+    AMBIGUOUS words and counting words: above."""
     runs, group = [], []
     plus = False
 
@@ -160,7 +158,6 @@ def _runs(text: str):
             if _key(text[after[1]:after[2]]) in _WAIT or rest in _WHOLE:
                 group.pop()
         digits = "".join(item[3] for item in group)
-        breaks = [index for index, item in enumerate(group) if index and _SENTENCE_END.search(item[6])]
         tail = len(group[-1][3]) if group[-1][5] else 0
         if tail and len(group) > 1:  # "… ek do": the last word may be "give".
             group.pop()
@@ -168,18 +165,7 @@ def _runs(text: str):
         if group[0][5] and len(digits) not in _WHOLE and len(digits) - len(group[0][3]) in _WHOLE:
             digits = digits[len(group[0][3]):]  # "likh do nau aath …": "do" is "give".
             group.pop(0)
-            breaks = [index - 1 for index in breaks if index > 1]
-        converted = any(item[4] for item in group)
-        if len(digits) in _WHOLE or not breaks:
-            runs.append((digits, converted, plus, digits))
-            return
-        chunk, first = "", True
-        for index, item in enumerate(group):
-            if index in breaks and len(chunk) in _WHOLE:
-                runs.append((chunk, converted, plus and first, digits))  # "+91" belongs to the first number.
-                chunk, first = "", False
-            chunk += item[3]
-        runs.append((chunk, converted, plus and first, digits))
+        runs.append((digits, any(item[4] for item in group), plus))
 
     for item in _tokens(text):
         if item[0] == "num":
@@ -241,10 +227,10 @@ def said_spans(text: str, value: str) -> list[tuple[int, int]]:
 def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
     """Mobile numbers and PIN codes the owner read out in words, as digits ("9876543210", "560001"). Numbers
     already written in 0-9 are left to the model as they are; any other length gets no reading. A number whose
-    whole run of digits (before any +91 comes off or a sentence splits it) is hidden(run) gets no reading."""
+    digits as said (before any +91 comes off) are hidden(digits) gets no reading."""
     found = []
-    for digits, converted, plus, run in _runs(text):
-        if not converted or hidden(run):
+    for digits, converted, plus in _runs(text):
+        if not converted or hidden(digits):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):
             digits = digits[2:]
@@ -254,3 +240,21 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
             if digits not in found:
                 found.append(digits)
     return found
+
+
+def open_number(text: str) -> int | None:
+    """Where a number still being said in words at the end of text starts (a streamed reply may go on with more
+    of it), so its start is not shown before the rest can be checked. Up to two other words ("uh", "and") may sit
+    between its digits, as Session.vault_spans allows. None when text does not end in such a number."""
+    start, others, word = None, 0, False
+    for kind, token_start, *_rest in _tokens(text):
+        if kind == "num":
+            if start is None:
+                start, word = token_start, False
+            word = word or _rest[2]
+            others = 0
+        elif start is not None:
+            others += 1
+            if others > 2:
+                start = None
+    return start if start is not None and word else None

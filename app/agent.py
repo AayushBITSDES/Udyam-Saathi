@@ -190,6 +190,7 @@ class Agent:
         card_note += session.mask_vault(note)  # The scripted Demo explains who cut in and what it was saying.
         if owner_text:
             card_note += digits_note(session, safe_text)
+            session.secure_asked = ""  # Answered (or not); the model asks again if it still wants it.
 
         voice = voice or Voice(send, session, None, live=True)
 
@@ -398,8 +399,9 @@ def digits_note(session: Session, text: str) -> str:
     """The digits of a mobile number or PIN the owner read out in words ("ಒಂಬತ್ತು ಎಂಟು …", "double five"), so
     the model need not work them out. A PIN is read only while the form still needs one and no OTP is
     awaited or mentioned: an OTP is six digits too. A stored secure value is never repeated, and a message that
-    names an account, a bank or Aadhaar (or comes while the secure box is open) gets no note at all."""
-    if session.secure_open or SECURE_WORDS.search(text):
+    names an account, a bank or Aadhaar (or answers a request for one, or comes while the secure box is open)
+    gets no note at all."""
+    if session.secure_open or session.secure_asked in ("aadhaar", "bank_account") or SECURE_WORDS.search(text):
         return ""
     pins = not (
         session.otp_requested or session.otp_awaited or OTP_WORDS.search(text)

@@ -198,6 +198,7 @@ class ToolRunner:
             self.answering_card = None
             await cancel_card(self.session, self.send)
         prompt = self.session.mask_vault(prompt)
+        self.session.secure_asked = kind
         event = {"type": "secure_box", "kind": kind, "prompt": prompt}
         if self.defer_readback:
             if self.pending_secure is not None:

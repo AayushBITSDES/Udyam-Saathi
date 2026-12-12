@@ -8,7 +8,7 @@ import pytest
 from app.agent import digits_note
 from app.numbers import number_digits, spoken_numbers
 from app.session import Fact, Session
-from tests.conftest import ScriptedSpeech, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -73,19 +73,26 @@ def test_anything_else_is_not_read(text):
     assert spoken_numbers(text) == []
 
 
-def test_two_numbers_in_two_sentences_are_both_read():
-    said = "ಪಿನ್ ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು. ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ"
+def test_two_numbers_with_a_word_between_are_both_read():
+    said = "ಪಿನ್ ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು, ಮೊಬೈಲ್ ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ"
     assert spoken_numbers(said) == ["560001", "9876543210"]
-    assert spoken_numbers("pin five six zero zero zero one. nine eight seven six five four three two one zero") \
+    assert spoken_numbers("pin five six zero zero zero one and nine eight seven six five four three two one zero") \
         == ["560001", "9876543210"]
     # A comma inside a number does not split it.
     assert spoken_numbers("nine eight seven six five, four three two one zero") == ["9876543210"]
     # Nor do full stops at the pauses of a mobile read in groups of three, three and four.
     assert spoken_numbers("seven zero zero. zero zero one. two three four five") == ["7000012345"]
     assert spoken_numbers("ಏಳು ಸೊನ್ನೆ ಸೊನ್ನೆ. ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು. ಎರಡು ಮೂರು ನಾಲ್ಕು ಐದು") == ["7000012345"]
-    # "plus nine one" belongs to the mobile it comes before, not to a PIN said after it.
-    said = "plus nine one nine eight seven six five four three two one zero. five six zero zero zero one"
-    assert spoken_numbers(said) == ["9876543210", "560001"]
+
+
+@pytest.mark.parametrize("said", [
+    # A 16-digit bank account read out with a pause, before any word says what it is: no mobile and PIN in it.
+    "nine eight seven six five four three two one zero. one two three four five six",
+    "five six zero zero zero one. nine eight seven six five four three two one zero",
+    "plus nine one nine eight seven six five four three two one zero. five six zero zero zero one",
+])
+def test_digits_run_past_twelve_with_only_a_full_stop_between_are_not_read(said):
+    assert spoken_numbers(said) == []
 
 
 @pytest.mark.parametrize("said", [
@@ -136,9 +143,33 @@ def test_the_note_reads_a_pin_only_while_the_form_needs_one_and_no_otp_is_awaite
     assert session.otp_awaited
     session.mark_filled("name", "Sunita Devi Rao")
     assert "560001" in digits_note(session, said)
+    # A new Aadhaar in the secure box drops that OTP only once it reaches the portal.
     session.otp_awaited = True
     session.store_vault("aadhaar", "234567890123")
+    assert digits_note(session, said) == ""
+    session.mark_filled("aadhaar", "234567890123")
+    session.mark_filled("aadhaar", "234567890124")
     assert "560001" in digits_note(session, said)
+
+
+def test_a_number_said_right_after_a_request_for_a_bank_account_gets_no_note(ws_client):
+    # The model asked for the bank account; the owner closed the secure box and read the number out instead.
+    agent, responses = make_agent(
+        calls(function_call("ask_secure", kind="bank_account", prompt="Enter your bank account number")),
+        say("Please enter your bank account number in the secure box."),
+        say("ಸರಿ."), say("ಸರಿ."),
+    )
+    said = "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ"
+    with ws_client(agent, Speech(said)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        asked = send_turn(socket, "user_text", text="Next?")
+        socket.send_json({"type": "secure_cancel"})
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm", card=None)
+    assert any(event["type"] == "secure_box" for event in asked)
+    assert "as digits" not in responses.calls[2]["input"][-2]["content"]
+    # The next message, after a reply that asked for nothing secure, is read again.
+    assert "as digits: 9876543210." in responses.calls[3]["input"][-2]["content"]
 
 
 @pytest.mark.parametrize("otp", ["ఓటీపీ", "ও টি পি", "ઓટીપી", "ਓਟੀਪੀ", "ഒടിപി", "ओटीपी"])
@@ -274,3 +305,20 @@ def test_a_secure_value_starting_with_double_is_hidden_whole():
     # Numbers that are not the stored value stay as said.
     said = "pin five six zero zero zero one, mobile nine eight seven six five four three two one zero"
     assert session.mask_vault(said) == said
+
+
+def test_a_reply_streaming_a_secure_value_in_words_shows_none_of_it_before_it_is_masked():
+    # Twelve Kannada digit words run past the 64 characters held back while a reply streams.
+    session = Session()
+    session.store_vault("aadhaar", "987654321098")
+    words = "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಒಂಬತ್ತು ಎಂಟು".split()
+    reply = "ನಿಮ್ಮ ಆಧಾರ್ " + " ".join(words) + ". ಸರಿಯೇ?"
+    shown = ""
+    for end in range(1, len(reply) + 1):
+        now = session.mask_prefix(reply[:end], 64)
+        assert now.startswith(shown) and not number_digits(now)  # Never shows a digit, never takes text back.
+        shown = now
+    final = session.mask_prefix(reply)
+    assert final.startswith(shown) and "AADHAAR HIDDEN" in final and final.endswith(". ಸರಿಯೇ?")
+    # A number that is no secure value shows once it is over.
+    assert session.mask_prefix("pin ಐದು ಆರು ಸೊನ್ನೆ ಸೊನ್ನೆ ಸೊನ್ನೆ ಒಂದು, and then more words here", 0).startswith("pin ಐದು")
