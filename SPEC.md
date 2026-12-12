@@ -93,7 +93,7 @@ PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtur
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
-MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
+MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error and hands-free listening stops (a Reset does not restore the budget)
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 PORT=3000
 ```
@@ -223,7 +223,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - `{"type":"demo_state","state":"running"|"paused"|"waiting"|"done"}`: the Demo is playing, paused for someone who cut in, waiting on a card or box the AI opened, or finished. The browser shows **▶ Continue demo** while paused or waiting. The phone enters Demo mode (hands-free off) on the first `demo_state`, not when it asks, so a refused request leaves it as it was.
 - `{"type":"transcript","text":str,"id"?:str}`: the owner's words (shown as their bubble), echoing `id` when sent
 - `{"type":"ai_view","text":str}`: the owner's latest message as the model received it (with any known vault values masked), plus the form state (for the "What the AI sees" toggle). In Demo mode it shows the scripted turn.
-- `{"type":"live_state","on":bool,"reason"?:"off"|"unavailable"|"ended"|"stopped"|"demo"}`: hands-free listening is on or off. `ended` means Sarvam closed the socket (the browser retries once); otherwise the browser falls back to press-to-talk.
+- `{"type":"live_state","on":bool,"reason"?:"off"|"unavailable"|"ended"|"stopped"|"demo"|"limit"}`: hands-free listening is on or off. `ended` means Sarvam closed the socket (the browser retries once); otherwise the browser falls back to press-to-talk. `limit` means the `MAX_TURNS` budget is spent: listening stops for the rest of the connection (a Reset does not restore it), later `live_start` is refused with the same state and `live_audio` frames are dropped without reaching speech-to-text; the owner's controls (`live_stop`, the secure box, Reset) still work.
 - `{"type":"live_speech","on":bool}`: Sarvam heard speech start or stop (the mic ring brightens)
 - `{"type":"live_partial","id":str,"text":str,"done"?:true}`: the owner's words so far (secure values masked), shown in their bubble and stopping playback; `done` with empty text drops a bubble that came to nothing
 - `{"type":"input_box","id":str,"name":str,"kind":"mobile|email|pin|ifsc|choice|photo","prompt":str,"options":[{"value":str,"label":str}],"lang":str}`: sent by `ask_input`. `mobile`, `email` and `pin` open the checked box at once (mobile shows +91 and enables Send only at 10 digits starting 6 to 9) with a chip under the question to reopen it; `ifsc` shows [📷 Passbook photo] (the passbook OCR flow); `photo` (from `ask_photo`, `name` is the document) shows one photo button, and sending the photo closes it and [⌨ Type IFSC]; `choice` shows reply buttons for up to 3 options and, for more, every option as a row in a list under the question (WhatsApp style), with a filter box above more than 12. A tap is the answer. The box says its value goes to the AI and the form, unlike the secure box.

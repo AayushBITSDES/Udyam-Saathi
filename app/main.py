@@ -98,6 +98,15 @@ def limit(name: str, default: int) -> int:
         return default
 
 
+LIMIT_MESSAGE = "This conversation has reached its limit. Reload to start again."
+
+
+def turns_exhausted(usage: dict) -> bool:
+    """The per-connection turn budget is spent. Counts turns only, at dequeue: live frames are never charged,
+    but paid live listening ends with the budget and a Reset does not restore it (the counter is per connection)."""
+    return usage["turns"] >= limit("MAX_TURNS", 300)
+
+
 def access_ok(code: object) -> bool:
     """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
     expected = env("ACCESS_CODE")
@@ -123,7 +132,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
-    reopen_portal,
+    reopen_portal, on_limit=None,
 ):
     demo_task: asyncio.Task | None = None
 
@@ -143,7 +152,9 @@ async def run_messages(
             reopen = message.get("type") == "portal_reopen"  # A browser step, not a model turn: never capped.
             usage["turns"] += not reopen
             if not reopen and usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
-                await turn_send({"type": "error", "message": "This conversation has reached its limit. Reload to start again."})
+                await turn_send({"type": "error", "message": LIMIT_MESSAGE})
+                if on_limit is not None:  # A stream still running ends with the budget, not after it.
+                    await on_limit()
                 message.clear()
                 continue
             try:
@@ -176,6 +187,8 @@ async def run_messages(
                 await turn_send({"type": "error", "message": "Something went wrong. Please try again."})
             finally:
                 message.clear()
+            if not reopen and on_limit is not None and turns_exhausted(usage):
+                await on_limit()  # This turn spent the last of the budget: end live listening now.
     finally:
         if demo_task is not None and not demo_task.done():
             demo_task.cancel()
@@ -299,7 +312,10 @@ async def serve(socket: WebSocket):
                 destination: another origin is never acknowledged. Back on it, the phone acknowledges it afresh."""
                 nonlocal destination_ready
                 destination_ready = False
-                listener.destination_changed()
+                if turns_exhausted(usage):  # No fresh paid stream replaces this one.
+                    await stop_at_limit()
+                else:
+                    listener.destination_changed()
                 with suppress(Exception):
                     await send({**mode, "hostname": hostname if back else None})
             driver.moved = moved
@@ -335,7 +351,12 @@ async def serve(socket: WebSocket):
         portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
         await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
-    usage = {"turns": 0}
+    usage = {"turns": 0}  # Per connection: a Reset replaces the session, never this counter.
+
+    async def stop_at_limit() -> None:
+        """The budget is spent: end paid live listening on the current listener (a no-op when already off)."""
+        with suppress(Exception):
+            await listener.stop(reason="limit")
 
     def worker(wait_for: asyncio.Task | None = None):
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
@@ -344,7 +365,8 @@ async def serve(socket: WebSocket):
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
                 with suppress(Exception):
                     await asyncio.shield(wait_for)
-            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
+            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal,
+                                 on_limit=stop_at_limit)
 
         return queue, asyncio.create_task(run())
 
@@ -355,6 +377,10 @@ async def serve(socket: WebSocket):
         the destination is locked."""
         if not destination_ready:
             await send({"type": "error", "message": LOCKED, "id": message["id"]})
+            return
+        if turns_exhausted(usage):  # Already transcribed (paid), but no doomed turn joins the queue.
+            await stop_at_limit()
+            await send({"type": "error", "message": LIMIT_MESSAGE, "id": message["id"]})
             return
         try:
             queue.put_nowait(message)
@@ -414,10 +440,20 @@ async def serve(socket: WebSocket):
                         await portal["driver"].owner_input(message)
                 continue
             if event in LIVE_EVENTS:
+                if event in ("live_start", "live_audio") and turns_exhausted(usage):
+                    # Paid listening is over for this connection (a Reset does not restore it); the owner's
+                    # own controls below (live_stop, secure box) still work. Frames are dropped, never charged.
+                    if event == "live_start" and not listener.on:
+                        await send({"type": "live_state", "on": False, "reason": "limit"})
+                    elif listener.on:
+                        await stop_at_limit()
+                    continue
                 if event == "live_audio":
                     await listener.audio(message.get("b64"), message.get("card"))
                 elif event == "live_start":
                     await listener.start()
+                    if turns_exhausted(usage):  # The budget ran out while connecting: close what just opened.
+                        await stop_at_limit()
                 elif event == "live_stop":
                     await listener.stop()
                 elif event == "secure_open":
@@ -459,7 +495,10 @@ async def serve(socket: WebSocket):
                         # The form on screen is going away. Nothing more goes in until the phone acknowledges the
                         # new one, so a message or speech sent now never reaches a form the owner did not see.
                         destination_ready, effective_target, reopen_wanted = False, None, True
-                        listener.destination_changed()
+                        if turns_exhausted(usage):
+                            await stop_at_limit()
+                        else:
+                            listener.destination_changed()
     except WebSocketDisconnect:
         pass
     finally:
