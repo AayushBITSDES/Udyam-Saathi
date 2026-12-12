@@ -289,8 +289,8 @@ async def run_demo(
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""
-    session.filled.clear()
     session.clear_pending_fills()
+    session.filled.clear()
     session.lang = "hi"
     session.demo = True
     control = session.demo_ctl = DemoControl(session, send, sleep=sleep, speech=speech, gender=gender)

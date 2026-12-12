@@ -2,6 +2,7 @@
 confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options); and document photos."""
 
 import json
+import asyncio
 import re
 import secrets
 from dataclasses import dataclass
@@ -283,7 +284,11 @@ async def send_fill(session: Session, send: Send, name: str, value: str, notes: 
         return False
     event = session.portal_fill(name, value)
     event["fill"] = session.begin_fill(name, value)
-    await send(event)
+    try:
+        await send(event)
+    except (Exception, asyncio.CancelledError):
+        session.apply_fill_ack(event["fill"], False)
+        raise
     if session.note_fill_sent(name, value) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)
     return True

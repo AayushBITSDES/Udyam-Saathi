@@ -344,24 +344,18 @@ function bindPortalOnly() {
   bindPlants();
 }
 
-function enqueue(fn, onDrop) {
-  queue.push({ fn: fn, onDrop: onDrop });
+function enqueue(fn, data) {
+  queue.push({ fn, data });
   if (running) return;
   running = true;
   pump();
 }
 
-// A fill still queued when the form is reset will never run: answer its attempt as not taken (onDrop),
-// rather than leave the server waiting on an acknowledgement that can never come.
-function dropQueued() {
-  queue.splice(0).forEach(function (job) { if (job.onDrop) job.onDrop(); });
-}
-
 async function pump() {
   while (queue.length) {
-    const job = queue.shift();
-    try { await job.fn(); }
-    catch (err) { console.error(err); if (job.onDrop) job.onDrop(); }
+    const { fn, data } = queue.shift();
+    try { await fn(data); }
+    catch (err) { console.error(err); }
   }
   running = false;
   if (queue.length) {
@@ -396,6 +390,12 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
+function dropQueued() {
+  for (const { fn, data } of queue.splice(0)) {
+    if (fn === applyField) ackFill(data.fill, data.name, false);
+  }
+}
+
 // The value as normalize() keeps it, worked out before anything is typed: the acknowledgement compares
 // what landed with this, so a fill the form did not take is never reported as taken.
 function wantedRaw(name, text) {
@@ -412,11 +412,18 @@ function ackFill(fill, name, ok) {
   if (typeof fill === "string" && fill) post({ type: "fill_applied", fill: fill, name: name, ok: ok === true });
 }
 
-async function fillField(name, value, revision, fill) {
-  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) {
-    ackFill(fill, name, false);
-    return;
+async function applyField(data) {
+  let applied = false;
+  try {
+    applied = await fillField(data);
+  } finally {
+    ackFill(data.fill, data.name, applied);
   }
+}
+
+async function fillField(data) {
+  let { name, value, revision } = data;
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
   const spec = FIELD[name];
@@ -426,7 +433,7 @@ async function fillField(name, value, revision, fill) {
   const visible = onScreen(row);
   if (visible) row.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
   await pause(visible ? 180 : 0);
-  if (token !== epoch) { ackFill(fill, name, false); return; }
+  if (token !== epoch) return;
 
   const text = String(value).trim();
   let taken = false;
@@ -445,22 +452,23 @@ async function fillField(name, value, revision, fill) {
       ? (parseAmount(text) == null ? "" : String(parseAmount(text)))
       : text;
     await typeValue(el, typed, token);
-    if (token !== epoch) { ackFill(fill, name, false); return; }
+    if (token !== epoch) return;
     el.dataset.raw = typed;
     normalize(name);
     applyDisplay(name);
     taken = (el.dataset.raw || "") === wantedRaw(name, text) && (el.dataset.raw || "") !== "";
   }
-  if (token !== epoch) { ackFill(fill, name, false); return; }
+  if (token !== epoch) return;
+  const landed = el.dataset.raw;
   if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
   if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
     syncDerived(name, revision);
   }
   updateSubmit();
   await pause(visible ? 320 : 0);
-  if (token !== epoch) { ackFill(fill, name, false); return; }
+  if (token !== epoch) return;
   setTick(name, isFilled(name));
-  ackFill(fill, name, taken);
+  return taken && fieldEl(name) === el && el.dataset.raw === landed;
 }
 
 /* The two confirms the real site shows after "Submit & Get Final OTP". Only the owner's own clicks

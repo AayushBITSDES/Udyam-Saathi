@@ -289,9 +289,9 @@ class Session:
     # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
-    filled: set[str] = field(default_factory=set)
     # Fills sent to the portal but not yet confirmed taken by it, by their per-attempt id: id -> (name, value).
-    # `filled` above only ever holds values the portal positively acknowledged; this is the dispatched set.
+    # A dispatch revision never goes backwards on failure or when a correction supersedes a pending fill.
+    fill_revisions: dict[str, int] = field(default_factory=dict)
     pending_fills: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
     # Lazily created on the running loop: set exactly while no fill attempt is outstanding, so a waiter
     # (the Demo's closing check) can sleep until the last acknowledgement instead of polling pacing sleeps.
@@ -299,7 +299,8 @@ class Session:
     _fills_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False)
     # Fields whose latest acknowledged attempt the portal did not take (or never could place).
     fill_failed: set[str] = field(default_factory=set)
-    # How many times each field was taken by the portal: a PAN approval holds only until its fields are refilled.
+    filled: set[str] = field(default_factory=set)
+    # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
     fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False
     selected_lang: str | None = None
@@ -343,9 +344,11 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
-    def mark_filled(self, name: str, value: str | None = None) -> bool:
+    def mark_filled(self, name: str, value: str | None = None, *, dispatched: bool = False) -> bool:
         """Note a value the portal has taken. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
+        if not dispatched:  # A direct placement without an earlier begin_fill.
+            self.fill_revisions[name] = self.fill_revisions.get(name, 0) + 1
         self.filled.add(name)
         self.fill_failed.discard(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
@@ -367,6 +370,7 @@ class Session:
             if pending_name == name:
                 del self.pending_fills[fill_id]
         fill_id = secrets.token_hex(16)
+        self.fill_revisions[name] = self.fill_revisions.get(name, 0) + 1
         self.pending_fills[fill_id] = (name, value)
         self.fill_failed.discard(name)
         self.filled.discard(name)
@@ -426,10 +430,6 @@ class Session:
             if attempt is None:
                 return False
             name, value = attempt
-            if ok is not True:
-                self.filled.discard(name)
-                self.fill_failed.add(name)
-                return False
             if name in VAULT_KINDS:
                 current = self.vault.get(name) if name not in self.vault_pending else None
             else:
@@ -437,7 +437,11 @@ class Session:
                 current = fact.value if fact is not None and fact.status == "confirmed" else None
             if current != value:
                 return False  # Superseded or no longer the confirmed value: this attempt proves nothing now.
-            self.mark_filled(name, value)
+            if ok is not True:
+                self.filled.discard(name)
+                self.fill_failed.add(name)
+                return False
+            self.mark_filled(name, value, dispatched=True)
             return True
         finally:
             self._sync_fills_settled()
@@ -491,6 +495,7 @@ class Session:
         again before it may fill the new form."""
         self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
         self.vault_pending.update(self.vault)
+        self.filled.clear()
         self.clear_pending_fills()
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:

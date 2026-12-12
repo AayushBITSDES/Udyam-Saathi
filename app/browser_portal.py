@@ -111,7 +111,7 @@ def _typed_matches(name: str, value: str, raw: str) -> bool:
     the way that box keeps it. Only the page's own copy is compared; nothing about it leaves the driver."""
     if name in ("investment", "turnover"):
         digits = re.sub(r"\D", "", value)
-        return raw.strip() == digits.lstrip("0") or raw.strip() == digits
+        return bool(digits) and raw.strip() in (digits.lstrip("0") or "0", digits)
     if name == "aadhaar":
         return re.sub(r"\D", "", raw) == re.sub(r"\D", "", value)
     if name in ("pan", "ifsc"):
@@ -502,7 +502,7 @@ class PortalDriver:
             await self.page.check(radio)
             checked = await self.page.is_checked(radio)
             await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
-            return checked is not False
+            return checked is True
         if name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
@@ -516,7 +516,7 @@ class PortalDriver:
             picked = await self.page.evaluate(
                 "sel => { const el = document.querySelector(sel); return el ? el.value : null; }", selector)
             await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
-            return picked is None or picked == option
+            return picked == option
         if await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
                                     [selector, value]):
             await self.post(message)  # Keystrokes would be cut off.
@@ -528,7 +528,7 @@ class PortalDriver:
             "sel => { const el = document.querySelector(sel); return el ? (el.dataset.raw ?? el.value) : null; }",
             selector)
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
-        return raw is None or _typed_matches(name, value, str(raw))
+        return isinstance(raw, str) and bool(raw.strip()) and _typed_matches(name, value, raw)
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "generate_otp" and not demo:

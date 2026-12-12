@@ -290,12 +290,8 @@ class ScriptSteps:
         self.pan_asked = revision
 
     def pan_revision(self) -> int:
-        """Changes each time a PAN detail is sent to the portal, which clears the portal's approval. A fill
-        in flight counts here from dispatch until its acknowledgement moves it into fill_counts, so the
-        revision does not change merely because the portal answered; a fill it never takes stops counting."""
-        taken = sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
-        sent = sum(1 for name, _ in self.session.pending_fills.values() if name in PAN_DETAILS)
-        return taken + sent
+        """Every dispatch invalidates approval, even a correction superseding an unanswered attempt."""
+        return sum(self.session.fill_revisions.get(name, 0) for name in PAN_DETAILS)
 
     def pan_result(self, ok: bool) -> None:
         """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never

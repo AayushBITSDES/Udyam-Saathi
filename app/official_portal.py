@@ -164,7 +164,7 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   el.setAttribute("data-saathi", tag);
   if (el.tagName === "SELECT") {
     const hit = pick(Array.from(el.options).filter((o) => o.value && o.value !== "0"), (o) => o.text);
-    return { kind: "select", option: hit ? hit.value : "", value: el.value || "" };
+    return { kind: "select", option: hit ? hit.value : "" };
   }
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0, value: el.value || "" };
 }"""
@@ -544,7 +544,9 @@ class OfficialDriver(PortalDriver):
         if kind == "radio":
             return again.get("checked") is True
         if kind == "select":
-            return again.get("value") == found.get("option")
+            if again.get("option") != found["option"]:
+                return False
+            return await self.page.input_value(f'[data-saathi="{name}-{self.tags}"]') == found["option"]
         return kept(name, value, again.get("value"))
 
     async def action(self, action: str, demo: bool) -> None:

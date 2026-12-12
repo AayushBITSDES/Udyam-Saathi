@@ -242,6 +242,7 @@ async def serve(socket: WebSocket):
 
     def portal_closed() -> None:
         portal["driver"] = None
+        session.filled.clear()
         session.clear_pending_fills()
         session.clear_portal_approvals()
 
@@ -396,7 +397,7 @@ async def serve(socket: WebSocket):
             if event == "portal_fill_ack":
                 # The iframe portal answered one fill attempt. Handled as it arrives, never queued behind a
                 # turn: it only settles that attempt in the session (stale ids are ignored there).
-                if destination_ready:
+                if destination_ready and portal["driver"] is None and portal["pending"] is None:
                     session.apply_fill_ack(message.get("fill"), message.get("ok") is True)
                 continue
             if not destination_ready and event == "live_audio":

@@ -107,8 +107,9 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         session.secure_open = False
         if control is not None:
             control.wait_secure = False
-        on_portal = kind in session.filled or session.awaiting_fill(kind)
+        on_portal = kind in session.filled
         try:
+            on_portal = on_portal or session.awaiting_fill(kind)
             await send(session.store_vault(kind, value))
         except ValueError:
             raise BadMessage("Check the secure value and try again.") from None
