@@ -37,20 +37,23 @@ WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
-# Our field: (the official control ID where the page's own scripts name it, the words its label starts with).
+# Our field: (the official control ID where the page's own scripts name it, its label's words). A heading matches
+# only the English words or the whole bilingual label as written here (its number and a trailing "*", ":" or "?"
+# aside); a label ending in "…" may also go on with more words (the ITR question names the year). Any other text
+# after the label can name another box ("Confirmation", "(दोबारा दर्ज करें)"), so it never matches.
 CONTROLS = {
-    "aadhaar": ("txtadharno", "Aadhaar Number"),
-    "name": ("txtownername", "Name of Entrepreneur"),
-    "organisation_type": ("ddlTypeofOrg", "Type of Organisation"),
+    "aadhaar": ("txtadharno", "Aadhaar Number / आधार संख्या"),
+    "name": ("txtownername", "Name of Entrepreneur / उद्यमी का नाम"),
+    "organisation_type": ("ddlTypeofOrg", "Type of Organisation / संगठन के प्रकार"),
     "pan": ("txtPan", "PAN"),
     "pan_name": ("", "Name of PAN Holder"),
-    "pan_dob": ("txtdob", "DOB or DOI"),
-    "itr_filed": ("", "Have you filed the ITR"),
+    "pan_dob": ("txtdob", "DOB or DOI as per PAN"),
+    "itr_filed": ("", "Have you filed the ITR…"),
     "gstin": ("rblWhetherGstn", "Do you have GSTIN"),
-    "business_name": ("", "Name of Enterprise"),
-    "mobile": ("txtmobile", "Mobile Number"),
+    "business_name": ("", "Name of Enterprise / उद्यम का नाम"),
+    "mobile": ("txtmobile", "Mobile Number / मोबाइल नंबर"),
     "email": ("txtemail", "Email"),
-    "social_category": ("", "Social Category"),
+    "social_category": ("", "Social Category / सामाजिक श्रेणी"),
     "gender": ("", "Gender"),
     "divyang": ("", "Specially Abled"),
     "address_flat": ("", "Flat/Door/Block No"),
@@ -67,7 +70,7 @@ CONTROLS = {
     "bank_name": ("", "Bank Name"),
     "ifsc": ("", "IFS Code"),
     "bank_account": ("", "Bank Account Number"),
-    "activity": ("", "Major Activity"),
+    "activity": ("", "Major Activity of Unit"),
     "workers_male": ("txtNoofpersonMale", "Male"),
     "workers_female": ("txtNoofpersonFemale", "Female"),
     "workers_other": ("txtNoofpersonOthers", "Others"),
@@ -108,7 +111,15 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
-  const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").replace(/^[\s\d.)]+(?=\S)/, "")
+    .replace(/[\s*:?]+$/, "").trim().toLowerCase();
+  // A heading is this field's when it is the label's English words or the whole bilingual label, nothing else.
+  // Only a label ending in "…" may go on in any words.
+  const open = String(label || "").trim().endsWith("…");
+  const base = String(label || "").replace(/…\s*$/, "");
+  const want = norm(base.split(" / ")[0]);
+  const forms = [want, norm(base)];
+  const named = (t) => forms.includes(t) || (open && t.startsWith(want));
   const word = (s) => norm(String(s || "").split(" / ")[0]);
   const pick = (items, text) => {
     const want = word(value);
@@ -116,6 +127,8 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     return items.find((i) => word(text(i)) === want) ||
       items.find((i) => { const t = word(text(i)); return t && (t.startsWith(want) || want.startsWith(t)); }) || null;
   };
+  // What can be a field's heading: the same list both finds this field's label and spots another field's.
+  const HEADS = "b, strong, label, span, td, th, legend, p, div";
   const CONTROL = "input:not([type]), input[type=text], input[type=tel], input[type=email], input[type=number], " +
     "input[type=date], input[type=radio], select, textarea";
   const find = () => {
@@ -123,33 +136,41 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     if (own && own.matches(CONTROL)) return seen(own) || own.type === "radio" ? own : null;
     if (own) { const radio = Array.from(own.querySelectorAll("input[type=radio]")).find(seen); if (radio) return radio; }
     if (!label) return null;
-    const want = norm(label);
-    const heads = Array.from(document.querySelectorAll("b, strong, label, span, td, th, legend, p, div"))
+    const heads = Array.from(document.querySelectorAll(HEADS))
       .filter((h) => h.textContent.length < 160 && seen(h));
     for (const exact of [true, false]) {
       for (const h of heads) {
         const t = norm(h.textContent);
-        if (!(exact ? t === want : t.startsWith(want))) continue;
+        if (!(exact ? forms.includes(t) : named(t))) continue;
         const c = boxFor(h);
         if (c) return c;
       }
     }
     return null;
   };
-  // Only a box tied to this label: its for=, one inside it, or the next box in the label's own field group
-  // (.form-group, else its parent) with no other label in between. Never a neighbour's box.
-  const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // Only a box positively tied to this label, never one inferred from text nearby: its for=, a <label> that
+  // wraps it, or the one field in the label's own .form-group when that group holds no other field's label.
+  // A row whose text starts with this label can hold the next field's group, and its box is not this field's.
+  // Anything less and the fill fails: the owner types it.
+  // A radio or checkbox option's own text ("Yes", "OBC") is not another field's label.
+  const option = (o) => !!o.querySelector("input[type=radio], input[type=checkbox]") ||
+    (o.htmlFor && /^(radio|checkbox)$/.test((document.getElementById(o.htmlFor) || {}).type || ""));
+  const usable = (c) => seen(c) || c.type === "radio";
   const boxFor = (h) => {
     if (h.htmlFor) { const c = document.getElementById(h.htmlFor); return c && seen(c) && c.matches(CONTROL) ? c : null; }
-    const inside = Array.from(h.querySelectorAll(CONTROL)).find(seen);
-    if (inside) return inside;
-    const group = h.closest(".form-group") || h.parentElement;
+    if (h.tagName === "LABEL") return Array.from(h.querySelectorAll(CONTROL)).find(seen) || null;
+    const group = h.closest(".form-group");
     if (!group) return null;
-    const c = Array.from(group.querySelectorAll(CONTROL)).find((c) => seen(c) && after(h, c));
-    if (!c) return null;
-    const other = Array.from(group.querySelectorAll("b, strong, label")).some((o) => o !== h && !h.contains(o) &&
-      !o.contains(c) && !o.contains(h) && norm(o.textContent) && after(h, o) && after(o, c));
-    return other ? null : c;
+    const controls = Array.from(group.querySelectorAll(CONTROL)).filter(usable);
+    // One field: a single box, or a single radio group (its options share a name).
+    if (new Set(controls.map((c) => (c.type === "radio" && c.name ? "radio:" + c.name : c))).size !== 1) return null;
+    const foreign = Array.from(group.querySelectorAll(HEADS)).some((o) => {
+      const t = norm(o.textContent);
+      return t && seen(o) && !o.contains(h) && !(h !== group && h.contains(o)) && !option(o) && !named(t);
+    });
+    if (foreign) return null;
+    const c = controls[0];
+    return c.type === "radio" ? controls.find(seen) || c : c;
   };
   const el = find();
   if (!el) return { kind: "" };

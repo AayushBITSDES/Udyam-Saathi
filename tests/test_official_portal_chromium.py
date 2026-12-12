@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.official_portal import OfficialDriver
+from app.official_portal import CONTROLS, LOCATE_JS, OfficialDriver
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -144,7 +144,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await fill("investment", "5,00,000")
             await fill("email", "s@example.com")  # No such box here: the owner fills it.
             await fill("nic_code", "56210 Event catering")
-            await fill("bank_account", "1234567890")  # Its label is there but its box is not; it would fit IFSC.
+            # Its label is there but its box is not, and the row it shares with IFSC starts with its label.
+            await fill("bank_account", "1234567890")
             assert await value(P + "txtifsc") == ""
             await fill("ifsc", "sbin0001624")
             assert await value(P + "txtifsc") == "SBIN0001624"
@@ -387,3 +388,73 @@ def test_real_chromium_a_fill_held_off_the_form_keeps_its_otp_revision(official_
         return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
 
     assert asyncio.run(run())["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
+
+
+BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box of its own; another field's box is near it in each of these.
+    "row of two groups": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                         '<div class="form-group"><b>IFS Code</b><input id="x"></div></div>',
+    "IFSC label wraps its box": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                                '<div class="form-group"><label>IFS Code <input id="x"></label></div></div>',
+    "IFSC heading is a span": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                              '<div class="form-group"><span>IFS Code</span><input id="x"></div></div>',
+    "one group, two labels": '<div class="form-group"><b>Bank Account Number</b><b>IFS Code</b><input id="x"></div>',
+    "IFSC heading is a p in the group": '<div class="form-group"><b>Bank Account Number</b><p>IFS Code</p>'
+                                        '<input id="x"></div>',
+    "IFSC heading is a td in the group": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                         '<td>IFS Code</td><td><input id="x"></td></tr></table></div>',
+    "no group at all": '<div><b>Bank Account Number</b><input id="x"></div>',
+    "only a confirmation field": '<div class="form-group"><b>Bank Account Number Confirmation</b><input id="x"></div>',
+    "confirmation next to a boxless label": '<div class="form-group"><b>Bank Account Number</b></div>'
+                                            '<div class="form-group"><label>Re-enter Bank Account Number <input id="x">'
+                                            '</label></div><div class="form-group"><b>Bank Account Number Confirmation'
+                                            '</b><input id="y"></div>',
+    "confirmation in brackets": '<div class="form-group"><b>Bank Account Number (Confirmation)</b><input id="x"></div>',
+    "re-entry after a dash": '<div class="form-group"><b>Bank Account Number - Re-enter</b><input id="x"></div>',
+    "a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b><input id="x"></div>',
+    "re-entry in Hindi in brackets": '<div class="form-group"><b>Bank Account Number (दोबारा दर्ज करें)</b>'
+                                     '<input id="x"></div>',
+    "re-entry in Hindi after a slash": '<div class="form-group"><b>Bank Account Number / दोबारा दर्ज करें</b>'
+                                       '<input id="x"></div>',
+}
+BANK_LABEL = "Bank Account Number / बैंक खाता संख्या"  # As a field names its bilingual label in CONTROLS.
+BANK_OWN_BOX = {  # The box really is the bank account's.
+    "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
+    "label wraps the box": '<label>Bank Account Number <input id="x"></label>',
+    "label for the box": '<label for="x">Bank Account Number</label><div><input id="x"></div>',
+    "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
+                                  '<input id="x"></div>',
+    "bilingual label": '<div class="form-group"><b>18. Bank Account Number / बैंक खाता संख्या</b><input id="x"></div>',
+    "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                        '<td><input id="x"></td></tr></table></div>',
+}
+
+
+def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
+    playwright = pytest.importorskip("playwright.async_api")
+
+    async def run():
+        found = {}
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await browser.new_page()
+            for name, html in {**BANK_NEXT_TO_IFSC, **BANK_OWN_BOX}.items():
+                await page.set_content(f"<form>{html}</form>")
+                result = await page.evaluate(LOCATE_JS, {"id": "", "label": BANK_LABEL, "value": "1",
+                                                         "tag": "t"})
+                tagged = await page.evaluate("() => (document.querySelector('[data-saathi=t]') || {}).id || null")
+                found[name] = tagged if result.get("kind") == "text" else None
+            await page.set_content('<div class="form-group"><b>11. Social Category</b><span id="c">'
+                                   '<input type="radio" id="r0" name="cat"><label for="r0">General</label>'
+                                   '<input type="radio" id="r1" name="cat"><label for="r1">OBC</label></span></div>')
+            found["radio group"] = await page.evaluate(LOCATE_JS, {"id": "", "label": CONTROLS["social_category"][1],
+                                                                   "value": "OBC", "tag": "t"})
+            await browser.close()
+        return found
+
+    found = asyncio.run(run())
+    assert {name: found[name] for name in BANK_NEXT_TO_IFSC} == dict.fromkeys(BANK_NEXT_TO_IFSC)  # Nothing tagged.
+    assert {name: found[name] for name in BANK_OWN_BOX} == dict.fromkeys(BANK_OWN_BOX, "x")
+    assert found["radio group"] == {"kind": "radio", "found": True}
