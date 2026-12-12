@@ -220,7 +220,10 @@ class Reply:
         await self.start()
         if not self.finished:
             self.finished = True
-            await self._release(final=True)
+            # An interrupted stream can end inside a secure number. Keep only what was safe to show;
+            # never flush its unresolved suffix into the bubble or the next turn's history.
+            if not self.cancelled:
+                await self._release(final=True)
             text = self.shown.strip()
             self.lang = self.lang or reply_lang(text, self.session.lang)
             event = assistant_event(text, self.lang, reply_id=self.id)
