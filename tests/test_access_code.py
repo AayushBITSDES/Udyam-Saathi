@@ -41,9 +41,11 @@ def test_access_code_by_subprotocol_gates_without_echoing_it(ws_client, monkeypa
             assert code == 4401
             assert selected in (None, "udyam1")  # Never the credential token.
             assert "tiffin-42" not in str(refusal) and "wrong-code" not in str(refusal)
-        # A credential token that is not base64url UTF-8 is a refusal, not a crash or a fallback.
-        refusal, code, _ = refuses(client, subprotocols=["udyam-auth.not*valid", "udyam1"])
-        assert refusal["type"] == "error" and code == 4401
+        # Neither a malformed nor an ambiguous offer can fall back to a valid legacy code.
+        for tokens in (["udyam-auth.not*valid", "udyam1"],
+                       [*credential_token("tiffin-42"), "udyam-auth.d3Jvbmc"]):
+            refusal, code, _ = refuses(client, "/ws?code=tiffin-42", subprotocols=tokens)
+            assert refusal["type"] == "error" and code == 4401
 
 
 def test_access_code_subprotocol_round_trips_any_utf8_text(ws_client, monkeypatch):

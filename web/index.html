@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Udyam Saathi — Free Udyam Registration</title>
   <script>
@@ -10,18 +11,18 @@
        it from here (and deletes this property) for the WebSocket handshake. Nothing is put in storage. */
     (function () {
       try {
-        var hashParams = new URLSearchParams(window.location.hash.slice(1));
-        var searchParams = new URLSearchParams(window.location.search);
-        if (!hashParams.has("code") && !searchParams.has("code")) return;
+        const url = new URL(location.href);
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        if (!fragment.has("code") && !url.searchParams.has("code")) return;
         /* A legacy /?code=... link still works for this demo, but its code was already in the initial
            HTTP request URL (server/proxy logs, referrers); prefer /#code=... for new links. */
-        window.UdyamAccessCode = (hashParams.get("code") || searchParams.get("code") || "");
-        hashParams.delete("code");
-        searchParams.delete("code");
-        var search = searchParams.toString();
-        var rest = hashParams.toString();
-        var url = window.location.pathname + (search ? "?" + search : "") + (rest ? "#" + rest : "");
-        window.history.replaceState(window.history.state, "", url);
+        window.UdyamAccessCode = fragment.get("code") ?? url.searchParams.get("code");
+        if (fragment.has("code")) {
+          fragment.delete("code");
+          url.hash = fragment.toString();
+        }
+        if (url.searchParams.has("code")) url.searchParams.delete("code");
+        history.replaceState(history.state, "", url);
       } catch (_) { /* A malformed fragment just means no code; the socket gate answers as before. */ }
     })();
   </script>

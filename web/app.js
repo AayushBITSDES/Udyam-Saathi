@@ -10,46 +10,6 @@
   let nextTurnId = 0;
   const finals = new Map(); // reply id -> final text, kept until its audio_end
 
-  // The hosted access code arrives in the page fragment (/#code=...). index.html already captured and
-  // stripped it at parse time; this also handles a fragment that reaches app.js unstripped. Either way it
-  // lives only in this closure (reconnects reuse it), never in storage and never in a URL we build.
-  let accessCode = "";
-  (function captureAccessCode() {
-    try {
-      if (typeof window.UdyamAccessCode === "string" && window.UdyamAccessCode) {
-        accessCode = window.UdyamAccessCode;
-      } else {
-        const hashParams = new URLSearchParams(window.location.hash.slice(1));
-        const searchParams = new URLSearchParams(window.location.search);
-        if (hashParams.has("code") || searchParams.has("code")) {
-          // Fragment wins; a legacy ?code= page link is the fallback (its code was in the first HTTP request).
-          accessCode = hashParams.get("code") || searchParams.get("code") || "";
-          hashParams.delete("code");
-          searchParams.delete("code");
-          const search = searchParams.toString();
-          const rest = hashParams.toString();
-          window.history.replaceState(window.history.state, "", window.location.pathname + (search ? `?${search}` : "") + (rest ? `#${rest}` : ""));
-        }
-      }
-    } catch (_) { /* No readable fragment: the socket answers 4401 as before. */ }
-    try { delete window.UdyamAccessCode; } catch (_) { /* The closure copy above is the only one kept. */ }
-  })();
-
-  // Offered (never selected back) as one subprotocol token: udyam-auth.<base64url of the UTF-8 bytes>.
-  // Base64 is not encryption and the header is readable on the wire, so hosted use needs TLS/WSS; it only
-  // keeps the code out of the WebSocket URL. Padding is dropped ("=" is not a subprotocol token character).
-  function accessSubprotocol() {
-    if (!accessCode) return null;
-    try {
-      let bin = "";
-      new TextEncoder().encode(accessCode).forEach((b) => { bin += String.fromCharCode(b); });
-      const encoded = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      return encoded ? `udyam-auth.${encoded}` : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   function nextId() {
     nextTurnId += 1;
     return String(nextTurnId);
@@ -114,20 +74,22 @@
     }
   }
 
+  // index.html stripped the link before loading resources. Keep the handshake offer in memory for
+  // reconnects. Only the public protocol can be selected; base64url is encoding, not encryption.
+  const wsProtocols = (() => {
+    const code = window.UdyamAccessCode;
+    delete window.UdyamAccessCode;
+    if (!code) return [];
+    let bytes = "";
+    for (const byte of new TextEncoder().encode(code)) bytes += String.fromCharCode(byte);
+    const token = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return ["udyam1", `udyam-auth.${token}`];
+  })();
+
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    // Only the non-secret audio choice rides in the query; the access code (if any) goes in the handshake
-    // subprotocol instead (see accessSubprotocol), so it never appears in a WebSocket URL.
     const query = U.audioQueue.opus ? "?audio=opus" : ""; // Smaller replies when this browser decodes Opus.
     return `${proto}//${window.location.host}/ws${query}`;
-  }
-
-  function getWsProtocols() {
-    const protocols = [];
-    const credential = accessSubprotocol();
-    if (credential) protocols.push(credential);
-    protocols.push("udyam1"); // The fixed benign token the server selects; its presence is not a credential.
-    return protocols;
   }
 
   function setConnStatus(status) {
@@ -156,7 +118,7 @@
     setConnStatus("connecting");
     let ws;
     try {
-      ws = new WebSocket(getWsUrl(), getWsProtocols());
+      ws = new WebSocket(getWsUrl(), wsProtocols);
       ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();
