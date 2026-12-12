@@ -97,6 +97,9 @@ class Voice:
     def reply(self) -> "Reply":
         reply = Reply(self)
         self.replies.append(reply)
+        # Registered now, before any word is spoken: a barge-in during the model call, its tool
+        # rounds, or a delayed reply can still cancel this reply (see Agent._run).
+        self.session.reply = reply
         return reply
 
     async def say(self, text: str, lang: str) -> None:

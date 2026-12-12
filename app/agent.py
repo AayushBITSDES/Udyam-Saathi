@@ -228,13 +228,17 @@ class Agent:
         if self.max_output_tokens:
             request["max_output_tokens"] = self.max_output_tokens
         if not self.stream:
-            return await self.client.responses.create(**request)
+            response = await self.client.responses.create(**request)
+            # A reply that arrives after the owner cut in is a late result: its tools must not run (F010).
+            return None if reply.cancelled else response
         started = time.monotonic()
         stream = await self.client.responses.create(**request, stream=True)
         response, current, seen, spoken = None, False, set(), set()
         first = True
         try:
             async for event in stream:
+                if reply.cancelled:  # Cut in during thinking or tool calls, before any speakable delta.
+                    return None
                 kind = getattr(event, "type", "")
                 if kind == "response.output_item.added":
                     if first and timing_on():  # How long OpenAI took to start answering (no content).
@@ -261,6 +265,8 @@ class Agent:
             close = getattr(stream, "close", None)
             if close is not None:
                 await close()
+        if reply.cancelled:
+            return None
         if response is None:
             raise OpenAIError("The response stream ended early.")
         return response
@@ -269,10 +275,6 @@ class Agent:
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
         *, heard: str, answering_card: str | None = None,
     ) -> tuple[str, str]:
-        runner = ToolRunner(
-            session, send, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo,
-        )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
         history = [
@@ -280,24 +282,42 @@ class Agent:
             for item in session.history
         ]
         inputs = [*history, {"role": "developer", "content": state}, user]
-        await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
+        # The reply exists (and is the session's current one) before the first model call, so a
+        # barge-in at any point of this turn cancels it rather than being lost (F010).
         reply = voice.reply()
+        runner = ToolRunner(
+            session, send, defer_readback=True, heard=heard, answering_card=answering_card,
+            allow_portal=not session.demo, cancelled=lambda: reply.cancelled,
+        )
+
+        async def finish_interrupted() -> tuple[str, str]:
+            """End a cancelled reply: keep what the owner heard, drop its card/box/secure waits, run no more tools."""
+            if runner.answering_card is not None:
+                runner.answering_card = None
+                await cancel_card(session, send)
+            if not reply.started:  # Nothing was shown: no empty bubble, nothing to finish.
+                if session.reply is reply:
+                    session.reply = None
+                return "", session.lang
+            text, lang = await reply.finish()
+            if text:
+                session.history.extend([user, {"role": "assistant", "content": text}])
+            return text, lang
+
+        await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
 
         for round_no in range(MAX_ROUNDS):
+            if reply.cancelled:
+                return await finish_interrupted()
             started = time.monotonic()
             response = await self._create(inputs, reply)
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]
                 LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)
-            if response is None:  # The owner interrupted: keep what they heard, skip the card.
-                if runner.answering_card is not None:
-                    runner.answering_card = None
-                    await cancel_card(session, send)
-                text, lang = await reply.finish()
-                if text:
-                    session.history.extend([user, {"role": "assistant", "content": text}])
-                return text, lang
+            if response is None or reply.cancelled:  # Late or cut-off result: none of its tools run.
+                return await finish_interrupted()
             replay, outputs = [], []
+            interrupted = False
             for item in response.output:
                 if item.type == "reasoning" and item.encrypted_content:
                     replay.append({
@@ -311,10 +331,18 @@ class Agent:
                         replay.append({"role": "assistant", "content": session.mask_vault(said)})
                 if item.type != "function_call":
                     continue
+                if reply.cancelled:
+                    interrupted = True
+                    break
                 replay_call, output = await self._call(session, runner, item)
                 replay.append(replay_call)
                 outputs.append(output)
+                if reply.cancelled:  # Cut in partway through the batch: the rest do not run.
+                    interrupted = True
+                    break
 
+            if interrupted:
+                return await finish_interrupted()
             if outputs:
                 inputs.extend([*replay, *outputs])
                 continue
@@ -325,14 +353,22 @@ class Agent:
             ]
             phased = any(getattr(item, "phase", None) for item in response.output if item.type == "message")
             final = session.mask_vault("".join(finals) if phased else response.output_text).strip()
+            if reply.cancelled:
+                return await finish_interrupted()
             if not reply.raw.strip():
                 if not final:
                     break
                 await reply.feed(final)
+            if reply.cancelled:
+                return await finish_interrupted()
             if runner.answering_card is not None:
                 runner.answering_card = None
                 await cancel_card(session, send)
             text, lang = await reply.finish()
+            if reply.cancelled:  # Cut in while finishing: no card, box or secure box follows.
+                if text:
+                    session.history.extend([user, {"role": "assistant", "content": text}])
+                return text, lang
             session.history.extend([user, {"role": "assistant", "content": text}])
             session.note_sent("assistant")
             card = runner.pending_card
@@ -346,10 +382,14 @@ class Agent:
                 await send(runner.pending_secure)
             return text, lang
 
+        if reply.cancelled:
+            return await finish_interrupted()
         runner.pending_card = runner.pending_input = runner.pending_secure = None
         await cancel_card(session, send)
         reply.separate()
         await reply.feed(NO_REPLY.get(session.lang, NO_REPLY["en"]))
+        if reply.cancelled:
+            return await finish_interrupted()
         text, lang = await reply.finish()
         session.note_sent("assistant")
         return text, lang

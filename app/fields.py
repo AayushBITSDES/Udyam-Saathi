@@ -4,6 +4,7 @@ confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options);
 import json
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -122,6 +123,7 @@ async def confirm_card(
     require_last: bool = False,
     fill: bool = False,
     notes: list[str] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> list[str] | None:
     """Atomically confirm the exact values shown on the current read-back card.
 
@@ -160,11 +162,17 @@ async def confirm_card(
 
     await send({"type": "readback_confirmed", "id": card.id})
     if fill:
+        # The facts above stay confirmed whatever happens next; an interrupted reply stops
+        # dispatching further fills (owner taps pass no `cancelled`, so they are never gated).
         for name, value in card.snapshot:
-            await send_fill(session, send, name, value, notes)
+            if cancelled is not None and cancelled():
+                break
+            await send_fill(session, send, name, value, notes, cancelled=cancelled)
         for name, value in card.snapshot:
+            if cancelled is not None and cancelled():
+                break
             if name == "pin":
-                extra = await fill_pin_place(session, send, value)
+                extra = await fill_pin_place(session, send, value, cancelled=cancelled)
                 if notes is not None:
                     notes.extend(extra)
     return confirmed
@@ -275,10 +283,16 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
     return values
 
 
-async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
+async def send_fill(
+    session: Session, send: Send, name: str, value: str, notes: list[str] | None = None,
+    *, cancelled: Callable[[], bool] | None = None,
+) -> bool:
     """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
-    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    owner moves to the other kind of form stops here. Returns whether it was sent. A cancelled reply (F010) also
+    stops here, before anything is dispatched or marked filled; the confirmed fact itself is untouched."""
     if (name, value) not in confirmed_values(session):
+        return False
+    if cancelled is not None and cancelled():
         return False
     await send(session.portal_fill(name, value))
     if session.mark_filled(name, value) and notes is not None:
@@ -286,13 +300,18 @@ async def send_fill(session: Session, send: Send, name: str, value: str, notes: 
     return True
 
 
-async def confirm(session: Session, send: Send, name: str, value: str) -> None:
+async def confirm(
+    session: Session, send: Send, name: str, value: str, *,
+    cancelled: Callable[[], bool] | None = None,
+) -> None:
     session.facts[name] = Fact(value, "confirmed")
     await send({"type": "field", "name": name, "status": "confirmed", "display": value})
-    await send_fill(session, send, name, value)
+    await send_fill(session, send, name, value, cancelled=cancelled)
 
 
-async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
+async def fill_pin_place(
+    session: Session, send: Send, pin: str, *, cancelled: Callable[[], bool] | None = None,
+) -> list[str]:
     """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
     place = book().place(pin)
     if not place:
@@ -307,8 +326,10 @@ async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
         return clashes
     notes: list[str] = []
     for name, fact in known.items():
+        if cancelled is not None and cancelled():
+            break
         if fact is None or fact.status == "pending":
-            await confirm(session, send, name, place[name])
+            await confirm(session, send, name, place[name], cancelled=cancelled)
             notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
     return notes
 
