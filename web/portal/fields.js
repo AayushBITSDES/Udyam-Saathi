@@ -75,14 +75,17 @@ function maskBank(raw) {
   return masked.replace(/(.{4})/g, "$1 ").trim();
 }
 
+// Must match CLASSIFICATION_BANDS in app/tools.py and app/skills/udyam.md;
+// tests/test_form.py checks all three at every boundary.
+const CLASSIFICATION_BANDS = [
+  ["Micro", 25000000, 100000000],
+  ["Small", 250000000, 1000000000],
+  ["Medium", 1250000000, 5000000000]
+];
+
 function classify(inv, turn) {
-  const bands = [
-    ["Micro", 25000000, 100000000],
-    ["Small", 250000000, 1000000000],
-    ["Medium", 1250000000, 5000000000]
-  ];
-  for (let i = 0; i < bands.length; i++) {
-    if (inv <= bands[i][1] && turn <= bands[i][2]) return bands[i][0];
+  for (let i = 0; i < CLASSIFICATION_BANDS.length; i++) {
+    if (inv <= CLASSIFICATION_BANDS[i][1] && turn <= CLASSIFICATION_BANDS[i][2]) return CLASSIFICATION_BANDS[i][0];
   }
   return "Above Medium";
 }

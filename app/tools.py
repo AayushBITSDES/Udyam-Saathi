@@ -472,14 +472,19 @@ def sections(names) -> list[str]:
     return [key for key in ("owner", *SECTIONS) if key in found]
 
 
+# Must match the portal's CLASSIFICATION_BANDS (web/portal/fields.js) and the classification
+# section of app/skills/udyam.md; tests/test_form.py checks all three at every boundary.
+CLASSIFICATION_BANDS = (
+    ("Micro", 25_000_000, 100_000_000),
+    ("Small", 250_000_000, 1_000_000_000),
+    ("Medium", 1_250_000_000, 5_000_000_000),
+)
+
+
 async def classify(investment: int, turnover: int) -> str:
     if any(type(amount) is not int or amount < 0 for amount in (investment, turnover)):
         raise Refused("Give nonnegative whole rupee amounts.")
-    for name, max_investment, max_turnover in (
-        ("Micro", 25_000_000, 100_000_000),
-        ("Small", 250_000_000, 1_000_000_000),
-        ("Medium", 1_250_000_000, 5_000_000_000),
-    ):
+    for name, max_investment, max_turnover in CLASSIFICATION_BANDS:
         if investment <= max_investment and turnover <= max_turnover:
             return name
     return "Above the Medium limits."
