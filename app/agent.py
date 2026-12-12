@@ -224,6 +224,7 @@ class Agent:
 
     async def _create(self, inputs: list, reply: Reply):
         """One model round. Streams speakable text into the reply; None if the owner cut it off."""
+        assert self.client is not None  # turn() handles keyless sessions before entering the model loop.
         request = self._request(inputs)
         if self.max_output_tokens:
             request["max_output_tokens"] = self.max_output_tokens
