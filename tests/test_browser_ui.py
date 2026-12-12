@@ -97,7 +97,8 @@ def test_config_arrival_leaves_press_to_talk_as_the_default(server):
               Udyam.live.configured();
             }""")
             wanted = await page.evaluate("Udyam.live.isWanted()")
-            switch_shown = await page.is_visible("#btn-live")
+            # The switch lives in the closed menu, so check that it is not hidden rather than on screen.
+            switch_shown = await page.evaluate("!document.getElementById('btn-live').hidden")
             # A tap anywhere used to open the mic for the old auto-on default.
             await page.mouse.click(195, 400)
             await asyncio.sleep(0.3)
