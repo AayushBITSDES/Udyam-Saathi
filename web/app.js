@@ -244,7 +244,9 @@
       }
 
       case "demo_state": {
-        if (!state.demo) {  // The server started the Demo: mic off before the script speaks.
+        if (!state.demo) {  // The server accepted the Demo: leave the old chat and form behind, then start clean.
+          U.session.clearSessionState();
+          U.session.clearTranscript();
           U.live.pauseForDemo();
           el.llmBanner.hidden = true;
         }
@@ -444,6 +446,8 @@
     U.progress.renderProgressCard();
     state.awaitingOtp = false;
     state.talkLang = null;
+    state.demo = false;  // A fresh session is never in Demo mode: no stale flag, no ▶ Continue, mic back to normal.
+    document.getElementById("btn-demo-continue").hidden = true;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
     el.portalBadge.hidden = true;
@@ -469,8 +473,6 @@
     U.ws.send({ type: "reset" });
     // The server starts a fresh session; keep the language picked on the start screen.
     U.ws.send({ type: "set_lang", lang: state.lang });
-    state.demo = false;
-    document.getElementById("btn-demo-continue").hidden = true;
     U.live.configured();
     U.live.resume();
     U.portal.switchTab("chat");
@@ -481,11 +483,7 @@
       U.picker.open(state.lang);
     });
 
-    el.btnDemo.addEventListener("click", () => {
-      window.Udyam.speech.stop();
-      window.Udyam.chat.discard();
-      U.ws.startDemo();
-    });
+    el.btnDemo.addEventListener("click", U.ws.startDemo);
 
     el.btnReset.addEventListener("click", handleReset);
 

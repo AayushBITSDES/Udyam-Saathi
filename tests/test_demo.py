@@ -126,6 +126,35 @@ def test_continue_never_approves_a_value_the_viewer_gave(quick):
     assert events[-1] == {"type": "demo_state", "state": "done"}
 
 
+def test_starting_the_demo_drops_the_previous_conversation_and_form():
+    """The Demo is a fresh walkthrough: nothing from an earlier chat or form may carry into it (or onto its page)."""
+    session = Session()
+    session.history.append({"role": "user", "content": "an old message"})
+    session.facts["stale_marker"] = Fact("an old answer", "confirmed")
+    session.vault["bank_account"] = "000011112222"
+    session.retired.append(("pan", "ZZZZZ9999Z"))
+    session.readback_card = ReadbackCard.create("hi", [], [])
+    session.input_box = build_box(session, "gender", "Gender?", [])
+    session.secure_open = True
+    session.fill_counts["stale_marker"] = 2
+    session.on_screen.add("stale_marker")
+    session.lang_lock = "ta"
+    session.reverify_otp = session.reverify_pan = True
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    asyncio.run(run_demo(session, send, sleep=instant))
+    assert session.history == [] and "stale_marker" not in session.facts
+    assert "000011112222" not in session.vault.values()
+    assert session.readback_card is None and session.input_box is None and not session.secure_open
+    assert "stale_marker" not in session.fill_counts and not session.on_screen
+    assert session.lang_lock != "ta"
+    assert not session.reverify_otp and not session.reverify_pan
+    assert session.demo and events[0] == {"type": "show_tab", "tab": "chat"}
+
+
 def test_scripted_tap_leaves_the_viewers_tap(quick):
     session, events, tapped = Session(), [], []
 
