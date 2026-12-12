@@ -478,16 +478,32 @@ def test_live_listening_stops_when_the_turn_budget_runs_out(ws_client, monkeypat
         assert socket.receive_json() == {"type": "live_state", "on": True}
         socket.send_json({"type": "live_audio", "b64": FRAME})  # Within budget: forwarded as before.
         send_turn(socket, "user_text", text="one")
-        send_turn(socket, "user_text", text="two")  # Spends the last turn.
-        stopped = until(socket, lambda e: e == {"type": "live_state", "on": False, "reason": "limit"})
+        stopped = send_turn(socket, "user_text", text="English please")  # Last turn must not restart STT.
+        assert stopped[0] == {"type": "live_state", "on": False, "reason": "limit"}
+        assert any(e["type"] == "assistant" for e in stopped)
         for _ in range(3):
             socket.send_json({"type": "live_audio", "b64": FRAME})  # Dropped, never charged per frame.
         socket.send_json({"type": "live_start"})
         refused = socket.receive_json()
-    assert {"type": "live_state", "on": False, "reason": "limit"} in stopped
     assert refused == {"type": "live_state", "on": False, "reason": "limit"}
     assert len(speech.conns) == 1 and speech.conns[0].closed
     assert [e["event"] for e in speech.conns[0].sent] == ["audio_input", "end"]
+
+
+def test_reset_itself_counts_even_though_it_bypasses_the_queue(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, responses = make_agent(say("One."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="one")
+        socket.send_json({"type": "reset"})
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        socket.send_json({"type": "user_text", "text": "probe", "id": "m3"})
+        refused = socket.receive_json()
+        assert refused["type"] == "error" and refused["id"] == "m3" and "limit" in refused["message"]
+    assert len(responses.calls) == 1 and not speech.conns
 
 
 def test_live_start_stays_off_once_the_budget_is_spent_even_across_reset(ws_client, monkeypatch):

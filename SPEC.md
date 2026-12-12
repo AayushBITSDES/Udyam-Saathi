@@ -93,7 +93,7 @@ PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtur
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
-MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error and hands-free listening stops (a Reset does not restore the budget)
+MAX_TURNS=300          # queued turns plus Resets per connection (not portal_reopen); at the cap, live listening stops and further turns get an error. Reset can still clear the form but never restores the budget.
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 PORT=3000
 ```
