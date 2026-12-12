@@ -310,12 +310,12 @@
     const t = (key) => U.i18n.t(key, lang);
     const info = data && typeof data === "object" ? data : {};
     cardRow(t("certTitle"), (card) => {
-      if (info.official !== true) { // The official site's Udyam number is real; the practice one is a sample.
-        const sample = document.createElement("p");
-        sample.className = "cert-kicker";
-        sample.textContent = t("certSample");
-        card.appendChild(sample);
-      }
+      // The practice number is a sample. The official one is read off the site's page, and no page can prove
+      // it is this submission's receipt, so the owner checks it there.
+      const kicker = document.createElement("p");
+      kicker.className = "cert-kicker";
+      kicker.textContent = t(info.official === true ? "certOfficial" : "certSample");
+      card.appendChild(kicker);
       const list = document.createElement("dl");
       list.className = "readback-list";
       tile(list, t("certUrn"), info.urn, true);
