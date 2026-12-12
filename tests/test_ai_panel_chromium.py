@@ -52,3 +52,36 @@ def test_the_panel_shows_how_fast_the_reply_came(server):  # noqa: F811
     assert text_only[1] == "Answered by OpenAI · gpt-6-luna\nFirst words 0.9 s"
     assert tamil[1].endswith("முதல் சொற்கள் 0.9 விநாடியில்")
     assert errors == []
+
+
+def test_the_test_switches_show_only_when_the_server_allows_them(server):  # noqa: F811
+    buttons = "() => ['model', 'voice'].map((p) => { const b = document.getElementById('btn-switch-' + p); " \
+              "return [b.hidden, b.getAttribute('aria-checked'), b.textContent.trim()]; })"
+
+    async def run():
+        async with phone(server) as page:
+            hidden = await page.evaluate(buttons)
+            await page.evaluate("window.Udyam.state.config.switches = true; window.Udyam.switches.render()")
+            await page.evaluate("document.getElementById('btn-switch-voice').click()")
+            await asyncio.sleep(0.1)
+            asked = [m for m in page.sent if '"test_switch"' in m]
+            await page.evaluate(EMIT, {"type": "test_switches", "model": False, "voice": True})
+            voice_on = await page.evaluate(buttons), await page.evaluate("window.Udyam.state.voiceDown")
+            toast = await page.text_content("#toast-bar")
+            await page.evaluate(EMIT, {"type": "ai_stats", "provider": "sarvam", "model": "glm5.3-flash",
+                                       "failover": {"from": "openai", "reason": "switch"}})
+            line = await page.evaluate(STATS)
+            await page.evaluate("window.Udyam.config.setLang('hi', false)")
+            hindi = await page.evaluate(buttons)
+            await page.evaluate(EMIT, {"type": "test_switches", "model": False, "voice": False})
+            return hidden, asked, voice_on, toast, line, hindi, await page.evaluate("window.Udyam.state.voiceDown"), \
+                page.errors
+
+    hidden, asked, (voice_on, down), toast, line, hindi, down_after, errors = asyncio.run(run())
+    assert [state[0] for state in hidden] == [True, True]
+    assert asked == ['{"type":"test_switch","part":"voice","on":true}']
+    assert voice_on[1][:2] == [False, "true"] and voice_on[0][1] == "false" and down is True
+    assert toast == "Sarvam voice switched off. The phone's own voice takes over."
+    assert line[1].endswith("OpenAI was switched off for the test, so Sarvam took over.")
+    assert hindi[0][2] == "टेस्ट: AI मॉडल बंद" and down_after is False
+    assert errors == []

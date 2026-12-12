@@ -32,11 +32,14 @@
       llm: cfg.llm !== false,
       sarvam: cfg.sarvam !== false,
       live: cfg.live === true,
-      model: cfg.model || ""
+      model: cfg.model || "",
+      fallback: cfg.fallback || "",
+      switches: cfg.switches === true
     };
     el.llmBanner.hidden = state.config.llm;
     // The official site is connected: Demo's made-up details must not be typed into it, so there is no Demo.
     [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.hidden = cfg.official === true || cfg.demo === false; });
+    if (U.switches) U.switches.configured();
     if (U.live) U.live.configured();
   }
 
@@ -325,6 +328,10 @@
 
       case "ai_stats":
         U.aiView.setStats(msg);
+        break;
+
+      case "test_switches":
+        U.switches.onState(msg);
         break;
 
       case "field":
