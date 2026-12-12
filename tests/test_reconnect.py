@@ -9,8 +9,11 @@ import pytest
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from app import link as link_module
+from app import main
+from app.browser_portal import PortalDriver
 from app.link import LINKS, Link, Resumed
 from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.test_browser_portal import FakeCdp, FakePage
 
 CHECK = "Please check the business name."
 
@@ -129,17 +132,40 @@ def test_too_late_a_goodbye_or_a_count_never_sent_starts_a_new_conversation(ws_c
 
         with client.websocket_connect("/ws") as first:
             hello = first.receive_json()
-            for path in (back(hello, 99), back(hello, -1), f"/ws?resume={hello['resume']}&seen=x", back({"resume": "nope"}, 1)):
+            for path in (back(hello, -1), f"/ws?resume={hello['resume']}&seen=x", f"/ws?resume={hello['resume']}&seen=²",
+                         back({"resume": "nope"}, 1)):  # Not a count, or not a conversation: never offered.
                 with client.websocket_connect(path) as other:
                     assert "resumed" not in other.receive_json()
             turn = send_turn(first, "user_text", text="proprietary, Sunita Catering")  # The first one carries on.
             assert any(e["type"] == "readback" for e in turn)
             first.close(1000)  # Said goodbye: nobody comes back to it.
-            for _ in range(50):
-                if hello["resume"] not in LINKS:
-                    break
-                time.sleep(0.02)
-            assert hello["resume"] not in LINKS
+            gone(hello)
+
+
+def gone(hello):
+    for _ in range(50):
+        if hello["resume"] not in LINKS:
+            return
+        time.sleep(0.02)
+    assert hello["resume"] not in LINKS
+
+
+def test_a_count_the_server_cannot_answer_ends_that_conversation_and_starts_a_new_one(ws_client):
+    """The phone that holds the token came back with a count beyond what was sent (or asked to start afresh after
+    a Reset): it starts a new conversation, so the old one ends now instead of holding a place for two minutes."""
+    agent, _ = scripted()
+    with ws_client(agent) as client:
+        for path in (lambda hello: back(hello, 99), lambda hello: back(hello, 0) + "&fresh=1"):
+            with client.websocket_connect("/ws") as first:
+                hello = first.receive_json()
+                with client.websocket_connect(path(hello)) as second:
+                    fresh = second.receive_json()
+                    assert "resumed" not in fresh and fresh["resume"] != hello["resume"]
+                    gone(hello)
+                    with pytest.raises(WebSocketDisconnect):  # Its old socket, though it looked open, is closed.
+                        first.receive_json()
+                    turn = send_turn(second, "user_text", text="proprietary, Sunita Catering")  # The new one works.
+                    assert any(e["type"] == "assistant" for e in turn)
 
 
 def test_resume_can_be_turned_off_and_still_needs_the_access_code(ws_client, monkeypatch):
@@ -209,12 +235,16 @@ def test_after_a_reset_nothing_from_before_it_comes_again(ws_client):
         hello = first.receive_json()
         turn = send_turn(first, "user_text", text="proprietary")
         first.send_json({"type": "reset"})
+        first.send_json({"type": "nonsense"})  # Answered at once, after what the Reset sends.
+        assert first.receive_json() == {"type": "reset_done"}  # The phone knows the server reset too.
+        assert first.receive_json()["message"] == "Unrecognized message type."
         fresh = send_turn(first, "user_text", text="namaste")
         first.close(1001)
+        with client.websocket_connect(back(hello, 1 + len(turn) + 2 + len(fresh))) as second:
+            assert second.receive_json()["resumed"] is True
+            second.close(1001)
         with client.websocket_connect(back(hello, 1)) as stale:  # It missed the Reset: no old fill comes back.
             assert "resumed" not in stale.receive_json()
-        with client.websocket_connect(back(hello, 1 + len(turn) + len(fresh))) as second:
-            assert second.receive_json()["resumed"] is True
     assert ("organisation_type", "Proprietary") in fills(turn)
 
 
@@ -296,10 +326,6 @@ def test_back_in_browser_mode_the_phone_gets_a_fresh_picture_of_the_portal(ws_cl
     the server sends the portal as it is now."""
     import base64
 
-    from app import main
-    from app.browser_portal import PortalDriver
-    from tests.test_browser_portal import FakeCdp, FakePage
-
     shots = iter([b"form", b"form now"])
 
     class Cdp(FakeCdp):
@@ -329,3 +355,57 @@ def test_back_in_browser_mode_the_phone_gets_a_fresh_picture_of_the_portal(ws_cl
                 if message.get("bytes") is not None:
                     frames.append(message["bytes"])
     assert len(frames) == 1 and frames[0].endswith(b"form now")
+
+
+def test_back_on_the_official_setup_without_its_form_the_phone_is_shown_the_practice_form_again(ws_client, monkeypatch):
+    """Chromium failed to open the real form, so the phone has the practice one. A resumed hello leaves the phone
+    with no destination on the official setup, so the form is shown again and the phone can acknowledge it."""
+    async def no_chromium(*args, **kwargs):
+        raise RuntimeError("no chromium")
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setattr(main, "open_driver", no_chromium)
+    agent, _ = make_agent(say("Namaste"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        mode = first.receive_json()
+        assert mode == {"type": "portal_mode", "mode": "iframe"}
+        first.close(1001)  # Its acknowledgement never arrived.
+        with client.websocket_connect(back(hello, 2)) as second:
+            assert second.receive_json()["resumed"] is True
+            second.send_json({"type": "nonsense"})  # Answered at once, after anything phone_back sends.
+            assert second.receive_json() == mode
+            assert second.receive_json()["message"] == "Unrecognized message type."
+            second.send_json({"type": "portal_ready", "target": "practice", "hostname": None})
+            turn = send_turn(second, "user_text", text="namaste")
+    assert not any(e.get("message") == main.LOCKED for e in turn)
+    assert any(e["type"] == "assistant" for e in turn)
+
+
+def test_back_after_the_form_closed_the_phone_still_shows_it_closed(ws_client, monkeypatch):
+    page = FakePage()
+
+    async def fake_open(host, base, send, send_bytes, kind=None):
+        return PortalDriver(page, FakeCdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", fake_open)
+    agent, _ = make_agent(say("Namaste"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        mode = first.receive_json()
+        assert mode == {"type": "portal_mode", "mode": "browser"}
+        client.portal.call(page.close)
+        client.portal.call(asyncio.sleep, 0.05)
+        turn = send_turn(first, "user_text", text="namaste")
+        assert {"type": "portal_closed"} in turn
+        first.close(1001)
+        with client.websocket_connect(back(hello, 2 + len(turn))) as second:
+            assert second.receive_json()["resumed"] is True
+            second.send_json({"type": "nonsense"})
+            again = []
+            while (event := second.receive_json()).get("message") != "Unrecognized message type.":
+                again.append(event)
+    # The form shown again (which unlocks the screen) is shown closed, with its Reopen button.
+    assert again == [mode, {"type": "portal_closed"}]

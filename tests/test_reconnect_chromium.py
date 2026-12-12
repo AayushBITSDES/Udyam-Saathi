@@ -212,3 +212,48 @@ def test_reloading_the_page_ends_its_conversation_at_once(server, monkeypatch):
     old, new, errors = asyncio.run(run())
     assert old not in LINKS  # On close code 1001 it would wait RESUME_SECONDS for a phone that is gone.
     assert errors == []
+
+
+def test_a_reset_the_server_never_got_starts_a_new_conversation_when_the_phone_comes_back(server, monkeypatch):
+    """The owner pressed Reset as the wifi went: the screen cleared, but the server never heard. Coming back, the
+    phone must not carry on the old conversation (whose fills it no longer shows); it starts a new one."""
+    responses = FakeResponses(calls(function_call("save_field", name="organisation_type", value=ORG)), say(ASK_NAME))
+    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
+    pipes = []
+
+    async def route(ws):
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await page.evaluate("(text) => window.Udyam.messages.sendUserText(text)", "proprietary")
+            await page.wait_for_function(f"() => ({FORM_VALUE})('organisation_type') === {ORG!r}")
+            token = await page.evaluate("window.Udyam.state.resumeToken")
+
+            pipes[0].cut = True  # The Reset goes into a connection that is already gone.
+            await page.evaluate("document.getElementById('btn-reset').click()")
+            await pipes[0].drop_page_side()
+            await wait_live(page, pipes, 2)
+            for _ in range(60):
+                if token not in LINKS:
+                    break
+                await asyncio.sleep(0.05)
+            seen = {
+                "new": await page.evaluate("window.Udyam.state.resumeToken") not in (None, token),
+                "old kept": token in LINKS,
+                "org filled": bool(await form(page, "organisation_type")),
+                "asked": await times_said(page, ASK_NAME),
+                "notes": await page.locator("#transcript .bubble-system").count(),
+            }
+            pipes[1].cut = True
+            await pipes[1].server.close()
+            return seen, page.errors
+
+    seen, errors = asyncio.run(run())
+    # Before the fix the phone resumed the old conversation: same token, and the server kept the old fills.
+    assert seen == {"new": True, "old kept": False, "org filled": False, "asked": 0, "notes": 0}
+    assert errors == []
