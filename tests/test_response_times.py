@@ -37,12 +37,45 @@ def test_a_spoken_reply_reports_first_words_and_first_audio(ws_client, monkeypat
         socket.receive_json()
         events = send_turn(socket, "user_text", text="namaste")
     event = stats(events)
-    assert set(event) == {"type", "provider", "model", "first_text_ms", "first_audio_ms"}
-    assert 0 <= event["first_text_ms"] <= event["first_audio_ms"] and event["first_audio_ms"] >= 50
+    assert set(event) == {"type", "provider", "model", "first_words_ms", "first_audio_ms"}
+    assert 0 <= event["first_words_ms"] <= event["first_audio_ms"] and event["first_audio_ms"] >= 50
     # Sent once the audio is out, after the reply's last event.
     order = [e["type"] for e in events]
     assert order.index("audio_end") < order.index("ai_stats")
     assert "timing" not in caplog.text  # Measured for the panel; logged only with DEBUG_TIMING=1.
+
+
+def test_first_words_waits_for_words_the_owner_can_see(ws_client):
+    """With a secure value stored, the last 64 characters wait so a value split across deltas is masked whole: a
+    short reply shows nothing until it ends, and "first words" counts that wait, not the empty bubble."""
+    import asyncio as aio
+    from tests.conftest import FakeStream, stream_events
+
+    class Slow(FakeStream):
+        async def __anext__(self):
+            await aio.sleep(0.03)
+            return await super().__anext__()
+
+    class Responses:
+        def __init__(self):
+            self.calls = []
+
+        async def create(self, **kwargs):
+            self.calls.append(kwargs)
+            return Slow(stream_events(say("Theek hai, aage badhte hain."), chunk=4))
+
+    from types import SimpleNamespace
+    from app.agent import Agent
+
+    agent = Agent(SimpleNamespace(responses=Responses()))
+    with ws_client(agent, Speech()) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="pan", value="ABCDE1234F")
+        events = send_turn(socket, "user_text", text="aage chalo")
+    event = stats(events)
+    deltas = [e for e in events if e["type"] == "assistant_delta" and e["text"].strip()]
+    assert len(deltas) == 1  # Held back until the end of this short reply.
+    assert event["first_words_ms"] >= 150  # About seven 30 ms steps, not the empty bubble at the first one.
 
 
 def test_a_recording_also_reports_speech_to_text(ws_client):
@@ -60,7 +93,7 @@ def test_without_sarvam_voice_there_is_no_audio_time(ws_client):
         socket.receive_json()
         events = send_turn(socket, "user_text", text="namaste")
     event = stats(events)
-    assert "first_text_ms" in event and "first_audio_ms" not in event and "stt_ms" not in event
+    assert "first_words_ms" in event and "first_audio_ms" not in event and "stt_ms" not in event
 
 
 def test_no_key_turns_send_no_readout(ws_client):

@@ -78,7 +78,8 @@ def speakable(sentence: str, limit: int = TTS_MAX_CHARS) -> list[str]:
 
 class Voice:
     """Per-turn speech output. Creates the turn's Reply and keeps timings (never content): milliseconds from the
-    start of the turn to its first text and first audio, and how long speech-to-text took for a recording."""
+    start of the turn to its first words on screen and its first audio, and how long speech-to-text took for a
+    recording."""
 
     def __init__(self, send: Send, session: Session, sarvam, *, live: bool):
         self.send = send
@@ -131,7 +132,7 @@ class Voice:
         event = {"type": "ai_stats", **self.route}
         if self.failover is not None:
             event["failover"] = self.failover
-        for name in ("first_text", "first_audio"):
+        for name in ("first_words", "first_audio"):
             if name in self.times:
                 event[f"{name}_ms"] = self.times[name]
         if self.stt_ms is not None:
@@ -195,6 +196,8 @@ class Reply:
         if new:
             self.shown = text
             await self.voice.send({"type": "assistant_delta", "id": self.id, "text": new})
+            if new.strip():  # The owner sees words now (masking can hold them back until the end).
+                self.voice.mark("first_words")
         if (new or final) and self.queue is not None and not self.cancelled:
             self.pending += new
             sentences, self.pending = split_sentences(self.pending, final=final)

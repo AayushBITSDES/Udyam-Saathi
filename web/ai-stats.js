@@ -92,7 +92,7 @@
   // "First words 1.4 s · first audio 2.1 s · speech to text 0.6 s", each part only when it was measured.
   function times() {
     const parts = [];
-    [["first_text_ms", "aiFirstWords"], ["first_audio_ms", "aiFirstAudio"], ["stt_ms", "aiStt"]].forEach(([key, label]) => {
+    [["first_words_ms", "aiFirstWords"], ["first_audio_ms", "aiFirstAudio"], ["stt_ms", "aiStt"]].forEach(([key, label]) => {
       const ms = stats[key];
       if (typeof ms === "number" && isFinite(ms) && ms >= 0) parts.push(fill(label, { s: seconds(ms) }));
     });

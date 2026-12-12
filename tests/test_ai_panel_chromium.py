@@ -38,10 +38,10 @@ def test_the_panel_shows_how_fast_the_reply_came(server):  # noqa: F811
     async def run():
         async with phone(server) as page:
             await page.evaluate(EMIT, {"type": "ai_stats", "provider": "openai", "model": "gpt-6-luna",
-                                       "first_text_ms": 1380, "first_audio_ms": 2104, "stt_ms": 612})
+                                       "first_words_ms": 1380, "first_audio_ms": 2104, "stt_ms": 612})
             full = await page.evaluate(STATS)
             await page.evaluate(EMIT, {"type": "ai_stats", "provider": "openai", "model": "gpt-6-luna",
-                                       "first_text_ms": 940})
+                                       "first_words_ms": 940})
             text_only = await page.evaluate(STATS)
             await page.evaluate("window.Udyam.config.setLang('ta', false)")
             return full, text_only, await page.evaluate(STATS), page.errors
