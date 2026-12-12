@@ -277,14 +277,16 @@ PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
 REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same turn is a duplicate.
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
 # vad.speech_start can reach us well after the owner began talking, and it says nothing about which audio it
-# was. So the start is found in the audio itself: the first loud frame after at least QUIET_GAP of quiet, looking
-# back from the newest frame. The card on screen then is the one a "yes" answers, if it had been showing for
-# MIN_REACTION before. If no such quiet gap is in the recent audio (or it is too quiet to tell), the utterance
-# carries no card: a spoken yes confirms nothing, and the card is read back again for a tap or a fresh yes.
-# Only each frame's loudness is kept, for ONSET_HISTORY seconds, never the audio.
+# was. So the possible starts are found in the audio itself: every loud frame after at least QUIET_GAP of quiet,
+# since the last final transcript. Loudness can place a sound but not say which sound the transcript is, so a
+# "yes" goes with a card only if every possible start began under that same card, shown for MIN_REACTION before.
+# Otherwise (starts under different cards, speech with no quiet before it, or audio too quiet to tell) the
+# utterance carries no card: a spoken yes confirms nothing, and the card is read back again for a tap or a fresh
+# yes. Only each frame's loudness is kept, for ONSET_HISTORY seconds and ONSET_FRAMES frames, never the audio.
 QUIET_GAP = 0.4
 MIN_REACTION = 0.3
 ONSET_HISTORY = 20.0
+ONSET_FRAMES = 1000  # About 100 s of the browser's 100 ms frames: a cap however small the frames are.
 LOUD_MIN = 300.0  # RMS of 16-bit PCM below which a frame is never speech.
 LOUD_OVER_FLOOR = 4.0  # And speech is this many times louder than the quiet floor of the recent audio.
 FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
@@ -370,7 +372,8 @@ class Listener:
         # utterance began: a spoken yes confirms only that card.
         self.frame_card: str | None = None
         self.heard = 0.0  # Seconds of audio the browser has sent, a clock that runs at the speaker's pace.
-        self.frames: deque[tuple[float, float, str | None, float]] = deque()  # (start, seconds, card, RMS)
+        self.frames: deque[tuple[float, float, str | None, float]] = deque(maxlen=ONSET_FRAMES)  # (start, s, card, RMS)
+        self.since = 0.0  # The audio clock at the last final transcript: later sounds may be the next utterance.
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
@@ -432,39 +435,48 @@ class Listener:
         except ValueError:
             return
         samples = array("h", pcm[: len(pcm) // 2 * 2])
+        if not samples:
+            return  # Not even one sample: no audio to place.
         if sys.byteorder == "big":
             samples.byteswap()  # The browser sends little-endian PCM.
         seconds = len(samples) / SAMPLE_RATE
-        rms = math.sqrt(sum(v * v for v in samples) / len(samples)) if samples else 0.0
+        rms = math.sqrt(sum(v * v for v in samples) / len(samples))
         self.frames.append((self.heard, seconds, self.frame_card, rms))
         self.heard += seconds
         while self.frames and self.frames[0][0] < self.heard - ONSET_HISTORY:
             self.frames.popleft()
 
     def start_card(self) -> str | None:
-        """The card on screen when this utterance began, or None if the start can't be found in the audio or
-        the card had only just appeared then."""
+        """The card this utterance answers: the one every possible start since the last final began under, if
+        it had been showing for MIN_REACTION then. None when that can't be told."""
         frames = list(self.frames)
         if not frames:
             return None
         levels = sorted(rms for *_, rms in frames)
         loud = max(LOUD_MIN, LOUD_OVER_FLOOR * levels[len(levels) // 10])
-        onset, quiet = None, 0.0
-        for index in range(len(frames) - 1, -1, -1):  # Back from the newest frame.
-            _, seconds, _, rms = frames[index]
-            if rms >= loud:
-                onset, quiet = index, 0.0
-            elif onset is not None:
+        quiet, heard_speech, starts = 0.0, False, []
+        for index, (begun, seconds, _, rms) in enumerate(frames):
+            if begun < self.since:
+                continue
+            if rms < loud:
                 quiet += seconds
-                if quiet >= QUIET_GAP:
-                    break
-        else:
-            return None  # No quiet gap before the speech in the recent audio: the start can't be placed.
-        start, _, card, _ = frames[onset]
+                continue
+            if quiet >= QUIET_GAP:
+                starts.append(index)
+            elif not heard_speech:
+                return None  # Speech from the start of the recent audio, no quiet before it: can't be placed.
+            heard_speech, quiet = True, 0.0
+        cards = {self._card_at(frames, index) for index in starts}
+        return cards.pop() if len(cards) == 1 else None
+
+    @staticmethod
+    def _card_at(frames: list, index: int) -> str | None:
+        """The card on screen at frames[index], if it had been showing for MIN_REACTION before it."""
+        start, _, card, _ = frames[index]
         if card is None:
             return None
         shown = start
-        for begun, _, other, _ in reversed(frames[:onset]):
+        for begun, _, other, _ in reversed(frames[:index]):
             if other != card:
                 break
             shown = begun
@@ -553,6 +565,7 @@ class Listener:
             card = self.card if self.heard_from else self.start_card()
             had_speech = self.saw_speech
             self.card, self.heard_from, self.saw_speech = None, False, False
+            self.since = self.heard
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})

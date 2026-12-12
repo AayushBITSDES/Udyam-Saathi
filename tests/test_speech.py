@@ -323,6 +323,7 @@ def pcm(seconds, level=0):
 
 
 QUIET_HALF, LOUD_HALF, LOUD_TENTH = pcm(0.5), pcm(0.5, 3000), pcm(0.1, 3000)
+ONSET_FRAMES_CAP = 1000
 
 
 def until(socket, predicate):
@@ -619,6 +620,16 @@ def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_cl
     assert {"type": "readback_cancelled", "id": card} in events
 
 
+def test_a_later_sound_under_the_new_card_does_not_tie_an_earlier_yes_to_it(ws_client):
+    """The owner starts talking before the card appears; after it appears there is a pause and a separate sound
+    (a cough, say), and only then is the original start reported. Loudness can't tell which sound the yes was,
+    so it confirms nothing."""
+    before = [QUIET_HALF, QUIET_HALF, LOUD_HALF]
+    during = [LOUD_HALF, QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF, QUIET_HALF]
+    card, events = _hands_free_yes(ws_client, before, during, start_at=8, reply="किस बारे में?")
+    assert "readback_confirmed" not in kinds(events)
+
+
 def test_a_hands_free_yes_with_no_quiet_before_it_does_not_confirm_the_card(ws_client):
     """The mic heard speech (or noise) all along: the start can't be placed, so no card goes with it."""
     card, events = _hands_free_yes(ws_client, [LOUD_HALF] * 2, [LOUD_HALF] * 4, start_at=5, reply="किस बारे में?")
@@ -649,9 +660,39 @@ def test_the_start_is_found_in_the_audio_and_tied_to_the_card_showing_then():
             await frames((QUIET_HALF, "c3"), (LOUD_HALF, "c3"), (LOUD_HALF, "c4")),  # c4 came after the start.
             await frames((QUIET_HALF, "c5"), (pcm(0.5, 100), "c5")),  # Too quiet to be speech: no start.
             await frames((LOUD_HALF, "c6"), (LOUD_HALF, "c6")),  # No quiet gap in the recent audio.
+            # Two separate sounds, both under c7: either one was the start, and both answer c7.
+            await frames((QUIET_HALF, "c7"), (LOUD_TENTH, "c7"), (QUIET_HALF, "c7"), (LOUD_HALF, "c7")),
+            # Two separate sounds under different cards: which one the yes was can't be told.
+            await frames((QUIET_HALF, "c8"), (LOUD_TENTH, "c8"), (QUIET_HALF, "c9"), (LOUD_HALF, "c9")),
         ]
 
-    assert asyncio.run(go()) == ["c1", "c1", None, "c3", None, None]
+    assert asyncio.run(go()) == ["c1", "c1", None, "c3", None, None, "c7", None]
+
+
+def test_only_sounds_since_the_last_final_can_start_the_next_utterance():
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        for b64, card in ((QUIET_HALF, None), (LOUD_HALF, None), (QUIET_HALF, "c1")):  # An earlier utterance.
+            await listener.audio(b64, card)
+        await listener._event({"event": "transcript.final", "text": ""})
+        for b64 in (QUIET_HALF, LOUD_HALF):
+            await listener.audio(b64, "c1")
+        tied = listener.start_card()
+        for _ in range(2000):  # Frames too short to hold a sample are not kept; the history is capped anyway.
+            await listener.audio("AA==", "c1")
+        kept = len(listener.frames)
+        for _ in range(live.ONSET_FRAMES + 5):
+            await listener.audio(pcm(0.01), "c1")
+        return tied, kept, len(listener.frames)
+
+    assert asyncio.run(go()) == ("c1", 5, ONSET_FRAMES_CAP)
 
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
