@@ -134,7 +134,8 @@ class Reply:
         self.shown = ""
         self.pending = ""
         self.lang: str | None = None
-        self.started = self.finished = self.cancelled = False
+        self.started = self.finished = False
+        self.interrupted = asyncio.Event()
         self.queue: asyncio.Queue | None = None
         self.sender: asyncio.Task | None = None
         self.tasks: list[asyncio.Task] = []
@@ -235,11 +236,15 @@ class Reply:
             self.voice.mark("final_text")
         return self.shown.strip(), self.lang
 
+    @property
+    def cancelled(self) -> bool:
+        return self.interrupted.is_set()
+
     def cancel(self) -> None:
         """The owner spoke or pressed the mic: stop the text stream and any audio not yet sent."""
         if self.cancelled:
             return
-        self.cancelled = True
+        self.interrupted.set()
         for task in self.tasks:
             task.cancel()
 

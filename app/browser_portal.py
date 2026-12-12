@@ -213,17 +213,19 @@ class FramePump:
 
 
 class PortalJob(dict):
-    """A portal_fill/portal_action event plus the Reply that dispatched it, as an attribute only.
+    """Only model tool jobs carry a stop flag. Never serialize it or retain the reply/audio."""
 
-    The attribute is never serialized (it is not a dict item), so the socket event stays exactly as
-    before. The driver reads it when a job comes up: a job whose reply was cancelled is skipped
-    before it starts (F010); a job already running is never cancelled midway, so no field is left
-    half-typed. Jobs with no reply (the owner's own actions, the Demo, a reopen refill) always run.
-    """
-
-    def __init__(self, event: dict, reply=None):
+    def __init__(self, event: dict, interrupted: asyncio.Event):
         super().__init__(event)
-        self.reply = reply
+        self.interrupted = interrupted
+
+
+def job_kind(event: dict):
+    # Reject before the first browser operation, through the driver's normal job failure path.
+    # Never stop a field halfway through typing a private value.
+    if isinstance(event, PortalJob) and event.interrupted.is_set():
+        raise ValueError("Interrupted portal job")
+    return event.get("type")
 
 
 class PortalDriver:
@@ -428,10 +430,6 @@ class PortalDriver:
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
-            if (reply := getattr(event, "reply", None)) is not None and reply.cancelled:
-                LOG.info("portal_job_skipped %s", event.get("type"))  # Type only: never a value.
-                self.jobs.task_done()
-                continue
             self.current = asyncio.create_task(self.apply(event))
             try:
                 await self.current
@@ -445,7 +443,7 @@ class PortalDriver:
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
-        kind = event.get("type")
+        kind = job_kind(event)
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":

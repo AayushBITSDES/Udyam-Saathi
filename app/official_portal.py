@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import TYPE_DELAY_MS, PortalDriver, PortalJob, SendBytes, portal_mode
+from .browser_portal import TYPE_DELAY_MS, PortalDriver, PortalJob, SendBytes, job_kind, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -261,6 +261,7 @@ class OfficialDriver(PortalDriver):
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
         self.step = 1
         self.relayed: set[str] = set()
+        self.job_stop: asyncio.Event | None = None
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
         # The newest value sent for each field. A held or queued older one is dropped when it comes up, so a
         # correction can never be overwritten by the value it replaced.
@@ -395,12 +396,11 @@ class OfficialDriver(PortalDriver):
         await self.settle()
 
     async def apply(self, event: dict) -> None:
-        kind = event.get("type")
+        kind = job_kind(event)
+        # The driver runs one job at a time. A hold must keep that job's cancellation flag.
+        self.job_stop = event.interrupted if isinstance(event, PortalJob) else None
         if kind == "portal_fill":
-            await self.fill(
-                str(event.get("name", "")), str(event.get("value", "")), event.get("revision"),
-                reply=getattr(event, "reply", None),
-            )
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
@@ -427,7 +427,7 @@ class OfficialDriver(PortalDriver):
             self.latest[str(event.get("name", ""))] = str(event.get("value", ""))
         super().enqueue(event)
 
-    async def fill(self, name: str, value: str, revision: str | None = None, reply=None) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
         if name == "aadhaar" and self.step >= 2:
             return
         if self.latest.get(name, value) != value:
@@ -442,7 +442,7 @@ class OfficialDriver(PortalDriver):
                 raise
             placed = False
         if not self.on_acknowledged_host():
-            self.hold(name, value, revision, reply=reply)  # Typed once the phone acknowledges the form again.
+            self.hold(name, value, revision)  # Typed once the phone acknowledges the form again.
             return
         if placed and revision and name in ("aadhaar", "name"):
             placed = await self.page.eval_on_selector(
@@ -462,17 +462,18 @@ class OfficialDriver(PortalDriver):
             self.held.pop(name, None)
             self.report(name, True)
         elif STEP.get(name, 3) > self.step:
-            self.hold(name, value, revision, reply=reply)  # The form shows it after a later step: try again then.
+            self.hold(name, value, revision)  # The form shows it after a later step: try again then.
         else:
             self.held.pop(name, None)
             self.report(name, False)
 
-    def hold(self, name: str, value: str, revision: str | None, reply=None) -> None:
+    def hold(self, name: str, value: str, revision: str | None) -> None:
         job = {"type": "portal_fill", "name": name, "value": value}
+        if self.job_stop is not None:
+            job = PortalJob(job, self.job_stop)
         if revision:
             job["revision"] = revision
-        # A held job keeps its reply: released later, the driver still skips it if that reply was cancelled.
-        self.held[name] = PortalJob(job, reply)
+        self.held[name] = job
 
     async def place(self, name: str, value: str) -> bool:
         control, label = CONTROLS[name]

@@ -10,7 +10,8 @@ from pathlib import Path
 
 from openai import AsyncOpenAI, OpenAIError
 
-from .fields import cancel_card
+from .browser_portal import PortalJob
+from .fields import Refused, cancel_card
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
@@ -275,6 +276,21 @@ class Agent:
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
         *, heard: str, answering_card: str | None = None,
     ) -> tuple[str, str]:
+        reply = voice.reply()
+
+        async def send_tool(event: dict) -> None:
+            # Only model tools use this sender. Owner actions and reopens can dispatch independently
+            # even while the current reply is being interrupted. Check between fields of a batch too.
+            if event.get("type") in ("portal_fill", "portal_action"):
+                if reply.cancelled:
+                    raise Refused("The owner interrupted this reply.")
+                event = PortalJob(event, reply.interrupted)
+            await send(event)
+
+        runner = ToolRunner(
+            session, send_tool, defer_readback=True, heard=heard, answering_card=answering_card,
+            allow_portal=not session.demo,
+        )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
         history = [
@@ -282,13 +298,7 @@ class Agent:
             for item in session.history
         ]
         inputs = [*history, {"role": "developer", "content": state}, user]
-        # The reply exists (and is the session's current one) before the first model call, so a
-        # barge-in at any point of this turn cancels it rather than being lost (F010).
-        reply = voice.reply()
-        runner = ToolRunner(
-            session, send, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo, cancelled=lambda: reply.cancelled,
-        )
+        await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
 
         async def finish_interrupted() -> tuple[str, str]:
             """End a cancelled reply: keep what the owner heard, drop its card/box/secure waits, run no more tools."""
@@ -304,8 +314,6 @@ class Agent:
                 session.history.extend([user, {"role": "assistant", "content": text}])
             return text, lang
 
-        await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
-
         for round_no in range(MAX_ROUNDS):
             if reply.cancelled:
                 return await finish_interrupted()
@@ -317,7 +325,6 @@ class Agent:
             if response is None or reply.cancelled:  # Late or cut-off result: none of its tools run.
                 return await finish_interrupted()
             replay, outputs = [], []
-            interrupted = False
             for item in response.output:
                 if item.type == "reasoning" and item.encrypted_content:
                     replay.append({
@@ -332,17 +339,12 @@ class Agent:
                 if item.type != "function_call":
                     continue
                 if reply.cancelled:
-                    interrupted = True
-                    break
+                    return await finish_interrupted()
                 replay_call, output = await self._call(session, runner, item)
                 replay.append(replay_call)
                 outputs.append(output)
                 if reply.cancelled:  # Cut in partway through the batch: the rest do not run.
-                    interrupted = True
-                    break
-
-            if interrupted:
-                return await finish_interrupted()
+                    return await finish_interrupted()
             if outputs:
                 inputs.extend([*replay, *outputs])
                 continue

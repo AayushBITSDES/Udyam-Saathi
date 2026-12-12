@@ -47,7 +47,9 @@ def test_interrupt_after_first_fill_stops_the_rest_of_the_batch():
 
     session, events, responses, text = asyncio.run(go())
     assert [e["name"] for e in events if e["type"] == "portal_fill"] == ["gender"]
-    assert session.facts["gender"] == Fact("Female", "confirmed") and "gender" in session.filled
+    assert session.facts["gender"] == Fact("Female", "confirmed")
+    job = next(e for e in events if e["type"] == "portal_fill")
+    assert isinstance(job, PortalJob) and job.interrupted.is_set()
     assert "divyang" not in session.facts  # Its tool never ran.
     assert len(responses.calls) == 1  # No follow-up round.
     assert text == ""  # Nothing was heard, so nothing claims the batch finished.
@@ -79,7 +81,7 @@ def test_interrupt_partway_through_fill_portal_batch_sends_no_more():
     session, events, responses = asyncio.run(go())
     assert [e["name"] for e in events if e["type"] == "portal_fill"] == ["gender"]
     assert session.facts["gender"].status == session.facts["divyang"].status == "confirmed"
-    assert "gender" in session.filled and "divyang" not in session.filled
+    assert "divyang" not in session.filled
     assert len(responses.calls) == 1
 
 
@@ -124,7 +126,8 @@ def test_late_nonstream_response_after_interrupt_runs_no_tools_and_next_turn_wor
     session, events, text = asyncio.run(go())
     assert text == "ठीक है।"
     assert [e["name"] for e in events if e["type"] == "portal_fill"] == ["divyang"]
-    assert session.facts["divyang"] == Fact("No", "confirmed") and "divyang" in session.filled
+    assert session.facts["divyang"] == Fact("No", "confirmed")
+    assert not next(e for e in events if e["type"] == "portal_fill").interrupted.is_set()
 
 
 def test_live_partial_cancels_a_reply_that_has_not_spoken_yet():
@@ -198,7 +201,7 @@ def test_recorded_interrupt_during_a_delayed_reply_dispatches_no_fills(ws_client
 def test_browser_driver_skips_queued_jobs_of_a_cancelled_reply_but_finishes_the_running_one():
     """Browser boundary: a job already running finishes its field (never cancelled half-typed);
     jobs still queued for the cancelled reply are skipped; untagged jobs (owner/Demo) still run."""
-    assert PortalJob({"type": "portal_fill", "name": "x", "value": "y"}, object()) == {
+    assert PortalJob({"type": "portal_fill", "name": "x", "value": "y"}, asyncio.Event()) == {
         "type": "portal_fill", "name": "x", "value": "y",
     }  # The reply tag is an attribute only, never a sent field.
 
@@ -218,12 +221,12 @@ def test_browser_driver_skips_queued_jobs_of_a_cancelled_reply_but_finishes_the_
     async def go():
         page = BlockedPage()
         driver = driver_for(page)
-        reply = SimpleNamespace(cancelled=False)
+        reply = asyncio.Event()
         driver.enqueue(PortalJob({"type": "portal_fill", "name": "name", "value": "Sunita Devi"}, reply))
         await asyncio.wait_for(page.started.wait(), timeout=2.0)
         driver.enqueue(PortalJob({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering"}, reply))
         driver.enqueue({"type": "portal_fill", "name": "address_city", "value": "Pune"})  # No reply: runs.
-        reply.cancelled = True  # Cut in while the first field is being typed.
+        reply.set()  # Cut in while the first field is being typed.
         page.release.set()
         await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
         await driver.close()

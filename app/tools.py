@@ -3,7 +3,6 @@ Vault contents leave this module only in portal_fill events."""
 
 import re
 import secrets
-from collections.abc import Callable
 from datetime import datetime
 
 from .fields import (
@@ -154,13 +153,10 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
-        allow_portal: bool = True, cancelled: Callable[[], bool] | None = None,
+        allow_portal: bool = True,
     ):
         self.session = session
         self.send = send
-        # The current reply's cancellation (F010), for the model turn's runner only. Owner actions
-        # and the scripted Demo build runners without it, so they are never gated by a dead reply.
-        self.cancelled = cancelled
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
         self.defer_readback = defer_readback
         self.answering_card = answering_card
@@ -171,12 +167,7 @@ class ToolRunner:
         # False while the scripted Demo runs: the script presses its own portal steps.
         self.allow_portal = allow_portal
 
-    def _interrupted(self) -> bool:
-        return self.cancelled is not None and self.cancelled()
-
     async def run(self, tool: str, args: dict) -> str:
-        if self._interrupted():
-            return "refused: The reply was interrupted. Do not run further tools for it."
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
@@ -232,7 +223,7 @@ class ToolRunner:
         await cancel_card(self.session, self.send)
         aadhaar = self.session.facts.get("name")
         if name == "nic_code":
-            await confirm(self.session, self.send, name, value, cancelled=self.cancelled)
+            await confirm(self.session, self.send, name, value)
             return (f"{name} = {value} saved, confirmed and filled on the portal. "
                     "Tell the owner in plain words what category you picked; no card needed.")
         if name in NO_CARD and not self.heard.strip():
@@ -246,7 +237,7 @@ class ToolRunner:
                 how = "Put it on the next card."
             return f"{name} = {value} is pending. The owner did not speak this turn. {how}"
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
-            await confirm(self.session, self.send, name, value, cancelled=self.cancelled)
+            await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
             return f"{name} = {value} saved, confirmed and filled on the portal.{why} No card needed."
         fact = Fact(value, "pending")
@@ -369,7 +360,6 @@ class ToolRunner:
                 notes: list[str] = []
                 confirmed = await confirm_card(
                     self.session, self.send, card_id=self.answering_card, fill=True, notes=notes,
-                    cancelled=self.cancelled,
                 )
                 self.answering_card = None
                 if not confirmed:
@@ -398,20 +388,13 @@ class ToolRunner:
                     raise Refused(f"{name} must be confirmed before filling.")
                 values[name] = fact.value
         notes: list[str] = []
-        sent = []
-        for name, value in values.items():
-            if self._interrupted():
-                break  # Partway through the batch too: nothing new is dispatched (F010).
-            if await send_fill(self.session, self.send, name, value, notes, cancelled=self.cancelled):
-                sent.append(name)
+        sent = [name for name, value in values.items() if await send_fill(self.session, self.send, name, value, notes)]
         reply = "Sent to the portal: " + ", ".join(sent)
         if unsent := [name for name in values if name not in sent]:
             reply += f". Not sent, the owner must check them again first: {', '.join(unsent)}."
         return reply + (" " + OTP_CLEARED_NOTE if notes else "")
 
     async def portal_action(self, action: str) -> str:
-        if self._interrupted():
-            raise Refused("The reply was interrupted. Do not dispatch the portal action.")
         if not self.allow_portal:
             raise Refused("The demo walkthrough runs portal steps itself. Do not run them.")
         event = {"type": "portal_action", "action": action}

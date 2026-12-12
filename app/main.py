@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, env, llm_config
-from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
+from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
@@ -218,13 +218,10 @@ async def serve(socket: WebSocket):
         if event["type"] == "error":
             session.note_sent("error")
         if event["type"] in PORTAL_JOBS:
-            # Tag the driver's copy with the reply dispatching it (F010): if that reply is cancelled
-            # before the job starts, the driver skips it. The socket event itself is unchanged.
-            job = PortalJob(event, session.reply) if session.reply is not None else event
             if portal["driver"] is not None:
-                portal["driver"].enqueue(job)
+                portal["driver"].enqueue(event)
             elif portal["pending"] is not None:
-                portal["pending"].append(job)
+                portal["pending"].append(event)
         await socket.send_json(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
