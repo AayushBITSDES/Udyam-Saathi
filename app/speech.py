@@ -278,7 +278,7 @@ REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same tur
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
 # vad.speech_start can reach us well after the owner began talking, and it says nothing about which audio it
 # was. So the possible starts are found in the audio itself: every loud frame after at least QUIET_GAP of quiet,
-# since the last final transcript. Loudness can place a sound but not say which sound the transcript is, so a
+# since the utterance the last final transcript was for stopped. Loudness can place a sound but not say which sound the transcript is, so a
 # "yes" goes with a card only if every possible start began under that same card, shown for MIN_REACTION before.
 # Otherwise (starts under different cards, speech with no quiet before it, or audio too quiet to tell) the
 # utterance carries no card: a spoken yes confirms nothing, and the card is read back again for a tap or a fresh
@@ -300,6 +300,11 @@ def live_enabled() -> bool:
     return os.getenv("LIVE_MODE", "1").strip() != "0"
 
 
+def silence_ms() -> int:
+    """The silence that ends a hands-free utterance (Sarvam's VAD silence_duration_ms)."""
+    return int(os.getenv("LIVE_SILENCE_MS", "").strip() or 1200)
+
+
 def realtime_params(lang_lock: str | None, keyterms: list[str]) -> dict:
     params = {
         "language_code": sarvam_lang(lang_lock) if lang_lock else "auto",
@@ -308,7 +313,7 @@ def realtime_params(lang_lock: str | None, keyterms: list[str]) -> dict:
         "stream_type": "fast",
         "encoding": "linear16",
         "sample_rate": SAMPLE_RATE,
-        "silence_duration_ms": int(os.getenv("LIVE_SILENCE_MS", "").strip() or 1200),
+        "silence_duration_ms": silence_ms(),
     }
     if keyterms:
         params["keyterms"] = json.dumps(keyterms, ensure_ascii=False)
@@ -373,7 +378,9 @@ class Listener:
         self.frame_card: str | None = None
         self.heard = 0.0  # Seconds of audio the browser has sent, a clock that runs at the speaker's pace.
         self.frames: deque[tuple[float, float, str | None, float]] = deque(maxlen=ONSET_FRAMES)  # (start, s, card, RMS)
-        self.since = 0.0  # The audio clock at the last final transcript: later sounds may be the next utterance.
+        # Where the utterance the last final transcript ended stopped, on the audio clock: later sounds may be the
+        # next utterance's, even ones from before that final arrived.
+        self.since = 0.0
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
@@ -452,8 +459,7 @@ class Listener:
         frames = list(self.frames)
         if not frames:
             return None
-        levels = sorted(rms for *_, rms in frames)
-        loud = max(LOUD_MIN, LOUD_OVER_FLOOR * levels[len(levels) // 10])
+        loud = self._loud(frames)
         quiet, heard_speech, starts = 0.0, False, []
         for index, (begun, seconds, _, rms) in enumerate(frames):
             if begun < self.since:
@@ -468,6 +474,31 @@ class Listener:
             heard_speech, quiet = True, 0.0
         cards = {self._card_at(frames, index) for index in starts}
         return cards.pop() if len(cards) == 1 else None
+
+    @staticmethod
+    def _loud(frames: list) -> float:
+        levels = sorted(rms for *_, rms in frames)
+        return max(LOUD_MIN, LOUD_OVER_FLOOR * levels[len(levels) // 10])
+
+    def _ended(self) -> float:
+        """Where the utterance a final transcript is for stopped: the start of the first quiet run nearly as long
+        as the VAD's own silence, after its first loud frame since the last boundary. The final can arrive after
+        the next utterance began, so that boundary, not the final's arrival, is where the next one may start. If
+        it can't be found, the old boundary stays: more possible starts, so fewer cards tied."""
+        frames = [frame for frame in self.frames if frame[0] >= self.since]
+        if not frames:
+            return self.since
+        loud, needed = self._loud(list(self.frames)), 0.8 * silence_ms() / 1000
+        heard_speech, quiet, quiet_from = False, 0.0, None
+        for begun, seconds, _, rms in frames:
+            if rms >= loud:
+                heard_speech, quiet, quiet_from = True, 0.0, None
+            elif heard_speech:
+                quiet_from = begun if quiet_from is None else quiet_from
+                quiet += seconds
+                if quiet >= needed:
+                    return quiet_from
+        return self.since
 
     @staticmethod
     def _card_at(frames: list, index: int) -> str | None:
@@ -565,7 +596,7 @@ class Listener:
             card = self.card if self.heard_from else self.start_card()
             had_speech = self.saw_speech
             self.card, self.heard_from, self.saw_speech = None, False, False
-            self.since = self.heard
+            self.since = self._ended()
             self.utterance = None
             if not text:
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})

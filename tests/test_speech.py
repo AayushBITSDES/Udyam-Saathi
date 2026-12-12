@@ -679,7 +679,8 @@ def test_only_sounds_since_the_last_final_can_start_the_next_utterance():
 
         listener = live.Listener(Session(), send, send, SimpleNamespace())
         listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
-        for b64, card in ((QUIET_HALF, None), (LOUD_HALF, None), (QUIET_HALF, "c1")):  # An earlier utterance.
+        # An earlier utterance, then a second of quiet (its end, by the VAD's own silence), then its final.
+        for b64, card in ((QUIET_HALF, None), (LOUD_HALF, None), (QUIET_HALF, "c1"), (QUIET_HALF, "c1")):
             await listener.audio(b64, card)
         await listener._event({"event": "transcript.final", "text": ""})
         for b64 in (QUIET_HALF, LOUD_HALF):
@@ -692,7 +693,30 @@ def test_only_sounds_since_the_last_final_can_start_the_next_utterance():
             await listener.audio(pcm(0.01), "c1")
         return tied, kept, len(listener.frames)
 
-    assert asyncio.run(go()) == ("c1", 5, ONSET_FRAMES_CAP)
+    assert asyncio.run(go()) == ("c1", 6, ONSET_FRAMES_CAP)
+
+
+def test_a_late_final_does_not_hide_the_start_of_the_next_utterance():
+    """The owner says "Sunita Devi", pauses, and starts a yes before any card; only then does the provider's final
+    for "Sunita Devi" arrive. The card appears, there is a pause and a separate sound, and the yes's start is
+    reported. The yes began before the card, so it is tied to no card."""
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        for b64 in (QUIET_HALF, LOUD_HALF, QUIET_HALF, QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, None)  # "Sunita Devi", 1.5 s of quiet, then the yes begins and ends.
+        await listener._event({"event": "transcript.final", "text": ""})  # The late final for "Sunita Devi".
+        for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
+        return listener.start_card()
+
+    assert asyncio.run(go()) is None
 
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
