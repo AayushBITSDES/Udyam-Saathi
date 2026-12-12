@@ -150,6 +150,9 @@ TAGS = {
     "excluded": "excluded: not covered by Udyam",
     "trade": "trade: Udyam benefits limited to priority sector lending",
 }
+NIC_RULES = frozenset({"excluded", "allowed", "trade"})
+# Division (2 digits), class (4) or sub-class (5) prefixes, as in udyam_excluded.tsv.
+NIC_PREFIX = re.compile(r"[0-9]{2}|[0-9]{4}|[0-9]{5}")
 
 
 class NicError(ValueError):
@@ -182,7 +185,28 @@ def nic_titles() -> dict[str, str]:
 
 @cache
 def nic_rules() -> list[tuple[str, str]]:
-    rules = [(row[0], row[1]) for row in tsv_rows("udyam_excluded.tsv") if len(row) >= 2]
+    """Eligibility rules from udyam_excluded.tsv, longest prefix first.
+
+    Fail closed: a missing, unreadable, empty or malformed file raises NicError instead of
+    returning no rules (which would let excluded codes through). `cache` does not cache
+    exceptions, so a restored file is picked up on the next call without clearing caches.
+    """
+    try:
+        lines = (DATA / "nic" / "udyam_excluded.tsv").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        raise NicError("NIC eligibility rules are unavailable or invalid.") from None
+    rows = [line.split("\t") for line in lines if line.strip() and not line.startswith("#")]
+    rules: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    if not rows or rows[0][:2] != ["prefix", "rule"]:
+        raise NicError("NIC eligibility rules are unavailable or invalid.")
+    for row in rows[1:]:
+        if len(row) < 2 or not NIC_PREFIX.fullmatch(row[0]) or row[1] not in NIC_RULES or row[0] in seen:
+            raise NicError("NIC eligibility rules are unavailable or invalid.")
+        seen.add(row[0])
+        rules.append((row[0], row[1]))
+    if not rules or "excluded" not in {rule for _, rule in rules}:
+        raise NicError("NIC eligibility rules are unavailable or invalid.")
     return sorted(rules, key=lambda rule: -len(rule[0]))
 
 
@@ -191,6 +215,7 @@ def nic_rule(code: str) -> str:
 
 
 def check_nic(value: str) -> None:
+    nic_rules()  # Fail closed: never validate a code without eligibility rules.
     match = re.fullmatch(r"([0-9]{5})(?: (?:[-–—] )?(.+))?", value)
     if not match or (title := nic_titles().get(match[1])) is None:
         raise NicError("Use a five-digit NIC-2008 code from find_nic.")
@@ -280,6 +305,7 @@ async def find_nic(query: str) -> str:
     if not isinstance(query, str) or not query.strip():
         raise NicError("Describe the business activity.")
     query = query.strip()
+    nic_rules()  # Fail closed: never offer codes without eligibility rules.
     titles = nic_titles()
     if query.isascii() and query.isdigit():
         hits = sorted(code for code in titles if code.startswith(query))
@@ -326,7 +352,10 @@ def portal_data() -> dict:
         if name and name != "NA":
             districts[pins.states[s]].add(name)
     heads = {row[0]: row[1] for row in tsv_rows("nic2008_heads.tsv") if len(row) == 2}
-    codes = {code: title for code, title in nic_titles().items() if nic_rule(code) != "excluded"}
+    try:
+        codes = {code: title for code, title in nic_titles().items() if nic_rule(code) != "excluded"}
+    except NicError:  # Rules unavailable: offer no NIC codes, but keep the PIN districts above.
+        codes, heads = {}, {}
     for code, title in codes.items():  # MoSPI's list has a code (20313) whose class has no row of its own.
         heads.setdefault(code[:4], title)
     return {
