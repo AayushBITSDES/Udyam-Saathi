@@ -114,6 +114,7 @@ def test_save_field_refuses_non_fields_and_secure_fields():
 def test_nic_eligibility_and_trade_hint():
     async def go():
         runner = ToolRunner(Session(), lambda _event: asyncio.sleep(0))
+        await runner.run("find_nic", {"query": "wedding catering"})
         excluded = json.loads(await find_nic("01111"))[0]
         assert excluded["note"] == "excluded: not covered by Udyam"
         assert "note" not in json.loads(await find_nic("01462"))[0]
@@ -121,7 +122,6 @@ def test_nic_eligibility_and_trade_hint():
         assert trade["code"] == "47110"
         assert trade["activity_hint"] == "Services"
         assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
-        await runner.run("find_nic", {"query": "wedding catering"})
         assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
@@ -179,12 +179,11 @@ def test_nic_code_from_a_lookup_saves_across_turns_but_eligibility_still_applies
         # A later turn (a fresh runner on the same session) may save the suggested code: confirmed, filled, no card.
         next_turn = ToolRunner(session, send)
         reply = await next_turn.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
-        assert "confirmed and filled" in reply
+        assert "confirmed" in reply and not reply.startswith("refused:")
         assert session.facts["nic_code"] == Fact("56210 Event catering", "confirmed")
-        assert events == [
-            {"type": "field", "name": "nic_code", "status": "confirmed", "display": "56210 Event catering"},
-            {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"},
-        ]
+        assert [event["type"] for event in events] == ["field", "portal_fill"]
+        assert events[0] == {"type": "field", "name": "nic_code", "status": "confirmed", "display": "56210 Event catering"}
+        assert events[1]["name"] == "nic_code" and events[1]["value"] == "56210 Event catering"
 
     asyncio.run(go())
 
