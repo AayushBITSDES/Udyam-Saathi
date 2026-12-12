@@ -212,6 +212,14 @@ class FramePump:
             self.timer = None
 
 
+class PortalJob(dict):
+    """Only model tool jobs carry a stop flag. Never serialize it or retain the reply/audio."""
+
+    def __init__(self, event: dict, interrupted: asyncio.Event):
+        super().__init__(event)
+        self.interrupted = interrupted
+
+
 class PortalDriver:
     """One session's portal page: queued fills and actions, the screencast, and the owner's input."""
 
@@ -411,10 +419,16 @@ class PortalDriver:
                 self.current.cancel()
         self.jobs.put_nowait(event)
 
+    async def _start_job(self, event: dict) -> None:
+        # Reject through the driver's normal failure path. Once started, finish the field intact.
+        if isinstance(event, PortalJob) and event.interrupted.is_set():
+            raise ValueError("Interrupted portal job")
+        await self.apply(event)
+
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
-            self.current = asyncio.create_task(self.apply(event))
+            self.current = asyncio.create_task(self._start_job(event))
             try:
                 await self.current
             except asyncio.CancelledError:

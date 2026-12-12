@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import TYPE_DELAY_MS, PortalDriver, SendBytes, portal_mode
+from .browser_portal import TYPE_DELAY_MS, PortalDriver, PortalJob, SendBytes, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -261,6 +261,7 @@ class OfficialDriver(PortalDriver):
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
         self.step = 1
         self.relayed: set[str] = set()
+        self.job_stop: asyncio.Event | None = None
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
         # The newest value sent for each field. A held or queued older one is dropped when it comes up, so a
         # correction can never be overwritten by the value it replaced.
@@ -396,6 +397,8 @@ class OfficialDriver(PortalDriver):
 
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
+        # The driver runs one job at a time. A hold must keep that job's cancellation flag.
+        self.job_stop = event.interrupted if isinstance(event, PortalJob) else None
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
@@ -466,6 +469,8 @@ class OfficialDriver(PortalDriver):
 
     def hold(self, name: str, value: str, revision: str | None) -> None:
         job = {"type": "portal_fill", "name": name, "value": value}
+        if self.job_stop is not None:
+            job = PortalJob(job, self.job_stop)
         if revision:
             job["revision"] = revision
         self.held[name] = job
