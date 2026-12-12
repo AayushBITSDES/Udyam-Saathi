@@ -9,7 +9,8 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from .lookup import PIN, STATES, NicError, book, check_nic
+from .lookup import PIN, STATES, book
+from .nic import NicError, check_nic
 from .sarvam import IFSC_CODE, shield_ids
 from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session, masked
 

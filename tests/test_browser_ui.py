@@ -485,3 +485,38 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+
+def test_portal_adds_every_activity_in_a_nic_fill_main_first_ahead_of_owner_rows(server):
+    async def run():
+        playwright = pytest.importorskip("playwright.async_api")
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await browser.new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            await page.goto(server.rstrip("/") + "/portal/")
+            post = "(value) => window.postMessage({ type: 'fill', name: 'nic_code', value }, location.origin)"
+            rows = "() => document.querySelectorAll('#nic-list tr').length"
+            # The owner adds one by hand first (its step is not shown yet, so not with a real click).
+            await page.wait_for_function("() => Object.keys(nicLists().codes).length > 0")
+            await page.evaluate("() => { pickNic('47110', ''); addNicRow('owner'); }")
+            await page.evaluate(post, "95120 | 47414")
+            await page.wait_for_function(f"() => ({rows})() === 3", timeout=15000)
+            both = await page.eval_on_selector_all("#nic-list tr", "rows => rows.map(r => r.textContent)")
+            main = await page.get_attribute("#f-nic_code", "data-raw")
+            await page.evaluate(post, "56210")  # A new fill replaces the activities filled before.
+            await page.wait_for_function(
+                f"() => ({rows})() === 2 && document.querySelector('#f-nic_code').dataset.raw.startsWith('56210')",
+                timeout=15000)
+            await browser.close()
+            return both, main, errors
+
+    both, main, errors = asyncio.run(run())
+    assert "95120" in both[0] and "47414" in both[1] and "47110" in both[2]
+    assert main.startswith("95120")
+    assert errors == []

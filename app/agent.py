@@ -11,6 +11,7 @@ from pathlib import Path
 from openai import AsyncOpenAI, OpenAIError
 
 from .fields import cancel_card
+from .nic import NicSearch
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
@@ -26,6 +27,7 @@ LOG = logging.getLogger("uvicorn.error")
 SARVAM_BASE_URL = "https://api.sarvam.ai/v2"
 OPENAI_MODEL = "gpt-6-luna"
 SARVAM_MODEL = "glm5.3-flash"
+EMBED_MODELS = {"openai": "text-embedding-3-small", "sarvam": "embeddinggemma-2"}
 # Token Factory has no default cap on output, and reasoning tokens count against it.
 SARVAM_MAX_OUTPUT_TOKENS = 4096
 
@@ -155,6 +157,9 @@ class Agent:
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
         self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
+        # find_nic searches the NIC list by meaning with the provider's own embedding model.
+        embed_model = EMBED_MODELS.get(config.provider, EMBED_MODELS["openai"])
+        self.nic_search = NicSearch(client, embed_model) if client else None
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
@@ -271,7 +276,7 @@ class Agent:
     ) -> tuple[str, str]:
         runner = ToolRunner(
             session, send, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo,
+            allow_portal=not session.demo, nic_search=self.nic_search,
         )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}

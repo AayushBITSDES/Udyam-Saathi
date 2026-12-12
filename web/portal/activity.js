@@ -177,28 +177,38 @@ function closeNicResults() {
   $("p-nic-search").setAttribute("aria-expanded", "false");
 }
 
-// fill nic_code: type the code into the search, pick it, press Add Activity. Replaces the last filled one.
+// fill nic_code: one to three activities, main first, separated by "|". Each code is typed into the search,
+// picked and added with Add Activity, as an owner would. Replaces the activities filled before and goes ahead of
+// any the owner added by hand.
 async function fillNic(value, token) {
-  const m = String(value || "").trim().match(/^(\d{5})(?:\s+(?:[-–—]\s+)?(.*))?$/);
+  const entries = String(value || "").split("|").map(function (part) {
+    return part.trim().match(/^(\d{5})(?:\s+(?:[-–—]\s+)?(.*))?$/);
+  }).filter(Boolean);
   nicRows = nicRows.filter(function (r) { return r.src !== "fill"; });
   renderNicRows();
-  if (!m) return;
+  if (!entries.length) return;
   const loaded = Promise.race([loadLists(), pause(1500)]);
-  await typeValue($("p-nic-search"), m[1], token);
-  await loaded;
-  if (token !== epoch) return;
-  searchNic(m[1]);
-  await pause(450);
-  if (token !== epoch) return;
-  closeNicResults();
-  pickNic(m[1], m[2] || "");
-  ["p-nic-2", "p-nic-4", "p-nic-5"].forEach(function (id) { flash($(id)); });
-  await pause(500);
-  if (token !== epoch) return;
-  await pressButton($("btn-add-activity"));
-  nicRows = nicRows.filter(function (r) { return r.code !== m[1]; });
-  addNicRow("fill");
-  $("p-nic-search").value = "";
+  for (const m of entries) {
+    await typeValue($("p-nic-search"), m[1], token);
+    await loaded;
+    if (token !== epoch) return;
+    searchNic(m[1]);
+    await pause(450);
+    if (token !== epoch) return;
+    closeNicResults();
+    pickNic(m[1], m[2] || "");
+    ["p-nic-2", "p-nic-4", "p-nic-5"].forEach(function (id) { flash($(id)); });
+    await pause(500);
+    if (token !== epoch) return;
+    await pressButton($("btn-add-activity"));
+    nicRows = nicRows.filter(function (r) { return r.code !== m[1]; });
+    addNicRow("fill");
+    $("p-nic-search").value = "";
+  }
+  // The assistant's activities lead, so its main one stays first over any the owner added by hand.
+  nicRows = nicRows.filter(function (r) { return r.src === "fill"; })
+    .concat(nicRows.filter(function (r) { return r.src !== "fill"; }));
+  renderNicRows();
 }
 
 function updateNicType() {
