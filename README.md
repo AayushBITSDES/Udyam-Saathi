@@ -139,12 +139,13 @@ Steps after the Aadhaar OTP need a real Aadhaar, so they are tested against `tes
 
 ## Deployment
 
-Each WebSocket connection carries its own session and nothing is written to disk, so the app needs no database, cache or sticky sessions.
+Each conversation lives in the memory of one server process and nothing is written to disk, so the app needs no database or cache.
 
 - **HTTPS is required.** Browsers open the microphone only on HTTPS or localhost. Terminate TLS in front of the app and allow WebSocket upgrades on `/ws`, with an idle timeout of 30 minutes or more.
-- **Scaling.** Run several workers or instances behind any load balancer that supports WebSockets. A dropped connection starts a new session.
+- **Dropped connections.** When the connection drops (a wifi blip), the phone reconnects to the same conversation and keeps its chat, cards and form, for up to `RESUME_SECONDS` (default 120). A page reload starts a new conversation.
+- **Scaling.** Run several workers or instances behind any load balancer that supports WebSockets. To come back after a drop, the phone must reach the same process, so use sticky sessions (by client IP or cookie); without them a dropped connection may start a new conversation.
 - **Region.** Host in India (for example AWS `ap-south-1`) to keep speech round trips to Sarvam short.
-- **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per connection) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
+- **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per conversation) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
 - **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.

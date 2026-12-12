@@ -16,6 +16,7 @@ from openai import AsyncOpenAI, OpenAIError
 from .agent import Agent, env, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
+from .link import LINKS, Link, Resumed
 from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
@@ -142,7 +143,7 @@ async def run_messages(
             turn_send = with_message_id(send, message_id(message))
             reopen = message.get("type") == "portal_reopen"  # A browser step, not a model turn: never capped.
             usage["turns"] += not reopen
-            if not reopen and usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
+            if not reopen and usage["turns"] > limit("MAX_TURNS", 300):  # Per conversation, across Resets: caps provider spend.
                 await turn_send({"type": "error", "message": "This conversation has reached its limit. Reload to start again."})
                 message.clear()
                 continue
@@ -191,6 +192,14 @@ async def ws(socket: WebSocket):
         await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
         await socket.close(code=4401)
         return
+    if (link := LINKS.get(socket.query_params.get("resume") or "")) is not None:
+        # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
+        # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
+        # conversation and starts a new one. Otherwise seen is how many messages it got.
+        seen = socket.query_params.get("seen") or ""
+        fresh = socket.query_params.get("fresh") == "1"
+        if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
+            return
     if state.connections >= limit("MAX_CONNECTIONS", 50):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
         await socket.close(code=4429)
@@ -207,12 +216,15 @@ async def serve(socket: WebSocket):
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
-    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
+    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None, "closed": False}
 
     destination_ready = not official_configured()
     effective_target: str | None = None
     hostname: str | None = None
     reopen_wanted = False  # Reopen form was pressed and that reopen has not started yet.
+
+    # The socket can drop and the phone come back on another: the conversation talks through its link.
+    link = Link(socket, lambda: {"type": "hello", "config": config()})
 
     async def send(event: dict) -> None:
         if event["type"] == "error":
@@ -222,12 +234,17 @@ async def serve(socket: WebSocket):
                 portal["driver"].enqueue(event)
             elif portal["pending"] is not None:
                 portal["pending"].append(event)
-        await socket.send_json(event)
+        if event["type"] == "portal_mode":
+            portal["mode"] = event  # Sent again when the phone comes back, so it acknowledges the form again.
+        await link.send(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
-        await socket.send_bytes(frame)
+        await link.send_bytes(frame)
 
-    await send({"type": "hello", "config": config()})
+    hello = {"type": "hello", "config": config()}
+    if link.token:
+        hello["resume"] = link.token
+    await send(hello)
     agent = socket.app.state.assistant
     warm_task = asyncio.create_task(agent.warm()) if agent.client is not None else None
 
@@ -239,12 +256,14 @@ async def serve(socket: WebSocket):
 
     def portal_closed() -> None:
         portal["driver"] = None
+        portal["closed"] = True
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
         nonlocal effective_target, hostname, destination_ready, reopen_wanted
         started_session = session
         confirmed_on_official = started_session.official
+        portal["closed"] = False
         if reopen:
             reopen_wanted = False
             if portal["driver"] is not None:
@@ -365,12 +384,47 @@ async def serve(socket: WebSocket):
         return Listener(current, send, submit, socket.app.state.sarvam)
 
     listener = listener_for(session)
+
+    async def phone_back() -> None:
+        """The phone is on a new socket and has had what it missed. Its old mic stream is gone; a form it has to
+        acknowledge (the official site always, as the phone shows no destination until it does) is shown again."""
+        nonlocal destination_ready
+        with suppress(Exception):
+            await listener.stop(notify=False)
+        driver, mode = portal["driver"], portal.get("mode")
+        if driver is not None:
+            await driver.repaint()  # A picture sent while the phone was away never reached it.
+        if mode is None or portal["pending"] is not None or reopen_wanted:
+            return  # No form yet, or one opening or about to: its own mode is coming, and input stays locked.
+        if isinstance(driver, OfficialDriver):
+            destination_ready = False
+            listener.destination_changed()
+            await send({**mode, "hostname": hostname if driver.on_origin() else None})
+        elif driver is None or not destination_ready:
+            # The phone shows its form again (a resumed hello leaves the official one unset), and acknowledges it
+            # if it had not; a form that closed is shown closed, with its Reopen button.
+            await send(mode)
+            if driver is None and portal["closed"]:
+                await send({"type": "portal_closed"})
+
     try:
         while True:
             try:
-                message = await socket.receive_json()
+                message = await link.receive()
             except (ValueError, KeyError):
                 await send({"type": "error", "message": "Send a JSON message."})
+                continue
+            except Resumed:
+                await phone_back()
+                continue
+            except WebSocketDisconnect as closed:
+                with suppress(Exception):
+                    await listener.stop(notify=False)
+                # 1000 is a phone that said goodbye (the page closed or reloaded). Anything else, a
+                # dropped network included, waits for the phone to come back.
+                if closed.code == 1000 or not await link.wait_back():
+                    break
+                await phone_back()
                 continue
             event = message.get("type") if isinstance(message, dict) else None
             if not isinstance(event, str) or event not in CLIENT_EVENTS:
@@ -433,6 +487,7 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
+                link.forget()  # Nothing from before the Reset is sent again.
                 session = Session(photos=photos, audio=audio, official=session.official)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
@@ -444,6 +499,7 @@ async def serve(socket: WebSocket):
                     portal["pending"].clear()
                 if portal["driver"] is not None:
                     portal["driver"].enqueue({"type": "portal_reset"})
+                await send({"type": "reset_done"})  # The phone, which cleared its screen, now knows this one did.
             else:
                 try:
                     queue.put_nowait(message)
@@ -463,6 +519,7 @@ async def serve(socket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
+        link.finish()
         if warm_task is not None:
             warm_task.cancel()
             with suppress(asyncio.CancelledError):

@@ -351,6 +351,11 @@
     ws: null,
     wsConnected: false,
     hasConnectedOnce: false,
+    resumeToken: null, // From the server's hello: comes back to the same conversation after a drop.
+    seen: 0, // Messages had from that conversation, so the server sends again only what was missed.
+    resetPending: false, // The screen was cleared for a Reset the server has not confirmed: come back afresh.
+    langUnsent: false, // A language picked while disconnected, to send once back.
+    wsJoined: false, // The open socket has had its hello.
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},

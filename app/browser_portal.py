@@ -397,6 +397,12 @@ class PortalDriver:
             self.pump.latest = None
             await self.cdp.send("Page.stopScreencast")
 
+    async def repaint(self) -> None:
+        """The phone is back after a drop: the picture it last got may be old, and it is not waiting on one."""
+        if self.casting:
+            self.pump.waiting = False
+            await self._snapshot()
+
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
         if self.closed or self._page_closed():
