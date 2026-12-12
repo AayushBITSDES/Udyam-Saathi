@@ -166,9 +166,12 @@ async def run_messages(
             except OpenAIError:
                 LOG.info("ai_failed")
                 await turn_send({"type": "error", "message": "The AI couldn't reply. Please try again."})
-            except (httpx.HTTPError, TimeoutError, ValueError, OSError):
-                LOG.info("sarvam_failed")
-                await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+            except (httpx.HTTPError, TimeoutError, ValueError, OSError) as exc:
+                # Speech and photo failures are named at their own boundary in turns.py. Whatever reaches
+                # here came from some other step (a lookup, the form, a malformed reply): name no
+                # component for it. The exception type only, never its text.
+                LOG.info("turn_failed %s", type(exc).__name__)
+                await turn_send({"type": "error", "message": "That didn't go through. Please try again."})
             except WebSocketDisconnect:
                 raise
             except Exception as exc:  # Anything unexpected ends this turn, never the socket's worker.

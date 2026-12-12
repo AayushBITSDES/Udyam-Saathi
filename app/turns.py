@@ -2,11 +2,13 @@
 
 import base64
 
+import httpx
+
 from .agent import Agent
 from .demo import DONE_LINE
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
-from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
-from .session import LABELS, Send, Session, assistant_event
+from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
+from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
 from .tools import ToolRunner
 
@@ -81,6 +83,29 @@ def media(message: dict) -> tuple[bytes, str]:
         raise BadMessage("The upload could not be read.") from None
 
 
+async def transcribe(sarvam: SarvamClient, session: Session, audio: bytes, mime: str) -> tuple[str, str]:
+    """Speech-to-text for one recording. A provider, network or unreadable-response failure is reported as
+    the transcription that did not happen, never with the provider's own error text."""
+    try:
+        return await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+    except SarvamError:
+        raise
+    except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+        raise BadMessage(
+            "That voice message couldn't be transcribed. Please try again, or type your message."
+        ) from None
+
+
+async def read_photo(sarvam: SarvamClient, image: bytes, mime: str, kind: str) -> dict:
+    """OCR for one document photo, with the same boundary: name the photo operation, not the provider."""
+    try:
+        return await sarvam.ocr(image, mime, kind)
+    except SarvamError:
+        raise
+    except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+        raise BadMessage("That photo couldn't be read. Please try again, or type the details.") from None
+
+
 DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
 
 
@@ -107,6 +132,8 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         session.secure_open = False
         if control is not None:
             control.wait_secure = False
+        if kind not in VAULT_KINDS:
+            raise BadMessage("Choose Aadhaar, PAN or bank account.")
         on_portal = kind in session.filled
         try:
             await send(session.store_vault(kind, value))
@@ -123,7 +150,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             if not ai or sarvam is None:
                 raise BadMessage(DEMO_DEAF)
             audio, mime = media(message)
-            text, language_code = await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+            text, language_code = await transcribe(sarvam, session, audio, mime)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -196,9 +223,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             language_code = str(message.get("language_code") or "")
         elif event == "audio":
             audio, mime = media(message)
-            text, language_code = await sarvam.stt(
-                audio, mime, session.lang_lock, keyterms=session.keyterms(),
-            )
+            text, language_code = await transcribe(sarvam, session, audio, mime)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -207,6 +232,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             value = required_text(message, "value")
             message.pop("value")
             session.secure_open = False
+            if kind not in VAULT_KINDS:
+                raise BadMessage("Choose Aadhaar, PAN or bank account.")
             await cancel_card(session, send)
             try:
                 await send(session.store_vault(kind, value))
@@ -223,7 +250,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
                 await send({"type": "input_closed", "id": session.input_box.id})
                 session.input_box = None
-            fields = await sarvam.ocr(image, mime, kind)
+            fields = await read_photo(sarvam, image, mime, kind)
             del image
             await send({"type": "document_read"})  # Tagged with this upload's id: the photo was read.
             text = await document_note(session, send, kind, fields)
