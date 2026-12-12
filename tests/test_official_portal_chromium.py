@@ -186,8 +186,8 @@ async def _is(pending, expected):
 
 def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_the_owners_submit(official_form):
     """Past PAN validation, a same-origin verification page shows a Udyam number, opened from the header and again
-    after the owner declined "are you sure?": neither is announced. The receipt the owner's Submit leads to,
-    through a processing page, is."""
+    after the owner declined "are you sure?", and another page shows a new number after the site refused Submit
+    with an alert: none is announced. The receipt the owner's Submit leads to, through a processing page, is."""
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -224,6 +224,20 @@ def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_th
             await submit(False)  # Declined; then the site moves to the verification page by itself.
             await page.evaluate("() => { location.href = 'verify.html'; }")
             await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an alert the owner OKs, then moves to a page with a number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.refuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            before = dialogs()
+            await tap(driver, P + "btnsubmit", wait=False)
+            await until(lambda: dialogs() > before)
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await page.evaluate("() => { location.href = 'other.html'; }")
+            await page.wait_for_url("**/other.html")
             await asyncio.sleep(2.5)
             assert "submitted" not in relayed()
 

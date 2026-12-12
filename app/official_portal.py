@@ -36,6 +36,7 @@ PREFIX = "ctl00_ContentPlaceHolder1_"
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
 RECEIPT_WINDOW = 120.0  # Seconds from the owner's Submit press within which the page it leads to is the receipt.
+RECEIPT_STEP = 30.0  # And each load on the way must come within this long of the step before it.
 Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
@@ -272,10 +273,13 @@ class OfficialDriver(PortalDriver):
         self.moved: Moved | None = None
         self.at = origin(page.url)
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
-        # The owner's own Submit press on the form (when), and the latest load off the form since: the only pages
-        # whose Udyam number can be this submission's. The press stays armed across loads (a "processing" page,
-        # then the receipt) until another tap, a declined "are you sure?", the window running out or a load off
-        # the site. A verification page or an old receipt reached any other way never counts.
+        # The owner's own Submit press on the form (when it began, and when the chain it started last moved), and
+        # the latest load off the form since: the only pages whose Udyam number can be this submission's. The press
+        # stays armed across loads (a "processing" page, then the receipt) while each comes within RECEIPT_STEP of
+        # the step before (the press, an accepted "are you sure?", the previous load) and all within
+        # RECEIPT_WINDOW. Another tap, any alert (a refusal, say), a declined confirm or a load off the site takes it
+        # back. A verification page or an old receipt reached any other way never counts.
+        self.submit_started: float | None = None
         self.submit_pressed: float | None = None
         self.receipt_load: int | None = None
         self.seen_numbers: set[str] = set()  # Udyam numbers any page showed that were not this submission's.
@@ -328,20 +332,33 @@ class OfficialDriver(PortalDriver):
         self.navigations += 1
         # A load off the form while the owner's Submit press is armed may be the receipt; any other load is not.
         self.receipt_load = None
-        if self.submit_pressed is not None:
-            if (time.monotonic() - self.submit_pressed > RECEIPT_WINDOW
-                    or origin(frame.url) != origin(official_url())):
+        if self.submit_armed():
+            now = time.monotonic()
+            if now - self.submit_pressed > RECEIPT_STEP or origin(frame.url) != origin(official_url()):
                 self.submit_pressed = None
-            elif urlsplit(frame.url).path.lower() != self.form:
-                self.receipt_load = self.navigations
+            else:
+                self.submit_pressed = now  # The chain moved on: the next load has its own RECEIPT_STEP.
+                if urlsplit(frame.url).path.lower() != self.form:
+                    self.receipt_load = self.navigations
         if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
         if self.moved is not None:
             asyncio.ensure_future(self.moved(at == origin(official_url())))
 
+    def submit_armed(self) -> bool:
+        """The owner's Submit press still stands, within RECEIPT_WINDOW of when they made it."""
+        if self.submit_pressed is None or self.submit_started is None:
+            return False
+        if time.monotonic() - self.submit_started > RECEIPT_WINDOW:
+            self.submit_pressed = None
+            return False
+        return True
+
     async def on_dialog(self, dialog) -> None:
         """The site's own alert or "are you sure?" goes to the owner's phone; their answer comes back."""
+        if dialog.type != "confirm":
+            self.submit_pressed = None  # An alert after Submit is a refusal or a message, not the receipt.
         if dialog.type not in ("alert", "confirm") or self.dialog is not None:
             with suppress(Exception):
                 await dialog.dismiss()
@@ -363,6 +380,8 @@ class OfficialDriver(PortalDriver):
             self.dialog = None
             if message.get("ok") is not True:
                 self.submit_pressed = None  # "Are you sure?" declined: whatever loads next is no receipt.
+            elif self.submit_armed():
+                self.submit_pressed = time.monotonic()  # Accepted: the site's response starts from now.
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
 
@@ -371,7 +390,7 @@ class OfficialDriver(PortalDriver):
         frame = source["frame"]
         on_form = (frame == self.page.main_frame and self.on_acknowledged_host()
                    and urlsplit(frame.url).path.lower() == self.form)
-        self.submit_pressed = time.monotonic() if submit is True and on_form else None
+        self.submit_pressed = self.submit_started = time.monotonic() if submit is True and on_form else None
 
     def capture_challenge(self, source: dict, revision: dict) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
@@ -441,7 +460,7 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
-            self.submit_pressed = self.receipt_load = None
+            self.submit_pressed = self.submit_started = self.receipt_load = None
             self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
@@ -595,7 +614,8 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached, only on a page the owner's own Submit led to, and only a number
         # no page showed before: never text on the form itself, a verification page or an old receipt.
         if number and not steps.get("on_form") and self.step == 3 and self.receipt_load is not None \
-                and self.receipt_load == self.navigations and number not in self.seen_numbers:
+                and self.receipt_load == self.navigations and number not in self.seen_numbers \
+                and self.submit_armed():
             self.submit_pressed = None
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
         elif number and "submitted" not in self.relayed:

@@ -4,6 +4,7 @@ real-Chromium tests are in test_official_portal_chromium.py."""
 
 import asyncio
 import threading
+import time
 
 import pytest
 
@@ -149,7 +150,8 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0088888"})  # Not after Submit.
         assert len(sent) == 3
-        driver.receipt_load = driver.navigations  # The page the owner's own Submit led to.
+        driver.submit_started = driver.submit_pressed = time.monotonic()  # The owner pressed Submit...
+        driver.receipt_load = driver.navigations  # ...and this is the page it led to.
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
         with pytest.raises(PermissionError):
             await driver.click("#ctl00_ContentPlaceHolder1_btnsubmit")
@@ -219,17 +221,36 @@ def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt
         driver.acknowledged = True  # The phone acknowledges the form again.
         go_to("/official.html")
         driver.capture_press(tap, True)
-        driver.submit_pressed -= official_portal.RECEIPT_WINDOW + 1
+        driver.submit_started -= official_portal.RECEIPT_WINDOW + 1
         landed.append(go_to("/receipt.html"))  # Too long after the press.
         land("/official.html", True)  # Submit that redraws the form itself.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        await driver.on_dialog(SimpleNamespace(type="alert", message="Please fill all fields"))  # A refusal.
+        driver.dialog = SimpleNamespace(accept=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": True})  # The owner presses OK on the alert.
+        landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_pressed -= official_portal.RECEIPT_STEP + 1
+        landed.append(go_to("/receipt.html"))  # Nothing came of the press for too long.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_pressed -= official_portal.RECEIPT_STEP + 1  # The owner took a while to answer...
+        driver.dialog = SimpleNamespace(accept=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": True})  # ...then accepted "are you sure?".
+        landed.append(go_to("/receipt.html"))
         return landed
 
-    assert asyncio.run(go()) == [False, False, False, True, True, False, False, False, False, False, False]
+    assert asyncio.run(go()) == [False, False, False, True, True, False, False, False, False, False, False,
+                                 False, False, True]
 
 
 def test_a_number_any_page_showed_before_is_not_this_submission():
     """An "already registered" notice or a verification page shows a number; a receipt with that number later is
-    not this submission's. A new number on the receipt is."""
+    not this submission's. A new number on the receipt is, while the press is within its window."""
+    from app import official_portal
+
     async def go():
         sent = []
 
@@ -241,9 +262,13 @@ def test_a_number_any_page_showed_before_is_not_this_submission():
             task.cancel()
         driver.acknowledged, driver.step = True, 3
         await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})
+        driver.submit_started = driver.submit_pressed = time.monotonic()
         driver.receipt_load = driver.navigations
         await driver.advance({"number": "UDYAM-MH-21-0099999"})  # The old number: not announced.
         await driver.advance({"number": "UDYAM-MH-21-0012345", "on_form": True})  # On the form: never.
+        driver.submit_started -= official_portal.RECEIPT_WINDOW + 1
+        await driver.advance({"number": "UDYAM-MH-21-0012347"})  # The page loaded in time, the number came late.
+        driver.submit_started = driver.submit_pressed = time.monotonic()
         await driver.advance({"number": "UDYAM-MH-21-0012346"})
         return [e["data"] for e in sent]
 
@@ -356,7 +381,7 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
         def __init__(self):
             self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
             self.acknowledged, self.at, self.held, self.navigations = False, origin(start), {}, 0
-            self.form, self.submit_pressed, self.receipt_load = "", None, None
+            self.form, self.submit_pressed, self.submit_started, self.receipt_load = "", None, None, None
             drivers.append(self)
 
         async def start_screencast(self):

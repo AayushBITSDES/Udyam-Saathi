@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -158,7 +159,11 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
         expected_urn = None
         seen = set()  # Numbers shown before that were not announced: never this submission's.
         for snap in snapshots:
-            driver.receipt_load = driver.navigations if snap.get("receipt") else None
+            if snap.get("receipt"):  # The page the owner's own Submit led to, just now.
+                driver.submit_started = driver.submit_pressed = time.monotonic()
+                driver.receipt_load = driver.navigations
+            else:
+                driver.receipt_load = None
             await driver.advance(snap)
             if snap.get("otp_verified"):
                 step = max(step, 2)
