@@ -106,6 +106,11 @@
 
   function resetPortal() {
     certShown = false;
+    if (state.portalMode === "browser") {
+      // No iframe to reset: drop the server page's picture here, until its reset frame arrives.
+      if (U.portalView) U.portalView.clearFrame();
+      return;
+    }
     postToPortal({ type: "reset" });
   }
 
@@ -178,7 +183,7 @@
   const el = U.el;
   const view = {
     on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
-    seen: false, reported: null, held: null, url: null
+    seen: false, reported: null, held: null, url: null, gen: 0, live: false
   };
   const HEADER = 12;
   const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
@@ -215,6 +220,7 @@
 
   function bind() {
     view.img.addEventListener("pointerdown", (e) => {
+      if (!view.live) return; // No frame of the current page is showing yet: a tap has nothing to aim at.
       view.down = point(e);
       view.moved = 0;
       view.lastY = e.clientY;
@@ -236,15 +242,17 @@
       view.keys.focus({ preventScroll: true }); // Phone keyboard for whatever field was tapped.
     });
     view.img.addEventListener("wheel", (e) => {
+      if (!usable()) return;
       e.preventDefault();
       send(Object.assign({ kind: "scroll", dy: e.deltaY }, point(e)));
     }, { passive: false });
     view.keys.addEventListener("input", () => {
-      if (view.keys.value) send({ kind: "text", text: view.keys.value.replace(/\n/g, "") });
+      const text = view.keys.value.replace(/\n/g, "");
       view.keys.value = "";
+      if (text && usable()) send({ kind: "text", text });
     });
     view.keys.addEventListener("keydown", (e) => {
-      if (!KEYS.has(e.key)) return;
+      if (!KEYS.has(e.key) || !usable()) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });
     });
@@ -262,6 +270,43 @@
 
   function shown() {
     return view.on && view.seen && !document.hidden;
+  }
+
+  // A frame of the current page is assigned (drawn or still loading): taps and keys may go to it.
+  function usable() {
+    return view.on && view.url !== null;
+  }
+
+  // Drop the picture and everything tied to it: the frame on screen, a held one, a tap in progress and
+  // typed text. Bumping the generation makes any load still in flight stale, so its callback neither
+  // draws nor acks. Nothing is acked here: the next frame is asked for by the transition that cleared us
+  // (a reset repaint, or the view report in setMode), and a lost ack only delays the server by its timeout.
+  function clearFrame() {
+    view.gen += 1;
+    view.live = false;
+    view.held = null;
+    view.down = null;
+    view.moved = 0;
+    view.lastY = 0;
+    view.w = 0;
+    view.h = 0;
+    if (view.img) {
+      view.img.onload = view.img.onerror = null;
+      if (view.url) URL.revokeObjectURL(view.url);
+      view.img.removeAttribute("src");
+    }
+    view.url = null;
+    if (view.keys) {
+      view.keys.value = "";
+      if (document.activeElement === view.keys) view.keys.blur();
+    }
+  }
+
+  // The page is gone (closed, socket dropped, reopening, off its origin): also stop accepting frames
+  // until the next portal_mode turns the view back on, so a late frame cannot resurrect the old form.
+  function closeFrame() {
+    clearFrame();
+    view.on = false;
   }
 
   // Tell the server whether anyone is looking; a held frame is drawn the moment the portal shows.
@@ -323,7 +368,14 @@
     el.portalFrame.hidden = browser;
     if (external && state.activeTab === "portal") U.portal.switchTab("chat");
     if (external) startClock();
-    if (view.on) requestAnimationFrame(() => { resize(); report(); });
+    // Every portal_mode opens a page (or takes it away): the previous page's picture must not stand in
+    // for this one while its first frame is still coming.
+    clearFrame();
+    if (view.on) {
+      view.reported = null; // Ask again, so the server sends this page's first frame as a fresh snapshot.
+      const gen = view.gen;
+      requestAnimationFrame(() => { if (gen === view.gen) { resize(); report(); } });
+    }
   }
 
   function frame(buf) {
@@ -334,17 +386,24 @@
 
   function draw(buf) {
     view.held = null;
+    const gen = view.gen;
     const head = new DataView(buf, 0, HEADER);
     view.w = head.getUint32(0) || view.w;
     view.h = head.getUint32(4) || view.h;
     const old = view.url;
-    view.url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
-    view.img.onload = view.img.onerror = () => {
-      if (old) URL.revokeObjectURL(old);
+    const url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
+    view.url = url;
+    view.live = false;
+    const settled = (loaded) => () => {
+      if (gen !== view.gen || view.url !== url) return; // Cleared or replaced while loading: stay silent.
+      if (old && old !== url) URL.revokeObjectURL(old);
+      view.live = loaded;
       send({ kind: "ack" });
     };
-    view.img.src = view.url;
+    view.img.onload = settled(true);
+    view.img.onerror = settled(false);
+    view.img.src = url;
   }
 
-  U.portalView = { setMode, frame, resize, isOn: () => view.on };
+  U.portalView = { setMode, frame, resize, clearFrame, closeFrame, isOn: () => view.on };
 })();
