@@ -52,12 +52,26 @@ def test_server_down_says_how_to_start_it():
 def test_server_settings_must_match_the_keys_here(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
     monkeypatch.setenv("SARVAM_API_KEY", SARVAM_KEY)
-    same = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna"}
+    same = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna",
+            "portal": "iframe", "official": False}
     assert "hands-free on" in run(preflight.compare_config(same))
     with pytest.raises(preflight.CheckFailed, match="no model key, it has no Sarvam key, hands-free is off"):
         run(preflight.compare_config({**same, "llm": False, "sarvam": False, "live": False}))
     with pytest.raises(preflight.CheckWarning, match="model 'gpt-5'"):
         run(preflight.compare_config({**same, "model": "gpt-5"}))
+
+
+def test_server_settings_must_match_the_portal_here(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("SARVAM_API_KEY", SARVAM_KEY)
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    server = {"llm": True, "sarvam": True, "live": True, "provider": "openai", "model": "gpt-6-luna",
+              "portal": "iframe", "official": False}
+    with pytest.raises(preflight.CheckFailed, match="portal runs in 'iframe' mode \\(here 'browser'\\)"):
+        run(preflight.compare_config(server))
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    with pytest.raises(preflight.CheckFailed, match="fills the practice form \\(here the official site\\)"):
+        run(preflight.compare_config({**server, "portal": "browser"}))
 
 
 def test_a_server_without_keys_fails_the_conversation(live_server):

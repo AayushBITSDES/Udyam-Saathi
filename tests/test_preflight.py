@@ -335,10 +335,28 @@ def test_voice_check_warns_when_the_opus_audio_is_not_ogg():
     def handler(request):
         if request.url.path == "/text-to-speech/stream":
             return httpx.Response(200, content=b"ID3audio")
-        return httpx.Response(200, json={"transcript": "नमस्ते", "language_code": "hi-IN"})
+        return httpx.Response(200, json={"transcript": preflight.SAMPLES["hi"], "language_code": "hi-IN"})
 
     with pytest.raises(preflight.CheckWarning, match="not Ogg-wrapped"):
         sarvam_check(handler, lambda sarvam: preflight.check_voice(sarvam, "hi"))
+
+
+def heard_back(transcript):
+    def handler(request):
+        if request.url.path == "/text-to-speech/stream":
+            return httpx.Response(200, content=voice_for_codec(request))
+        return httpx.Response(200, json={"transcript": transcript, "language_code": "kn-IN"})
+    return handler
+
+
+def test_voice_check_fails_when_speech_to_text_answers_in_another_script():
+    with pytest.raises(preflight.CheckFailed, match="another script"):
+        sarvam_check(heard_back("Thank you for calling, how can I help?"), lambda s: preflight.check_voice(s, "kn"))
+
+
+def test_voice_check_warns_when_it_hears_a_different_sentence_in_the_right_script():
+    with pytest.raises(preflight.CheckWarning, match="not the sample sentence"):
+        sarvam_check(heard_back("ನಮಸ್ಕಾರ ನೀವು ಹೇಗಿದ್ದೀರಿ ಇವತ್ತು"), lambda s: preflight.check_voice(s, "kn"))
 
 
 def voice_for_codec(request):
@@ -355,7 +373,7 @@ def test_voice_check_warns_when_sarvam_refuses_the_persona_and_v3_reads_it():
             if payload["model"] != "bulbul:v3":
                 return httpx.Response(400, json={"error": "speaker not allowed"})
             return httpx.Response(200, content=voice_for_codec(request))
-        return httpx.Response(200, json={"transcript": "உத்யம்", "language_code": "ta-IN"})
+        return httpx.Response(200, json={"transcript": "உத்யம் சாத்திக்கு நல்வரவு", "language_code": "ta-IN"})
 
     with pytest.raises(preflight.CheckWarning, match="uses bulbul:v3"):
         sarvam_check(handler, lambda sarvam: preflight.check_voice(sarvam, "ta"))

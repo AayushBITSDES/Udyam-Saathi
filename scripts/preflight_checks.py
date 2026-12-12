@@ -2,6 +2,8 @@
 and speech-to-text, and the hands-free speech socket. scripts/preflight.py runs them."""
 
 import asyncio
+import difflib
+import re
 import time
 from contextlib import suppress
 from dataclasses import dataclass
@@ -30,6 +32,13 @@ SAMPLES = {
     "te": "ఉద్యమ్ సాథికి స్వాగతం!",
     "ta": "உத்யம் சாத்திக்கு நல்வரவு!",
     "ml": "ഉദ്യം സാഥിയിലേക്ക് സ്വാഗതം!",
+}
+# The script each language's speech-to-text must answer in (Unicode blocks), so an unrelated sentence in another
+# script cannot pass as the sample heard back.
+SCRIPTS = {
+    "en": "a-zA-Z", "hi": "\u0900-\u097f", "mr": "\u0900-\u097f", "bn": "\u0980-\u09ff", "pa": "\u0a00-\u0a7f",
+    "gu": "\u0a80-\u0aff", "ta": "\u0b80-\u0bff", "te": "\u0c00-\u0c7f", "kn": "\u0c80-\u0cff",
+    "ml": "\u0d00-\u0d7f",
 }
 MODEL_PROMPT = "This is a connection check before a demo. Reply with one short sentence and use no tools."
 PASS, WARN, FAIL, SKIP = "PASS", "WARN", "FAIL", "SKIP"
@@ -191,6 +200,13 @@ async def speak(sarvam: SarvamClient, lang: str, codec: str) -> tuple[bytes, str
     return audio, note
 
 
+def heard_ratio(said: str, heard: str) -> float:
+    """How close the transcript is to the sentence that was spoken, ignoring case, spaces and punctuation."""
+    def norm(text):
+        return re.sub(r"[\W_]", "", text).lower()
+    return difflib.SequenceMatcher(None, norm(said), norm(heard)).ratio()
+
+
 async def check_voice(sarvam: SarvamClient, lang: str) -> str:
     """Both voices the app asks for (Ogg Opus for phones that play it, else MP3), then speech-to-text on the MP3,
     as a round trip."""
@@ -207,7 +223,13 @@ async def check_voice(sarvam: SarvamClient, lang: str) -> str:
         raise CheckFailed(f"voice OK, speech-to-text: {sarvam_reason(exc)}") from None
     if not heard.strip():
         raise CheckFailed("voice OK, but speech-to-text heard nothing in it")
+    letters = re.sub(r"[\W\d_]", "", heard)
+    own = len(re.findall(f"[{SCRIPTS[lang]}]", letters))
+    if own * 2 < len(letters):
+        raise CheckFailed(f'voice OK, but speech-to-text answered in another script: "{short(heard, 40)}"')
     detail = f'Opus and MP3 voice {spoke:.1f}s, heard back in {time.monotonic() - started:.1f}s: "{short(heard, 40)}"'
+    if heard_ratio(SAMPLES[lang], heard) < 0.5:
+        raise CheckWarning(f"{detail}, which is not the sample sentence: listen to this voice before going on stage")
     if note or mp3_note:
         raise CheckWarning(f"{detail} ({note or mp3_note})")
     return detail

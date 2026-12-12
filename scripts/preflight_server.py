@@ -14,6 +14,8 @@ import httpx
 from websockets.exceptions import ConnectionClosed
 
 from app.agent import NO_REPLY, llm_config
+from app.browser_portal import portal_mode
+from app.official_portal import official_configured
 from app.speech import live_enabled
 from preflight_checks import FAIL, PASS, SAMPLES, SKIP, WARN, CheckFailed, CheckWarning, Result, short
 
@@ -70,6 +72,11 @@ async def compare_config(config: dict) -> str:
         problems.append("it has no Sarvam key")
     if live_enabled() and os.getenv("SARVAM_API_KEY", "").strip() and not config.get("live"):
         problems.append("hands-free is off")
+    if config.get("portal") != portal_mode():
+        problems.append(f"the portal runs in {config.get('portal')!r} mode (here {portal_mode()!r})")
+    if bool(config.get("official")) != official_configured():
+        problems.append("it fills the " + ("official site" if config.get("official") else "practice form")
+                        + " (here the " + ("official site" if official_configured() else "practice form") + ")")
     if problems:
         raise CheckFailed("the server is not running with these settings: " + ", ".join(problems)
                           + ". Restart it after editing .env")
