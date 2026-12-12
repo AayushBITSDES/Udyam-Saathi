@@ -54,9 +54,11 @@
       <div id="otp-box" class="otp-panel" hidden>
         <label class="l" for="otp">Enter One Time Password (OTP) Code</label>
         <input id="otp" name="ctl00$ContentPlaceHolder1$txtOtp1" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false" placeholder="OTP code">
-        <p class="note">OTP sent to the mobile linked with Aadhaar. Practice form: any 6 digits work.</p>
-        <p class="err" id="otp-error" hidden></p>
+        <p class="note">OTP sent to the mobile linked with Aadhaar. Practice form: any 6 digits work, except 000000, which is taken as a wrong OTP. An OTP expires after 10 minutes.</p>
+        <p class="ok" id="otp-resent" role="status" hidden>A new OTP has been sent to your mobile.</p>
+        <p class="err" id="otp-error" role="alert" hidden></p>
         <button type="button" class="btn" id="btn-validate-otp">Validate</button>
+        <button type="button" class="btn ghost" id="btn-resend-otp">Resend OTP</button>
       </div>
     </section>
 
@@ -162,5 +164,6 @@
 <script src="forms.js"></script>
 <script src="fields.js"></script>
 <script src="activity.js"></script>
+<script src="otp.js"></script>
 <script src="submit.js"></script>
 </body>

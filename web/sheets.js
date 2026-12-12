@@ -59,6 +59,7 @@
 
     el.secureError.hidden = true;
     el.secureError.textContent = "";
+    if (U.otpRetry) U.otpRetry.onOpen(kind);
     const photo = Boolean(state.config.sarvam && PHOTO_OF[kind]);
     el.securePhoto.hidden = !photo;
     if (photo) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
@@ -128,6 +129,7 @@
     el.secureInput.value = "";
     el.secureError.hidden = true;
     el.secureError.textContent = "";
+    if (U.otpRetry) U.otpRetry.onClose();
     state.currentSecureKind = null;
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
   }

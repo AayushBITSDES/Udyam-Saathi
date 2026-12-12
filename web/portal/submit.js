@@ -40,7 +40,8 @@ function revealBox(box, inputEl) {
 }
 
 async function generateOtp(demoFill) {
-  if (generating || otpVerified) return;
+  while (resending) await delay(50); // A Resend's postback first, so this press is not lost.
+  if (generating || validating || otpVerified) return; // The site disables Generate while it checks a code.
   const err = $("aadhaar-error");
   if (aadhaarDigits().length !== 12) {
     err.hidden = false;
@@ -56,11 +57,14 @@ async function generateOtp(demoFill) {
   const token = epoch;
   const round = otpRound;
   challengeRevisions = { ...identityRevisions };
-  function gone() { return token !== epoch || round !== otpRound || otpVerified; }
+  let issue = -1;
+  function gone() { return token !== epoch || round !== otpRound || otpVerified || (issue >= 0 && issue !== otpIssues); }
   generating = true;
   await postbackWait("btn-generate-otp");
   generating = false;
   if (gone()) return;
+  issueOtp("aadhaar");
+  issue = otpIssues;
   $("otp-box").hidden = false;
   post({ type: "otp_sent", box: "aadhaar" });
   $("otp").disabled = false;
@@ -70,7 +74,7 @@ async function generateOtp(demoFill) {
   if (demoFill) {
     await delay(1500);
     if (gone()) return;
-    await typeValue($("otp"), "123456", token);
+    await typeValue($("otp"), "123456", token, gone); // A Resend meanwhile: stop, the box is the owner's.
     if (gone()) return;
     await delay(1000);
     if (gone()) return;
@@ -79,21 +83,27 @@ async function generateOtp(demoFill) {
 }
 
 async function validateOtp() {
-  if (validating || otpVerified || $("otp-box").hidden) return; // No OTP sent for the current details.
-  const err = $("otp-error");
+  if (validating || resending || otpVerified || $("otp-box").hidden) return; // No OTP sent for these details.
   const val = $("otp").value.trim();
-  if (!/^\d{6}$/.test(val)) {
-    err.hidden = false;
-    err.textContent = "Invalid OTP. Please enter the correct OTP.";
+  if (otpProblem("aadhaar", val) === "format") {
+    rejectOtp("aadhaar", "format");
     return;
   }
-  err.hidden = true;
+  $("otp-error").hidden = true;
   const token = epoch;
   const round = otpRound;
+  const issue = otpIssues;
+  const sentAt = otpSentAt.aadhaar;
   validating = true;
   await postbackWait("btn-validate-otp");
   validating = false;
   if (token !== epoch || round !== otpRound) return; // The Aadhaar details changed meanwhile.
+  if (issue !== otpIssues) return; // A new code was sent meanwhile: the one typed was for the old code.
+  const problem = otpProblem("aadhaar", val, sentAt); // Checked as the site does, after the postback.
+  if (problem) {
+    rejectOtp("aadhaar", problem);
+    return;
+  }
   otpVerified = true;
   $("sec-aadhaar").classList.add("verified");
   $("aadhaar-ok").hidden = false;
@@ -196,11 +206,11 @@ async function validatePan(fromAction) {
 
 // Only after the owner pressed Submit and OK on both confirms (trusted clicks, see fields.js).
 async function openFinalOtp() {
-  if (!readyToSubmit()) return;
+  if (submitting || !readyToSubmit()) return; // Not while a final code is being checked.
   const token = epoch;
   await postbackWait("btn-submit");
   if (token !== epoch || !readyToSubmit()) return;
-  $("final-otp-error").hidden = true;
+  issueOtp("final");
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
   $("btn-final-submit").disabled = false;
@@ -209,23 +219,29 @@ async function openFinalOtp() {
 }
 
 async function submitFinalOtp() {
-  if (submitting || certIssued || !readyToSubmit()) return;
-  const err = $("final-otp-error");
+  if (submitting || resending || certIssued || $("final-otp-box").hidden || !readyToSubmit()) return;
   const val = $("final-otp").value.trim();
-  if (!/^\d{6}$/.test(val)) {
-    err.hidden = false;
-    err.textContent = "Invalid OTP. Please enter the correct OTP.";
+  if (otpProblem("final", val) === "format") {
+    rejectOtp("final", "format");
     return;
   }
-  err.hidden = true;
+  $("final-otp-error").hidden = true;
   const token = epoch;
+  const issue = otpIssues;
+  const sentAt = otpSentAt.final;
   submitting = true;
   $("btn-final-submit").disabled = true;
   await postbackWait("btn-final-submit");
   if (token !== epoch) return;
   submitting = false;
-  if (certIssued || !readyToSubmit()) {
+  if (certIssued || !readyToSubmit() || issue !== otpIssues) { // A new code meanwhile: the typed one is old.
     $("btn-final-submit").disabled = certIssued;
+    return;
+  }
+  const problem = otpProblem("final", val, sentAt);
+  if (problem) {
+    $("btn-final-submit").disabled = false;
+    rejectOtp("final", problem);
     return;
   }
   showCertificate();
@@ -382,6 +398,7 @@ function resetAll() {
     setTick(name, false);
   });
   ["otp", "final-otp"].forEach(function (id) { $(id).value = ""; });
+  resetOtps();
   ["otp-box", "aadhaar-ok", "aadhaar-error", "otp-error", "pan-ok", "pan-error", "final-otp-box",
     "final-otp-error", "postback", "certificate"].forEach(function (id) { $(id).hidden = true; });
   $("sec-aadhaar").classList.remove("verified");
@@ -448,6 +465,7 @@ function init() {
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
   $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
+  bindOtps();
   $("btn-validate-pan").addEventListener("click", function () { validatePan(false); });
   $("otp").addEventListener("keydown", function (event) {
     if (event.key === "Enter" && event.isTrusted) {

@@ -328,6 +328,8 @@ class OfficialDriver(PortalDriver):
         kind = message.get("kind")
         if kind in ("click", "key", "text", "scroll", "otp"):
             self.inputs.put_nowait(message)
+        elif kind == "otp_resend":  # The practice form's button: the official site's own is the owner's to tap.
+            return
         elif kind != "dialog":
             await super().owner_input(message)
         elif (dialog := self.dialog) is not None:

@@ -369,14 +369,14 @@ function onScreen(el) {
   return !el.closest("[hidden]");
 }
 
-async function typeValue(el, text, token) {
+async function typeValue(el, text, token, stop) {
   el.value = "";
   if (reduced() || !text || !onScreen(el)) {
     el.value = text;
     return;
   }
   for (let i = 0; i < text.length; i++) {
-    if (token !== epoch) return;
+    if (token !== epoch || (stop && stop())) return;
     el.value += text.charAt(i);
     await pause(25);
   }
