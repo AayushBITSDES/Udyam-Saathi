@@ -326,7 +326,7 @@ class Session:
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
     demo_ctl: object | None = field(default=None, repr=False)
-    # The privacy receipt: counts only, never content. Messages sent to the model, ID values hidden from it
+    # The privacy receipt: counts only, never content. AI turns started, ID values hidden from the model
     # (vault values masked in text bound for it, IDs taken out of photo text), and document photos read.
     model_messages: int = 0
     ids_hidden: int = 0
@@ -334,10 +334,10 @@ class Session:
 
     def receipt(self) -> dict:
         """The `privacy_receipt` event: what this conversation sent to the AI and what it kept from it."""
-        kept = {kind for kind, _ in self.secrets()}
         return {
             "type": "privacy_receipt", "model_messages": self.model_messages, "ids_hidden": self.ids_hidden,
-            "vault": [kind for kind in VAULT_KINDS if kind in kept], "photos": self.photos_read,
+            # What the box holds now; a retired value is still masked (secrets()) but no longer in the box.
+            "vault": [kind for kind in VAULT_KINDS if kind in self.vault], "photos": self.photos_read,
         }
 
     def mask_for_model(self, text: str) -> str:

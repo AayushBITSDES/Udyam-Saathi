@@ -32,12 +32,12 @@ def test_the_menu_shows_the_receipt_and_submit_brings_it_in_hindi(server):  # no
     assert label == "Privacy receipt" and hindi_label == "प्राइवेसी रसीद"
     assert first == [{
         "title": "Privacy receipt",
-        "tiles": [["Your messages sent to the AI", "0"], ["IDs masked before reaching the AI", "0"],
+        "tiles": [["Times the AI was asked", "0"], ["IDs masked before reaching the AI", "0"],
                   ["Photos read (this app kept no copy)", "0"]],
         "lines": ["Nothing in the secure box yet.",
-                  "What you type or say in the chat goes to the AI. Give Aadhaar, PAN and bank account only in the "
+                  "What you type or say in the chat can be sent to the AI. Give Aadhaar, PAN and bank account only in the "
                   "secure box.",
-                  "OTPs go only into the portal form, never to the AI.",
+                  "Enter OTPs only on the portal form, not in the chat.",
                   "This app keeps nothing from this conversation once it ends. The AI, speech and photo-reading "
                   "services keep data under their own policies, and your own photos stay on your device."],
     }]

@@ -131,3 +131,29 @@ def test_a_message_counts_only_once_a_request_to_the_ai_starts():
 
     session = asyncio.run(scenario())
     assert responses.calls == [] and session.model_messages == 0
+
+
+def test_a_portal_event_the_ai_is_told_about_counts_as_a_turn(ws_client):
+    agent, responses = make_agent(say("PAN theek hai."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "portal_event", event="pan_validated", ok=True)
+        event = receipt(socket)
+    assert len(responses.calls) == 1 and event["model_messages"] == 1
+
+
+def test_the_receipt_lists_what_the_box_holds_now_and_a_dropped_value_stays_masked():
+    async def scenario():
+        session = Session()
+
+        async def send(_event):
+            pass
+
+        await document_note(session, send, "pan", {"pan": PAN})
+        staged = session.receipt()["vault"]
+        await document_note(session, send, "pan", {})  # An unreadable replacement drops the staged PAN.
+        return session, staged
+
+    session, staged = asyncio.run(scenario())
+    assert staged == ["pan"] and session.receipt()["vault"] == []
+    assert session.mask_vault(f"PAN {PAN}") != f"PAN {PAN}"

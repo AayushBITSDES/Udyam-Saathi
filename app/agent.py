@@ -285,7 +285,7 @@ class Agent:
 
         for round_no in range(MAX_ROUNDS):
             started = time.monotonic()
-            if round_no == 0:  # The receipt counts a message once its first request to the model starts.
+            if round_no == 0:  # The receipt counts a turn (owner or portal event) once its first request starts.
                 session.model_messages += 1
             response = await self._create(inputs, reply)
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
