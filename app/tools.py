@@ -195,6 +195,8 @@ class ToolRunner:
             return "refused: Invalid tool arguments."
 
     async def find_nic(self, query: str) -> str:
+        if isinstance(query, str) and self.session.mask_vault(query) != query:
+            raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
         return await find_nic(query, self.nic_search)
 
     async def ask_secure(self, kind: str, prompt: str) -> str:

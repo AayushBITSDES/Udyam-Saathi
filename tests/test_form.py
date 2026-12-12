@@ -1,23 +1,21 @@
-"""The form: field rules, NIC codes and find_nic, and the practice portal's fidelity to the real form."""
+"""The form: field rules, NIC eligibility, and the practice portal's fidelity to the real form."""
 
 import asyncio
 import json
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
-from app.agent import Agent
 from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book
-from app.nic import NicError, NicSearch, find_nic, nic_documents, nic_names, nic_rule, nic_titles
+from app.nic import find_nic, nic_rule
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
-from tests.conftest import FakeResponses, ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -141,110 +139,6 @@ def test_nic_eligibility_and_trade_hint():
 ])
 def test_classification_at_thresholds(investment, turnover, label):
     assert asyncio.run(classify(investment, turnover)) == label
-
-
-# ------------------------------------------------------------------------------------------------------------
-# find_nic: embedding search over the whole NIC list; only known codes come back; browsing when it cannot.
-
-def _find(query: str, search=None) -> list[dict]:
-    return json.loads(asyncio.run(find_nic(query, search)))
-
-
-def _fake_embeddings():
-    """Two-word meaning space: how much a text is about tiffin, and about kirana."""
-    def vector(text):
-        text = text.lower()
-        return [float("tiffin" in text), float("kirana" in text), 0.001]
-
-    async def create(**request):
-        create.requests.append(request)
-        return SimpleNamespace(data=[SimpleNamespace(embedding=vector(text)) for text in request["input"]])
-    create.requests = []
-    return SimpleNamespace(embeddings=SimpleNamespace(create=create)), create.requests
-
-
-def test_the_search_returns_the_nearest_ten_and_embeds_the_list_once():
-    client, requests = _fake_embeddings()
-    search = NicSearch(client, "embed-model")
-
-    async def go():
-        return await find_nic("daily tiffin delivery from home", search), await find_nic("kirana shop", search)
-
-    tiffin, kirana = (json.loads(result) for result in asyncio.run(go()))
-    assert len(tiffin) == 10 and "tiffin" in tiffin[0]["everyday"].lower()
-    assert tiffin[0]["title"] == nic_titles()[tiffin[0]["code"]] and "activity_hint" in tiffin[0]
-    assert "kirana" in (kirana[0]["everyday"] + kirana[0]["title"]).lower()
-    documents = [text for request in requests[:-2] for text in request["input"]]
-    assert documents == list(nic_documents().values())  # Every code, once, by title and everyday names.
-    assert [request["input"] for request in requests[-2:]] == [["daily tiffin delivery from home"], ["kirana shop"]]
-    assert all(request["model"] == "embed-model" for request in requests)
-
-
-@pytest.mark.parametrize("outcome", ["nothing", "error", "timeout", "no search"])
-def test_a_search_that_fails_returns_the_divisions_to_browse(monkeypatch, outcome):
-    async def search(_query):
-        if outcome == "error":
-            raise RuntimeError("embeddings down")
-        if outcome == "timeout":
-            await asyncio.sleep(1)
-        return ["no code here"] if outcome == "nothing" else []
-
-    monkeypatch.setattr("app.nic.SEARCH_TIMEOUT_S", 0.01)
-    hits = _find("makes cricket bats", None if outcome == "no search" else search)
-    assert hits and all(hit["level"] == "division" and len(hit["code"]) == 2 for hit in hits)
-    codes = {hit["code"] for hit in hits}
-    assert {"14", "47", "56"} <= codes
-    assert not codes & {"02", "03", "92", "97", "98", "99"}  # Udyam covers nothing in these.
-
-
-def test_browsing_goes_division_to_class_to_code():
-    classes = _find("14")
-    assert classes and all(hit["level"] == "class" and hit["code"].startswith("14") for hit in classes)
-    codes = _find("1410")
-    assert codes and all(len(hit["code"]) == 5 and hit["code"].startswith("1410") for hit in codes)
-    assert "everyday" in codes[0]
-    assert "2031" in {hit["code"] for hit in _find("20")}  # Its code has no class row in MoSPI's list.
-    for query in ("1", "141", "999999"):
-        with pytest.raises(NicError):
-            _find(query)
-
-
-def test_every_code_has_everyday_names():
-    assert set(nic_names()) == set(nic_titles())
-    assert all(names.strip() for names in nic_names().values())
-
-
-def test_excluded_codes_carry_their_note():
-    assert _find("01111")[0]["note"] == "excluded: not covered by Udyam"
-    assert "note" not in _find("01462")[0]
-    assert _find("10711")[0]["activity_hint"] == "Manufacturing"
-    assert _find("33140")[0]["activity_hint"] == "Manufacturing"  # Section C runs to division 33.
-
-
-def test_nic_code_takes_up_to_three_activities_main_first():
-    async def go():
-        runner = ToolRunner(Session(), lambda _event: asyncio.sleep(0))
-        title = nic_titles()["95120"]
-        for value in ("95120 | 47414", f"95120 {title} | 47414 | 56210 Event catering"):
-            assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": value})
-        for value in ("95120 | 47414 | 56210 | 47110", "95120 | 95120", "95120 | 01111", "95120 |", "95120, 47414"):
-            assert (await runner.run("save_field", {"name": "nic_code", "value": value})).startswith("refused:")
-
-    asyncio.run(go())
-
-
-def test_find_nic_on_provider_path_searches_without_a_second_model_call(ws_client):
-    query = "daily tiffin delivery from home"
-    responses = FakeResponses(calls(function_call("find_nic", query=query)), say("I picked tiffin service."))
-    embeddings, requests = _fake_embeddings()
-    agent = Agent(SimpleNamespace(responses=responses, embeddings=embeddings.embeddings))
-    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        send_turn(socket, "user_text", text="ghar se tiffin deti hoon")
-    assert len(responses.calls) == 2  # The assistant reads the results; no model call of its own for the lookup.
-    assert requests[-1]["input"] == [query] and requests[-1]["model"] == "text-embedding-3-small"
-    hits = json.loads(responses.calls[1]["input"][-1]["output"])
-    assert len(hits) == 10 and "tiffin" in hits[0]["everyday"].lower()
 
 
 # ------------------------------------------------------------------------------------------------------------

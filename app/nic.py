@@ -21,6 +21,15 @@ MAX_MATCHES = 10
 MAX_ACTIVITIES = 3
 SEARCH_TIMEOUT_S = 20.0
 EMBED_BATCH = 64
+# What find_nic sends out to be embedded is a few words about the work, never an identity number: a run of four or
+# more digits (spaced, dashed or dotted, as Aadhaar, PAN, account numbers, OTPs and phones are written) or of four
+# spelled-out digits is refused before anything leaves, as is a long text.
+MAX_DESCRIPTION = 160
+DIGIT_RUN = re.compile(r"\d(?:[\s.\-/]*\d){3,}")
+DIGIT_WORD = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+SPELLED_RUN = re.compile(rf"\b{DIGIT_WORD}(?:[\s,\-]+{DIGIT_WORD}){{3,}}\b", re.I)
+# EmbeddingGemma is trained with a task prefix on every text and the API does not add it (Sarvam's model page).
+PREFIXES = {"embeddinggemma-2": ("task: search result | query: ", "title: none | text: ")}
 SEPARATOR = "|"
 TAGS = {
     "excluded": "excluded: not covered by Udyam",
@@ -115,33 +124,55 @@ def nic_documents() -> dict[str, str]:
     return {code: f"{title}. {names[code]}" if code in names else title for code, title in sorted(nic_titles().items())}
 
 
-def unit(vector: list[float]) -> list[float]:
-    length = math.sqrt(sum(x * x for x in vector)) or 1.0
-    return [x / length for x in vector]
+def check_description(query: str) -> None:
+    if len(query) > MAX_DESCRIPTION or DIGIT_RUN.search(query) or SPELLED_RUN.search(query):
+        raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
+
+
+def unit_vectors(response, count: int, size: int | None = None) -> list[list[float]]:
+    """One finite, non-zero vector per text, in input order and all one size, or the batch is refused."""
+    items = sorted(response.data, key=lambda item: item.index)
+    if [item.index for item in items] != list(range(count)):
+        raise ValueError("embedding batch does not match its input")
+    vectors = []
+    for item in items:
+        vector = [float(x) for x in item.embedding]
+        length = math.sqrt(sum(x * x for x in vector))
+        if not vector or not math.isfinite(length) or length == 0 or len(vector) != (size or len(vector)):
+            raise ValueError("embedding has the wrong shape")
+        size = len(vector)
+        vectors.append([x / length for x in vector])
+    return vectors
 
 
 class NicSearch:
-    """Embedding search over every NIC code. The code vectors are made once, on the first search, and kept."""
+    """Embedding search over every NIC code. The code vectors are made at startup (warm), or else on the first
+    search, and kept; a failed or malformed batch leaves nothing cached, so the next search tries again."""
 
     def __init__(self, client, model: str):
         self.client, self.model = client, model
+        self.query_prefix, self.document_prefix = PREFIXES.get(model, ("", ""))
         self.codes: list[str] = []
         self.vectors: list[list[float]] = []
         self.lock = asyncio.Lock()
 
-    async def embed(self, texts: list[str]) -> list[list[float]]:
+    async def embed(self, texts: list[str], size: int | None = None) -> list[list[float]]:
         response = await self.client.embeddings.create(model=self.model, input=texts)
-        return [unit(item.embedding) for item in response.data]
+        return unit_vectors(response, len(texts), size)
 
     async def ready(self) -> None:
         async with self.lock:
             if self.vectors:
                 return
             documents = nic_documents()
-            texts = list(documents.values())
-            parts = await asyncio.gather(*(self.embed(texts[i:i + EMBED_BATCH])
-                                           for i in range(0, len(texts), EMBED_BATCH)))
-            self.codes, self.vectors = list(documents), [vector for part in parts for vector in part]
+            texts = [self.document_prefix + text for text in documents.values()]
+            async with asyncio.TaskGroup() as group:  # One batch failing cancels and awaits the rest.
+                batches = [group.create_task(self.embed(texts[i:i + EMBED_BATCH]))
+                           for i in range(0, len(texts), EMBED_BATCH)]
+            vectors = [vector for batch in batches for vector in batch.result()]
+            if len(vectors) != len(documents) or len({len(vector) for vector in vectors}) != 1:
+                raise ValueError("embedding batches disagree")
+            self.codes, self.vectors = list(documents), vectors
 
     async def warm(self) -> None:
         """Make the code vectors at startup, so the first owner does not wait; a failure leaves it to the search."""
@@ -151,8 +182,9 @@ class NicSearch:
             LOG.info("nic_search_warm_failed %s", type(exc).__name__)
 
     async def __call__(self, query: str) -> list[str]:
+        check_description(query)
         await self.ready()
-        [target] = await self.embed([query])
+        [target] = await self.embed([self.query_prefix + query], len(self.vectors[0]))
         scores = [sum(map(operator.mul, target, vector)) for vector in self.vectors]
         best = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:MAX_MATCHES]
         return [self.codes[i] for i in best]
@@ -188,6 +220,7 @@ async def find_nic(query: str, search: Search | None = None) -> str:
         if len(query) in (2, 4):
             return json.dumps(nic_browse(query), ensure_ascii=False)
         raise NicError("Use two digits for a division, four for a class, or a five-digit code.")
+    check_description(query)
     codes: list[str] = []
     if search is not None:
         try:
