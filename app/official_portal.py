@@ -116,6 +116,8 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     return items.find((i) => word(text(i)) === want) ||
       items.find((i) => { const t = word(text(i)); return t && (t.startsWith(want) || want.startsWith(t)); }) || null;
   };
+  // What can be a field's heading: the same list both finds this field's label and spots another field's.
+  const HEADS = "b, strong, label, span, td, th, legend, p, div";
   const CONTROL = "input:not([type]), input[type=text], input[type=tel], input[type=email], input[type=number], " +
     "input[type=date], input[type=radio], select, textarea";
   const find = () => {
@@ -124,7 +126,7 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     if (own) { const radio = Array.from(own.querySelectorAll("input[type=radio]")).find(seen); if (radio) return radio; }
     if (!label) return null;
     const want = norm(label);
-    const heads = Array.from(document.querySelectorAll("b, strong, label, span, td, th, legend, p, div"))
+    const heads = Array.from(document.querySelectorAll(HEADS))
       .filter((h) => h.textContent.length < 160 && seen(h));
     for (const exact of [true, false]) {
       for (const h of heads) {
@@ -153,7 +155,7 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     // One field: a single box, or a single radio group (its options share a name).
     if (new Set(controls.map((c) => (c.type === "radio" && c.name ? "radio:" + c.name : c))).size !== 1) return null;
     const want = norm(label);
-    const foreign = Array.from(group.querySelectorAll("b, strong, label, span, legend")).some((o) => {
+    const foreign = Array.from(group.querySelectorAll(HEADS)).some((o) => {
       const t = norm(o.textContent);
       return t && seen(o) && !o.contains(h) && !(h !== group && h.contains(o)) && !option(o) && !t.startsWith(want);
     });

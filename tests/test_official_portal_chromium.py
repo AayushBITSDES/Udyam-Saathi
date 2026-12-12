@@ -398,6 +398,10 @@ BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box; IFS Code's box sits nex
     "IFSC heading is a span": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
                               '<div class="form-group"><span>IFS Code</span><input id="x"></div></div>',
     "one group, two labels": '<div class="form-group"><b>Bank Account Number</b><b>IFS Code</b><input id="x"></div>',
+    "IFSC heading is a p in the group": '<div class="form-group"><b>Bank Account Number</b><p>IFS Code</p>'
+                                        '<input id="x"></div>',
+    "IFSC heading is a td in the group": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                         '<td>IFS Code</td><td><input id="x"></td></tr></table></div>',
     "no group at all": '<div><b>Bank Account Number</b><input id="x"></div>',
 }
 BANK_OWN_BOX = {  # The box really is the bank account's.
@@ -406,6 +410,8 @@ BANK_OWN_BOX = {  # The box really is the bank account's.
     "label for the box": '<label for="x">Bank Account Number</label><div><input id="x"></div>',
     "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
                                   '<input id="x"></div>',
+    "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                        '<td><input id="x"></td></tr></table></div>',
 }
 
 
