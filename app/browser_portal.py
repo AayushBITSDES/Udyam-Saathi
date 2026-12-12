@@ -85,6 +85,7 @@ FRAME_QUALITY = 45
 FRAME_FPS = 10
 EVERY_NTH = 3  # Chromium encodes at most every third compositor frame (about 20 a second).
 ACK_TIMEOUT = 5.0  # A lost ack never freezes the picture: resend after this long.
+LAUNCH_RETRY_COOLDOWN = 10.0  # After a failed launch, Chromium is not tried again until this has passed.
 FRAME_HEADER = struct.Struct(">III")  # width, height, scroll y; then the JPEG bytes.
 LAUNCH_ARGS = (
     "--disable-dev-shm-usage",  # Docker's /dev/shm is 64 MB; Chromium crashes on big pages without this.
@@ -115,12 +116,17 @@ def max_sessions() -> int:
 
 class BrowserHost:
     """One Chromium for the process, started on the first browser-mode session. Each session gets its own
-    context (about 60 MB); past PORTAL_MAX_SESSIONS the next session uses the iframe instead."""
+    context (about 60 MB); past PORTAL_MAX_SESSIONS the next session uses the iframe instead. A failed
+    launch falls back to the iframe for that session, then Chromium is retried only after
+    LAUNCH_RETRY_COOLDOWN, so a later session can recover without a restart and opens cannot loop."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic, retry_cooldown: float = LAUNCH_RETRY_COOLDOWN):
         self.playwright = None
         self.browser = None
-        self.failed = False
+        self.clock = clock
+        self.retry_cooldown = retry_cooldown
+        self.retry_at = 0.0
+        self.stopped = False
         self.lock = asyncio.Lock()
         self.active = 0
 
@@ -133,31 +139,47 @@ class BrowserHost:
     def release(self) -> None:
         self.active = max(0, self.active - 1)
 
+    async def _launch(self):
+        from playwright.async_api import async_playwright
+
+        self.playwright = await async_playwright().start()
+        path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
+        proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
+        window = portal_window()
+        return await self.playwright.chromium.launch(
+            executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
+            args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
+            ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
+        )
+
     async def get(self):
         async with self.lock:
+            if self.stopped:
+                return None
             if self.browser is not None and callable(getattr(self.browser, "is_connected", None)):
                 if not self.browser.is_connected():
-                    await self.close()
-            if self.browser is None and not self.failed:
-                try:
-                    from playwright.async_api import async_playwright
-
-                    self.playwright = await async_playwright().start()
-                    path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
-                    proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
-                    window = portal_window()
-                    self.browser = await self.playwright.chromium.launch(
-                        executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
-                        args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
-                        ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
-                    )
-                except Exception as exc:  # No Playwright or no Chromium: every session uses the iframe.
-                    LOG.info("browser_unavailable %s", type(exc).__name__)
-                    self.failed = True
-                    await self.close()
+                    await self._discard()  # A disconnected Chromium is replaced at once, as before.
+            if self.browser is not None:
+                return self.browser
+            if self.clock() < self.retry_at:
+                return None
+            try:
+                self.browser = await self._launch()
+            except asyncio.CancelledError:
+                self.retry_at = self.clock() + self.retry_cooldown
+                with suppress(Exception):
+                    await asyncio.shield(self._discard())
+                raise
+            except Exception as exc:  # No Playwright or no Chromium: this session uses the iframe.
+                LOG.info("browser_unavailable %s", type(exc).__name__)
+                self.retry_at = self.clock() + self.retry_cooldown
+                await self._discard()
+                return None
+            self.retry_at = 0.0
             return self.browser
 
-    async def close(self) -> None:
+    async def _discard(self) -> None:
+        """Close and forget the browser and Playwright handles. The caller holds the lock (or is close())."""
         browser, self.browser = self.browser, None
         playwright, self.playwright = self.playwright, None
         with suppress(Exception):
@@ -166,6 +188,12 @@ class BrowserHost:
         with suppress(Exception):
             if playwright is not None:
                 await playwright.stop()
+
+    async def close(self) -> None:
+        """Intentional shutdown: no later get() launches Chromium again. Idempotent."""
+        async with self.lock:
+            self.stopped = True
+            await self._discard()
 
 
 class FramePump:
