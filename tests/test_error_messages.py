@@ -12,7 +12,7 @@ import httpx
 import pytest
 from openai import APIConnectionError
 
-from app import lookup
+from app import tools
 from app.agent import Agent
 from app.sarvam import SarvamError
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
@@ -51,10 +51,10 @@ def test_typed_turn_data_failure_is_not_blamed_on_sarvam(ws_client, monkeypatch,
         say("Fallback reply."),
     )
 
-    def broken_book():
+    async def failed_lookup(**kwargs):
         raise OSError(MARKER)
 
-    monkeypatch.setattr(lookup, "book", broken_book)
+    monkeypatch.setattr(tools, "pin_lookup", failed_lookup)
     with caplog.at_level("INFO"), ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         assert socket.receive_json()["type"] == "hello"
         error = error_after(socket, "user_text", text="What is the PIN for Kalyan?", id="pin-1")
@@ -66,10 +66,10 @@ def test_typed_turn_data_failure_is_not_blamed_on_sarvam(ws_client, monkeypatch,
 
 @pytest.mark.parametrize("error", [connect_error(), TimeoutError(MARKER)])
 def test_voice_message_failure_names_transcription(ws_client, error):
-    photo = base64.b64encode(b"voice").decode()
+    audio = base64.b64encode(b"voice").decode()
     with ws_client(speech=FailingSpeech(error)) as client, client.websocket_connect("/ws") as socket:
         assert socket.receive_json()["type"] == "hello"
-        message = error_after(socket, "audio", b64=photo, mime="audio/webm", id="voice-1")
+        message = error_after(socket, "audio", b64=audio, mime="audio/webm", id="voice-1")
     assert message == {
         "type": "error",
         "message": "That voice message couldn't be transcribed. Please try again, or type your message.",
@@ -86,7 +86,7 @@ def test_photo_failure_names_the_photo(ws_client, error):
         message = error_after(socket, "document", kind="aadhaar", b64=photo, mime="image/png", id="doc-1")
     assert message == {
         "type": "error",
-        "message": "That photo couldn't be read. Please try again, or type the details.",
+        "message": "That photo couldn't be read. Try another photo or use the secure box for private numbers.",
         "id": "doc-1",
     }
     assert "Sarvam" not in message["message"] and MARKER not in message["message"]

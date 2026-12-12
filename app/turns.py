@@ -4,10 +4,11 @@ import base64
 
 import httpx
 
+from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
-from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
+from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
 from .tools import ToolRunner
@@ -83,12 +84,11 @@ def media(message: dict) -> tuple[bytes, str]:
         raise BadMessage("The upload could not be read.") from None
 
 
-async def transcribe(sarvam: SarvamClient, session: Session, audio: bytes, mime: str) -> tuple[str, str]:
-    """Speech-to-text for one recording. A provider, network or unreadable-response failure is reported as
-    the transcription that did not happen, never with the provider's own error text."""
+async def transcribe(client: SarvamClient, session: Session, audio: bytes, mime: str) -> tuple[str, str]:
+    """Keep authored errors, but never expose a raw provider or transport error."""
     try:
-        return await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
-    except SarvamError:
+        return await client.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+    except sarvam.SarvamError:
         raise
     except (httpx.HTTPError, TimeoutError, ValueError, OSError):
         raise BadMessage(
@@ -96,14 +96,15 @@ async def transcribe(sarvam: SarvamClient, session: Session, audio: bytes, mime:
         ) from None
 
 
-async def read_photo(sarvam: SarvamClient, image: bytes, mime: str, kind: str) -> dict:
-    """OCR for one document photo, with the same boundary: name the photo operation, not the provider."""
+async def read_photo(client: SarvamClient, image: bytes, mime: str, kind: str) -> dict:
     try:
-        return await sarvam.ocr(image, mime, kind)
-    except SarvamError:
+        return await client.ocr(image, mime, kind)
+    except sarvam.SarvamError:
         raise
     except (httpx.HTTPError, TimeoutError, ValueError, OSError):
-        raise BadMessage("That photo couldn't be read. Please try again, or type the details.") from None
+        raise BadMessage(
+            "That photo couldn't be read. Try another photo or use the secure box for private numbers."
+        ) from None
 
 
 DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
