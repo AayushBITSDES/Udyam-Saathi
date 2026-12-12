@@ -99,6 +99,15 @@ def llm_config() -> LLMConfig:
 ROOT = Path(__file__).parent
 MAX_ROUNDS = 12
 
+# Prior-turn replay allowance for each paid request: at most the 20 newest complete
+# user/assistant pairs and 12,000 characters of masked prior content, whichever binds
+# first. The fresh developer state (including any read-back card note) and the current
+# owner message sit outside this allowance, and tool rounds within the current turn
+# are replayed in full. Bounding only the replay leaves session.history itself intact,
+# so live-speech duplicate detection, which keys off len(session.history), is unchanged.
+MAX_PRIOR_PAIRS = 20
+MAX_PRIOR_CHARS = 12_000
+
 NO_KEY = {
     "hi": "एआई कुंजी सेट नहीं है। फ़ॉर्म तैयार होते देखने के लिए डेमो मोड खोलें।",
     "en": "AI key not set. Try Demo mode to see how the form gets filled.",
@@ -143,6 +152,40 @@ def instructions() -> str:
     )
     parts = [basics, system.strip(), gender_note(), "Available skill: Udyam registration." if skill else ""]
     return "\n\n".join(part for part in [*parts, skill.strip()] if part)
+
+
+def _prior_history(session: Session) -> list[dict]:
+    """Recent complete user/assistant pairs from session.history, re-masked at request time.
+
+    Pairs are taken newest first as a contiguous suffix within MAX_PRIOR_PAIRS /
+    MAX_PRIOR_CHARS (of masked content): the walk stops at the first pair that would
+    exceed either allowance, so a single oversized newest pair sends no prior context
+    rather than leaking an older, possibly contradicted exchange. Masking here, when
+    the request is built, hides secrets stored after a message was spoken. Incomplete
+    items (a stray assistant, or a user message never answered) form no pair.
+    """
+    pairs: list[tuple[dict, dict]] = []
+    user: dict | None = None
+    for item in session.history:
+        if item.get("role") == "user":
+            user = item
+        elif item.get("role") == "assistant" and user is not None:
+            pairs.append((user, item))
+            user = None
+
+    kept: list[list[dict]] = []
+    used = 0
+    for user_item, assistant_item in reversed(pairs):
+        pair = [
+            {"role": "user", "content": session.mask_vault(user_item["content"])},
+            {"role": "assistant", "content": session.mask_vault(assistant_item["content"])},
+        ]
+        cost = len(pair[0]["content"]) + len(pair[1]["content"])
+        if len(kept) >= MAX_PRIOR_PAIRS or used + cost > MAX_PRIOR_CHARS:
+            break
+        kept.append(pair)
+        used += cost
+    return [item for pair in reversed(kept) for item in pair]
 
 
 class Agent:
@@ -275,11 +318,7 @@ class Agent:
         )
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
-        history = [
-            {"role": item["role"], "content": session.mask_vault(item["content"])}
-            for item in session.history
-        ]
-        inputs = [*history, {"role": "developer", "content": state}, user]
+        inputs = [*_prior_history(session), {"role": "developer", "content": state}, user]
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
         reply = voice.reply()
 
