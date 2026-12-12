@@ -28,7 +28,10 @@ def resume_seconds() -> float:
         return 120.0
 
 
-TAKEN, REFUSED, LOST = "taken", "refused", "lost"  # What became of a phone that came back.
+# What became of a phone that came back: on the new socket; refused, as the conversation had ended; gone again
+# at once; or starting afresh, which ends this conversation (only the phone has the token).
+TAKEN, REFUSED, LOST, ENDED = "taken", "refused", "lost", "ended"
+CLOSING: set[asyncio.Task] = set()  # Sockets being closed, held so their tasks run to the end.
 
 
 class Resumed(Exception):
@@ -110,6 +113,8 @@ class Link:
                     raise Resumed()
                 if outcome is LOST:
                     raise WebSocketDisconnect(1006)
+                if outcome is ENDED:
+                    raise WebSocketDisconnect(1000)
                 # Refused: this socket carries on.
         finally:
             if not incoming.done():
@@ -134,12 +139,16 @@ class Link:
                     offer = await asyncio.wait_for(self.offers.get(), left)
                 except TimeoutError:
                     return False
-            if await self._take(offer) is TAKEN:
+            outcome = await self._take(offer)
+            if outcome is TAKEN:
                 return True
+            if outcome is ENDED:
+                return False
         return False
 
-    async def offer(self, socket: WebSocket, seen: int) -> bool:
-        """From the new socket's handler. False: start a new conversation on it. True: it was used, and is done."""
+    async def offer(self, socket: WebSocket, seen: int | None) -> bool:
+        """From the new socket's handler. False: start a new conversation on it. True: it was used, and is done.
+        seen None: the phone starts afresh, and this conversation ends."""
         if self.closed:
             return False
         answer = asyncio.get_running_loop().create_future()
@@ -153,9 +162,17 @@ class Link:
     async def _take(self, offer) -> str:
         socket, seen, answer, done = offer
         first = self.kept[0][0] if self.kept else self.count + 1
-        if self.closed or not first - 1 <= seen <= self.count:
-            answer.set_result(False)  # Missed more than was kept (or a count that never was): start afresh.
+        if self.closed:
+            answer.set_result(False)
             return REFUSED
+        if seen is None or not first - 1 <= seen <= self.count:
+            # Missed more than was kept (or a count that never was): the phone starts afresh, and nobody can
+            # come back to this one, so it ends now rather than holding its place for RESUME_SECONDS. Its old
+            # socket, if it still looks open, is closed: the phone has left it.
+            old, self.socket = self.socket, None
+            self._let_go(old)
+            answer.set_result(False)
+            return ENDED
         old, self.socket = self.socket, None  # Messages sent from here on are kept, and go out below.
         self._let_go(old)
         self.lent = done
@@ -168,6 +185,8 @@ class Link:
             while sent < self.count:  # Messages sent during these awaits join the end.
                 for number, text, _ in list(self.kept):
                     if number > sent:
+                        if number != sent + 1:  # Dropped from what is kept during this catch-up.
+                            raise LookupError(number)
                         await asyncio.wait_for(socket.send_text(text), SEND_SECONDS)
                         sent = number
         except Exception:
@@ -185,7 +204,9 @@ class Link:
         """Stops using a socket: closes it if it may still be open, and frees the handler that lent it."""
         lent, self.lent = self.lent, None
         if socket is not None:
-            asyncio.ensure_future(_close(socket))
+            task = asyncio.ensure_future(_close(socket))
+            CLOSING.add(task)
+            task.add_done_callback(CLOSING.discard)
         if lent is not None:
             lent.set()
 

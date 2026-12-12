@@ -194,8 +194,11 @@ async def ws(socket: WebSocket):
         return
     if (link := LINKS.get(socket.query_params.get("resume") or "")) is not None:
         # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
+        # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
+        # conversation and starts a new one. Otherwise seen is how many messages it got.
         seen = socket.query_params.get("seen") or ""
-        if seen.isdigit() and await link.offer(socket, int(seen)):
+        fresh = socket.query_params.get("fresh") == "1"
+        if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
             return
     if state.connections >= limit("MAX_CONNECTIONS", 50):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
@@ -213,7 +216,7 @@ async def serve(socket: WebSocket):
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
-    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
+    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None, "closed": False}
 
     destination_ready = not official_configured()
     effective_target: str | None = None
@@ -253,12 +256,14 @@ async def serve(socket: WebSocket):
 
     def portal_closed() -> None:
         portal["driver"] = None
+        portal["closed"] = True
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
         nonlocal effective_target, hostname, destination_ready, reopen_wanted
         started_session = session
         confirmed_on_official = started_session.official
+        portal["closed"] = False
         if reopen:
             reopen_wanted = False
             if portal["driver"] is not None:
@@ -389,14 +394,18 @@ async def serve(socket: WebSocket):
         driver, mode = portal["driver"], portal.get("mode")
         if driver is not None:
             await driver.repaint()  # A picture sent while the phone was away never reached it.
-        if driver is None or mode is None:
+        if mode is None or portal["pending"] is not None:  # No form yet, or one opening: its own mode is coming.
             return
         if isinstance(driver, OfficialDriver):
             destination_ready = False
             listener.destination_changed()
             await send({**mode, "hostname": hostname if driver.on_origin() else None})
-        elif not destination_ready and effective_target is not None:
+        elif driver is None or not destination_ready:
+            # The phone shows its form again (a resumed hello leaves the official one unset), and acknowledges it
+            # if it had not; a form that closed is shown closed, with its Reopen button.
             await send(mode)
+            if driver is None and portal["closed"]:
+                await send({"type": "portal_closed"})
 
     try:
         while True:
@@ -490,6 +499,7 @@ async def serve(socket: WebSocket):
                     portal["pending"].clear()
                 if portal["driver"] is not None:
                     portal["driver"].enqueue({"type": "portal_reset"})
+                await send({"type": "reset_done"})  # The phone, which cleared its screen, now knows this one did.
             else:
                 try:
                     queue.put_nowait(message)

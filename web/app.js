@@ -84,6 +84,7 @@
     if (state.resumeToken) {
       params.set("resume", state.resumeToken);
       params.set("seen", String(state.seen));
+      if (state.resetPending) params.set("fresh", "1"); // The old conversation ends; the screen already has.
     }
     const query = params.toString();
     return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
@@ -149,9 +150,11 @@
       if (msg && msg.type === "hello") {
         joined = true;
         if (!resumed) {
-          // A new conversation: after a drop the old one was gone, so drop what the browser kept from it.
+          // A new conversation: after a drop the old one was gone, so drop what the browser kept from it (unless
+          // a Reset already did).
           state.seen = 0;
-          if (state.hasConnectedOnce) restartedSession();
+          if (state.hasConnectedOnce && !state.resetPending) restartedSession();
+          state.resetPending = false;
         }
         state.resumeToken = typeof msg.resume === "string" ? msg.resume : null;
         state.hasConnectedOnce = true;
@@ -227,6 +230,10 @@
         if (state.portalTarget) U.live.resume();
         // Demo works from the server's first hello on (hidden instead when the official site is connected).
         [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
+        break;
+
+      case "reset_done":
+        state.resetPending = false;
         break;
 
       case "assistant_start":
@@ -483,6 +490,7 @@
   U.session = { clearSessionState, clearTranscript };
 
   function handleReset() {
+    state.resetPending = true; // Until the server says it reset too, a reconnect must not resume the old one.
     clearSessionState();
     clearTranscript();
     el.llmBanner.hidden = state.config.llm;
@@ -592,6 +600,10 @@
       } catch (_) {
         // Already closing
       }
+    });
+    // Back from the back/forward cache: its socket may have been closed while the page was frozen.
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && (!state.ws || state.ws.readyState > WebSocket.OPEN)) U.ws.connectWebSocket();
     });
   }
 
