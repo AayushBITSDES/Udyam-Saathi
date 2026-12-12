@@ -11,6 +11,8 @@
   const state = U.state;
   // May stay empty on the real form (SPEC.md, Fields: "opt").
   const OPTIONAL = new Set(["address_premises", "address_block", "address_road", "workers_other"]);
+  // Sensitive numbers never enter the chat input; tapping Change opens the secure box instead.
+  const SECURE_FIELDS = new Set(["aadhaar", "pan", "bank_account"]);
   const SECTIONS = U.progress.groups;
   const REQUIRED = SECTIONS.flatMap((group) => group.fields).filter((id) => !OPTIONAL.has(id));
 
@@ -22,6 +24,7 @@
   let portalGone = false;
   let sheet = null;
   let parts = null;
+  let lastFocused = null;
 
   function status(id) {
     return state.fields[id] ? state.fields[id].status : "empty";
@@ -130,8 +133,38 @@
     parts.go.disabled = !ready;
   }
 
+  function focusables() {
+    if (!sheet) return [];
+    const selector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), ' +
+      'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(sheet.querySelectorAll(selector))
+      .filter((el) => !el.hidden && el.getClientRects().length > 0);
+  }
+
+  function trapFocus(e) {
+    const items = focusables();
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const current = document.activeElement;
+    if (e.shiftKey) {
+      if (current === first || !sheet.contains(current)) {
+        e.preventDefault();
+        last.focus({ preventScroll: true });
+      }
+    } else if (current === last || !sheet.contains(current)) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+  }
+
   function open() {
     if (!sheet) build();
+    const active = document.activeElement;
+    if (active && !sheet.contains(active)) lastFocused = active;
     U.ui.closeMenu();
     U.portal.switchTab("chat");
     sheet.hidden = false;
@@ -140,17 +173,27 @@
     sheet.querySelector(".review-back").focus({ preventScroll: true });
   }
 
-  function close() {
+  function close(restoreFocus = true) {
+    const wasOpen = isOpen();
     if (sheet) sheet.hidden = true;
+    const prev = lastFocused;
+    lastFocused = null;
+    if (restoreFocus && wasOpen && prev && prev.isConnected && !prev.disabled && typeof prev.focus === "function") {
+      prev.focus({ preventScroll: true });
+    }
   }
 
   function isOpen() {
     return Boolean(sheet && !sheet.hidden);
   }
 
-  // A line in the chat box ("Mobile: change it to ") for the owner to finish and send; nothing is sent for them.
+  // Private IDs open the secure box so a new number never enters chat; other fields pre-fill the chat box.
   function askChange(id) {
-    close();
+    close(false);
+    if (SECURE_FIELDS.has(id) && U.secure && U.secure.openSecureSheet) {
+      U.secure.openSecureSheet(id, "");
+      return;
+    }
     U.ui.setMode("text");
     const input = U.el.textInput;
     input.value = U.tr("reviewChangeText").replace("{field}", U.progress.fieldLabel(id));
@@ -161,7 +204,7 @@
   // Opens the portal at its Submit button. Only scrolls: the owner presses Submit, OK twice, and types the OTP.
   function goToSubmit() {
     if (!isReady()) return;
-    close();
+    close(false);
     U.portal.switchTab("portal");
     if (state.portalMode !== "browser") U.portal.postToPortal({ type: "show_submit" });
     else if (state.portalTarget !== "official") U.ws.send({ type: "portal_input", kind: "show_submit" });
@@ -220,7 +263,15 @@
   }
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isOpen()) close();
+    if (!isOpen()) return;
+    if (e.key === "Escape") close();
+    else if (e.key === "Tab") trapFocus(e);
+  });
+
+  document.addEventListener("focusin", (e) => {
+    if (!isOpen() || !sheet || sheet.contains(e.target)) return;
+    const target = focusables()[0] || sheet.querySelector(".review-back");
+    if (target) target.focus({ preventScroll: true });
   });
 
   U.review = { update, open, close, isOpen, isReady, render, reset, portalState, portalAvailable };

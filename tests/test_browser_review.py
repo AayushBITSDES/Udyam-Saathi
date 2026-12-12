@@ -311,3 +311,63 @@ def test_new_conversation_keeps_the_form_where_it_is(server, target):  # noqa: F
     assert after is (target == "official")
     assert prompts >= 1 and errors == []
 
+
+@pytest.mark.parametrize("field", ["aadhaar", "pan", "bank_account"])
+def test_change_on_sensitive_field_opens_secure_entry_not_chat(server, field):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await portal_says(page, True)
+            await fill(page, FORM)
+            await page.click(".review-open")
+            await page.wait_for_selector("#review-sheet:not([hidden])")
+            await page.click(f".review-row[data-field={field}] .review-change")
+            await page.wait_for_selector("#secure-sheet:not([hidden])")
+            return await page.evaluate("""() => ({
+              reviewHidden: document.getElementById('review-sheet').hidden,
+              secureHidden: document.getElementById('secure-sheet').hidden,
+              secureKind: window.Udyam.state.currentSecureKind,
+              chatValue: document.getElementById('text-input').value,
+              dockMode: document.getElementById('dock').dataset.mode,
+            })"""), page.errors
+
+    seen, errors = asyncio.run(run())
+    assert seen["reviewHidden"] is True
+    assert seen["secureHidden"] is False
+    assert seen["secureKind"] == field
+    assert seen["chatValue"] == ""
+    assert seen["dockMode"] == "voice"
+    assert errors == []
+
+
+def test_keyboard_focus_stays_trapped_inside_the_open_review_sheet(server):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await portal_says(page, True)
+            await fill(page, FORM)
+            await page.click(".review-open")
+            await page.wait_for_selector("#review-sheet:not([hidden])")
+            initial = await page.evaluate("() => document.activeElement.className")
+            await page.keyboard.press("Shift+Tab")
+            after_shift_tab = await page.evaluate("""() => ({
+              inSheet: document.getElementById('review-sheet').contains(document.activeElement),
+              className: document.activeElement.className,
+            })""")
+            await page.keyboard.press("Tab")
+            after_tab = await page.evaluate("""() => ({
+              inSheet: document.getElementById('review-sheet').contains(document.activeElement),
+              className: document.activeElement.className,
+            })""")
+            await page.keyboard.press("Escape")
+            closed = await page.evaluate("""() => ({
+              hidden: document.getElementById('review-sheet').hidden,
+              focusedClass: document.activeElement.className,
+            })""")
+            return initial, after_shift_tab, after_tab, closed, page.errors
+
+    initial, after_shift_tab, after_tab, closed, errors = asyncio.run(run())
+    assert "review-back" in initial
+    assert after_shift_tab["inSheet"] is True and "review-go" in after_shift_tab["className"]
+    assert after_tab["inSheet"] is True and "review-back" in after_tab["className"]
+    assert closed["hidden"] is True and "review-open" in closed["focusedClass"]
+    assert errors == []
+
