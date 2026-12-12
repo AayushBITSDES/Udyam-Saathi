@@ -78,8 +78,14 @@ _REPEAT = {
 _PLUS = "plus प्लस ಪ್ಲಸ್ பிளஸ் ப்ளஸ்"
 
 
-# Sounds speech-to-text writes for a pause. Numbers with only these between them may be one number.
-_FILLERS = frozenset("uh uhh um umm ummm hmm hm ah er erm अ उम उम्म हम्म".split())
+# Sounds speech-to-text writes for a pause, drawn out or not ("uhhh", "hmmm"), in Latin letters, Devanagari,
+# Kannada and Tamil. Numbers with only these between them may be one number.
+_FILLER_SOUND = re.compile(r"u+h+|u+m+|h+m+|m{2,}|a+h+|e+r+m*")
+_FILLERS = frozenset("अ आ उम उम्म हम हम्म ಅ ಆ ಅಂ ಉಂ ಹ್ಮ್ ಮ್ ಮ್ಮ್ அ ஆ ம் ம்ம் ஹ்ம் உம்".split())
+
+
+def _filler(key: str) -> bool:
+    return key in _FILLERS or bool(_FILLER_SOUND.fullmatch(key))
 
 
 def _key(word: str) -> str:
@@ -154,7 +160,8 @@ def _runs(text: str):
     first). A token that is not a number ends a run; punctuation does not, so a run longer than 12 digits (two
     numbers with only a full stop between, or a bank account read out with a pause) is never one reading.
     AMBIGUOUS words and counting words: above. Each run also carries what came between it and the run before:
-    None for the first, 0 for nothing but pause sounds ("uh", "umm"), 3 for any other word or a "plus"."""
+    None for the first, 0 for nothing but pause sounds ("uh", "umm"), 3 for any other word or a "plus"; and how
+    many digits were said, before any AMBIGUOUS word came off."""
     runs, group = [], []
     plus, others = False, None
 
@@ -167,6 +174,7 @@ def _runs(text: str):
             if _key(text[after[1]:after[2]]) in _WAIT or rest in _WHOLE:
                 group.pop()
         digits = "".join(item[3] for item in group)
+        said = len(digits)  # Before an AMBIGUOUS word comes off: "… uh ek do" is still two digits said.
         tail = len(group[-1][3]) if group[-1][5] else 0
         if tail and len(group) > 1:  # "… ek do": the last word may be "give".
             group.pop()
@@ -174,7 +182,7 @@ def _runs(text: str):
         if group[0][5] and len(digits) not in _WHOLE and len(digits) - len(group[0][3]) in _WHOLE:
             digits = digits[len(group[0][3]):]  # "likh do nau aath …": "do" is "give".
             group.pop(0)
-        runs.append((digits, any(item[4] for item in group), plus, others))
+        runs.append((digits, any(item[4] for item in group), plus, others, said))
         others = 0
 
     for item in _tokens(text):
@@ -183,7 +191,7 @@ def _runs(text: str):
             continue
         close(item)
         group, plus = [], item[0] == "plus"
-        if others is not None and (plus or _key(text[item[1]:item[2]]) not in _FILLERS):
+        if others is not None and (plus or not _filler(_key(text[item[1]:item[2]]))):
             others = 3
     close()
     return runs
@@ -221,7 +229,8 @@ def said_spans(text: str, value: str) -> list[tuple[int, int]]:
 
 def _matches(text: str, value: str):
     """For each said digit where value may start: (first, said, index, matched) at the digit where the match
-    ends: complete (len(value) in matched), failed, or the last digit said in text. said holds (start, end, digit,
+    ends, complete (len(value) in matched) or still partial at the last digit said in text; a failed match
+    yields nothing. said holds (start, end, digit,
     whether it may be a counting word); matched is how many of value's digits the said digits from first to index
     can account for."""
     tokens = list(_tokens(text))
@@ -262,7 +271,7 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
         clusters[-1].append(run)
     found = []
     for cluster in clusters:
-        said = [len(run[0]) for run in cluster if run[1]]
+        said = [len(run[0]) if len(run[0]) in _WHOLE else run[4] for run in cluster if run[1]]
         if sum(n for n in said if n not in _WHOLE) >= 2 or (len(said) > 1 and sum(said) == 12):
             continue
         found += [digits for digits in _readings(cluster, hidden) if digits not in found]
@@ -271,7 +280,7 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
 
 def _readings(runs, hidden):
     found = []
-    for digits, converted, plus, _ in runs:
+    for digits, converted, plus, *_ in runs:
         if not converted or hidden(digits):
             continue
         if plus and len(digits) == 12 and digits.startswith("91"):

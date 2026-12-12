@@ -106,6 +106,13 @@ def test_digits_run_past_twelve_with_only_a_full_stop_between_are_not_read(said)
     "नौ आठ सात छह पांच चार तीन दो एक शून्य अ एक तीन",
     "nau aath saat chhe paanch chaar teen do ek shunya uh ek uh do",
     "five six zero zero zero one uh two three four five",
+    # The last two digits are words that are also everyday words; the pause sound is drawn out, or Kannada or Tamil.
+    "nine eight seven six five four three two one zero uh ek do",
+    "nau aath saat chhe paanch chaar teen do ek shunya, uh, saat chhe",
+    "nine eight seven six five four three two one zero uhhh one two",
+    "nine eight seven six five four three two one zero hmmm one two",
+    "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಅ ಒಂದು ಎರಡು",
+    "ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம் ம் ஒன்று இரண்டு",
     # Nor are its two halves of six two PIN codes.
     "nine eight seven six five four, uh, three two one zero nine eight",
 ])
@@ -253,6 +260,10 @@ def test_a_number_said_with_account_or_bank_gets_no_note(said):
     session = Session()
     session.secure_open = True
     assert digits_note(session, "nine eight seven six five four three two one zero") == ""
+
+
+def test_acc_to_for_according_to_is_no_account_word():
+    assert "560001" in digits_note(Session(), "acc to the bill my pin is five six zero zero zero one")
 
 
 @pytest.mark.parametrize(("kind", "secret", "said"), [
