@@ -121,9 +121,90 @@ def test_nic_eligibility_and_trade_hint():
         assert trade["code"] == "47110"
         assert trade["activity_hint"] == "Services"
         assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
+        await runner.run("find_nic", {"query": "wedding catering"})
         assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
+
+    asyncio.run(go())
+
+
+def test_nic_code_without_a_lookup_or_with_a_wrong_suggestion_is_refused():
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        session = Session()
+        runner = ToolRunner(session, send)
+        # An eligible code offered from memory, with no find_nic in this session: refused, nothing stored or sent.
+        reply = await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert reply.startswith("refused:") and "find_nic" in reply
+        assert "nic_code" not in session.facts and not events
+        # A lookup that returned a different code does not make this one saveable.
+        await runner.run("find_nic", {"query": "47110"})
+        assert session.nic_suggested == {"47110"}
+        reply = await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert reply.startswith("refused:")
+        assert "nic_code" not in session.facts and not events
+        # Another session does not inherit the suggestion (no global state), even after this one looked it up.
+        other = Session()
+        await ToolRunner(other, send).run("find_nic", {"query": "wedding catering"})
+        reply = await ToolRunner(session, send).run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert reply.startswith("refused:") and "nic_code" not in session.facts and not events
+
+    asyncio.run(go())
+
+
+def test_nic_code_from_a_lookup_saves_across_turns_but_eligibility_still_applies():
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        session = Session()
+        first_turn = ToolRunner(session, send)
+        matches = json.loads(await first_turn.run("find_nic", {"query": "wedding catering"}))
+        assert matches[0]["code"] == "56210"
+        # Eligibility is separate from the suggestion: an excluded code find_nic returned is still refused,
+        # and a suggested code with the wrong official title is refused.
+        await first_turn.run("find_nic", {"query": "01111"})
+        assert "01111" in session.nic_suggested
+        excluded_title = nic_titles()["01111"]
+        assert (await first_turn.run("save_field", {"name": "nic_code", "value": f"01111 {excluded_title}"})).startswith("refused:")
+        assert (await first_turn.run("save_field", {"name": "nic_code", "value": "56210 Manufacture of bread"})).startswith("refused:")
+        assert "nic_code" not in session.facts and not events
+        # A later turn (a fresh runner on the same session) may save the suggested code: confirmed, filled, no card.
+        next_turn = ToolRunner(session, send)
+        reply = await next_turn.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert "confirmed and filled" in reply
+        assert session.facts["nic_code"] == Fact("56210 Event catering", "confirmed")
+        assert events == [
+            {"type": "field", "name": "nic_code", "status": "confirmed", "display": "56210 Event catering"},
+            {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"},
+        ]
+
+    asyncio.run(go())
+
+
+def test_trusted_scripted_runner_saves_a_nic_code_without_a_lookup_but_a_model_turn_does_not():
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        # The Demo script's own runner is trusted scripted code with fictional data.
+        scripted = ToolRunner(Session(), send, trusted=True)
+        assert "confirmed and filled" in await scripted.run(
+            "save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        # A model turn during the Demo runs on an untrusted runner on the same demo session: still refused.
+        demo_session = Session(demo=True)
+        model_turn = ToolRunner(demo_session, send, allow_portal=False)
+        assert (await model_turn.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})).startswith("refused:")
+        assert "nic_code" not in demo_session.facts
 
     asyncio.run(go())
 

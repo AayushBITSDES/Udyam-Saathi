@@ -1,6 +1,7 @@
 """The model's form tools (the scripted Demo in demo.py drives the same runner with fictional data).
 Vault contents leave this module only in portal_fill events."""
 
+import json
 import re
 import secrets
 from datetime import datetime
@@ -20,7 +21,7 @@ from .fields import (
     confirm_card,
     send_fill,
 )
-from .lookup import NicError, find_nic, find_pin
+from .lookup import NicError, find_pin, nic_matches
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -100,7 +101,8 @@ TOOLS = [
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
              "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
-             "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
+             "Use digits for counts and amounts, DD/MM/YYYY for dates, and for nic_code only a code find_nic "
+             "returned in this conversation (a code from memory is refused).",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
@@ -153,7 +155,7 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
-        allow_portal: bool = True,
+        allow_portal: bool = True, trusted: bool = False,
     ):
         self.session = session
         self.send = send
@@ -166,12 +168,15 @@ class ToolRunner:
         self.pan_validation_requested = False
         # False while the scripted Demo runs: the script presses its own portal steps.
         self.allow_portal = allow_portal
+        # True only for the scripted Demo's own runner (demo.py): its fictional values are code, not model
+        # output, so they may save a nic_code directly. Model turns (agent.py) never set this.
+        self.trusted = trusted
 
     async def run(self, tool: str, args: dict) -> str:
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
-            "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
+            "portal_action": self.portal_action, "find_nic": self.find_nic, "classify": classify,
             "ask_input": self.ask_input, "ask_photo": self.ask_photo, "find_pin": pin_lookup,
         }
         if tool not in handlers:
@@ -207,6 +212,13 @@ class ToolRunner:
             await self.send(event)
         return "Secure button ready under your reply. Ask only for this value, then wait for the owner."
 
+    async def find_nic(self, query: str) -> str:
+        """The model's NIC lookup: record the codes actually returned (structured, never scraped from
+        model text) on this session, so save_field can accept one of them in this or a later turn."""
+        matches = nic_matches(query)
+        self.session.nic_suggested.update(match["code"] for match in matches)
+        return json.dumps(matches, ensure_ascii=False)
+
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
             raise Refused("Use the secure box for this field.")
@@ -218,6 +230,11 @@ class ToolRunner:
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
+        # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
+        # only a code find_nic returned this session may take that path. Refuse before anything is stored or
+        # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
+        if name == "nic_code" and not self.trusted and value.split()[0] not in self.session.nic_suggested:
+            raise Refused("Call find_nic for this activity first and save a code from its matches.")
         self.pending_card = None
         self.answering_card = None
         await cancel_card(self.session, self.send)

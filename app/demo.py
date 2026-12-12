@@ -74,7 +74,7 @@ class DemoControl(ScriptSteps):
         self.sleep = sleep
         self.speech = speech
         self.female = (gender or (voice_gender() if speech is not None else "female")) == "female"
-        self.runner = ToolRunner(session, send)
+        self.runner = ToolRunner(session, send, trusted=True)  # The script's own fictional values.
         self.lang = "hi"
         self.paused = self.done = False
         self.auto = False  # Resume by itself once an answered interruption has gone quiet.

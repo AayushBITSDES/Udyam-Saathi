@@ -289,6 +289,9 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
+    # NIC codes find_nic actually returned this session: save_field may confirm only one of these, so a code
+    # the model offers from memory cannot reach the portal. Per session only (a reset starts a new Session).
+    nic_suggested: set[str] = field(default_factory=set)
     # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
     fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False

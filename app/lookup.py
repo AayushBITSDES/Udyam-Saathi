@@ -276,7 +276,9 @@ def nic_activity_hint(code: str) -> str:
     return "Services"
 
 
-async def find_nic(query: str) -> str:
+def nic_matches(query: str) -> list[dict]:
+    """Structured NIC matches for a query (the model's find_nic tool wraps this as JSON). Pure lookup:
+    it records nothing, so eligibility and what a session was actually offered stay separate concerns."""
     if not isinstance(query, str) or not query.strip():
         raise NicError("Describe the business activity.")
     query = query.strip()
@@ -309,7 +311,11 @@ async def find_nic(query: str) -> str:
         if note := TAGS.get(nic_rule(code)):
             match["note"] = note
         matches.append(match)
-    return json.dumps(matches, ensure_ascii=False)
+    return matches
+
+
+async def find_nic(query: str) -> str:
+    return json.dumps(nic_matches(query), ensure_ascii=False)
 
 
 # ------------------------------------------------------------------------------------------------------------
