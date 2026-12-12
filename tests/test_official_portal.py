@@ -150,8 +150,8 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0088888"})  # Not after Submit.
         assert len(sent) == 3
-        driver.submit_started = driver.submit_pressed = time.monotonic()  # The owner pressed Submit...
-        driver.receipt_load = driver.navigations  # ...and this is the page it led to.
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()  # The owner's Submit...
+        driver.receipt_load = driver.navigations  # ...and this is the page the site's answer led to.
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
         with pytest.raises(PermissionError):
             await driver.click("#ctl00_ContentPlaceHolder1_btnsubmit")
@@ -246,6 +246,43 @@ def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt
                                  False, False, True]
 
 
+def test_only_the_forms_own_postback_answers_a_submit():
+    """A page load that began as a POST from the form (through redirects) is the site answering a Submit; a GET,
+    a POST from elsewhere or another frame is not. The answer coming back as the form itself disarms the press."""
+    from types import SimpleNamespace
+
+    async def send(_event):
+        return None
+
+    async def go():
+        page = StillPage()
+        page.main_frame = SimpleNamespace(url=official_url())
+        driver = OfficialDriver(page, None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged = True
+        base = official_url().rsplit("/", 1)[0]
+
+        def request(method, url, frame=page.main_frame, came_from=None):
+            return SimpleNamespace(method=method, url=url, frame=frame, redirected_from=came_from,
+                                   is_navigation_request=lambda: True)
+
+        seen = []
+        driver.capture_press({"frame": page.main_frame}, True)
+        for req in (request("GET", base + "/receipt.aspx"), request("POST", base + "/other.aspx"),
+                    request("POST", official_url(), frame=object())):
+            driver.on_request(req)
+            seen.append(driver.answered_submit())
+        driver.on_request(request("GET", base + "/receipt.aspx", came_from=request("POST", official_url())))
+        seen.append(driver.answered_submit())
+        page.main_frame.url = official_url()  # The answer is the form again: a refusal.
+        driver.on_navigated(page.main_frame)
+        seen.append(driver.submit_armed())
+        return seen
+
+    assert asyncio.run(go()) == [False, False, False, True, False]
+
+
 def test_a_number_any_page_showed_before_is_not_this_submission():
     """An "already registered" notice or a verification page shows a number; a receipt with that number later is
     not this submission's. A new number on the receipt is, while the press is within its window."""
@@ -264,11 +301,13 @@ def test_a_number_any_page_showed_before_is_not_this_submission():
         await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})
         driver.submit_started = driver.submit_pressed = time.monotonic()
         driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0012348"})  # The site never answered the Submit: not announced.
+        driver.answered = time.monotonic()
         await driver.advance({"number": "UDYAM-MH-21-0099999"})  # The old number: not announced.
         await driver.advance({"number": "UDYAM-MH-21-0012345", "on_form": True})  # On the form: never.
         driver.submit_started -= official_portal.RECEIPT_WINDOW + 1
         await driver.advance({"number": "UDYAM-MH-21-0012347"})  # The page loaded in time, the number came late.
-        driver.submit_started = driver.submit_pressed = time.monotonic()
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
         await driver.advance({"number": "UDYAM-MH-21-0012346"})
         return [e["data"] for e in sent]
 
@@ -382,6 +421,7 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
             self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
             self.acknowledged, self.at, self.held, self.navigations = False, origin(start), {}, 0
             self.form, self.submit_pressed, self.submit_started, self.receipt_load = "", None, None, None
+            self.answered = None
             drivers.append(self)
 
         async def start_screencast(self):

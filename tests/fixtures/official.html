@@ -44,7 +44,12 @@
   }
   function submitForm() {
     if (window.refuse) { alert("Please fill all mandatory fields"); return; }  // The site refuses it.
-    if (confirm("Are you sure you want to submit?")) location.href = "processing.html";
+    if (window.inlineRefuse) { $("lblmsg").textContent = "Please fill all mandatory fields"; return; }  // No dialog.
+    if (!confirm("Are you sure you want to submit?")) return;
+    var form = document.getElementById("aspnetForm");  // A postback, as the real site's Submit is.
+    form.method = "post";
+    form.action = "official.html";  // Back to the form's own address; the stand-in server redirects it on.
+    form.submit();
   }
 </script>
 </head>

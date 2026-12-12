@@ -32,6 +32,20 @@ class FixtureHandler(SimpleHTTPRequestHandler):
         if not path.is_file():
             self.send_error(404)
             return
+        self.serve(path)
+
+    def do_POST(self):  # noqa: N802 (http.server's name)
+        """The form's Submit postback, answered the way ASP.NET's Response.Redirect does: on to the next page."""
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.split("?")[0] != "/official.html":
+            self.send_error(404)
+            return
+        self.send_response(302)
+        self.send_header("Location", "processing.html")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def serve(self, path):
         body = path.read_bytes().replace(b"__PORT__", str(self.server.server_port).encode())
         self.send_response(200)
         self.send_header("Content-Type", "text/html" if path.suffix == ".html" else "text/javascript")
@@ -186,8 +200,9 @@ async def _is(pending, expected):
 
 def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_the_owners_submit(official_form):
     """Past PAN validation, a same-origin verification page shows a Udyam number, opened from the header and again
-    after the owner declined "are you sure?", and another page shows a new number after the site refused Submit
-    with an alert: none is announced. The receipt the owner's Submit leads to, through a processing page, is."""
+    after the owner declined "are you sure?", and other pages show new numbers after the site refused Submit with an
+    inline message or an alert: none is announced. The receipt the site's answer to the owner's Submit leads to,
+    through a processing page, is."""
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -224,6 +239,19 @@ def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_th
             await submit(False)  # Declined; then the site moves to the verification page by itself.
             await page.evaluate("() => { location.href = 'verify.html'; }")
             await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an inline message (no dialog, no postback), then moves to a page with a
+            # number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.inlineRefuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            await tap(driver, P + "btnsubmit", wait=False)
+            await page.wait_for_function("p => document.getElementById(p + 'lblmsg').textContent !== ''", arg=P[1:])
+            await page.evaluate("() => { location.href = 'notice.html'; }")
+            await page.wait_for_url("**/notice.html")
             await asyncio.sleep(2.5)
             assert "submitted" not in relayed()
 

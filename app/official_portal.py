@@ -278,8 +278,12 @@ class OfficialDriver(PortalDriver):
         # stays armed across loads (a "processing" page, then the receipt) while each comes within RECEIPT_STEP of
         # the step before (the press, an accepted "are you sure?", the previous load) and all within
         # RECEIPT_WINDOW. Another tap, any alert (a refusal, say), a declined confirm or a load off the site takes it
-        # back. A verification page or an old receipt reached any other way never counts.
+        # back. And the site must have answered the Submit by sending the page on (`answered`): its postback as a
+        # page load from the form, through any redirects, or an async postback that redirects (ASP.NET's
+        # pageRedirect). The postback coming back as the form itself is a refusal. A verification page or an old
+        # receipt reached any other way never counts.
         self.submit_started: float | None = None
+        self.answered: float | None = None  # When the form's own postback last sent the page on.
         self.submit_pressed: float | None = None
         self.receipt_load: int | None = None
         self.seen_numbers: set[str] = set()  # Udyam numbers any page showed that were not this submission's.
@@ -318,6 +322,8 @@ class OfficialDriver(PortalDriver):
         await page.expose_binding("udyamPress", driver.capture_press)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
         page.on("framenavigated", driver.on_navigated)
+        page.on("request", driver.on_request)
+        page.on("response", lambda response: asyncio.ensure_future(driver.on_response(response)))
         return driver
 
     def on_origin(self) -> bool:
@@ -336,15 +342,49 @@ class OfficialDriver(PortalDriver):
             now = time.monotonic()
             if now - self.submit_pressed > RECEIPT_STEP or origin(frame.url) != origin(official_url()):
                 self.submit_pressed = None
+            elif urlsplit(frame.url).path.lower() == self.form:
+                if self.answered_submit():
+                    self.submit_pressed = None  # The postback came back as the form: the site refused it.
+                else:
+                    self.submit_pressed = now
             else:
                 self.submit_pressed = now  # The chain moved on: the next load has its own RECEIPT_STEP.
-                if urlsplit(frame.url).path.lower() != self.form:
-                    self.receipt_load = self.navigations
+                self.receipt_load = self.navigations
         if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
         if self.moved is not None:
             asyncio.ensure_future(self.moved(at == origin(official_url())))
+
+    def from_form(self, url: str) -> bool:
+        return origin(url) == origin(official_url()) and urlsplit(url).path.lower() == self.form
+
+    def on_request(self, request) -> None:
+        """A page load that began as a POST from the form, through any redirects: the site answering a postback."""
+        with suppress(Exception):
+            if request.frame != self.page.main_frame or not request.is_navigation_request():
+                return
+            first = request
+            while first.redirected_from is not None:
+                first = first.redirected_from
+            if first.method == "POST" and self.from_form(first.url):
+                self.answered = time.monotonic()
+
+    async def on_response(self, response) -> None:
+        """An async postback from the form that sends the page elsewhere (ASP.NET's pageRedirect). Only while a
+        Submit is armed; the reply is searched for that marker and nothing else is read or kept."""
+        if not self.submit_armed():
+            return
+        with suppress(Exception):
+            request = response.request
+            if request.resource_type in ("xhr", "fetch") and request.method == "POST" and self.from_form(request.url) \
+                    and "|pageRedirect|" in await response.text():
+                self.answered = time.monotonic()
+
+    def answered_submit(self) -> bool:
+        """The site answered the owner's armed Submit by sending the page on (a second of slack for event order)."""
+        return self.answered is not None and self.submit_started is not None and \
+            self.answered >= self.submit_started - 1.0
 
     def submit_armed(self) -> bool:
         """The owner's Submit press still stands, within RECEIPT_WINDOW of when they made it."""
@@ -460,7 +500,7 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
-            self.submit_pressed = self.submit_started = self.receipt_load = None
+            self.submit_pressed = self.submit_started = self.receipt_load = self.answered = None
             self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
@@ -615,7 +655,7 @@ class OfficialDriver(PortalDriver):
         # no page showed before: never text on the form itself, a verification page or an old receipt.
         if number and not steps.get("on_form") and self.step == 3 and self.receipt_load is not None \
                 and self.receipt_load == self.navigations and number not in self.seen_numbers \
-                and self.submit_armed():
+                and self.submit_armed() and self.answered_submit():
             self.submit_pressed = None
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
         elif number and "submitted" not in self.relayed:
