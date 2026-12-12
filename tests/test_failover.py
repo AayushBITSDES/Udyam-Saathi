@@ -58,7 +58,11 @@ def pair(primary, backup, *, after=15.0) -> Agent:
 
 
 def stats(events):
-    return [event for event in events if event["type"] == "ai_stats"]
+    """Who answered, without the response times (tests/test_response_times.py covers those)."""
+    return [
+        {key: value for key, value in event.items() if not key.endswith("_ms")}
+        for event in events if event["type"] == "ai_stats"
+    ]
 
 
 @pytest.mark.parametrize(("env", "provider", "model"), [
