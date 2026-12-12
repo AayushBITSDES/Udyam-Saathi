@@ -1,14 +1,19 @@
 """Bundled reference data: states, PIN codes (India Post office list, GeoNames, CC BY 4.0), NIC 2008
 activity codes, and the portal's lookup data. All read from app/data at first use."""
 
+import asyncio
 import gzip
 import json
+import logging
 import math
 import re
+import threading
 import unicodedata
 from collections import Counter
 from functools import cache, lru_cache
 from pathlib import Path
+
+LOG = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------------------------------------------------
 # Postal fields shared by form validation and OCR address screening.
@@ -105,16 +110,79 @@ def label(place: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", place).strip() or place
 
 
-@lru_cache(maxsize=1)
-def book() -> PinBook:
+_PIN_LOCK = threading.Lock()
+_pin_book: PinBook | None = None
+
+
+def _load_pin_book() -> PinBook:
     return PinBook(json.loads(gzip.decompress(PIN_DATA.read_bytes())))
+
+
+def book() -> PinBook:
+    """The shared PIN book, built at most once across threads.
+
+    Building it (decompress, parse, word index) takes a noticeable chunk of a second, so
+    concurrent first uses — the event loop, the portal-data threadpool — must not each
+    build their own copy. Waiters block on the lock in their own thread while the one
+    builder runs. A failed build is not cached: the next call retries, so data restored
+    after a missing/malformed file is picked up without a restart.
+    """
+    global _pin_book
+    if _pin_book is None:
+        with _PIN_LOCK:
+            if _pin_book is None:
+                _pin_book = _load_pin_book()
+    return _pin_book
+
+
+def _clear_pin_book() -> None:
+    global _pin_book
+    with _PIN_LOCK:
+        _pin_book = None
+
+
+# Tests (and the old lru_cache interface) call book.cache_clear().
+book.cache_clear = _clear_pin_book  # type: ignore[attr-defined]
+
+
+def book_or_none() -> PinBook | None:
+    """The PIN book, or None when the bundled data is missing or malformed. Logs the type only."""
+    try:
+        return book()
+    except Exception as exc:
+        LOG.info("pin_book_unavailable %s", type(exc).__name__)
+        return None
+
+
+def pin_place(pin: str) -> dict | None:
+    """State/district/area for a PIN, or None when unknown or the PIN book is unavailable."""
+    available = book_or_none()
+    return available.place(pin) if available is not None else None
+
+
+async def prewarm_pin_book() -> bool:
+    """Build the shared PIN book in a thread, once, before first use. Never raises.
+
+    Startup awaits this so the first owner lookup does not construct the book on the
+    event loop; a missing or malformed data file only disables PIN lookups (see
+    find_pin / pin_place), it must not stop the app from starting.
+    """
+    try:
+        await asyncio.to_thread(book)
+    except Exception as exc:
+        LOG.info("pin_book_unavailable %s", type(exc).__name__)
+        return False
+    return True
 
 
 def find_pin(locality: str, city: str = "", district: str = "", state: str = "") -> str:
     """Tool result for the model: up to three PINs with their area, best first."""
     if not any(part.strip() for part in (locality, city, district)):
         return "refused: Give the locality, area or city name."
-    results = book().search(locality, city, district, state)
+    available = book_or_none()
+    if available is None:
+        return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
+    results = available.search(locality, city, district, state)
     if not results:
         return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
     lines = [
@@ -319,12 +387,16 @@ async def find_nic(query: str) -> str:
 
 @lru_cache(maxsize=1)
 def portal_data() -> dict:
-    pins = book()
-    districts: dict[str, set[str]] = {state: set() for state in pins.states}
-    for s, d, _, _ in pins.pins.values():
-        name = pins.districts[d]
-        if name and name != "NA":
-            districts[pins.states[s]].add(name)
+    # PIN data unavailable: empty district lists (the portal adds filled values as their
+    # own options), with the NIC lists below still served. This cached fallback lasts
+    # until a restart, like the rest of this cache; find_pin retries on every call.
+    pins = book_or_none()
+    districts: dict[str, set[str]] = {state: set() for state in (pins.states if pins else STATES)}
+    if pins is not None:
+        for s, d, _, _ in pins.pins.values():
+            name = pins.districts[d]
+            if name and name != "NA":
+                districts[pins.states[s]].add(name)
     heads = {row[0]: row[1] for row in tsv_rows("nic2008_heads.tsv") if len(row) == 2}
     codes = {code: title for code, title in nic_titles().items() if nic_rule(code) != "excluded"}
     for code, title in codes.items():  # MoSPI's list has a code (20313) whose class has no row of its own.

@@ -1,6 +1,7 @@
 """The model's form tools (the scripted Demo in demo.py drives the same runner with fictional data).
 Vault contents leave this module only in portal_fill events."""
 
+import asyncio
 import re
 import secrets
 from datetime import datetime
@@ -454,7 +455,9 @@ class ToolRunner:
 
 
 async def pin_lookup(locality: str, city: str, district: str, state: str) -> str:
-    return find_pin(locality, city, district, state)
+    # In a thread: the book is prewarmed at startup, but a cold or unavailable book
+    # must never be (re)built on the event loop.
+    return await asyncio.to_thread(find_pin, locality, city, district, state)
 
 
 SECTIONS = {

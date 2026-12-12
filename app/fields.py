@@ -1,6 +1,7 @@
 """The form: field registry, choices and format validators matching SPEC.md; read-back cards and their
 confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options); and document photos."""
 
+import asyncio
 import json
 import re
 import secrets
@@ -9,7 +10,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from .lookup import PIN, STATES, NicError, book, check_nic
+from .lookup import PIN, STATES, NicError, check_nic, pin_place
 from .sarvam import IFSC_CODE, shield_ids
 from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session, masked
 
@@ -294,7 +295,9 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
     """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
-    place = book().place(pin)
+    # Off the event loop (a cold PIN book builds there) and never raises: without PIN
+    # data the PIN itself still confirms, only the state/district fill is skipped.
+    place = await asyncio.to_thread(pin_place, pin)
     if not place:
         return []
     known = {name: session.facts.get(name) for name in ("state", "district")}
