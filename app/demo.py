@@ -37,6 +37,7 @@ async def script_lines() -> list[tuple[str, str]]:
         if event.get("type") == "assistant":
             lines.append((event["text"], event["lang"]))
         elif event.get("action") == "validate_pan":  # Stands in for the portal approving it.
+            assert session.demo_ctl is not None  # run_demo installs it before the script starts.
             asyncio.get_running_loop().call_soon(session.demo_ctl.pan_result, True)
 
     async def instant(_seconds: float) -> None:

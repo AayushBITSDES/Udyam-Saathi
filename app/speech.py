@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlencode
 
@@ -88,7 +89,7 @@ class Voice:
         self.limit = asyncio.Semaphore(TTS_PARALLEL)
         self.started_at = time.monotonic()
         self.replies: list["Reply"] = []
-        self.on_start = None  # Set by the agent: cancels a stale card before the first word.
+        self.on_start: Callable[[], Awaitable[None]] | None = None  # Close stale cards before speaking.
 
     @property
     def used(self) -> bool:

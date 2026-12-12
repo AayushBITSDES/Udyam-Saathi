@@ -12,7 +12,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .fields import cancel_card
 from .sarvam import gender_note
-from .session import Send, Session
+from .session import HistoryEntry, Send, Session
 from .speech import Reply, Voice, timing_on
 from .tools import TOOLS, ToolRunner
 
@@ -224,6 +224,7 @@ class Agent:
 
     async def _create(self, inputs: list, reply: Reply):
         """One model round. Streams speakable text into the reply; None if the owner cut it off."""
+        assert self.client is not None  # turn() handles keyless sessions before entering the model loop.
         request = self._request(inputs)
         if self.max_output_tokens:
             request["max_output_tokens"] = self.max_output_tokens
@@ -273,6 +274,7 @@ class Agent:
             session, send, defer_readback=True, heard=heard, answering_card=answering_card,
             allow_portal=not session.demo,
         )
+        user: HistoryEntry
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
         history = [

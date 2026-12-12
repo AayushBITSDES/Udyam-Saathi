@@ -117,10 +117,10 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         if on_portal:  # A correction to a number already on the portal replaces it there too.
             await ToolRunner(session, send).fill_portal([kind])
     elif event in ("user_text", "audio"):
-        ai = agent.client is not None and control is not None
+        responder = control if agent.client is not None else None
         language_code = ""
         if event == "audio":
-            if not ai or sarvam is None:
+            if responder is None or sarvam is None:
                 raise BadMessage(DEMO_DEAF)
             audio, mime = media(message)
             text, language_code = await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
@@ -129,10 +129,10 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
                 raise BadMessage("No speech was detected. Try recording again.")
         else:
             text = required_text(message, "text")
-        if ai:
+        if responder is not None:
             await send({"type": "thinking", "on": True})
             try:
-                await control.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
+                await responder.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
             finally:
                 await send({"type": "thinking", "on": False})
             return
@@ -220,7 +220,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if kind not in DOCUMENT_KINDS:
                 raise BadMessage("Choose Aadhaar, PAN or passbook.")
             image, mime = media(message)
-            if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
+            if session.input_box is not None and session.input_box.kind == "photo":
                 await send({"type": "input_closed", "id": session.input_box.id})
                 session.input_box = None
             fields = await sarvam.ocr(image, mime, kind)
