@@ -24,8 +24,6 @@ from .session import Send, Session, assistant_event, reply_lang, script_lang
 
 LOG = logging.getLogger(__name__)
 MIN_SENTENCE = 20
-# Held back while a secure value is in the vault, so a value split across deltas is masked whole.
-MASK_WINDOW = 64
 TTS_PARALLEL = 3
 ABBREVIATIONS = frozenset(
     "mr mrs ms dr no nos rs smt shri sh st rd vs etc approx ltd pvt co opp nr e.g i.e eg ie a.m p.m am pm".split()
@@ -168,7 +166,8 @@ class Reply:
         await self._release(final=False)
 
     async def _release(self, *, final: bool) -> None:
-        text = self.session.mask_prefix(self.raw, None if final else MASK_WINDOW)
+        # mask_prefix(streaming=True) only grows as raw grows, so slicing by the shown length is safe.
+        text = self.session.mask_prefix(self.raw, streaming=not final)
         new = text[len(self.shown):]
         if new:
             self.shown = text
