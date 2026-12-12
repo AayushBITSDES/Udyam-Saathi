@@ -70,6 +70,9 @@ def test_a_search_that_fails_returns_the_divisions_to_browse(monkeypatch, outcom
 IDS = [
     "1234 5678 9012", "1234-5678-9012", "123456789012", "ABCDE1234F", "abcde 1234 f", "a/c 50100234567890",
     "otp 482913", "4829 13", "nine eight seven six five", "9876543210",
+    "1,2,3,4", "otp 4,8,2,9,1,3", "1234,5678,9012", "A,B,C,D,E,1,2,3,4,F", "ABCDE 1_2_3_4 F", "1 2 3 4",
+    "otp ४८२९१३", "चार आठ दो नौ", "ek do teen char", "nau, aath, saat, chhe", "one 2 three 4",
+    "forty eight twenty nine thirteen", "12 and 34 and 56",
 ]
 
 
@@ -87,7 +90,9 @@ def test_find_nic_refuses_id_details_before_anything_is_sent(value):
     with pytest.raises(NicError):
         _find("makes cricket bats " + "and more " * 20, search)  # A long text is not a few words.
     assert sent == []
-    assert _find("teaches class 10 maths at home", search)[0]["code"] == "56291"
+    for allowed in ("teaches class 10 maths at home", "sells 3 kinds of tea", "class 10 and class 12 tuition",
+                    "do kaam: silai aur kadhai", "one or two cows, dairy", "2 wheeler repair, 4 wheeler wash"):
+        assert _find(allowed, search)[0]["code"] == "56291", allowed
     assert _find("47110", search)[0]["code"] == "47110" and _find("14", search)  # Digits still browse.
 
 

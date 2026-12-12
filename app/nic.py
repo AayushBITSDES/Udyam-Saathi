@@ -21,13 +21,20 @@ MAX_MATCHES = 10
 MAX_ACTIVITIES = 3
 SEARCH_TIMEOUT_S = 20.0
 EMBED_BATCH = 64
-# What find_nic sends out to be embedded is a few words about the work, never an identity number: a run of four or
-# more digits (spaced, dashed or dotted, as Aadhaar, PAN, account numbers, OTPs and phones are written) or of four
-# spelled-out digits is refused before anything leaves, as is a long text.
+# What find_nic sends out to be embedded is a few words about the work, never an identity number. Refused before
+# anything leaves: four digits with nothing but spaces or punctuation between them (however Aadhaar, PAN, account
+# numbers, OTPs and phones are written), six digits anywhere, four number words in a row (English or Hindi), and a
+# long text.
 MAX_DESCRIPTION = 160
-DIGIT_RUN = re.compile(r"\d(?:[\s.\-/]*\d){3,}")
-DIGIT_WORD = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
-SPELLED_RUN = re.compile(rf"\b{DIGIT_WORD}(?:[\s,\-]+{DIGIT_WORD}){{3,}}\b", re.I)
+MAX_DIGITS = 5
+DIGIT_RUN = re.compile(r"\d(?:[\W_]*\d){3,}")
+NUMBER_WORDS = frozenset("""
+    zero oh nil one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+    seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh double
+    triple shunya shoonya sunya ek do teen tin char chaar panch paanch paach chhe chhah che saat sat aath ath nau no
+    das शून्य एक दो तीन चार पांच पाँच छह छः छे सात आठ नौ दस
+""".split())
+NUMBER_RUN = 4
 # EmbeddingGemma is trained with a task prefix on every text and the API does not add it (Sarvam's model page).
 PREFIXES = {"embeddinggemma-2": ("task: search result | query: ", "title: none | text: ")}
 SEPARATOR = "|"
@@ -124,8 +131,18 @@ def nic_documents() -> dict[str, str]:
     return {code: f"{title}. {names[code]}" if code in names else title for code, title in sorted(nic_titles().items())}
 
 
+def spelled_number(query: str) -> bool:
+    run = 0
+    for word in re.split(r"[\s,.;:/|_\-]+", query.casefold()):
+        run = run + 1 if word in NUMBER_WORDS or word.isdigit() else 0
+        if run >= NUMBER_RUN:
+            return True
+    return False
+
+
 def check_description(query: str) -> None:
-    if len(query) > MAX_DESCRIPTION or DIGIT_RUN.search(query) or SPELLED_RUN.search(query):
+    digits = sum(char.isdigit() for char in query)
+    if len(query) > MAX_DESCRIPTION or digits > MAX_DIGITS or DIGIT_RUN.search(query) or spelled_number(query):
         raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
 
 
