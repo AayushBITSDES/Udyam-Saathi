@@ -390,7 +390,7 @@ def test_real_chromium_a_fill_held_off_the_form_keeps_its_otp_revision(official_
     assert asyncio.run(run())["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
 
 
-BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box; IFS Code's box sits next to it in each of these.
+BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box of its own; another field's box is near it in each of these.
     "row of two groups": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
                          '<div class="form-group"><b>IFS Code</b><input id="x"></div></div>',
     "IFSC label wraps its box": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
@@ -403,6 +403,11 @@ BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box; IFS Code's box sits nex
     "IFSC heading is a td in the group": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
                                          '<td>IFS Code</td><td><input id="x"></td></tr></table></div>',
     "no group at all": '<div><b>Bank Account Number</b><input id="x"></div>',
+    "only a confirmation field": '<div class="form-group"><b>Bank Account Number Confirmation</b><input id="x"></div>',
+    "confirmation next to a boxless label": '<div class="form-group"><b>Bank Account Number</b></div>'
+                                            '<div class="form-group"><label>Re-enter Bank Account Number <input id="x">'
+                                            '</label></div><div class="form-group"><b>Bank Account Number Confirmation'
+                                            '</b><input id="y"></div>',
 }
 BANK_OWN_BOX = {  # The box really is the bank account's.
     "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
@@ -410,6 +415,9 @@ BANK_OWN_BOX = {  # The box really is the bank account's.
     "label for the box": '<label for="x">Bank Account Number</label><div><input id="x"></div>',
     "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
                                   '<input id="x"></div>',
+    "bilingual label": '<div class="form-group"><b>18. Bank Account Number / बैंक खाता संख्या</b><input id="x"></div>',
+    "label with a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b>'
+                                     '<input id="x"></div>',
     "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
                                         '<td><input id="x"></td></tr></table></div>',
 }
@@ -430,8 +438,8 @@ def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
                 await page.set_content(f"<form>{html}</form>")
                 result = await page.evaluate(LOCATE_JS, {"id": "", "label": "Bank Account Number", "value": "1",
                                                          "tag": "t"})
-                tagged = await page.evaluate("() => !!document.querySelector('#x[data-saathi=t]')")
-                found[name] = result.get("kind") == "text" and tagged
+                tagged = await page.evaluate("() => (document.querySelector('[data-saathi=t]') || {}).id || null")
+                found[name] = tagged if result.get("kind") == "text" else None
             await page.set_content('<div class="form-group"><b>11. Social Category</b><span id="c">'
                                    '<input type="radio" id="r0" name="cat"><label for="r0">General</label>'
                                    '<input type="radio" id="r1" name="cat"><label for="r1">OBC</label></span></div>')
@@ -441,6 +449,6 @@ def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
         return found
 
     found = asyncio.run(run())
-    assert {name: found[name] for name in BANK_NEXT_TO_IFSC} == dict.fromkeys(BANK_NEXT_TO_IFSC, False)
-    assert {name: found[name] for name in BANK_OWN_BOX} == dict.fromkeys(BANK_OWN_BOX, True)
+    assert {name: found[name] for name in BANK_NEXT_TO_IFSC} == dict.fromkeys(BANK_NEXT_TO_IFSC)  # Nothing tagged.
+    assert {name: found[name] for name in BANK_OWN_BOX} == dict.fromkeys(BANK_OWN_BOX, "x")
     assert found["radio group"] == {"kind": "radio", "found": True}

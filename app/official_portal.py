@@ -37,15 +37,18 @@ WATCH_EVERY = 1.0
 Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
-# Our field: (the official control ID where the page's own scripts name it, the words its label starts with).
+# Our field: (the official control ID where the page's own scripts name it, its label's words). A heading matches
+# the label exactly, or followed only by punctuation (" / हिंदी", "(as per Aadhaar)", " ?"); a label ending in "…"
+# may also go on with more words (the ITR question names the year). So "Bank Account Number Confirmation" is
+# never "Bank Account Number".
 CONTROLS = {
     "aadhaar": ("txtadharno", "Aadhaar Number"),
     "name": ("txtownername", "Name of Entrepreneur"),
     "organisation_type": ("ddlTypeofOrg", "Type of Organisation"),
     "pan": ("txtPan", "PAN"),
     "pan_name": ("", "Name of PAN Holder"),
-    "pan_dob": ("txtdob", "DOB or DOI"),
-    "itr_filed": ("", "Have you filed the ITR"),
+    "pan_dob": ("txtdob", "DOB or DOI as per PAN"),
+    "itr_filed": ("", "Have you filed the ITR…"),
     "gstin": ("rblWhetherGstn", "Do you have GSTIN"),
     "business_name": ("", "Name of Enterprise"),
     "mobile": ("txtmobile", "Mobile Number"),
@@ -67,7 +70,7 @@ CONTROLS = {
     "bank_name": ("", "Bank Name"),
     "ifsc": ("", "IFS Code"),
     "bank_account": ("", "Bank Account Number"),
-    "activity": ("", "Major Activity"),
+    "activity": ("", "Major Activity of Unit"),
     "workers_male": ("txtNoofpersonMale", "Male"),
     "workers_female": ("txtNoofpersonFemale", "Female"),
     "workers_other": ("txtNoofpersonOthers", "Others"),
@@ -108,7 +111,12 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
-  const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s\d.)]+(?=\S)/, "").replace(/[\s*:]+$/, "").trim().toLowerCase();
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").replace(/^[\s\d.)]+(?=\S)/, "")
+    .replace(/[\s*:]+$/, "").trim().toLowerCase();
+  // A heading is this field's when it is the label, or the label followed only by punctuation; "…" allows words.
+  const open = String(label || "").trim().endsWith("…");
+  const want = norm(String(label || "").replace(/…\s*$/, ""));
+  const named = (t) => t === want || (t.startsWith(want) && (open || /^\s*[\/(?:*\-–]/.test(t.slice(want.length))));
   const word = (s) => norm(String(s || "").split(" / ")[0]);
   const pick = (items, text) => {
     const want = word(value);
@@ -125,13 +133,12 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     if (own && own.matches(CONTROL)) return seen(own) || own.type === "radio" ? own : null;
     if (own) { const radio = Array.from(own.querySelectorAll("input[type=radio]")).find(seen); if (radio) return radio; }
     if (!label) return null;
-    const want = norm(label);
     const heads = Array.from(document.querySelectorAll(HEADS))
       .filter((h) => h.textContent.length < 160 && seen(h));
     for (const exact of [true, false]) {
       for (const h of heads) {
         const t = norm(h.textContent);
-        if (!(exact ? t === want : t.startsWith(want))) continue;
+        if (!(exact ? t === want : named(t))) continue;
         const c = boxFor(h);
         if (c) return c;
       }
@@ -154,10 +161,9 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     const controls = Array.from(group.querySelectorAll(CONTROL)).filter(usable);
     // One field: a single box, or a single radio group (its options share a name).
     if (new Set(controls.map((c) => (c.type === "radio" && c.name ? "radio:" + c.name : c))).size !== 1) return null;
-    const want = norm(label);
     const foreign = Array.from(group.querySelectorAll(HEADS)).some((o) => {
       const t = norm(o.textContent);
-      return t && seen(o) && !o.contains(h) && !(h !== group && h.contains(o)) && !option(o) && !t.startsWith(want);
+      return t && seen(o) && !o.contains(h) && !(h !== group && h.contains(o)) && !option(o) && !named(t);
     });
     if (foreign) return null;
     const c = controls[0];
