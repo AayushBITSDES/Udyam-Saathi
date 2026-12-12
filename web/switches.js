@@ -106,8 +106,9 @@
     if (U.live) U.live.render();
   }
 
-  // A new server session (hello) starts with nothing switched off.
-  function configured() {
+  // A new server session (each socket's hello) starts with nothing switched off. /api/config and New
+  // conversation leave the switches alone: the server keeps them for the socket.
+  function newSession() {
     on.model = on.voice = false;
     state.voiceDown = false;
     liveBefore = false;
@@ -129,6 +130,6 @@
     render();
   }
 
-  U.switches = { init, configured, onState, render, isOn: (part) => on[part] === true };
+  U.switches = { init, newSession, onState, render, isOn: (part) => on[part] === true };
   init();
 })();

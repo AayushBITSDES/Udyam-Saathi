@@ -111,3 +111,20 @@ def test_hands_free_comes_back_after_the_voice_switch(server):  # noqa: F811
     before, during, after, errors = asyncio.run(run())
     assert (before, during, after) == (True, False, True)
     assert errors == []
+
+
+def test_a_late_config_answer_keeps_the_switches_the_socket_confirmed(server):  # noqa: F811
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("window.Udyam.state.config.switches = true; window.Udyam.switches.render()")
+            await page.evaluate(EMIT, {"type": "test_switches", "model": True, "voice": True})
+            await page.evaluate("window.Udyam.config.fetchConfig()")  # /api/config answering late.
+            kept = await page.evaluate("[window.Udyam.state.voiceDown, window.Udyam.switches.isOn('model')]")
+            await page.evaluate(EMIT, {"type": "hello", "config": {"llm": False, "sarvam": False, "switches": True}})
+            cleared = await page.evaluate("[window.Udyam.state.voiceDown, window.Udyam.switches.isOn('model')]")
+            return kept, cleared, page.errors
+
+    kept, cleared, errors = asyncio.run(run())
+    assert kept == [True, True]  # The server still has them switched off for this socket.
+    assert cleared == [False, False]  # A new socket's hello is a new session.
+    assert errors == []
