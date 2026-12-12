@@ -719,6 +719,32 @@ def test_a_late_final_does_not_hide_the_start_of_the_next_utterance():
     assert asyncio.run(go()) is None
 
 
+def test_a_dropped_duplicate_final_does_not_hide_the_start_of_the_next_utterance():
+    """The final for "Sunita Devi" is used. The owner starts a yes before any card, and only then does a
+    duplicate "Sunita Devi" final arrive and get dropped. The card appears and a separate sound follows it.
+    The yes began before the card, so it is tied to no card."""
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        for b64 in (QUIET_HALF, LOUD_HALF, QUIET_HALF, QUIET_HALF, QUIET_HALF):
+            await listener.audio(b64, None)  # "Sunita Devi", then 1.5 s of quiet.
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})
+        for b64 in (LOUD_TENTH, QUIET_HALF, QUIET_HALF):
+            await listener.audio(b64, None)  # The yes begins and ends before any card; 1 s of quiet.
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})  # A duplicate: dropped.
+        for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
+        return listener.start_card()
+
+    assert asyncio.run(go()) is None
+
+
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):
     speech = LiveSpeech({
         1: [speech_start(), final("Hey, what's up?"), speech_start(), final("Hey what's up")],
