@@ -56,7 +56,7 @@ _MATRAS = {
     "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "uu", "ृ": "ri", "ॄ": "ri", "ॢ": "li",
     "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॅ": "e", "ॊ": "o",
 }
-_NUKTA = {"da": "ra", "dha": "rha", "ja": "za", "pha": "fa"}  # ड़ ढ़ ज़ फ़; क़ ख़ ग़ keep their base.
+_NUKTA = {"d": "r", "dh": "rh", "j": "z", "ph": "f"}  # ड़ ढ़ ज़ फ़; क़ ख़ ग़ keep their base.
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _PIN_WORD_ALIASES = {
     "दिल्ली": "delhi", "मुंबई": "mumbai", "कोलकाता": "kolkata", "चेन्नई": "chennai",
@@ -70,7 +70,7 @@ _PIN_WORD_ALIASES = {
     "बरेली": "bareilly", "अहमदनगर": "ahmednagar", "सांगली": "sangli", "गुड़गाँव": "gurgaon",
     "लुधियाना": "ludhiana", "गाजियाबाद": "ghaziabad", "शिमला": "shimla", "श्रीनगर": "srinagar",
     "अगरतला": "agartala", "आईजोल": "aizawl", "इंफाल": "imphal", "शिलांग": "shillong",
-    "गंगटोक": "gangtok",
+    "गंगटोक": "gangtok", "ठाणे": "thane",
 }
 _PIN_PHRASE_ALIASES = {
     "अंडमान और निकोबार द्वीप": "andaman and nicobar islands", "आंध्र प्रदेश": "andhra pradesh",
@@ -149,6 +149,8 @@ def _transliterate(token: str) -> str:
 
 
 def norm(text: str) -> str:
+    if text.isascii():  # Includes the hot path when building the index from the bundled office list.
+        return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
     tokens = re.findall(r"[a-z0-9\u0900-\u097f]+", unicodedata.normalize("NFC", text).casefold())
     phrase = " ".join(tokens)
     if phrase in _PIN_PHRASE_ALIASES:
@@ -191,21 +193,17 @@ class PinBook:
         raw = (locality, city, district, state)
         locality, city, district, state = (norm(part) for part in raw)
         normed = (locality, city, district, state)
-        # A supplied part that no word in the list resolves must not be silently dropped: dropping a
-        # Hindi city/district (or a state, matched strictly below) could offer PINs from elsewhere.
-        # Report no match instead; find_pin asks for an English-letter spelling or the PIN itself.
-        if any(original.strip() and any(ch.isalpha() for ch in original) and not folded
-               for original, folded in zip(raw, normed)):
+        # Never drop an unsupported script and return matches for only the English part.
+        if any(ch.isalpha() and not ch.isascii() and not "\u0900" <= ch <= "\u097f"
+               for part in raw for ch in part):
             return []
-        state_names = {norm(name) for name in self.states}
-        if state and state not in state_names:
+        if any(original.strip() and not folded for original, folded in zip(raw, normed)):
             return []
-        state_words = {word for name in state_names for word in name.split()}
-        for original, folded in zip(raw[:3], normed[:3]):
-            if any("\u0900" <= ch <= "\u097f" for ch in original) and folded and not any(
-                word in self.words or word in state_words for word in folded.split()
-            ):
-                return []
+        # A transliteration is tentative. Require every supplied part to match the same PIN,
+        # rather than matching e.g. an unknown locality's generic 'Nagar' or just its city.
+        strict = any("\u0900" <= ch <= "\u097f" for part in raw[:3] for ch in part)
+        if strict and not state and (city or locality) == "delhi":
+            state = "delhi"  # The list also has offices named Delhi in Madhya Pradesh.
         candidates: set[str] = set()
         for part in (locality, city, district):
             for word in part.split():
@@ -218,6 +216,13 @@ class PinBook:
                 continue
             names = [norm(label(place)) for place in places]
             area, dist, state_name = norm(self.subs[sub]), norm(self.districts[d]), norm(self.states[s])
+            if strict:
+                if district and not set(district.split()) <= set(dist.split()):
+                    continue
+                names_here = [set(name.split()) for name in (*names, area, dist, state_name)]
+                if any(part and not any(set(part.split()) <= words for words in names_here)
+                       for part in (locality, city)):
+                    continue
             score, best = 0.0, None
             for target, exact, partial in ((locality, 10, 6), (city, 5, 3)):
                 if not target:
@@ -259,11 +264,7 @@ def find_pin(locality: str, city: str = "", district: str = "", state: str = "")
         return "refused: Give the locality, area or city name."
     results = book().search(locality, city, district, state)
     if not results:
-        unrecognised = any(
-            any("\u0900" <= ch <= "\u097f" for ch in part)
-            or (part.strip() and any(ch.isalpha() for ch in part) and not norm(part))
-            for part in (locality, city, district, state)
-        )
+        unrecognised = any(not part.isascii() for part in (locality, city, district, state))
         if unrecognised:
             return ("No PIN found for that place in the spelling given. Do not guess a PIN: ask the owner to spell "
                     "the locality or city in English letters, give a nearby landmark or city in English letters, "

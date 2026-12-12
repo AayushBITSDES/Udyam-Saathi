@@ -165,17 +165,15 @@ def test_norm_transliterates_devanagari_place_names():
     assert norm("महाराष्ट्र") == "maharashtra"
     assert norm("पश्चिम बंगाल") == "west bengal"
     assert norm("मुंबई") == "mumbai"
+    assert norm("फ़रीदाबाद") == "faridabad"
 
 
 def test_find_pin_hindi_matches_the_same_bundled_pin_as_english():
-    english = find_pin("Shahad", "Kalyan")
-    assert find_pin("शहाड", "कल्याण") == english
-    assert "421103 · Shahad" in english and english.index("421103") < english.index("421301")
-    assert find_pin("लक्ष्मी नगर", "दिल्ली") == find_pin("Laxmi Nagar", "Delhi")
-    assert "110092" in find_pin("लक्ष्मी नगर", "दिल्ली").split(";")[0]
-    # Mixed Hindi/English parts resolve to the same parts as the all-English query.
-    assert find_pin("शहाड", "Kalyan") == english
-    assert find_pin("Shahad", "कल्याण") == english
+    for locality, city in (("शहाड", "कल्याण"), ("शहाड", "Kalyan"), ("Shahad", "कल्याण")):
+        assert "421103 · Shahad" in find_pin(locality, city, "ठाणे").split(";")[0]
+    delhi = find_pin("लक्ष्मी नगर", "दिल्ली")
+    assert "110092" in delhi.split(";")[0] and "Uttar Pradesh" not in delhi
+    assert "Madhya Pradesh" not in find_pin("दिल्ली")
     assert find_pin("मुंबई", "", "", "महाराष्ट्र") == find_pin("Mumbai", "", "", "Maharashtra")
 
 
@@ -197,6 +195,15 @@ def test_find_pin_unrecognised_hindi_name_guesses_no_pin():
     # The same holds when only the Hindi part is unrecognised and another part would match alone.
     result = find_pin("Shahad", "अजगरपुर")
     assert result.startswith("No PIN found") and "421103" not in result
+
+
+@pytest.mark.parametrize("parts", [
+    ("अजगरपुर नगर", "दिल्ली"), ("शहाड", "दिल्ली"), ("शहाड", "Kalyan", "दिल्ली"),
+    ("Shahad", "Kalyan", "", "মহারাষ্ট্র"), ("अजगरपुर", "Kalyan"),
+])
+def test_hindi_lookup_does_not_match_only_one_part(parts):
+    result = find_pin(*parts)
+    assert result.startswith("No PIN found") and "English letters" in result
 
 
 def test_find_pin_ambiguous_hindi_name_behaves_like_english():
