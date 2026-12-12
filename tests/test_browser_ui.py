@@ -87,6 +87,30 @@ def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(serv
     assert errors == []
 
 
+def test_config_arrival_leaves_press_to_talk_as_the_default(server):
+    async def run():
+        async with phone(server) as page:
+            # The path app.js takes when config arrives: state is filled, then live's hook runs.
+            await page.evaluate("""() => {
+              Object.assign(Udyam.state.config, { live: true, llm: true });
+              Udyam.state.portalTarget = "practice";
+              Udyam.live.configured();
+            }""")
+            wanted = await page.evaluate("Udyam.live.isWanted()")
+            # The switch lives in the closed menu, so check that it is not hidden rather than on screen.
+            switch_shown = await page.evaluate("!document.getElementById('btn-live').hidden")
+            # A tap anywhere used to open the mic for the old auto-on default.
+            await page.mouse.click(195, 400)
+            await asyncio.sleep(0.3)
+            return wanted, switch_shown, await page.evaluate("Udyam.live.isWanted()"), sent_types(page), page.errors
+
+    wanted, switch_shown, after_click, sent, errors = asyncio.run(run())
+    assert not wanted and not after_click
+    assert switch_shown  # Hands-free is available, but the owner must switch it on.
+    assert "live_start" not in sent
+    assert errors == []
+
+
 def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     async def run():
         async with phone(server) as page:
@@ -485,3 +509,13 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_the_page_boots_and_carries_the_shared_code_into_the_manifest_link(server):
+    async def run():
+        async with phone(server.rstrip("/") + "/?code=a%20b") as page:
+            return await page.evaluate("document.getElementById('manifest-link').href"), page.errors
+
+    href, errors = asyncio.run(run())
+    assert href.endswith("/manifest.webmanifest?code=a%20b")
+    assert errors == []

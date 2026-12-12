@@ -26,7 +26,7 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ```
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
+  main.py        FastAPI: serves web/, GET /api/config, GET /manifest.webmanifest, WS /ws (receive loop + per-socket worker)
   turns.py       handle(): one client message → one turn (STT, secure values, documents, read-back taps,
                  portal events), and the same for a message while the Demo runs
   agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
@@ -99,6 +99,12 @@ PORT=3000
 ```
 
 `GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
+
+`GET /manifest.webmanifest` returns the web app manifest (`application/manifest+json`, `Cache-Control: no-store`, since it can carry the access code). Its `start_url` is `/`, or `/?code=...` (URL-encoded) when `ACCESS_CODE` is set and the optional `?code=` query matches; a code that does not match is never echoed.
+
+## Installing on a phone
+
+The app installs to a home screen from the manifest: name, icons, standalone and portrait. The manifest is a route, not a static file, because an installed app opens its `start_url`, and a shared link's `?code=` would otherwise be lost and `/ws` refused. There is no service worker: Chrome no longer needs one to install, and one that cached files would keep serving stale code after a fix is pushed during a live event. Like the microphone, installing needs HTTPS (or `localhost` during development).
 
 ## Fields
 
@@ -189,7 +195,7 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 - `{"type":"set_lang","lang":"hi|en|kn|gu|bn|mr|te|ta|pa|ml"}`: the start-screen pick. It sets only the first reply's language and clears any language the owner asked for; `reset` keeps it.
 
 **Language.** After the first message the reply follows the owner (`app/session.py`): native script → that language; romanized Hindi or Devanagari mixed with English → Hinglish (Hindi words in Devanagari, English in Latin); two or more English words → English; names, numbers and "ok" → no change. Romanized text never moves the owner away from a non-Hindi language. An explicit request ("speak Hindi", "हिंदी में बोलो", "English please") switches at once and sticks until the next request. The model gets the owner's language plus the picker and STT language as hints. The reply's own script picks the TTS language.
-**Hands-free mode** (`app/speech.py`). Available when Sarvam speech and a model are (one Sarvam key is enough). On by default; the Hands-free switch in the menu turns it off, and press-to-talk works as before. The mic is red while it listens in either mode. The browser opens the mic with echo cancellation and noise suppression and streams 16 kHz mono 16-bit PCM. The server relays it to Sarvam realtime speech-to-text (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `saaras:v4`, `mode=codemix`, `stream_type=fast`, `language_code=auto` or the language the owner asked for, keyterms from names they gave, server VAD). These messages are handled as they arrive, never queued behind a turn:
+**Hands-free mode** (`app/speech.py`). Available when Sarvam speech and a model are (one Sarvam key is enough). Off by default (press-to-talk); the Hands-free switch in the menu turns it on. The mic is red while it listens in either mode. The browser opens the mic with echo cancellation and noise suppression and streams 16 kHz mono 16-bit PCM. The server relays it to Sarvam realtime speech-to-text (`wss://api.sarvam.ai/speech-to-text-realtime/ws`, `saaras:v4`, `mode=codemix`, `stream_type=fast`, `language_code=auto` or the language the owner asked for, keyterms from names they gave, server VAD). These messages are handled as they arrive, never queued behind a turn:
 - `{"type":"live_start"}` → opens the speech-to-text socket; answered with `live_state`
 - `{"type":"live_audio","b64":str,"card":str|null}` → about 100 ms of PCM (at most 500 ms per frame). `card` is the read-back card on screen; the one showing when speech starts goes with the final transcript, so a spoken yes confirms that card only. Dropped while the secure box is open (from `ask_secure` until `secure_value` or `secure_cancel`); the browser also stops sending while the secure box is open, the portal is in front, or the tab is hidden.
 - `{"type":"live_stop"}` → closes it

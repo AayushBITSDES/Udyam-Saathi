@@ -549,7 +549,15 @@
     };
   }
 
+  // The installed app opens the manifest's start_url, so the shared link's code has to be in the manifest.
+  function carryCodeToManifest() {
+    const code = new URLSearchParams(window.location.search).get("code");
+    const link = document.getElementById("manifest-link");
+    if (code && link) link.href = "manifest.webmanifest?code=" + encodeURIComponent(code);
+  }
+
   function init() {
+    carryCodeToManifest();
     U.live.init();
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
