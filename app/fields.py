@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .lookup import PIN, STATES, NicError, book, check_nic
 from .sarvam import IFSC_CODE, shield_ids
-from .session import LABELS, OTP_CLEARED_NOTE, VAULT_KINDS, Fact, Send, Session, masked
+from .session import LABELS, OTP_CLEARED_NOTE, PAN_DETAILS, VAULT_KINDS, Fact, Send, Session, ascii_digits, masked
 
 # ------------------------------------------------------------------------------------------------------------
 # Field registry, choices, and format validators matching SPEC.md.
@@ -52,6 +52,21 @@ TEXT_FIELDS = (
 )
 OPTIONAL_FIELDS = frozenset({"address_premises", "address_block", "address_road", "workers_other"})
 FIELDS = (*TEXT_FIELDS, *CHOICES, *COUNTS, *VAULT_KINDS)
+DIGIT_FIELDS = frozenset((*COUNTS, *DATES, "mobile", "pin", "ifsc", "nic_code"))
+
+
+def readiness_note(session: Session) -> str:
+    """What the assistant has left to do, not a claim about manual edits or portal-only controls."""
+    if session.official or session.demo:
+        return ""
+    missing = [name for name in FIELDS if name not in OPTIONAL_FIELDS and name not in session.filled]
+    if not session.otp_verified:
+        missing.append("Aadhaar OTP verification")
+    if not session.pan_validated:
+        missing.append("PAN validation")
+    if not session.plant_requested:
+        missing.append("add_plant unless the owner added the unit manually")
+    return "\nStill needed before Submit (based on app actions): " + (", ".join(missing) or "none") + "."
 
 
 class Refused(ValueError):
@@ -62,6 +77,8 @@ def clean_field(name: str, value: str) -> str:
     """Validate and normalize one non-vault field value according to SPEC."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise Refused("Provide a nonempty string without surrounding whitespace.")
+    if name in DIGIT_FIELDS:
+        value = ascii_digits(value)
     if name in CHOICES:
         choices = CHOICES[name]
         if value not in choices:
@@ -239,6 +256,8 @@ def clean_value(box: InputBox, value: str) -> str:
         if value not in (option for option, _ in box.options):
             raise Refused("Choose one of the options.")
         return value
+    if box.name in DIGIT_FIELDS:
+        value = ascii_digits(value)
     if box.name == "mobile":
         digits = re.sub(r"[\s-]", "", value)
         digits = digits[3:] if digits.startswith("+91") and len(digits) == 13 else digits
@@ -277,9 +296,13 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
 
 async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
     """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
-    owner moves to the other kind of form stops here. Returns whether it was sent."""
+    owner moves to the other kind of form stops here. Returns whether the form has the value."""
     if (name, value) not in confirmed_values(session):
         return False
+    if (name in PAN_DETAILS and not session.official and not session.demo
+            and session.pan_sent.get(name) == value):
+        session.filled.add(name)
+        return True
     await send(session.portal_fill(name, value))
     if session.mark_filled(name, value) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)

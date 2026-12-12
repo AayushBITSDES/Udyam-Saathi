@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
-from app.fields import CHOICES, FIELDS, InputBox, Refused, clean_value, fill_pin_place
+from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book, find_nic, nic_rule, nic_titles, words
 from app.session import VAULT_KINDS, Fact, Session
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
@@ -338,6 +338,8 @@ def test_portal_lists_hold_districts_and_all_three_nic_levels(ws_client):
 def test_every_form_field_has_a_place_on_the_portal():
     portal_fields = set(re.findall(r"^  (\w+): \{ id:", script("forms.js"), re.M))
     assert portal_fields == set(FIELDS)
+    optional = set(re.findall(r"^  (\w+): \{ id:.*opt: true", script("forms.js"), re.M))
+    assert optional == OPTIONAL_FIELDS  # The model and the Submit button must agree on required fields.
     for name in portal_fields:
         assert f'"f-{name}"' in MARKUP or f'id="f-{name}"' in MARKUP or f'"{name}"' in MARKUP, name
 

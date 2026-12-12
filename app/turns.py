@@ -213,6 +213,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             except ValueError:
                 raise BadMessage("Check the secure value and try again.") from None
             del value
+            if kind == "bank_account":
+                await ToolRunner(session, send).fill_portal([kind])
             await send({"type": "transcript", "text": f"[{LABELS[kind]} ✓]"})
             text = f"[Owner typed {LABELS[kind]} in the secure box ✓]"
         elif event == "document":
@@ -255,6 +257,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if portal_event == "pan_validated":
                 text = pan_validated_note(message)
                 session.validate_pan(message["ok"])
+                if message["ok"] and not session.pan_validated:
+                    text = "[PAN details changed since validation was requested. Validate the current details again.]"
             else:
                 if not session.verify_otp(message.get("revision")):
                     if session.official:
