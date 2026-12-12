@@ -1,6 +1,7 @@
 # Everyday English names for NIC-2008 codes: find_nic's embedding search reads them with each title (app/nic.py).
 # Written by gpt-6-luna with scripts/build_nic_names.py on 2026-12-07, then the English aliases from the earlier
-# hand-written nic.json appended. 16294, 18119 and 32119 corrected by hand; the rest still need a person's review.
+# hand-written nic.json appended. 16294, 18119 and 32119 corrected by hand; 2026-12-12: labour supply moved to 78200, pump repair to 33122,
+# batter and common service centres added after a NIC check against MoSPI titles; the rest still need a person's review.
 # Columns: code, names (comma-separated). Never shown to the owner as is.
 code	names
 01111	Wheat farming, wheat fields
@@ -265,7 +266,7 @@ code	names
 10796	papad, appalam, papadum, papad making
 10797	protein flour, fried dal
 10798	iodised salt, table salt
-10799	sambar powder, egg powder, instant food mixes, namkeen, bhujia, namkeen making, mixture namkeen
+10799	sambar powder, egg powder, instant food mixes, namkeen, bhujia, namkeen making, mixture namkeen, idli batter, dosa batter, wet batter, ready-to-cook batter
 10801	cattle feed, dairy animal feed
 10802	chicken feed, poultry mash, poultry feed, poultry-feed, poultry feed mill
 10803	dog food, fish feed
@@ -776,7 +777,7 @@ code	names
 33114	boiler repairs, steam generator repairs, condenser repairs
 33119	metal product repairs, metal container repairs, fabricated metal repairs
 33121	industrial engine repairs, turbine repairs, generator engine repairs
-33122	pump repairs, valve repairs, hydraulic equipment repairs
+33122	pump repairs, valve repairs, hydraulic equipment repairs, pump repair, water pump repair, submersible pump repair
 33123	lathe repairs, machine tool repairs, power tool repairs
 33124	tractor repairs, farm machinery repairs, forestry machine repairs
 33125	mining machine repairs, construction equipment repairs, oilfield machinery repairs
@@ -786,7 +787,7 @@ code	names
 33131	weighing scale repair, lab instrument repair, speedometer repair
 33132	X-ray machine repair, ECG machine repair, therapy equipment repair
 33133	binocular repair, telescope repair, camera lens repair
-33140	motor rewinding, pump repair, fan repair, generator repair, motor winding, motor repair
+33140	motor rewinding, fan repair, generator repair, motor winding, motor repair
 33150	tractor repair, boat repair, railway coach repair, aircraft repair
 33190	sewing machine repair, gym equipment repair, musical instrument repair
 33200	factory machine fitting, machine setup, production line installation
@@ -852,7 +853,7 @@ code	names
 43302	flooring work, tile laying, wallpaper work, false ceiling work
 43303	house painting, glass fitting, plastering, wall decorating, painter, house painter, building painter, wall painting, painting contractor
 43309	building finishing work, finishing carpentry, other finishing work
-43900	specialist construction work, piling work, scaffolding work, labour contractor, labor contractor, manpower contractor, labour supply
+43900	specialist construction work, piling work, scaffolding work
 45101	new car and truck sales, new jeep sales, new ambulance sales
 45102	second-hand car sales, used truck sales, used jeep sales
 45200	car repair, garage work, vehicle servicing, auto repair, car mechanic, garage, mechanic, puncture, tyre puncture
@@ -1178,7 +1179,7 @@ code	names
 77309	machinery hire, equipment rental, industrial tool rental
 77400	software licensing, patent use rights, brand name licensing, royalty rights
 78100	job placement, job finding service, recruitment agency
-78200	temporary staff supply, contract worker supply, daily labour supply
+78200	temporary staff supply, contract worker supply, daily labour supply, labour contractor, labor contractor, manpower contractor, manpower supply, labour supply
 78300	outsourced staff management, payroll staff management, workforce management
 79110	travel agent, air ticket booking, train ticket booking, holiday booking, travel, travel agency, railway ticket, travel booking
 79120	tour packages, guided trips, sightseeing tours, pilgrimage tours, tour operator, tour package, holiday package
@@ -1200,7 +1201,7 @@ code	names
 82300	exhibition organiser, trade fair organiser, conference organiser, event organiser, event management, wedding planner, event organizer
 82910	debt collection, unpaid bill recovery, credit information checks, credit reports
 82920	product packing, parcel packing, gift packing, repacking
-82990	business support service, form filling service, document handling, business assistance
+82990	business support service, form filling service, document handling, business assistance, common service centre, CSC centre, jan seva kendra, e-mitra, online form filling
 84111	government administration, public office services, executive government services
 84112	law-making office services, legislative administration, assembly office services
 84119	general government office, public service office
