@@ -180,9 +180,9 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
 
-# Where the owner has got to, read off the page. The Udyam number is read only on a page other than the form:
-# on the form itself one is an "already registered" notice or other text. Whether that page is the receipt is
-# the driver's call (`receipt_load`), not the page's.
+# Where the owner has got to, read off the page. A Udyam number is read on every page, the form included (there it
+# is an "already registered" notice or other text): one seen anywhere before is never this submission's. Whether
+# a page is the receipt is the driver's call (`receipt_load`), not the page's.
 STEPS_JS = r"""({prefix, form}) => {
   const seen = (el) => !!el && el.getClientRects().length > 0;
   const shown = (name) => seen(document.getElementById(prefix + name));
@@ -193,7 +193,8 @@ STEPS_JS = r"""({prefix, form}) => {
     otp_sent: otp,
     otp_verified: shown("ddlTypeofOrg") || shown("txtPan"),
     pan_validated: shown("txtmobile") || shown("txtemail"),
-    number: location.pathname.toLowerCase() === form ? "" : (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
+    number: (text.match(/UDYAM-[A-Z]{2}-\d{2}-\d{7}/) || [""])[0],
+    on_form: location.pathname.toLowerCase() === form,
   };
 }"""
 
@@ -271,10 +272,13 @@ class OfficialDriver(PortalDriver):
         self.moved: Moved | None = None
         self.at = origin(page.url)
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
-        # The owner's own Submit press on the form (when), and the load it led to: the only page whose Udyam
-        # number is this submission's. A verification page or an old receipt reached any other way never counts.
+        # The owner's own Submit press on the form (when), and the latest load off the form since: the only pages
+        # whose Udyam number can be this submission's. The press stays armed across loads (a "processing" page,
+        # then the receipt) until another tap, a declined "are you sure?", the window running out or a load off
+        # the site. A verification page or an old receipt reached any other way never counts.
         self.submit_pressed: float | None = None
         self.receipt_load: int | None = None
+        self.seen_numbers: set[str] = set()  # Udyam numbers any page showed that were not this submission's.
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
@@ -322,12 +326,14 @@ class OfficialDriver(PortalDriver):
         if frame is not self.page.main_frame:
             return
         self.navigations += 1
-        # The first load off the form soon after the owner's Submit press is the receipt; any other load is not.
-        pressed, self.submit_pressed = self.submit_pressed, None
+        # A load off the form while the owner's Submit press is armed may be the receipt; any other load is not.
         self.receipt_load = None
-        if (pressed is not None and time.monotonic() - pressed <= RECEIPT_WINDOW
-                and origin(frame.url) == origin(official_url()) and urlsplit(frame.url).path.lower() != self.form):
-            self.receipt_load = self.navigations
+        if self.submit_pressed is not None:
+            if (time.monotonic() - self.submit_pressed > RECEIPT_WINDOW
+                    or origin(frame.url) != origin(official_url())):
+                self.submit_pressed = None
+            elif urlsplit(frame.url).path.lower() != self.form:
+                self.receipt_load = self.navigations
         if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
@@ -355,6 +361,8 @@ class OfficialDriver(PortalDriver):
             await super().owner_input(message)
         elif (dialog := self.dialog) is not None:
             self.dialog = None
+            if message.get("ok") is not True:
+                self.submit_pressed = None  # "Are you sure?" declined: whatever loads next is no receipt.
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
 
@@ -434,6 +442,7 @@ class OfficialDriver(PortalDriver):
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
             self.submit_pressed = self.receipt_load = None
+            self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
@@ -583,10 +592,14 @@ class OfficialDriver(PortalDriver):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})
         number = steps.get("number")
-        # Only after the whole form was reached, and only on the page the owner's own Submit led to: never from
-        # text on the form itself, a verification page or an old receipt.
-        if number and self.step == 3 and self.receipt_load is not None and self.receipt_load == self.navigations:
+        # Only after the whole form was reached, only on a page the owner's own Submit led to, and only a number
+        # no page showed before: never text on the form itself, a verification page or an old receipt.
+        if number and not steps.get("on_form") and self.step == 3 and self.receipt_load is not None \
+                and self.receipt_load == self.navigations and number not in self.seen_numbers:
+            self.submit_pressed = None
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
+        elif number and "submitted" not in self.relayed:
+            self.seen_numbers.add(number)
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
                 self.jobs.put_nowait(self.held.pop(name))

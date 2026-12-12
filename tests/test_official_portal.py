@@ -141,13 +141,13 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         driver.acknowledged = True
         driver.hold("pan", "ABCDE1234F", None)
         driver.hold("mobile", "9876543210", None)
-        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Already registered: not this submission.
+        await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})  # Already registered: not this one.
         await driver.advance({"otp_sent": True})
         await driver.advance({"otp_sent": True, "otp_verified": True})
         released = [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
         await driver.advance({"otp_verified": True, "pan_validated": True})
         released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
-        await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})  # Not after Submit.
+        await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0088888"})  # Not after Submit.
         assert len(sent) == 3
         driver.receipt_load = driver.navigations  # The page the owner's own Submit led to.
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
@@ -162,9 +162,10 @@ def test_steps_relay_once_in_order_and_release_held_fills():
     assert relayed[-1] == {"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}
 
 
-def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt():
-    """The receipt is the page the owner's Submit press led to. A tap elsewhere takes the press back, a press
-    off the form or long ago does not count, and the load after the receipt is no receipt."""
+def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt():
+    """A receipt candidate is a load off the form after the owner's Submit press, and the press stays armed
+    across loads (a "processing" page, then the receipt). Another tap, a declined "are you sure?", a load off
+    the site or the window running out takes it back; a press off the form or unacknowledged never arms it."""
     from types import SimpleNamespace
 
     from app import official_portal
@@ -172,8 +173,8 @@ def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt(
     async def send(_event):
         return None
 
-    def at(path):
-        return official_url().rsplit("/", 1)[0] + path
+    def at(path, site=None):
+        return (site or official_url().rsplit("/", 1)[0]) + path
 
     async def go():
         page = StillPage()
@@ -185,8 +186,8 @@ def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt(
         tap = {"frame": page.main_frame}  # A press is checked against the frame's URL when it is made.
         landed = []
 
-        def go_to(path):
-            page.main_frame.url = at(path)
+        def go_to(path, site=None):
+            page.main_frame.url = at(path, site)
             driver.on_navigated(page.main_frame)
             return driver.receipt_load == driver.navigations
 
@@ -200,12 +201,22 @@ def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt(
         land("/verify.html")  # No press at all.
         land("/verify.html", False)  # The owner tapped a link, not Submit.
         land("/verify.html", True, False)  # Submit, then another tap before the page left.
-        land("/receipt.html", True)  # The receipt.
-        landed.append(go_to("/verify.html"))  # The next load after the receipt.
+        land("/processing.html", True)  # Submit leads to a processing page...
+        landed.append(go_to("/receipt.html"))  # ...and still armed for the receipt after it.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.dialog = SimpleNamespace(dismiss=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": False})  # "Are you sure?" declined.
+        landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
         land("/receipt.html", True, start="/verify.html")  # Pressed on another page, not on the form.
         driver.acknowledged = False
         land("/receipt.html", True)  # Pressed while the phone had not acknowledged the form.
         driver.acknowledged = True
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        go_to("/elsewhere", "https://elsewhere.example")  # Off the site: disarmed.
+        landed.append(go_to("/receipt.html"))
+        driver.acknowledged = True  # The phone acknowledges the form again.
         go_to("/official.html")
         driver.capture_press(tap, True)
         driver.submit_pressed -= official_portal.RECEIPT_WINDOW + 1
@@ -213,7 +224,30 @@ def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt(
         land("/official.html", True)  # Submit that redraws the form itself.
         return landed
 
-    assert asyncio.run(go()) == [False, False, False, True, False, False, False, False, False]
+    assert asyncio.run(go()) == [False, False, False, True, True, False, False, False, False, False, False]
+
+
+def test_a_number_any_page_showed_before_is_not_this_submission():
+    """An "already registered" notice or a verification page shows a number; a receipt with that number later is
+    not this submission's. A new number on the receipt is."""
+    async def go():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged, driver.step = True, 3
+        await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0099999"})  # The old number: not announced.
+        await driver.advance({"number": "UDYAM-MH-21-0012345", "on_form": True})  # On the form: never.
+        await driver.advance({"number": "UDYAM-MH-21-0012346"})
+        return [e["data"] for e in sent]
+
+    assert asyncio.run(go()) == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012346"}]
 
 
 def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
