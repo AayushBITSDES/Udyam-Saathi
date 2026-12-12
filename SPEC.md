@@ -91,7 +91,7 @@ PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past
 PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "Official site" below)
 PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
-ACCESS_CODE=           # when set, /ws needs ?code= (from the shared link /?code=...); a wrong code gets an error and close 4401
+ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., sent as a WebSocket subprotocol; legacy /?code= still works, see below); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # open sockets per server; past it a new one gets an error and close 4429
 MAX_TURNS=300          # messages per connection, Resets included (not portal_reopen); past it each message gets an error
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
@@ -174,7 +174,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 ## WebSocket `/ws` (JSON messages)
 
-Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decoded a short Ogg Opus test clip. Without it, reply audio is MP3.
+Access: when `ACCESS_CODE` is set the socket refuses (error + close 4401) before any provider or browser-portal work starts; unset is the open local mode. New hosted links carry the code in the fragment, `/#code=...`: the fragment is never sent in an HTTP request, `web/index.html` captures it into memory and strips it with `history.replaceState` on load (preserving the path, query and any other fragment params), and `web/app.js` keeps it only in a JS closure (for reconnects; never localStorage/sessionStorage). The browser then offers it as one WebSocket subprotocol token, `udyam-auth.<base64url>` (the code's UTF-8 bytes, padding dropped), alongside the fixed benign `udyam1`; the server selects only `udyam1` (when offered) and never echoes, selects or logs the credential token. Base64 and a subprotocol header are not secret by themselves (anyone who can read the handshake can decode them), so hosted use requires TLS/WSS; a proxy must also pass `Sec-WebSocket-Protocol` through. Query: `audio=opus`, sent when the browser decoded a short Ogg Opus test clip. Without it, reply audio is MP3. Deprecated legacy, kept for this demo: a direct socket (or an old page link) may still use `/ws?code=...` / `/?code=...` — the page strips that form after load too, but its code was already in the initial HTTP request URL, so it can appear in server/proxy logs and referrers. Do not mint new `?code=` links.
 
 **Client → server**
 - `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)

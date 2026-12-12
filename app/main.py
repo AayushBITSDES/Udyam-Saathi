@@ -1,6 +1,8 @@
 """HTTP and WebSocket entry points: config, the portal's data, and one socket per conversation."""
 
 import asyncio
+import base64
+import binascii
 import logging
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -99,9 +101,46 @@ def limit(name: str, default: int) -> int:
 
 
 def access_ok(code: object) -> bool:
-    """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
+    """ACCESS_CODE, when set, gates /ws. Unset means open (local use). See socket_access for the transports."""
     expected = env("ACCESS_CODE")
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
+
+
+# New hosted links carry the code in the page fragment (/#code=...), which is never sent in an HTTP request
+# and is stripped from the address bar on load. The browser then offers it base64url-encoded as one
+# WebSocket subprotocol token. Neither base64 nor a subprotocol header is secret by itself: anyone who can
+# read the handshake (a logging proxy, a plain-ws observer) can decode it, so hosted use requires TLS.
+# The gain is only that the code stays out of request URLs, path-logging access logs and browser history.
+ACCESS_SUBPROTOCOL = "udyam1"
+ACCESS_CREDENTIAL_PREFIX = "udyam-auth."
+
+
+def _subprotocol_credential(token: str) -> str | None:
+    encoded = token[len(ACCESS_CREDENTIAL_PREFIX):]
+    if not encoded or len(encoded) > 8192:
+        return None
+    try:
+        raw = base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
+        return raw.decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+
+
+def socket_access(socket: WebSocket) -> tuple[str | None, str | None]:
+    """(credential, subprotocol to select) for a handshake; the credential is never selected, echoed or logged.
+
+    A udyam-auth.<base64url> offered token is decoded in memory and takes precedence; the server selects the
+    fixed benign ACCESS_SUBPROTOCOL instead, and only when the client offered it. With no such token, the
+    deprecated legacy ?code= transport still works for direct socket clients of this demo.
+    """
+    offered = [str(p).strip() for p in socket.scope.get("subprotocols") or []]
+    if not offered:  # A transport that presents subprotocols only as a header.
+        offered = [p.strip() for p in socket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+    selected = ACCESS_SUBPROTOCOL if ACCESS_SUBPROTOCOL in offered else None
+    for token in offered:
+        if token.startswith(ACCESS_CREDENTIAL_PREFIX):
+            return _subprotocol_credential(token), selected
+    return socket.query_params.get("code"), selected
 
 
 @app.get("/api/config")
@@ -185,9 +224,10 @@ async def run_messages(
 
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
-    await socket.accept()
+    credential, subprotocol = socket_access(socket)
+    await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
-    if not access_ok(socket.query_params.get("code")):
+    if not access_ok(credential):
         await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
         await socket.close(code=4401)
         return
