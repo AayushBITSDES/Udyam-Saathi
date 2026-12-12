@@ -25,7 +25,6 @@ NOT_READY = {
     "en": "The form is not complete yet: some details still need checking. Press Reset to start again.",
 }
 REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
-PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")  # Changing one clears the portal's approval.
 PAN_WAIT = 5.0  # How long the closing step waits for the portal's answer on PAN.
 OTP_WAIT = 12.0  # How long it waits for a fresh Aadhaar OTP, which the portal types itself in the Demo.
 ADDRESS = {
@@ -289,7 +288,7 @@ class ScriptSteps:
 
     def pan_revision(self) -> int:
         """Changes each time a PAN detail is sent to the portal, which clears the portal's approval."""
-        return sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
+        return self.session.pan_revision()
 
     def pan_result(self, ok: bool) -> None:
         """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never

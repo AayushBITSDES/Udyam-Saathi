@@ -10,7 +10,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI, OpenAIError
 
-from .fields import cancel_card
+from .fields import cancel_card, readiness_note
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
@@ -273,7 +273,11 @@ class Agent:
             session, send, defer_readback=True, heard=heard, answering_card=answering_card,
             allow_portal=not session.demo,
         )
-        state = session.turn_state() + card_note
+
+        def current_state() -> str:
+            return session.turn_state() + readiness_note(session) + card_note
+
+        state = current_state()
         user = {"role": "user", "content": safe_text}
         history = [
             {"role": item["role"], "content": session.mask_vault(item["content"])}
@@ -316,6 +320,8 @@ class Agent:
                 outputs.append(output)
 
             if outputs:
+                # A tool batch can close the last gap or invalidate a prior PAN approval.
+                inputs[len(history)] = {"role": "developer", "content": current_state()}
                 inputs.extend([*replay, *outputs])
                 continue
             # Speak only the final answer when the model marks commentary with a phase.
