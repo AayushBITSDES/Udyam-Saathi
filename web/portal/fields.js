@@ -35,7 +35,7 @@ function enableAadhaar(on) {
 
 function setTick(name, on) {
   const tick = document.querySelector('[data-tick="' + name + '"]');
-  if (tick) tick.classList.toggle("on", !!on);
+  if (tick) tick.classList.toggle("on", !!on && !contactError(name));
 }
 
 function flash(el) {
@@ -108,7 +108,9 @@ function normalize(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
   let raw = el.dataset.raw != null ? el.dataset.raw : el.value;
-  if (kind === "aadhaar") raw = String(raw).replace(/\D/g, "");
+  if (name === "mobile") raw = mobileDigits(raw);
+  else if (name === "email") raw = raw.trim();
+  else if (kind === "aadhaar") raw = String(raw).replace(/\D/g, "");
   else if (kind === "pan") raw = String(raw).replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   else if (kind === "bank") raw = String(raw).replace(/\s/g, "");
   else if (kind === "money") {
@@ -158,6 +160,56 @@ function fieldLabel(name) {
   return label ? label.firstChild.textContent.trim() : name;
 }
 
+// Mobile and email edited straight on the portal get the checked boxes' rules (app/fields.py): a mobile
+// number is 10 digits starting 6 to 9 (spaces, hyphens and a leading +91 do not count), an email matches
+// the same shape the checked email box accepts. An empty field is simply missing, not malformed.
+const CONTACT_MESSAGES = {
+  mobile: "Enter a mobile number with 10 digits starting with 6, 7, 8 or 9, like 9876543210.",
+  email: "Enter a valid email address, like name@example.com."
+};
+const contactShown = {}; // Fields whose error is on screen: shown on blur or a fill, then kept live while fixing.
+
+function mobileDigits(value) {
+  let digits = String(value || "").replace(/[\s-]/g, "");
+  if (digits.startsWith("+91") && digits.length === 13) digits = digits.slice(3);
+  return digits;
+}
+
+function contactError(name) {
+  if (name !== "mobile" && name !== "email") return "";
+  const value = (fieldEl(name).dataset.raw || "").trim();
+  if (!value) return "";
+  if (name === "mobile") {
+    const digits = mobileDigits(value);
+    if (/^[6-9]\d{9}$/.test(digits)) return "";
+    if (demoMobile && digits === "0000000042") return ""; // The Demo's placeholder, only when the Demo filled it.
+    return CONTACT_MESSAGES.mobile;
+  }
+  return /^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/.test(value) ? "" : CONTACT_MESSAGES.email;
+}
+
+function refreshContactError(name) {
+  const err = $(name + "-error");
+  if (!err) return;
+  const message = contactError(name);
+  const show = message !== "" && !!contactShown[name];
+  err.hidden = !show;
+  if (show) err.textContent = message;
+  const el = fieldEl(name);
+  if (show) {
+    el.setAttribute("aria-invalid", "true");
+    el.setAttribute("aria-describedby", name + "-error");
+  } else {
+    el.removeAttribute("aria-invalid");
+    el.removeAttribute("aria-describedby");
+  }
+}
+
+function revealContactError(name) {
+  if (contactError(name)) contactShown[name] = true;
+  refreshContactError(name);
+}
+
 // What still stops Submit, in form order, for the note under the button.
 function missingItems() {
   const items = [];
@@ -165,6 +217,7 @@ function missingItems() {
   if (!panVerified) items.push("PAN Validate");
   Object.keys(FIELD).forEach(function (name) {
     if (!FIELD[name].opt && !isFilled(name)) items.push(fieldLabel(name));
+    else if (contactError(name)) items.push(CONTACT_MESSAGES[name]);
   });
   if (!$("p-dic").value) items.push("District Industries Centre");
   if (!plants.length) items.push("15. Location of Plant(s)/Unit(s): Add Plant");
@@ -179,6 +232,7 @@ function readyToSubmit() {
 
 function updateSubmit() {
   const missing = missingItems();
+  ["mobile", "email"].forEach(refreshContactError);
   $("btn-submit").disabled = missing.length > 0;
   const note = $("submit-missing");
   note.hidden = missing.length === 0 || stage < 2;
@@ -344,8 +398,8 @@ function bindPortalOnly() {
   bindPlants();
 }
 
-function enqueue(fn) {
-  queue.push(fn);
+function enqueue(fn, data) {
+  queue.push({ fn, data });
   if (running) return;
   running = true;
   pump();
@@ -353,8 +407,8 @@ function enqueue(fn) {
 
 async function pump() {
   while (queue.length) {
-    const fn = queue.shift();
-    try { await fn(); }
+    const { fn, data } = queue.shift();
+    try { await fn(data); }
     catch (err) { console.error(err); }
   }
   running = false;
@@ -390,10 +444,11 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
-async function fillField(name, value, revision) {
-  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
+async function applyField(data) {
+  let { name, value, revision } = data;
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   const spec = FIELD[name];
   const el = fieldEl(name);
   const prevRaw = el.dataset.raw || "";
@@ -425,6 +480,12 @@ async function fillField(name, value, revision) {
   if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
     syncDerived(name, revision);
   }
+  // The Demo's placeholder number passes only when the Demo itself filled it (demo:true on the fill);
+  // any other fill, like a hand edit, is judged by the same rule as every mobile number.
+  if (name === "mobile") {
+    demoMobile = data.demo === true && text === "0000000042";
+  }
+  if (name === "mobile" || name === "email") revealContactError(name);
   updateSubmit();
   await pause(visible ? 320 : 0);
   if (token !== epoch) return;

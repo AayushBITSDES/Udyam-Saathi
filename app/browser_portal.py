@@ -427,6 +427,11 @@ class PortalDriver:
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
+        # Keystrokes would look like a hand edit and invalidate the Demo's placeholder.
+        if event.get("type") == "portal_fill" and event.get("demo") is True and event.get("name") == "mobile":
+            await self.post({**event, "type": "fill"})
+            return
+
         kind = event.get("type")
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
