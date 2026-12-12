@@ -225,8 +225,9 @@ async def check_voice(sarvam: SarvamClient, lang: str) -> str:
         raise CheckFailed("voice OK, but speech-to-text heard nothing in it")
     detail = f'Opus and MP3 voice {spoke:.1f}s, heard back in {time.monotonic() - started:.1f}s: "{short(heard, 40)}"'
     # Heuristics, not measured thresholds: a mixed-script or romanized transcript can still be fine, so these warn.
-    letters = re.sub(r"[\W\d_]", "", heard)
-    if len(re.findall(f"[{SCRIPTS[lang]}]", letters)) * 2 < len(letters):
+    own = len(re.findall(f"[{SCRIPTS[lang]}]", heard))  # Vowel signs count: they are in the block.
+    foreign = len(re.findall(f"[^\\W\\d_{SCRIPTS[lang]}]", heard))
+    if own < foreign:
         raise CheckWarning(f"{detail}, mostly not in this language's script: listen to this voice before going on stage")
     if heard_ratio(SAMPLES[lang], heard) < 0.5:
         raise CheckWarning(f"{detail}, which is not the sample sentence: listen to this voice before going on stage")
