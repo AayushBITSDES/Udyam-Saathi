@@ -9,7 +9,8 @@
     generation: 0,
     nextAt: 0,
     sources: new Set(),
-    replies: new Map(), // id -> { chain, chunks, played, spoken, missed, ended, text, lang }
+    chain: Promise.resolve(), // Order playback across replies, even when a browser voice is still speaking.
+    replies: new Map(), // id -> { missed }
     muted: new Set(), // replies cut off by stop(): their late chunks stay silent
     speaking: false,
     listeners: new Set(),
@@ -51,9 +52,7 @@
 
   function reply(id) {
     if (!state.replies.has(id)) {
-      state.replies.set(id, {
-        chain: Promise.resolve(), chunks: 0, played: 0, spoken: 0, missed: 0, ended: false, text: "", lang: ""
-      });
+      state.replies.set(id, { missed: false });
     }
     return state.replies.get(id);
   }
@@ -99,6 +98,11 @@
           utter.onerror = () => finish(false);
           if (synth.paused) { try { synth.resume(); } catch (_) {} }
           setSpeaking(true);
+          // Some devices never fire a completion event. Do not block later sentences forever.
+          timer = setTimeout(() => {
+            finish(false);
+            try { synth.cancel(); } catch (_) {}
+          }, Math.max(15000, text.length * 250));
           synth.speak(utter);
         } catch (_) {
           finish(false);
@@ -136,75 +140,46 @@
   function push(id, seq, b64, text, lang) {
     if (state.muted.has(id)) return false;
     if (!b64 && !text) return false;
-    const ctx = context();
-    if (!ctx || !b64) {
-      // No Web Audio to play this clip through: read its sentence with the browser voice in its place
-      // (or count it missed), so a reply heard only through fallbacks is still complete, never partial.
-      const gen = state.generation;
-      const entry = reply(id);
-      entry.chunks += 1;
-      entry.chain = entry.chain.then(async () => {
-        if (gen !== state.generation) return;
-        if (text && await speakFallback(text, lang, gen)) entry.spoken += 1;
-        else entry.missed += 1;
-      });
-      return true;
-    }
-    unlock();
+    const ctx = b64 && context();
+    if (ctx) unlock();
     const generation = state.generation;
     const entry = reply(id);
-    entry.chunks += 1;
-    const decoded = new Promise((resolve) => {
+    const decoded = !ctx ? null : new Promise((resolve) => {
       try {
         ctx.decodeAudioData(bytes(b64), resolve, () => resolve(null));
       } catch (_) {
         resolve(null);
       }
     });
-    entry.chain = entry.chain.then(() => decoded).then(async (buffer) => {
+    state.chain = state.chain.then(() => decoded).then(async (buffer) => {
       if (generation !== state.generation) return;
       if (buffer) {
-        entry.played += 1;
-        entry.spoken += 1;
-        schedule(buffer, generation);
-      } else if (text && await speakFallback(text, lang, generation)) {
-        entry.spoken += 1;
-      } else {
-        entry.missed += 1;
+        try {
+          schedule(buffer, generation);
+          return;
+        } catch (_) { /* Fall back to this sentence, just like a decode failure. */ }
       }
+      if (!await speakFallback(text, lang, generation)) entry.missed = true;
     });
     return true;
   }
 
-  // One sentence the server's TTS could not read: the browser voice reads exactly that sentence, in its
-  // place between the clips before and after it. Joins the same chain, so it cannot duplicate a clip.
-  function fallback(id, seq, text, lang) {
-    if (state.muted.has(id)) return false;
-    const generation = state.generation;
-    const entry = reply(id);
-    entry.chunks += 1;
-    entry.chain = entry.chain.then(async () => {
-      if (generation !== state.generation) return;
-      if (text && await speakFallback(text, lang, generation)) {
-        entry.spoken += 1;
-      } else {
-        entry.missed += 1;
-      }
-    });
-    return true;
-  }
-
-  // audio_end: resolves once every sentence has been tried, to whether anything was spoken (a clip or a
-  // fallback sentence) and whether every sentence was spoken. The caller speaks the whole text only when
-  // nothing was spoken, and shows a notice when some sentences were missed but others were heard.
+  // A failed browser voice must not cause a second, whole-reply attempt. Interrupted replies stay silent.
   function end(id) {
-    const entry = reply(id);
-    entry.ended = true;
-    return entry.chain.then(() => ({ played: entry.spoken > 0, complete: entry.missed === 0 }));
+    const entry = state.replies.get(id);
+    const generation = state.generation;
+    return state.chain.then(() => {
+      if (generation !== state.generation) return;
+      state.replies.delete(id);
+      if (entry && entry.missed) {
+        window.Udyam.messages.appendSystemNote(window.Udyam.i18n.t("audioPartial", window.Udyam.state.lang));
+      }
+    });
   }
 
   function stop() {
     state.generation += 1;
+    state.chain = Promise.resolve();
     state.cancels.forEach((cancel) => { try { cancel(); } catch (_) {} });
     state.cancels.clear();
     state.sources.forEach((source) => {
@@ -256,7 +231,7 @@
 
   window.Udyam = window.Udyam || {};
   window.Udyam.audioQueue = {
-    unlock, begin, push, fallback, end, stop, onSpeaking, probeOpus,
+    unlock, begin, push, end, stop, onSpeaking, probeOpus,
     opus: false, // Set by probeOpus().
     isMuted: (id) => state.muted.has(id),
     isSpeaking: () => state.speaking,
