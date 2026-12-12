@@ -16,7 +16,7 @@ from openai import AsyncOpenAI, OpenAIError
 from .agent import Agent, env, llm_config
 from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
-from .lookup import portal_data
+from .lookup import portal_data, prewarm_pin_book
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
 from .session import AadhaarLocked, Send, Session
@@ -81,6 +81,7 @@ async def lifespan(app: FastAPI):
             app.state.browser = BrowserHost()
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
+            await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
             if (llm or speech) and not env("ACCESS_CODE"):
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield

@@ -1,14 +1,20 @@
 """Bundled reference data: states, PIN codes (India Post office list, GeoNames, CC BY 4.0), NIC 2008
-activity codes, and the portal's lookup data. All read from app/data at first use."""
+activity codes, and the portal's lookup data. The PIN index is warmed at startup."""
 
+import asyncio
 import gzip
 import json
+import logging
 import math
 import re
+import threading
 import unicodedata
+import zlib
 from collections import Counter
 from functools import cache, lru_cache
 from pathlib import Path
+
+LOG = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------------------------------------------------
 # Postal fields shared by form validation and OCR address screening.
@@ -43,13 +49,20 @@ class PinBook:
         self.states = data["states"]
         self.districts = data["districts"]
         self.subs = data["subs"]
+        for table in (self.states, self.districts, self.subs):
+            if not isinstance(table, list) or not all(isinstance(name, str) for name in table):
+                raise ValueError("Invalid PIN place table")
         self.pins: dict[str, tuple[int, int, int, list[str]]] = {
             pin: (s, d, sub, places.split("|") if places else [])
             for pin, (s, d, sub, places) in data["pins"].items()
         }
         # Every word of a place, sub-district or district name points at its PINs.
         self.words: dict[str, set[str]] = {}
-        for pin, (_, d, sub, places) in self.pins.items():
+        for pin, (s, d, sub, places) in self.pins.items():
+            # Check all three references before caching, including the state (not used in the index).
+            for index, table in ((s, self.states), (d, self.districts), (sub, self.subs)):
+                if type(index) is not int or not 0 <= index < len(table):
+                    raise ValueError("Invalid PIN place reference")
             for name in (*places, self.subs[sub], self.districts[d]):
                 for word in norm(name).split():
                     self.words.setdefault(word, set()).add(pin)
@@ -105,16 +118,49 @@ def label(place: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", place).strip() or place
 
 
-@lru_cache(maxsize=1)
-def book() -> PinBook:
+_PIN_LOCK = threading.Lock()
+
+
+@cache
+def _load_pin_book() -> PinBook:
     return PinBook(json.loads(gzip.decompress(PIN_DATA.read_bytes())))
+
+
+def book() -> PinBook:
+    # Lock outside the cache: racing misses would otherwise build several copies.
+    # Exceptions aren't cached, so a restored file is picked up on the next lookup.
+    with _PIN_LOCK:
+        return _load_pin_book()
+
+
+def book_or_none() -> PinBook | None:
+    """The PIN book, or None when the bundled data is missing or malformed. Logs the type only."""
+    try:
+        return book()
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError) as exc:
+        LOG.info("pin_book_unavailable %s", type(exc).__name__)
+        return None
+
+
+def pin_place(pin: str) -> dict | None:
+    """State/district/area for a PIN, or None when unknown or the PIN book is unavailable."""
+    available = book_or_none()
+    return available.place(pin) if available is not None else None
+
+
+async def prewarm_pin_book() -> bool:
+    """Build the index before serving; missing PIN data must not prevent startup."""
+    return await asyncio.to_thread(book_or_none) is not None
 
 
 def find_pin(locality: str, city: str = "", district: str = "", state: str = "") -> str:
     """Tool result for the model: up to three PINs with their area, best first."""
     if not any(part.strip() for part in (locality, city, district)):
         return "refused: Give the locality, area or city name."
-    results = book().search(locality, city, district, state)
+    available = book_or_none()
+    if available is None:
+        return "PIN lookup is unavailable. Ask the owner to enter the six-digit PIN directly."
+    results = available.search(locality, city, district, state)
     if not results:
         return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
     lines = [
@@ -319,12 +365,16 @@ async def find_nic(query: str) -> str:
 
 @lru_cache(maxsize=1)
 def portal_data() -> dict:
-    pins = book()
-    districts: dict[str, set[str]] = {state: set() for state in pins.states}
-    for s, d, _, _ in pins.pins.values():
-        name = pins.districts[d]
-        if name and name != "NA":
-            districts[pins.states[s]].add(name)
+    # PIN data unavailable: empty district lists (the portal adds filled values as their
+    # own options), with the NIC lists below still served. This cached fallback lasts
+    # until a restart, like the rest of this cache; find_pin retries on every call.
+    pins = book_or_none()
+    districts: dict[str, set[str]] = {state: set() for state in (pins.states if pins else STATES)}
+    if pins is not None:
+        for s, d, _, _ in pins.pins.values():
+            name = pins.districts[d]
+            if name and name != "NA":
+                districts[pins.states[s]].add(name)
     heads = {row[0]: row[1] for row in tsv_rows("nic2008_heads.tsv") if len(row) == 2}
     codes = {code: title for code, title in nic_titles().items() if nic_rule(code) != "excluded"}
     for code, title in codes.items():  # MoSPI's list has a code (20313) whose class has no row of its own.

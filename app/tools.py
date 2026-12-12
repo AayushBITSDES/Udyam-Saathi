@@ -3,6 +3,7 @@ Vault contents leave this module only in portal_fill events."""
 
 import re
 import secrets
+from asyncio import to_thread
 from datetime import datetime
 
 from .fields import (
@@ -454,7 +455,7 @@ class ToolRunner:
 
 
 async def pin_lookup(locality: str, city: str, district: str, state: str) -> str:
-    return find_pin(locality, city, district, state)
+    return await to_thread(find_pin, locality, city, district, state)
 
 
 SECTIONS = {
