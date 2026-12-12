@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from .browser_portal import TYPE_DELAY_MS, PortalDriver, PortalJob, SendBytes, job_kind, portal_mode
+from .browser_portal import TYPE_DELAY_MS, PortalDriver, PortalJob, SendBytes, portal_mode
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -396,7 +396,7 @@ class OfficialDriver(PortalDriver):
         await self.settle()
 
     async def apply(self, event: dict) -> None:
-        kind = job_kind(event)
+        kind = event.get("type")
         # The driver runs one job at a time. A hold must keep that job's cancellation flag.
         self.job_stop = event.interrupted if isinstance(event, PortalJob) else None
         if kind == "portal_fill":

@@ -220,14 +220,6 @@ class PortalJob(dict):
         self.interrupted = interrupted
 
 
-def job_kind(event: dict):
-    # Reject before the first browser operation, through the driver's normal job failure path.
-    # Never stop a field halfway through typing a private value.
-    if isinstance(event, PortalJob) and event.interrupted.is_set():
-        raise ValueError("Interrupted portal job")
-    return event.get("type")
-
-
 class PortalDriver:
     """One session's portal page: queued fills and actions, the screencast, and the owner's input."""
 
@@ -427,10 +419,16 @@ class PortalDriver:
                 self.current.cancel()
         self.jobs.put_nowait(event)
 
+    async def _start_job(self, event: dict) -> None:
+        # Reject through the driver's normal failure path. Once started, finish the field intact.
+        if isinstance(event, PortalJob) and event.interrupted.is_set():
+            raise ValueError("Interrupted portal job")
+        await self.apply(event)
+
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
-            self.current = asyncio.create_task(self.apply(event))
+            self.current = asyncio.create_task(self._start_job(event))
             try:
                 await self.current
             except asyncio.CancelledError:
@@ -443,7 +441,7 @@ class PortalDriver:
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
-        kind = job_kind(event)
+        kind = event.get("type")
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
