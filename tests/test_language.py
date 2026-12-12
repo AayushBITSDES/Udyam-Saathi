@@ -247,12 +247,17 @@ def test_owner_language_table(text, stt, current, expected):
 @pytest.mark.parametrize(("text", "lang"), [
     ("Can you speak to me in Hindi?", "hi"),
     ("speak hindi please", "hi"),
+    ("Speak Hindi", "hi"),
+    ("Please speak Hindi", "hi"),
+    ("Speak in Hindi", "hi"),
     ("हिंदी में बोलो", "hi"),
     ("Hindi mein baat karo", "hi"),
     ("English please", "en"),
+    ("Speak English", "en"),
     ("please reply in english", "en"),
     ("angrezi me bolo", "en"),
     ("Tamil", "ta"),
+    ("Speak Tamil", "ta"),
     ("switch to Marathi", "mr"),
 ])
 def test_explicit_language_requests(text, lang):
@@ -261,9 +266,71 @@ def test_explicit_language_requests(text, lang):
 
 @pytest.mark.parametrize("text", [
     "My name is Aayush", "PAN pe naam English mein hai", "Hindustan Traders", "mera naam Aayush hai",
+    "I speak Hindi at home", "We speak English in the office", "People here speak Hindi",
+    "She speaks Hindi", "Hindi is spoken in North India", "My Hindi is weak",
 ])
 def test_ordinary_messages_are_not_language_requests(text):
     assert explicit_switch(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Do not speak in Hindi",
+    "Don't speak in Hindi",
+    "Please don't speak in Hindi",
+    "I don't want Hindi please",
+    "Don't switch to Hindi",
+    "I don't want to speak in Hindi",
+    "हिंदी में मत बोलो",
+    "Never reply in Tamil",
+    "No English please",
+])
+def test_negated_language_requests_do_not_switch(text):
+    assert explicit_switch(text) is None
+
+
+@pytest.mark.parametrize(("text", "lang"), [
+    ("Don't speak in Hindi, speak English", "en"),
+    ("Do not speak in Tamil, reply in English", "en"),
+    ("I don't want Hindi, please speak English", "en"),
+    ("Don't switch to Hindi, speak Marathi", "mr"),
+])
+def test_positive_alternative_wins_over_a_refusal(text, lang):
+    assert explicit_switch(text) == lang
+
+
+def test_hear_owner_switches_and_locks_on_a_direct_request():
+    session = Session()
+    assert session.hear_owner("Speak Hindi") == "hi"
+    assert session.lang_lock == "hi"
+    # An existing lock sticks through ordinary follow-ups.
+    assert session.hear_owner("My name is Aayush and I run a shop") == "hi"
+    assert session.lang_lock == "hi"
+
+
+@pytest.mark.parametrize("text", [
+    "Do not speak in Hindi", "I don't want Hindi please", "Don't switch to Hindi",
+])
+def test_hear_owner_does_not_lock_a_negated_language(text):
+    session = Session()
+    session.lang = "en"
+    assert session.hear_owner(text) == "en"
+    assert session.lang_lock is None
+
+
+def test_hear_owner_honors_positive_alternative_and_replaces_the_lock():
+    session = Session()
+    assert session.hear_owner("Speak Hindi") == "hi"
+    assert session.hear_owner("Don't speak in Hindi, speak English") == "en"
+    assert session.lang_lock == "en"
+    assert session.hear_owner("Please speak Tamil") == "ta"
+    assert session.lang_lock == "ta"
+
+
+def test_hear_owner_keeps_the_lock_when_another_language_is_refused():
+    session = Session()
+    session.hear_owner("Speak Hindi")
+    assert session.hear_owner("Do not speak in Tamil") == "hi"
+    assert session.lang_lock == "hi"
 
 
 def test_reply_language_picks_the_voice():

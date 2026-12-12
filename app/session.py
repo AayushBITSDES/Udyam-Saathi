@@ -100,19 +100,49 @@ _HINDI_VERB = (
     r"bolo|boliye|bol|baat|karo|kariye|kijiye|bataiye|batao|samjhao|samjhaiye|jawab|reply|please|chalega|chalo|"
     r"बोलो|बोलिए|बोलें|बात|करो|करिए|कीजिए|बताइए|बताओ|समझाइए|समझाओ|जवाब"
 )
+# A bare "Speak Hindi" / "Please speak Hindi" has no "in" or "to". Anchor it at a clause boundary with
+# only polite words before the verb, so a narrative "I speak Hindi at home" is not read as a request.
+_POLITE = (
+    r"(?:(?:please|plz|pls|kindly|kripya|कृपया|can you|could you|would you|will you|"
+    r"i want to|i'd like to|i would like to|let's|lets|just|ab|ji)\s+)*"
+)
 _SWITCH = (
     re.compile(rf"(?:{_SPEAK})\b[^.?!।]{{0,24}}?\b(?:in|to|into)\s+(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:please|plz|pls|only)\b", re.I),
     re.compile(rf"(?<!\w)(?:only|just)\s+(?:in\s+)?(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:me|mein|mai|mei|में|मे)(?:\s+\S+){{0,2}}?\s*(?:{_HINDI_VERB})(?!\w)", re.I),
     re.compile(rf"^\W*(?:in\s+)?(?:{_ANY_LANG})(?:\s+(?:me|mein|में))?\W*$", re.I),
+    re.compile(
+        rf"(?:^|(?<=[.!?।,;]))\s*{_POLITE}(?:{_SPEAK})\b"
+        rf"(?:\s+(?:to\s+(?:me|us)|in|to|into|mein|में|मे))?\s*(?:{_ANY_LANG})(?!\w)",
+        re.I,
+    ),
 )
+
+# A language named inside a refusal ("don't speak in Hindi", "मत बोलो") is not a request for it. Look at the
+# language's own clause only, so a refused language on one side of a comma can't cancel a positive request on
+# the other ("Don't speak in Hindi, speak English").
+_NEGATION = re.compile(
+    r"\b(?:don'?t|dont|do not|not|never|no|stop|avoid|won'?t|will not|can'?t|cannot|mat|मत|नहीं|ना)\b",
+    re.I,
+)
+_CLAUSE_BREAK = ".!?।,;\n"
+
+
+def _negated(text: str, start: int, end: int) -> bool:
+    left = max(text.rfind(char, 0, start) for char in _CLAUSE_BREAK) + 1
+    right = min((pos for char in _CLAUSE_BREAK if (pos := text.find(char, end)) >= 0), default=len(text))
+    return bool(_NEGATION.search(text[left:right]))
 
 
 def explicit_switch(text: str) -> str | None:
-    """Return the language the owner explicitly asked for ("speak Hindi", "हिंदी में बोलो"), if any."""
+    """Return the language the owner explicitly asked for ("Speak Hindi", "हिंदी में बोलो", "English
+    please"), if any. A refused language is skipped; a positive request for another language in the same
+    message still counts."""
     for pattern in _SWITCH:
-        if match := pattern.search(text):
+        for match in pattern.finditer(text):
+            if _negated(text, match.start(), match.end()):
+                continue
             return next(code for code in _LANG_WORDS if match.group(code))
     return None
 
