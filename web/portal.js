@@ -179,11 +179,12 @@
   const state = U.state;
   const el = U.el;
   const view = {
-    on: false, w: 0, h: 0, box: null, img: null, help: null, keys: null, down: null, moved: 0, lastY: 0,
+    on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
     seen: false, reported: null, held: null, url: null
   };
   const HEADER = 12;
-  const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
+  // Leave Tab and Shift+Tab local so keyboard users can leave the typing box in either direction.
+  const KEYS = new Set(["Backspace", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
 
   function send(msg) {
     U.ws.send(Object.assign({ type: "portal_input" }, msg));
@@ -203,11 +204,11 @@
     view.img.alt = U.tr("portalViewImageAlt");
     view.img.dataset.i18nAlt = "portalViewImageAlt";
     view.img.draggable = false;
-    view.help = document.createElement("p");
-    view.help.id = "portal-view-instructions";
-    view.help.className = "portal-view-help";
-    view.help.dataset.i18n = "portalViewInstructions";
-    view.help.textContent = U.tr("portalViewInstructions");
+    const help = document.createElement("p");
+    help.id = "portal-view-instructions";
+    help.className = "portal-view-help";
+    help.dataset.i18n = "portalViewInstructions";
+    help.textContent = U.tr("portalViewInstructions");
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
     view.keys.dataset.i18nAria = "portalViewKeysLabel";
@@ -216,10 +217,20 @@
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
-    view.box.appendChild(view.help);
+    view.box.appendChild(help);
     view.box.appendChild(view.keys);
     el.portalFrame.insertAdjacentElement("afterend", view.box);
+    view.box.addEventListener("keydown", scrollPicture);
     bind();
+  }
+
+  function scrollPicture(e) {
+    if (e.target !== view.box || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (!shown() || !view.img.naturalWidth || !view.img.complete) return;
+    const dy = { ArrowDown: 260, ArrowUp: -260, PageDown: view.h, PageUp: -view.h }[e.key];
+    if (!Number.isFinite(dy) || !dy) return;
+    e.preventDefault();
+    send({ kind: "scroll", x: Math.round(view.w / 2), y: Math.round(view.h / 2), dy });
   }
 
   // Where on the page (CSS pixels of the server's viewport) the owner touched.
@@ -255,23 +266,6 @@
       e.preventDefault();
       send(Object.assign({ kind: "scroll", dy: e.deltaY }, point(e)));
     }, { passive: false });
-    // Keyboard on the region itself scrolls the picture only. Tab, Enter, Space and typing are not
-    // intercepted here: Tab moves on (to the typing box), and no key presses a button for the owner.
-    // Keys typed in the typing box keep their own handler below and never reach this one.
-    view.box.addEventListener("keydown", (e) => {
-      if (e.target !== view.box || e.metaKey || e.ctrlKey || e.altKey) return;
-      const page = view.img.clientHeight || view.h || 600;
-      const dy = e.key === "ArrowDown" ? 260 : e.key === "ArrowUp" ? -260
-        : e.key === "PageDown" ? page : e.key === "PageUp" ? -page : 0;
-      if (!dy) return;
-      e.preventDefault();
-      send({
-        kind: "scroll",
-        x: Math.round((view.w || view.img.clientWidth || 0) / 2),
-        y: Math.round((view.h || view.img.clientHeight || 0) / 2),
-        dy
-      });
-    });
     view.keys.addEventListener("input", () => {
       if (view.keys.value) send({ kind: "text", text: view.keys.value.replace(/\n/g, "") });
       view.keys.value = "";

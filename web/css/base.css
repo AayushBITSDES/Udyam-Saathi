@@ -364,7 +364,7 @@ button { cursor: pointer; }
 #portal-frame[hidden] { display: none; }
 /* PORTAL_MODE=browser: the server's portal page as a picture the owner can tap and type into. */
 .portal-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e9eef3; }
-.portal-view:focus-visible, .portal-view:focus-within:has(.portal-keys:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+.portal-view:focus-within { outline: 2px solid var(--primary); outline-offset: -2px; }
 .portal-view[hidden] { display: none; }
 .portal-view img { display: block; width: 100%; height: auto; touch-action: none; user-select: none; cursor: pointer; }
 /* Read by screen readers (and referenced by aria-describedby); never shown over the form picture. */
