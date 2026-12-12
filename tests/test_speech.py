@@ -468,6 +468,67 @@ def test_a_dropped_sarvam_socket_turns_live_off_and_press_to_talk_still_works(ws
     assert "Haan" in next(e for e in events if e["type"] == "assistant")["text"]
 
 
+def test_live_listening_stops_when_the_turn_budget_runs_out(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, _ = make_agent(say("One."), say("Two."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": True}
+        socket.send_json({"type": "live_audio", "b64": FRAME})  # Within budget: forwarded as before.
+        send_turn(socket, "user_text", text="one")
+        stopped = send_turn(socket, "user_text", text="English please")  # Last turn must not restart STT.
+        assert stopped[0] == {"type": "live_state", "on": False, "reason": "limit"}
+        assert any(e["type"] == "assistant" for e in stopped)
+        for _ in range(3):
+            socket.send_json({"type": "live_audio", "b64": FRAME})  # Dropped, never charged per frame.
+        socket.send_json({"type": "live_start"})
+        refused = socket.receive_json()
+    assert refused == {"type": "live_state", "on": False, "reason": "limit"}
+    assert len(speech.conns) == 1 and speech.conns[0].closed
+    assert [e["event"] for e in speech.conns[0].sent] == ["audio_input", "end"]
+
+
+def test_reset_itself_counts_even_though_it_bypasses_the_queue(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, responses = make_agent(say("One."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="one")
+        socket.send_json({"type": "reset"})
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        socket.send_json({"type": "user_text", "text": "probe", "id": "m3"})
+        refused = socket.receive_json()
+        assert refused["type"] == "error" and refused["id"] == "m3" and "limit" in refused["message"]
+    assert len(responses.calls) == 1 and not speech.conns
+
+
+def test_live_start_stays_off_once_the_budget_is_spent_even_across_reset(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, _ = make_agent(say("One."), say("Two."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="one")
+        send_turn(socket, "user_text", text="two")
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        socket.send_json({"type": "reset"})  # Clearing the conversation still works; the budget stays spent.
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        for _ in range(2):
+            socket.send_json({"type": "live_audio", "b64": FRAME})
+        socket.send_json({"type": "live_stop"})  # The owner's own control still works (already off: no reply).
+        socket.send_json({"type": "user_text", "text": "probe", "id": "m9"})
+        assert socket.receive_json() == {
+            "type": "error", "message": "This conversation has reached its limit. Reload to start again.", "id": "m9",
+        }
+    assert speech.conns == []  # No realtime speech-to-text connection was ever opened.
+
+
 def test_hands_free_logs_hold_no_transcripts(ws_client, caplog):
     speech = LiveSpeech({1: [partial("mera naam Sunita")], 2: [final("mera naam Sunita hai")]})
     agent, _ = make_agent(say("Namaste Sunita!"))
