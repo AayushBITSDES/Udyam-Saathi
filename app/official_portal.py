@@ -159,14 +159,14 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
       (r.nextSibling ? r.nextSibling.textContent : "") || r.value;
     const hit = pick(group.filter(seen), text);
     if (hit) hit.setAttribute("data-saathi", tag);
-    return { kind: "radio", found: !!hit };
+    return { kind: "radio", found: !!hit, checked: !!hit && hit.checked };
   }
   el.setAttribute("data-saathi", tag);
   if (el.tagName === "SELECT") {
     const hit = pick(Array.from(el.options).filter((o) => o.value && o.value !== "0"), (o) => o.text);
-    return { kind: "select", option: hit ? hit.value : "" };
+    return { kind: "select", option: hit ? hit.value : "", value: el.value || "" };
   }
-  return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
+  return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0, value: el.value || "" };
 }"""
 
 # Where the owner has got to, read off the page. The Udyam number counts only on a page other than the form
@@ -239,6 +239,22 @@ def typed(name: str, value: str) -> str:
     if name in CODES:
         return re.sub(r"[^A-Za-z0-9]", "", value).upper()
     return value
+
+
+def kept(name: str, typed_value: str, raw: object) -> bool:
+    """Whether the box, after the postback settled, still holds the value typed into it. Number boxes may
+    regroup digits (commas, spaces) and code boxes upper-case, which typed() already canonicalizes;
+    anything else must read back exactly. An empty box never counts, even for a value of all zeroes
+    typed as digits that regroup to nothing."""
+    if raw is None:
+        return False
+    raw = str(raw)
+    if name in DIGITS:
+        digits = re.sub(r"\D", "", raw)
+        return digits != "" and digits == typed_value
+    if name in CODES:
+        return re.sub(r"[^A-Za-z0-9]", "", raw).upper() == typed_value and typed_value != ""
+    return raw.strip() == typed_value.strip()
 
 
 class OfficialDriver(PortalDriver):
@@ -397,10 +413,13 @@ class OfficialDriver(PortalDriver):
     async def apply(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
+            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"),
+                            event.get("fill"))
         elif kind == "portal_action":
             await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
+            for job in self.held.values():
+                self._fill_done(job.get("fill"), False)
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
             self.applied_revisions.clear()
@@ -424,13 +443,15 @@ class OfficialDriver(PortalDriver):
             self.latest[str(event.get("name", ""))] = str(event.get("value", ""))
         super().enqueue(event)
 
-    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None, fill_id: object = None) -> None:
         if name == "aadhaar" and self.step >= 2:
+            self._fill_done(fill_id, False)
             return
         if self.latest.get(name, value) != value:
-            return  # Superseded by a newer value for this field.
+            return  # Superseded by a newer value for this field: that attempt's answer settles it.
         if name in ON_SCREEN or name not in CONTROLS:
             self.report(name, False)
+            self._fill_done(fill_id, False)
             return
         try:
             placed = await self.place(name, value)
@@ -439,7 +460,7 @@ class OfficialDriver(PortalDriver):
                 raise
             placed = False
         if not self.on_acknowledged_host():
-            self.hold(name, value, revision)  # Typed once the phone acknowledges the form again.
+            self.hold(name, value, revision, fill_id)  # Typed once the phone acknowledges the form again.
             return
         if placed and revision and name in ("aadhaar", "name"):
             placed = await self.page.eval_on_selector(
@@ -458,16 +479,20 @@ class OfficialDriver(PortalDriver):
         if placed:
             self.held.pop(name, None)
             self.report(name, True)
+            self._fill_done(fill_id, True)
         elif STEP.get(name, 3) > self.step:
-            self.hold(name, value, revision)  # The form shows it after a later step: try again then.
+            self.hold(name, value, revision, fill_id)  # The form shows it after a later step: try again then.
         else:
             self.held.pop(name, None)
             self.report(name, False)
+            self._fill_done(fill_id, False)
 
-    def hold(self, name: str, value: str, revision: str | None) -> None:
+    def hold(self, name: str, value: str, revision: str | None, fill_id: object = None) -> None:
         job = {"type": "portal_fill", "name": name, "value": value}
         if revision:
             job["revision"] = revision
+        if isinstance(fill_id, str):
+            job["fill"] = fill_id
         self.held[name] = job
 
     async def place(self, name: str, value: str) -> bool:
@@ -509,7 +534,18 @@ class OfficialDriver(PortalDriver):
         else:
             return False
         await self.settle()
-        return True
+        # Positive readback before this counts as placed: a postback may have redrawn the form without the
+        # value, so re-locate the same control on the settled page and make it prove it still holds it.
+        if not self.on_acknowledged_host():
+            return False  # fill() holds the attempt for when the acknowledged form is back.
+        self.tags += 1
+        again = await self.page.evaluate(LOCATE_JS, {"id": PREFIX + control if control else "", "label": label,
+                                                     "value": value, "tag": f"{name}-{self.tags}"})
+        if kind == "radio":
+            return again.get("checked") is True
+        if kind == "select":
+            return again.get("value") == found.get("option")
+        return kept(name, value, again.get("value"))
 
     async def action(self, action: str, demo: bool) -> None:
         """Never a click: the owner presses it. The button is brought into view for them."""

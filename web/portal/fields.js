@@ -344,18 +344,24 @@ function bindPortalOnly() {
   bindPlants();
 }
 
-function enqueue(fn) {
-  queue.push(fn);
+function enqueue(fn, onDrop) {
+  queue.push({ fn: fn, onDrop: onDrop });
   if (running) return;
   running = true;
   pump();
 }
 
+// A fill still queued when the form is reset will never run: answer its attempt as not taken (onDrop),
+// rather than leave the server waiting on an acknowledgement that can never come.
+function dropQueued() {
+  queue.splice(0).forEach(function (job) { if (job.onDrop) job.onDrop(); });
+}
+
 async function pump() {
   while (queue.length) {
-    const fn = queue.shift();
-    try { await fn(); }
-    catch (err) { console.error(err); }
+    const job = queue.shift();
+    try { await job.fn(); }
+    catch (err) { console.error(err); if (job.onDrop) job.onDrop(); }
   }
   running = false;
   if (queue.length) {
@@ -390,8 +396,27 @@ async function pressButton(btn) {
   btn.classList.remove("pressing");
 }
 
-async function fillField(name, value, revision) {
-  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
+// The value as normalize() keeps it, worked out before anything is typed: the acknowledgement compares
+// what landed with this, so a fill the form did not take is never reported as taken.
+function wantedRaw(name, text) {
+  const kind = FIELD[name].kind;
+  if (kind === "aadhaar") return String(text).replace(/\D/g, "");
+  if (kind === "pan") return String(text).replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (kind === "bank") return String(text).replace(/\s/g, "");
+  if (kind === "money") { const n = parseAmount(text); return n == null ? "" : String(n); }
+  if (kind === "upper") return String(text).replace(/\s/g, "").toUpperCase();
+  return String(text);
+}
+
+function ackFill(fill, name, ok) {
+  if (typeof fill === "string" && fill) post({ type: "fill_applied", fill: fill, name: name, ok: ok === true });
+}
+
+async function fillField(name, value, revision, fill) {
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) {
+    ackFill(fill, name, false);
+    return;
+  }
   if (typeof value !== "string" && typeof value !== "number") value = "";
   const token = epoch;
   const spec = FIELD[name];
@@ -401,34 +426,41 @@ async function fillField(name, value, revision) {
   const visible = onScreen(row);
   if (visible) row.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
   await pause(visible ? 180 : 0);
-  if (token !== epoch) return;
+  if (token !== epoch) { ackFill(fill, name, false); return; }
 
   const text = String(value).trim();
+  let taken = false;
   if (spec.kind === "select") {
     el.dataset.raw = chooseOption(el, text, name === "district");
+    taken = (el.dataset.raw || "") !== "" &&
+      (el.dataset.raw || "").trim().toLowerCase() === text.trim().toLowerCase();
   } else if (spec.kind === "radio") {
     el.dataset.raw = setRadio(name, text);
+    taken = (el.dataset.raw || "").trim().toLowerCase() === text.trim().toLowerCase() && text !== "";
   } else if (spec.kind === "nic") {
-    await fillNic(text, token);
+    taken = (await fillNic(text, token)) === true;
+    el.dataset.raw = taken ? text : (el.dataset.raw || "");
   } else {
     const typed = spec.kind === "money"
       ? (parseAmount(text) == null ? "" : String(parseAmount(text)))
       : text;
     await typeValue(el, typed, token);
-    if (token !== epoch) return;
+    if (token !== epoch) { ackFill(fill, name, false); return; }
     el.dataset.raw = typed;
     normalize(name);
     applyDisplay(name);
+    taken = (el.dataset.raw || "") === wantedRaw(name, text) && (el.dataset.raw || "") !== "";
   }
-  if (token !== epoch) return;
+  if (token !== epoch) { ackFill(fill, name, false); return; }
   if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
   if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
     syncDerived(name, revision);
   }
   updateSubmit();
   await pause(visible ? 320 : 0);
-  if (token !== epoch) return;
+  if (token !== epoch) { ackFill(fill, name, false); return; }
   setTick(name, isFilled(name));
+  ackFill(fill, name, taken);
 }
 
 /* The two confirms the real site shows after "Submit & Get Final OTP". Only the owner's own clicks

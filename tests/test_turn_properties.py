@@ -15,7 +15,7 @@ from app.fields import apply_input
 from app.session import AadhaarLocked, Fact, Session
 from app.speech import Listener
 from app.tools import ToolRunner
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, has_fill, make_agent, say, send_turn
 
 B64 = base64.b64encode(b"fake").decode()
 
@@ -390,7 +390,7 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                         assert _of(events, "input_box")
                         new_val = "421103" if name == "pin" else "9123456789"
                         await apply_input(session, send, session.input_box, new_val)
-                        assert {"type": "portal_fill", "name": name, "value": new_val} in events
+                        assert has_fill(events, name, new_val)
                     else:
                         assert reply.startswith("refused:")
                         assert not events
@@ -462,6 +462,8 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
     )
 )
 def test_confirmed_regular_fields_are_always_filled_on_practice_portal(ws_client, steps):
+    # ack_fills=True on every turn below: this socket stands in for the practice portal, which takes
+    # each fill it is sent and acknowledges it — only then may a confirmed field count as on the form.
     agent, responses = make_agent()
     sessions, real_session = [], main.Session
     nocard_vals = {"gender": "Female", "gstin": "No", "state": "Maharashtra"}
@@ -487,7 +489,7 @@ def test_confirmed_regular_fields_are_always_filled_on_practice_portal(ws_client
                     calls(function_call("save_field", name=field, value=nocard_vals[field])),
                     say("Saved."),
                 ])
-                events = send_turn(socket, "user_text", text=nocard_vals[field])
+                events = send_turn(socket, "user_text", text=nocard_vals[field], ack_fills=True)
             elif kind == "save_card":
                 _, field, raw_val = step
                 val = raw_val if field == "pan_name" and not raw_val.isdigit() else card_vals.get(field, "Sunita Devi")
@@ -497,26 +499,26 @@ def test_confirmed_regular_fields_are_always_filled_on_practice_portal(ws_client
                     calls(function_call("save_field", name=field, value=val)),
                     say("Saved."),
                 ])
-                events = send_turn(socket, "user_text", text=val)
+                events = send_turn(socket, "user_text", text=val, ack_fills=True)
             elif kind == "read_back":
                 pending = [n for n, f in session.facts.items() if f.status == "pending"]
                 if not pending:
                     continue
                 responses.replies.extend([calls(function_call("read_back", names=pending)), say("Check.")])
-                events = send_turn(socket, "user_text", text="check")
+                events = send_turn(socket, "user_text", text="check", ack_fills=True)
             elif kind == "confirm_fields":
                 card = session.readback_card
                 if card is None:
                     continue
                 names = [n for n, _ in card.snapshot]
                 responses.replies.extend([calls(function_call("confirm_fields", names=names)), say("Confirmed.")])
-                events = send_turn(socket, "user_text", text="Yes", card=card.id)
+                events = send_turn(socket, "user_text", text="Yes", card=card.id, ack_fills=True)
             elif kind == "tap":
                 card = session.readback_card
                 if card is None:
                     continue
                 responses.replies.append(say("OK."))
-                events = send_turn(socket, "readback_yes", card=card.id)
+                events = send_turn(socket, "readback_yes", card=card.id, ack_fills=True)
             elif kind == "input_round":
                 _, field = step
                 fact = session.facts.get(field)
@@ -526,10 +528,10 @@ def test_confirmed_regular_fields_are_always_filled_on_practice_portal(ws_client
                     calls(function_call("ask_input", name=field, prompt=f"{field}?", options=[])),
                     say("Enter it."),
                 ])
-                asked = send_turn(socket, "user_text", text=f"ask {field}")
+                asked = send_turn(socket, "user_text", text=f"ask {field}", ack_fills=True)
                 box, = _of(asked, "input_box")
                 responses.replies.append(say("Got it."))
-                ans = send_turn(socket, "input_value", box=box["id"], value=box_vals[field])
+                ans = send_turn(socket, "input_value", box=box["id"], value=box_vals[field], ack_fills=True)
                 events = asked + ans
 
             for e in _of(events, "portal_fill"):

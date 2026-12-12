@@ -1,6 +1,7 @@
 """One owner's session: the vault for secrets and the exact-value redaction that keeps them from the model,
 the confirmed facts, and which language the owner speaks and a reply is written in. Nothing here is stored."""
 
+import asyncio
 import re
 import secrets
 import unicodedata
@@ -289,7 +290,16 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
-    # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
+    # Fills sent to the portal but not yet confirmed taken by it, by their per-attempt id: id -> (name, value).
+    # `filled` above only ever holds values the portal positively acknowledged; this is the dispatched set.
+    pending_fills: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
+    # Lazily created on the running loop: set exactly while no fill attempt is outstanding, so a waiter
+    # (the Demo's closing check) can sleep until the last acknowledgement instead of polling pacing sleeps.
+    _fills_settled: asyncio.Event | None = field(default=None, repr=False)
+    _fills_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False)
+    # Fields whose latest acknowledged attempt the portal did not take (or never could place).
+    fill_failed: set[str] = field(default_factory=set)
+    # How many times each field was taken by the portal: a PAN approval holds only until its fields are refilled.
     fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False
     selected_lang: str | None = None
@@ -334,9 +344,10 @@ class Session:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
     def mark_filled(self, name: str, value: str | None = None) -> bool:
-        """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
+        """Note a value the portal has taken. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
         self.filled.add(name)
+        self.fill_failed.discard(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         if name not in OTP_DETAILS or value is None:
             return False
@@ -347,6 +358,96 @@ class Session:
             self.clear_otp()
             return True
         return False
+
+    def begin_fill(self, name: str, value: str) -> str:
+        """Register one dispatched fill attempt and return its opaque id, echoed only by the portal's
+        acknowledgement (never with the value). A new attempt for a field supersedes its earlier ones, and
+        until the portal acknowledges this one the field no longer counts as filled with the current value."""
+        for fill_id, (pending_name, _) in list(self.pending_fills.items()):
+            if pending_name == name:
+                del self.pending_fills[fill_id]
+        fill_id = secrets.token_hex(16)
+        self.pending_fills[fill_id] = (name, value)
+        self.fill_failed.discard(name)
+        self.filled.discard(name)
+        self._sync_fills_settled()
+        return fill_id
+
+    def _sync_fills_settled(self) -> None:
+        """Keep the settled event level with pending_fills: set iff nothing is outstanding. Called on every
+        mutation (dispatch, acknowledgement, clear); a no-op without a running loop, where no one can wait."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._fills_settled is None or self._fills_loop is not loop:
+            self._fills_settled, self._fills_loop = asyncio.Event(), loop
+        if self.pending_fills:
+            self._fills_settled.clear()
+        else:
+            self._fills_settled.set()
+
+    def fills_settled(self) -> asyncio.Event:
+        """The event a waiter sleeps on until every dispatched fill has been answered (or the attempts are
+        forgotten). Level-triggered, so a waiter that arrives after the last answer returns at once."""
+        self._sync_fills_settled()
+        if self._fills_settled is None:  # No running loop: still hand back a usable, correctly-level event.
+            self._fills_settled = asyncio.Event()
+            if not self.pending_fills:
+                self._fills_settled.set()
+        return self._fills_settled
+
+    def awaiting_fill(self, name: str) -> bool:
+        """A fill for this field was sent and the portal has not answered yet."""
+        return any(pending_name == name for pending_name, _ in self.pending_fills.values())
+
+    def note_fill_sent(self, name: str, value: str) -> bool:
+        """Drop a verified or pending Aadhaar OTP as soon as a changed Aadhaar number or name is sent: the
+        current details no longer match the OTP, whether or not the portal has taken the new value yet.
+        (The portal itself drops it when the value lands; the acknowledgement repeats this via mark_filled.)"""
+        if name not in OTP_DETAILS:
+            return False
+        current = self.otp_details.get(name)
+        if current is None or current == str(value).strip():
+            return False
+        if self.otp_verified or self.otp_requested:
+            self.clear_otp()
+            return True
+        return False
+
+    def apply_fill_ack(self, fill_id: object, ok: object) -> bool:
+        """The portal's answer for one dispatched attempt. Only a positive answer for the attempt still
+        pending, still carrying the field's current confirmed value, marks the field filled. Stale,
+        duplicate, superseded and unknown ids are ignored; a failed answer is remembered per field."""
+        if not isinstance(fill_id, str):
+            return False
+        try:
+            attempt = self.pending_fills.pop(fill_id, None)
+            if attempt is None:
+                return False
+            name, value = attempt
+            if ok is not True:
+                self.filled.discard(name)
+                self.fill_failed.add(name)
+                return False
+            if name in VAULT_KINDS:
+                current = self.vault.get(name) if name not in self.vault_pending else None
+            else:
+                fact = self.facts.get(name)
+                current = fact.value if fact is not None and fact.status == "confirmed" else None
+            if current != value:
+                return False  # Superseded or no longer the confirmed value: this attempt proves nothing now.
+            self.mark_filled(name, value)
+            return True
+        finally:
+            self._sync_fills_settled()
+
+    def clear_pending_fills(self) -> None:
+        """Forget every unacknowledged attempt (reset, a reopened or closed page, a changed destination):
+        their acknowledgements, whenever they arrive, will be stale and ignored."""
+        self.pending_fills.clear()
+        self.fill_failed.clear()
+        self._sync_fills_settled()
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
@@ -390,6 +491,7 @@ class Session:
         again before it may fill the new form."""
         self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
         self.vault_pending.update(self.vault)
+        self.clear_pending_fills()
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
@@ -479,9 +581,20 @@ class Session:
             f"{' and '.join(reverify)} {'have' if len(reverify) > 1 else 'has'} to be done again."
             if reverify else ""
         )
+        pending = sorted({name for name, _ in self.pending_fills.values()})
+        fill_note = ""
+        if self.fill_failed:
+            fill_note += (f"\nThe form did not take {', '.join(sorted(self.fill_failed))}: fill them again with "
+                          "fill_portal, or ask the owner to type them on the form themselves.")
+        if self.otp_cleared:
+            fill_note += ("\nThe Aadhaar details on the form changed, so the earlier OTP verification no longer "
+                          "counts: generate a new OTP.")
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
-            f"Fields already sent to the form: {', '.join(sorted(self.filled)) or 'none'}.\n"
+            f"Fields the form has confirmed taking (only these are on the form): "
+            f"{', '.join(sorted(self.filled)) or 'none'}.\n"
+            f"Sent to the form but not yet confirmed taken: {', '.join(pending) or 'none'}. "
+            "Do not tell the owner these are on the form yet." + fill_note + "\n"
             f"Secure fields entered: {vault or 'none'}.\n"
             f"{language}\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."

@@ -33,7 +33,6 @@ async def _receive(self):
 
 WebSocketTestSession._asgi_receive = _receive
 
-
 def function_call(name, /, **args):
     return SimpleNamespace(
         type="function_call", name=name, call_id=f"call_{name}_{next(_call_seq)}",
@@ -134,12 +133,37 @@ def ws_client(monkeypatch):
     return connect
 
 
-def send_turn(socket, message_type, **message):
+def has_fill(events, name, value):
+    """A dispatched fill for this name/value, carrying its per-attempt id (whose value a test cannot pin)."""
+    return any(isinstance(event, dict) and event.get("type") == "portal_fill" and event.get("name") == name
+               and event.get("value") == value and isinstance(event.get("fill"), str) for event in events)
+
+
+def ack_fill(session, event):
+    """A stand-in portal taking a fill it was sent: settle that attempt (ids only, never the value)."""
+    if isinstance(event, dict) and event.get("type") == "portal_fill":
+        session.apply_fill_ack(event.get("fill"), True)
+
+
+def ack_portal_fill(socket, event, ok=True):
+    """Stand in for the chat page and its portal taking one dispatched fill: acknowledge that attempt by its
+    id alone (never the value), as web/portal.js does. Explicitly opt in per test (a raw receive loop calls
+    this itself; send_turn's ack_fills does); there is no global patch, so a test whose portal stays silent
+    really leaves the fill merely sent. Returns whether an acknowledgement went out."""
+    if isinstance(event, dict) and event.get("type") == "portal_fill" and isinstance(event.get("fill"), str):
+        socket.send_json({"type": "portal_fill_ack", "fill": event["fill"], "ok": ok is True})
+        return True
+    return False
+
+
+def send_turn(socket, message_type, *, ack_fills=False, **message):
     socket.send_json({"type": message_type, **message})
     events = []
     while True:
         reply = socket.receive_json()
         events.append(reply)
+        if ack_fills:
+            ack_portal_fill(socket, reply)
         if reply == {"type": "thinking", "on": False}:
             return events
 

@@ -315,6 +315,61 @@ def test_real_chromium_closed_page_notifies_and_reopen_refills_without_otp(live_
         assert otp_hidden is True
 
 
+def test_real_chromium_acknowledges_each_fill_only_when_the_page_takes_it(live_server, monkeypatch):
+    """F008: a driver-typed fill is acknowledged after the box holds the value, a fill posted to the page
+    when the page's queue finishes it, an unknown field and a reset-dropped queue as not taken. The
+    acknowledgement carries the attempt id only, never the value."""
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def run():
+        acks = []
+
+        async def send(_event):
+            return None
+
+        async def send_bytes(_frame):
+            return None
+
+        async def until_ack(fill_id, timeout=10.0):
+            for _ in range(int(timeout * 10)):
+                if fill_id in dict(acks):
+                    return dict(acks)[fill_id]
+                await asyncio.sleep(0.1)
+            raise AssertionError(f"no acknowledgement for {fill_id}")
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await PortalDriver.open(browser, live_server, send, send_bytes=send_bytes)
+            driver.fill_done = lambda fill_id, ok: acks.append((fill_id, ok))
+            page = driver.page
+            page.set_default_timeout(5000)
+            await driver.apply({"type": "portal_fill", "name": "name", "value": "Sunita Devi", "fill": "typed-1"})
+            assert await until_ack("typed-1") is True
+            assert await page.input_value("#f-name") == "Sunita Devi"
+            await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890124",
+                                "revision": "rev-1", "fill": "posted-1"})
+            assert await until_ack("posted-1") is True
+            assert await page.evaluate("document.getElementById('f-aadhaar').dataset.raw") == "234567890124"
+            await driver.apply({"type": "portal_fill", "name": "nope", "value": "x", "fill": "bad-1"})
+            assert await until_ack("bad-1") is False
+            driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering",
+                            "fill": "queued-1"})
+            driver.enqueue({"type": "portal_reset"})
+            await asyncio.wait_for(driver.jobs.join(), timeout=5)
+            assert await until_ack("queued-1") is False
+            await driver.close()
+            await browser.close()
+        return acks
+
+    acks = asyncio.run(run())
+    assert acks[:3] == [("typed-1", True), ("posted-1", True), ("bad-1", False)]
+
+
 def test_a_message_the_page_never_receives_fails_after_the_time_limit(live_server, monkeypatch):
     playwright = pytest.importorskip("playwright.async_api")
     monkeypatch.delenv("HTTPS_PROXY", raising=False)

@@ -107,7 +107,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         session.secure_open = False
         if control is not None:
             control.wait_secure = False
-        on_portal = kind in session.filled
+        on_portal = kind in session.filled or session.awaiting_fill(kind)
         try:
             await send(session.store_vault(kind, value))
         except ValueError:
@@ -246,7 +246,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
-            lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
+            lines = [f"[Owner tapped Correct on read-back; confirmed and sent to the portal: {', '.join(confirmed)}]", *notes]
             text = "\n".join(lines)
         elif event == "portal_event":
             portal_event = required_text(message, "event")

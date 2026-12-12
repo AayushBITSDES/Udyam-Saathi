@@ -360,7 +360,7 @@ function showCertificate() {
 
 function resetAll() {
   epoch++;
-  queue.length = 0;
+  dropQueued();  // Queued fills are answered as not taken instead of vanishing unacknowledged.
   otpRound++;
   identityRevisions = {};
   challengeRevisions = {};
@@ -476,7 +476,9 @@ function init() {
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "fill") {
-      enqueue(function () { return fillField(data.name, data.value, data.revision); });
+      const fillId = data.fill;
+      enqueue(function () { return fillField(data.name, data.value, data.revision, fillId); },
+              function () { ackFill(fillId, data.name, false); });
       return;
     }
     if (data.type === "action" && data.action === "generate_otp") {

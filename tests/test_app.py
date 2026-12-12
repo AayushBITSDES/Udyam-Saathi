@@ -20,8 +20,10 @@ from app.tools import FIELDS, TOOLS, ToolRunner
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,
+    ack_portal_fill,
     calls,
     function_call,
+    has_fill,
     make_agent,
     say,
     send_turn,
@@ -99,6 +101,15 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
             event = socket.receive_json()
             events.append(event)
             assert event["type"] != "error"
+            # This socket stands in for the portal: take every fill it is sent (by attempt id alone), so the
+            # Demo's closing check can see the form actually took them — except the check itself is what we
+            # are proving, so a fill the server never settles must fail fast below, not hang this loop.
+            ack_portal_fill(socket, event)
+            if event == {"type": "demo_state", "state": "done"}:
+                raise AssertionError(
+                    "Demo finished without the ready line and portal tab: a dispatched fill was never "
+                    "acknowledged (or another closing check failed). Last events: "
+                    + repr([e.get("type") for e in events[-8:]]))
             if event["type"] == "demo_tap_readback":
                 tapped = event["id"]
                 socket.send_json({"type": "readback_yes", "card": tapped})
@@ -140,7 +151,7 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     assert len([event for event in events if event["type"] == "readback"]) == 4
     assert planned_delays and max(planned_delays) <= 20  # Every wait is bounded, even with no browser ack.
     assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
-    assert {"type": "portal_fill", "name": "nic_code", "value": "56210 Event catering"} in events
+    assert has_fill(events, "nic_code", "56210 Event catering")
     assert [e for e in events if e["type"] == "portal_action"] == [
         {"type": "portal_action", "action": action, "demo": True} for action in ("generate_otp", "validate_pan", "add_plant")
     ]
@@ -414,7 +425,7 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         assert portal_actions(complete) == ["validate_pan"]
         assert not any(event["type"] == "input_box" for event in complete)
         assert {event["name"]: event["value"] for event in details + pending if event["type"] == "portal_fill"} == regular
-        assert {"type": "portal_fill", "name": "pan", "value": PAN} in complete
+        assert has_fill(complete, "pan", PAN)
 
         validated = send_turn(socket, "portal_event", event="pan_validated", ok=True)
         assert [event["name"] for event in validated if event["type"] == "input_box"] == ["itr_filed"]

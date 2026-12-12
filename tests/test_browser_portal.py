@@ -18,7 +18,7 @@ from app.browser_portal import (
 )
 from app.fields import FIELDS
 from app.official_portal import official_url
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import calls, function_call, has_fill, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Phase F with a fake browser: fills go through the driver, the server can never press Submit, owner input is
@@ -367,8 +367,8 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
         socket.send_json({"type": "portal_input", "kind": "click", "x": 10, "y": 20})
         socket.send_json({"type": "reset"})
         send_turn(socket, "user_text", text="Hello")  # Handled in order, so the reset went first.
-    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in events  # The chat still hears of it.
-    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in fake.jobs
+    assert has_fill(events, "gender", "Female")  # The chat still hears of it.
+    assert has_fill(fake.jobs, "gender", "Female")
     assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
     assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
 
@@ -411,7 +411,7 @@ def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
         socket.receive_json()
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
         events = send_turn(socket, "user_text", text="purush")
-    assert {"type": "portal_fill", "name": "gender", "value": "Male"} in events
+    assert has_fill(events, "gender", "Male")
 
 
 def test_iframe_is_the_default_and_sends_no_portal_mode(ws_client, monkeypatch):

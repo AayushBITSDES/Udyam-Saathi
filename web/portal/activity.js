@@ -182,23 +182,24 @@ async function fillNic(value, token) {
   const m = String(value || "").trim().match(/^(\d{5})(?:\s+(?:[-–—]\s+)?(.*))?$/);
   nicRows = nicRows.filter(function (r) { return r.src !== "fill"; });
   renderNicRows();
-  if (!m) return;
+  if (!m) return false;
   const loaded = Promise.race([loadLists(), pause(1500)]);
   await typeValue($("p-nic-search"), m[1], token);
   await loaded;
-  if (token !== epoch) return;
+  if (token !== epoch) return false;
   searchNic(m[1]);
   await pause(450);
-  if (token !== epoch) return;
+  if (token !== epoch) return false;
   closeNicResults();
   pickNic(m[1], m[2] || "");
   ["p-nic-2", "p-nic-4", "p-nic-5"].forEach(function (id) { flash($(id)); });
   await pause(500);
-  if (token !== epoch) return;
+  if (token !== epoch) return false;
   await pressButton($("btn-add-activity"));
   nicRows = nicRows.filter(function (r) { return r.code !== m[1]; });
-  addNicRow("fill");
+  const added = addNicRow("fill") === true && $("p-nic-5").value === m[1];
   $("p-nic-search").value = "";
+  return added;
 }
 
 function updateNicType() {

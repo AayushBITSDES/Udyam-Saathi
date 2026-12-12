@@ -27,6 +27,7 @@ NOT_READY = {
 REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
 PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")  # Changing one clears the portal's approval.
 PAN_WAIT = 5.0  # How long the closing step waits for the portal's answer on PAN.
+FILL_WAIT = 5.0  # How long the closing step waits for outstanding fill acknowledgements.
 OTP_WAIT = 12.0  # How long it waits for a fresh Aadhaar OTP, which the portal types itself in the Demo.
 ADDRESS = {
     "address_flat": "12", "address_road": "Station Road", "address_village": "Kalyan", "address_city": "Kalyan",
@@ -256,7 +257,8 @@ class ScriptSteps:
             if kind not in self.session.vault:  # Someone watching may have typed their own: theirs stands.
                 await self.send(self.session.store_vault(kind, value))
                 await self.owner(f"[{LABELS[kind]} ✓]")
-        if fill and kind not in self.session.filled and kind not in self.session.vault_pending:
+        if fill and kind not in self.session.filled and not self.session.awaiting_fill(kind) \
+                and kind not in self.session.vault_pending:
             await self.runner.fill_portal([kind])
 
     async def action(self, name: str) -> None:
@@ -288,8 +290,12 @@ class ScriptSteps:
         self.pan_asked = revision
 
     def pan_revision(self) -> int:
-        """Changes each time a PAN detail is sent to the portal, which clears the portal's approval."""
-        return sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
+        """Changes each time a PAN detail is sent to the portal, which clears the portal's approval. A fill
+        in flight counts here from dispatch until its acknowledgement moves it into fill_counts, so the
+        revision does not change merely because the portal answered; a fill it never takes stops counting."""
+        taken = sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
+        sent = sum(1 for name, _ in self.session.pending_fills.values() if name in PAN_DETAILS)
+        return taken + sent
 
     def pan_result(self, ok: bool) -> None:
         """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never
@@ -403,7 +409,7 @@ class ScriptSteps:
     async def otp(self) -> None:
         if "generate_otp" not in self.actions:
             await self.card(tap=True)
-            if "aadhaar" not in self.session.filled:
+            if "aadhaar" not in self.session.filled and not self.session.awaiting_fill("aadhaar"):
                 await self.runner.fill_portal(["aadhaar"])
             await self.action("generate_otp")
         if "generate_otp" in self.skipped:  # No OTP was sent, so there is nothing to type.
@@ -477,8 +483,21 @@ class ScriptSteps:
             found.append("confirmed but not on the portal: " + ", ".join(unfilled))
         return found
 
+    async def check_fills(self) -> None:
+        """Before the closing line: give fills already sent a chance to be acknowledged by the portal. A real,
+        bounded, event-driven wait (never the script's pacing sleeps, which a headless run may skip instantly
+        while the portal's answers are still travelling): it ends the moment the last acknowledgement lands,
+        and giving up after FILL_WAIT is safe because a value the portal never confirms is not on the form,
+        however confidently it was sent, so the closing line must not call the form ready. Like every _wait it
+        stops at once when someone cuts in, and the closing step then re-runs from its start on resume."""
+        deadline = time.monotonic() + FILL_WAIT
+        while self.session.pending_fills and (left := deadline - time.monotonic()) > 0:
+            await self._wait(left, self.session.fills_settled().wait(), real=True)
+
     async def finish(self) -> None:
+        await self.check_fills()
         await self.check_otp()
+        await self.check_fills()
         await self.check_pan()
         if self.problems():
             await self.say(NOT_READY)

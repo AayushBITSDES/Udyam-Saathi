@@ -18,6 +18,7 @@ from tests.conftest import (
     ScriptedSpeech,
     calls,
     function_call,
+    has_fill,
     make_agent,
     say,
     send_turn,
@@ -63,7 +64,7 @@ def test_mobile_box_accepts_only_ten_digits_starting_6_to_9(ws_client, bad):
         assert of(rejected, "input_error") and not of(rejected, "field") and len(responses.calls) == 2
         events = send_turn(socket, "input_value", box=box["id"], value="+91 98765 43210")
     assert {"type": "field", "name": "mobile", "status": "confirmed", "display": "9876543210"} in events
-    assert {"type": "portal_fill", "name": "mobile", "value": "9876543210"} in events
+    assert has_fill(events, "mobile", "9876543210")
     assert not of(events, "readback")
     assert "mobile = 9876543210" in last_note(responses)
 
@@ -78,7 +79,7 @@ def test_tap_on_male_saves_gender_with_no_card(ws_client):
         events = send_turn(socket, "input_value", box=box["id"], value="Male")
     assert {"type": "transcript", "text": "Male", "input": "gender"} in events
     assert {"type": "field", "name": "gender", "status": "confirmed", "display": "Male"} in events
-    assert {"type": "portal_fill", "name": "gender", "value": "Male"} in events
+    assert has_fill(events, "gender", "Male")
     assert not of(events, "readback")
     assert "gender = Male" in last_note(responses)
 
@@ -94,12 +95,13 @@ def test_a_spoken_no_on_a_yes_no_field_is_saved(ws_client):
     )
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        spoken = send_turn(socket, "user_text", text="nahi, divyang nahi hoon")
+        # ack_fills: this socket's portal takes the fill, as the practice portal does on screen.
+        spoken = send_turn(socket, "user_text", text="nahi, divyang nahi hoon", ack_fills=True)
         asked = send_turn(socket, "user_text", text="Should I say no?")
-    assert {"type": "portal_fill", "name": "divyang", "value": "No"} in spoken
+    assert has_fill(spoken, "divyang", "No")
     assert not of(spoken, "readback")
     assert not of(asked, "field")
-    assert of(asked, "portal_fill") == [{"type": "portal_fill", "name": "divyang", "value": "No"}]
+    assert has_fill(of(asked, "portal_fill"), "divyang", "No") and len(of(asked, "portal_fill")) == 1
     assert "already confirmed and filled" in results_from(responses)[0]
 
 
@@ -181,7 +183,7 @@ def test_pin_in_another_state_asks_instead_of_overwriting(ws_client):
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         said = send_turn(socket, "user_text", text="Gujarat")
-        assert not of(said, "readback") and {"type": "portal_fill", "name": "state", "value": "Gujarat"} in said
+        assert not of(said, "readback") and has_fill(said, "state", "Gujarat")
         box = of(said, "input_box")[0]
         events = send_turn(socket, "input_value", box=box["id"], value="421301")
     assert {event["name"] for event in of(events, "portal_fill")} == {"pin"}

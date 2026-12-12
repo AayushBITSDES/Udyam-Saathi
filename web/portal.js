@@ -122,7 +122,9 @@
   function handlePortalData(data) {
     if (!data || typeof data !== "object") return;
 
-    if (data.type === "otp_sent") {
+    if (data.type === "fill_applied") {  // The portal finished one dispatched fill: settle that attempt only.
+      U.ws.send({ type: "portal_fill_ack", fill: data.fill, name: data.name, ok: data.ok === true });
+    } else if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
       if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);

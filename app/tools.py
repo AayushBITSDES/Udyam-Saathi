@@ -224,12 +224,13 @@ class ToolRunner:
         aadhaar = self.session.facts.get("name")
         if name == "nic_code":
             await confirm(self.session, self.send, name, value)
-            return (f"{name} = {value} saved, confirmed and filled on the portal. "
+            return (f"{name} = {value} saved, confirmed and sent to the portal. "
                     "Tell the owner in plain words what category you picked; no card needed.")
         if name in NO_CARD and not self.heard.strip():
             fact = Fact(value, "pending")
             self.session.facts[name] = fact
             self.session.filled.discard(name)
+            self.session.fill_failed.discard(name)
             await self.send(field_event(name, fact))
             if name in INPUT_NAMES:
                 how = f"Call ask_input for {name} so the owner can tap an option, or ask them in chat."
@@ -239,10 +240,11 @@ class ToolRunner:
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
-            return f"{name} = {value} saved, confirmed and filled on the portal.{why} No card needed."
+            return f"{name} = {value} saved, confirmed and sent to the portal.{why} No card needed."
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
         self.session.filled.discard(name)
+        self.session.fill_failed.discard(name)
         await self.send(field_event(name, fact))
         if name == "pan_name" and aadhaar is not None:
             return (f"pan_name is pending: it differs from the Aadhaar name ({aadhaar.value}). Put it on the card "
@@ -366,7 +368,7 @@ class ToolRunner:
                     raise Refused("The card could not be confirmed. Call read_back again.")
                 extra = (" " + " ".join(notes)) if notes else ""
                 return (
-                    f"Confirmed and filled on the form: {', '.join(confirmed)}. "
+                    f"Confirmed and sent to the form: {', '.join(confirmed)}. "
                     f"This confirmation supplies no new values; continue with the next step.{extra}"
                 )
         for name in names:
@@ -389,10 +391,26 @@ class ToolRunner:
                 values[name] = fact.value
         notes: list[str] = []
         sent = [name for name, value in values.items() if await send_fill(self.session, self.send, name, value, notes)]
-        reply = "Sent to the portal: " + ", ".join(sent)
+        reply = "Sent to the portal (the form confirms taking each one separately): " + ", ".join(sent)
         if unsent := [name for name in values if name not in sent]:
             reply += f". Not sent, the owner must check them again first: {', '.join(unsent)}."
         return reply + (" " + OTP_CLEARED_NOTE if notes else "")
+
+    def _not_on_its_way(self, names) -> list[str]:
+        """Prerequisites neither acknowledged on the form nor dispatched to it (they run in dispatch order
+        on the portal, so a fill sent just before its action still lands first)."""
+        return [name for name in names
+                if name not in self.session.filled and not self.session.awaiting_fill(name)]
+
+    def _refuse_unfilled(self, names, before: str) -> None:
+        if missing := self._not_on_its_way(names):
+            failed = [name for name in missing if name in self.session.fill_failed]
+            parts = []
+            if failed:
+                parts.append(f"the form did not take {', '.join(failed)}; fill them again first")
+            if rest := [name for name in missing if name not in failed]:
+                parts.append(f"fill {', '.join(rest)} on the portal first")
+            raise Refused(f"Not yet: {'; '.join(parts)} (needed before {before}).")
 
     async def portal_action(self, action: str) -> str:
         if not self.allow_portal:
@@ -404,9 +422,7 @@ class ToolRunner:
         if action == "generate_otp":
             if self.session.otp_verified:
                 return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
-            missing = [name for name in ("aadhaar", "name") if name not in self.session.filled]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
+            self._refuse_unfilled(("aadhaar", "name"), "generating the OTP")
             await self.send(event)
             self.session.otp_requested = True
             if not self.session.demo:  # The scripted demo shows the form itself.
@@ -425,12 +441,8 @@ class ToolRunner:
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"Confirm {name} before validating PAN.")
-            missing = [
-                name for name in ("organisation_type", "pan", "pan_name", "pan_dob")
-                if name not in self.session.filled
-            ]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
+            self._refuse_unfilled(
+                ("organisation_type", "pan", "pan_name", "pan_dob"), "validating PAN")
             await self.send(event)
             self.pan_validation_requested = True
             self.pending_input = None
@@ -439,14 +451,12 @@ class ToolRunner:
                         "Wait for the pan_validated event before asking the next question.")
             return "PAN validation requested. Wait for the pan_validated event before asking the next question."
         if action == "add_plant":
-            missing = [name for name in PLANT_NEEDS if name not in self.session.filled]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
+            self._refuse_unfilled(PLANT_NEEDS, "adding the plant")
             await self.send(event)
             if official:
                 return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
-            return "The official address was added as the first plant/unit on the portal."
+            return "Adding the official address as the first plant/unit on the portal."
         if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
             await self.send({"type": "show_tab", "tab": "portal"})
             return "The form is in view for the owner."
