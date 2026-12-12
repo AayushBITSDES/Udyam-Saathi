@@ -184,6 +184,51 @@ async def _is(pending, expected):
     return await pending == expected
 
 
+def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_the_owners_submit(official_form):
+    """Past PAN validation, a same-origin verification page and the receipt page reached without the owner's
+    Submit both show a Udyam number: neither is announced. The receipt the owner's Submit leads to is."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.acknowledged, driver.step = True, 3  # Past PAN validation.
+            page = driver.page
+
+            await tap(driver, "#verifyLink")  # The owner opens the verification page from the header.
+            await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)  # The watcher reads the page every second.
+            await page.goto(page.url.replace("verify.html", "receipt.html"))  # A receipt nobody's Submit led to.
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            await page.goto(page.url.replace("receipt.html", "official.html"))
+            driver.acknowledged = True  # The phone acknowledges the form again.
+            await page.evaluate("p => { document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            await tap(driver, P + "btnsubmit", wait=False)
+            await until(lambda: "dialog" in relayed())
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await until(lambda: "submitted" in relayed())
+            await driver.close()
+            await browser.close()
+        return sent
+
+    sent = asyncio.run(run())
+    submitted = [e["data"] for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == "submitted"]
+    assert submitted == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}]
+
+
 @pytest.mark.parametrize("corrected", [False, True])
 def test_real_chromium_a_retry_after_a_refused_press_counts_only_for_unchanged_details(official_form, corrected):
     playwright = pytest.importorskip("playwright.async_api")

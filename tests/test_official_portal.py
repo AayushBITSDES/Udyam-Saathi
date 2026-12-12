@@ -147,6 +147,9 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         released = [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
         await driver.advance({"otp_verified": True, "pan_validated": True})
         released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
+        await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})  # Not after Submit.
+        assert len(sent) == 3
+        driver.receipt_load = driver.navigations  # The page the owner's own Submit led to.
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
         with pytest.raises(PermissionError):
             await driver.click("#ctl00_ContentPlaceHolder1_btnsubmit")
@@ -157,6 +160,60 @@ def test_steps_relay_once_in_order_and_release_held_fills():
     relayed = [event["data"] for event in sent]
     assert [data["type"] for data in relayed] == ["otp_sent", "otp_verified", "pan_validated", "submitted"]
     assert relayed[-1] == {"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}
+
+
+def test_only_the_first_load_after_the_owners_submit_on_the_form_is_the_receipt():
+    """The receipt is the page the owner's Submit press led to. A tap elsewhere takes the press back, a press
+    off the form or long ago does not count, and the load after the receipt is no receipt."""
+    from types import SimpleNamespace
+
+    from app import official_portal
+
+    async def send(_event):
+        return None
+
+    def at(path):
+        return official_url().rsplit("/", 1)[0] + path
+
+    async def go():
+        page = StillPage()
+        page.main_frame = SimpleNamespace(url=at("/official.html"))  # One main frame; its URL changes per load.
+        driver = OfficialDriver(page, None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.form, driver.acknowledged = "/official.html", True
+        tap = {"frame": page.main_frame}  # A press is checked against the frame's URL when it is made.
+        landed = []
+
+        def go_to(path):
+            page.main_frame.url = at(path)
+            driver.on_navigated(page.main_frame)
+            return driver.receipt_load == driver.navigations
+
+        def land(path, *presses, start="/official.html"):
+            """From `start`, the owner's taps (True for Submit), then the page loads `path`."""
+            go_to(start)
+            for submit in presses:
+                driver.capture_press(tap, submit)
+            landed.append(go_to(path))
+
+        land("/verify.html")  # No press at all.
+        land("/verify.html", False)  # The owner tapped a link, not Submit.
+        land("/verify.html", True, False)  # Submit, then another tap before the page left.
+        land("/receipt.html", True)  # The receipt.
+        landed.append(go_to("/verify.html"))  # The next load after the receipt.
+        land("/receipt.html", True, start="/verify.html")  # Pressed on another page, not on the form.
+        driver.acknowledged = False
+        land("/receipt.html", True)  # Pressed while the phone had not acknowledged the form.
+        driver.acknowledged = True
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_pressed -= official_portal.RECEIPT_WINDOW + 1
+        landed.append(go_to("/receipt.html"))  # Too long after the press.
+        land("/official.html", True)  # Submit that redraws the form itself.
+        return landed
+
+    assert asyncio.run(go()) == [False, False, False, True, False, False, False, False, False]
 
 
 def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
@@ -265,6 +322,7 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
         def __init__(self):
             self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
             self.acknowledged, self.at, self.held, self.navigations = False, origin(start), {}, 0
+            self.form, self.submit_pressed, self.receipt_load = "", None, None
             drivers.append(self)
 
         async def start_screencast(self):

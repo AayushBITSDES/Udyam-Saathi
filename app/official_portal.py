@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -34,6 +35,7 @@ OFFICIAL_URL = "https://udyamregistration.gov.in/UdyamRegistration.aspx"
 PREFIX = "ctl00_ContentPlaceHolder1_"
 POSTBACK_TIMEOUT_MS = 20000
 WATCH_EVERY = 1.0
+RECEIPT_WINDOW = 120.0  # Seconds from the owner's Submit press within which the page it leads to is the receipt.
 Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
@@ -104,6 +106,15 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
     if (el.value === el.saathiOtpValue) revision[el.dataset.otpField] = el.dataset.otpRevision;
   }
   window.udyamOtpRequest(revision);
+}, true);
+// Every trusted tap says whether it was the form's Submit / Final Submit, so a receipt counts only on the page
+// that press led to. Any other tap (a header link to the verification page, say) takes the press back.
+document.addEventListener('click', event => {
+  if (!event.isTrusted) return;
+  const button = event.target.closest('input[type=submit],input[type=button],button,a');
+  const caption = button ? (button.value || button.textContent || '').trim().toLowerCase() : '';
+  window.udyamPress(!!button && (button.id.endsWith('_btnsubmit') || caption.startsWith('submit & get final otp') ||
+    caption.startsWith('final submit')));
 }, true);"""
 
 LOCATE_JS = r"""({id, label, value, tag}) => {
@@ -169,8 +180,9 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
 
-# Where the owner has got to, read off the page. The Udyam number counts only on a page other than the form
-# (the receipt after Final Submit): on the form itself one is an "already registered" notice or other text.
+# Where the owner has got to, read off the page. The Udyam number is read only on a page other than the form:
+# on the form itself one is an "already registered" notice or other text. Whether that page is the receipt is
+# the driver's call (`receipt_load`), not the page's.
 STEPS_JS = r"""({prefix, form}) => {
   const seen = (el) => !!el && el.getClientRects().length > 0;
   const shown = (name) => seen(document.getElementById(prefix + name));
@@ -259,6 +271,10 @@ class OfficialDriver(PortalDriver):
         self.moved: Moved | None = None
         self.at = origin(page.url)
         self.navigations = 0  # Main-frame loads, so a read that a load interrupted can be told apart.
+        # The owner's own Submit press on the form (when), and the load it led to: the only page whose Udyam
+        # number is this submission's. A verification page or an old receipt reached any other way never counts.
+        self.submit_pressed: float | None = None
+        self.receipt_load: int | None = None
         self.step = 1
         self.relayed: set[str] = set()
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
@@ -291,6 +307,7 @@ class OfficialDriver(PortalDriver):
         cdp = await context.new_cdp_session(page)
         driver = cls(page, cdp, send, context, send_bytes)
         await page.expose_binding("udyamOtpRequest", driver.capture_challenge)
+        await page.expose_binding("udyamPress", driver.capture_press)
         page.on("dialog", lambda dialog: asyncio.ensure_future(driver.on_dialog(dialog)))
         page.on("framenavigated", driver.on_navigated)
         return driver
@@ -305,6 +322,12 @@ class OfficialDriver(PortalDriver):
         if frame is not self.page.main_frame:
             return
         self.navigations += 1
+        # The first load off the form soon after the owner's Submit press is the receipt; any other load is not.
+        pressed, self.submit_pressed = self.submit_pressed, None
+        self.receipt_load = None
+        if (pressed is not None and time.monotonic() - pressed <= RECEIPT_WINDOW
+                and origin(frame.url) == origin(official_url()) and urlsplit(frame.url).path.lower() != self.form):
+            self.receipt_load = self.navigations
         if (at := origin(frame.url)) == self.at:
             return
         self.at, self.acknowledged = at, False
@@ -334,6 +357,13 @@ class OfficialDriver(PortalDriver):
             self.dialog = None
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
+
+    def capture_press(self, source: dict, submit) -> None:
+        """A trusted tap on the page: Submit on the form arms the receipt check, any other tap disarms it."""
+        frame = source["frame"]
+        on_form = (frame == self.page.main_frame and self.on_acknowledged_host()
+                   and urlsplit(frame.url).path.lower() == self.form)
+        self.submit_pressed = time.monotonic() if submit is True and on_form else None
 
     def capture_challenge(self, source: dict, revision: dict) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
@@ -403,6 +433,7 @@ class OfficialDriver(PortalDriver):
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
+            self.submit_pressed = self.receipt_load = None
             self.applied_revisions.clear()
             self.relayed.clear()
             await self.page.goto(self.url, wait_until="load")
@@ -552,8 +583,9 @@ class OfficialDriver(PortalDriver):
             self.step = 3
             await self.once("pan_validated", {"type": "pan_validated", "ok": True})
         number = steps.get("number")
-        # Only after the whole form was reached and on its receipt page: never from text on the form itself.
-        if number and self.step == 3:
+        # Only after the whole form was reached, and only on the page the owner's own Submit led to: never from
+        # text on the form itself, a verification page or an old receipt.
+        if number and self.step == 3 and self.receipt_load is not None and self.receipt_load == self.navigations:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
