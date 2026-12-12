@@ -12,7 +12,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from .fields import cancel_card
 from .sarvam import gender_note
-from .session import Send, Session
+from .session import HistoryEntry, Send, Session
 from .speech import Reply, Voice, timing_on
 from .tools import TOOLS, ToolRunner
 
@@ -273,6 +273,7 @@ class Agent:
             session, send, defer_readback=True, heard=heard, answering_card=answering_card,
             allow_portal=not session.demo,
         )
+        user: HistoryEntry
         state = session.turn_state() + card_note
         user = {"role": "user", "content": safe_text}
         history = [

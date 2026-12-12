@@ -6,7 +6,7 @@ import secrets
 import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 if TYPE_CHECKING:  # fields, speech and demo all import this module: type-only references, no runtime cycle.
     from .demo import DemoControl
@@ -225,7 +225,7 @@ Send = Callable[[dict], Awaitable[None]]
 class HistoryEntry(TypedDict):
     """One prior turn kept for the model: a user message or the assistant's text (agent.py)."""
 
-    role: str
+    role: Literal["user", "assistant"]
     content: str
 
 
@@ -239,7 +239,7 @@ KEYTERM_FIELDS = (
 @dataclass(frozen=True)
 class Fact:
     value: str
-    status: str
+    status: Literal["pending", "confirmed"]
 
 
 @dataclass(frozen=True)
