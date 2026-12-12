@@ -272,8 +272,8 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
 
         for step in steps:
             kind = step[0]
-            if kind == "card":
-                listener.frame_card = step[1]
+            if kind == "card":  # Shown for long enough that the next start is tied to it (START_LOOKBACK).
+                listener.frame_card, listener.card_since, listener.heard = step[1], 0.0, speech.START_LOOKBACK
             elif kind == "vad_start":
                 await listener._event({"event": "vad.speech_start"})
                 had_speech, speech_card = True, listener.frame_card

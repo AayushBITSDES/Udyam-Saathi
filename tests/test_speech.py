@@ -312,6 +312,7 @@ class LiveSpeech(ScriptedSpeech):
 
 
 FRAME = "AAAA" * 100  # 300 bytes of silence-shaped PCM, base64
+HALF_SECOND = "AAAA" * 5334  # 16,000 bytes: 500 ms of 16 kHz PCM, the most one frame may carry
 
 
 def until(socket, predicate):
@@ -584,7 +585,8 @@ def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_cl
 def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
     from tests.conftest import calls, function_call
 
-    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    # The card has been showing for 2 s of audio (four half-second frames) when the start is reported.
+    speech = LiveSpeech({5: [speech_start(), partial("हाँ")], 6: [final("हाँ")]})
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
         say("सही है?"),
@@ -597,10 +599,62 @@ def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
         socket.receive_json()
         socket.send_json({"type": "user_text", "text": "Sunita Devi"})
         card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        for _ in range(2):
-            socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
+        for _ in range(6):
+            socket.send_json({"type": "live_audio", "b64": HALF_SECOND, "card": card})
         events = until(socket, turn_done)
     assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
+
+
+def test_a_hands_free_yes_whose_start_is_reported_after_a_card_appeared_does_not_confirm_it(ws_client):
+    """The owner starts talking with no card on screen; the card appears; only then does the speech-start
+    event arrive. The start can't be tied to the new card, so the yes confirms nothing."""
+    from tests.conftest import calls, function_call
+
+    speech = LiveSpeech({2: [speech_start(), partial("हाँ")], 3: [final("हाँ")]})
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
+        say("सही है?"),
+        calls(function_call("confirm_fields", names=["name"])),
+        say("किस बारे में?"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": HALF_SECOND})  # The owner starts talking: no card.
+        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
+        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
+        for _ in range(2):  # The delayed speech-start arrives with the first frame that carries the card.
+            socket.send_json({"type": "live_audio", "b64": HALF_SECOND, "card": card})
+        events = until(socket, turn_done)
+    assert "readback_confirmed" not in kinds(events)
+    assert {"type": "readback_cancelled", "id": card} in events
+
+
+def test_a_card_is_tied_to_a_start_only_after_it_has_shown_for_the_lookback():
+    from types import SimpleNamespace
+
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        seen = []
+        for _ in range(6):  # Half a second each, all with card-1 showing.
+            await listener.audio(HALF_SECOND, "card-1")
+            seen.append(listener.start_card())
+        await listener.audio(HALF_SECOND, "card-2")  # Changed: not tied to either card yet.
+        seen.append(listener.start_card())
+        await listener.audio(HALF_SECOND, None)
+        seen.append(listener.start_card())
+        return seen
+
+    # After n frames the card has shown for n/2 s; it counts from 2 s (four frames).
+    assert asyncio.run(go()) == [None, None, None, "card-1", "card-1", "card-1", None, None]
 
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):

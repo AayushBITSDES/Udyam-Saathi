@@ -272,6 +272,11 @@ MAX_FRAME_B64 = 16000 * 4 // 3 + 4
 PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
 REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same turn is a duplicate.
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
+# vad.speech_start can reach us well after the owner began talking, and it says nothing about which audio it
+# was. So a card counts as the one on screen when they began only if it had been showing for this many seconds
+# of audio by the time the start was reported. A card that changed within that span is not tied to the
+# utterance: a spoken yes then confirms nothing, and the card is read back again for a tap or a fresh yes.
+START_LOOKBACK = 2.0
 FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
 
 
@@ -354,6 +359,8 @@ class Listener:
         # The read-back card the browser showed with the latest audio, and the one showing when this
         # utterance began: a spoken yes confirms only that card.
         self.frame_card: str | None = None
+        self.heard = 0.0  # Seconds of audio the browser has sent, a clock that runs at the speaker's pace.
+        self.card_since = 0.0  # That clock when the frames' card last changed.
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
@@ -392,7 +399,11 @@ class Listener:
     async def audio(self, b64, card=None) -> None:
         if not self.on:
             return
-        self.frame_card = card if isinstance(card, str) and card else None
+        card = card if isinstance(card, str) and card else None
+        if card != self.frame_card:
+            self.frame_card, self.card_since = card, self.heard
+        if isinstance(b64, str):  # Base64 of 16-bit mono PCM.
+            self.heard += min(len(b64), MAX_FRAME_B64) * 3 / 4 / 2 / SAMPLE_RATE
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
@@ -403,6 +414,11 @@ class Listener:
             return
         await self._forward({"event": "audio_input", "audio": b64})
         self.last_sent = now
+
+    def start_card(self) -> str | None:
+        """The card the owner saw when this utterance began, or None if that can't be told: one that appeared
+        or changed within START_LOOKBACK of the start being reported may have come after they began."""
+        return self.frame_card if self.heard - self.card_since >= START_LOOKBACK else None
 
     async def _forward(self, event: dict) -> None:
         try:
@@ -459,7 +475,7 @@ class Listener:
     async def _event(self, event: dict) -> None:
         kind = event.get("event")
         if kind == "vad.speech_start":
-            self.card, self.heard_from = self.frame_card, True
+            self.card, self.heard_from = self.start_card(), True
             self.saw_speech = True
             if timing_on():
                 LOG.info("timing live_vad event=speech_start")
@@ -475,7 +491,7 @@ class Listener:
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
                 if not self.heard_from:
-                    self.card, self.heard_from = self.frame_card, True
+                    self.card, self.heard_from = self.start_card(), True
             # The owner is talking: stop the reply still being spoken (barge-in).
             if self.session.reply is not None:
                 self.session.reply.cancel()
@@ -484,7 +500,7 @@ class Listener:
             text = str(event.get("text") or "").strip()
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
-            card = self.card if self.heard_from else self.frame_card
+            card = self.card if self.heard_from else self.start_card()
             had_speech = self.saw_speech
             self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
