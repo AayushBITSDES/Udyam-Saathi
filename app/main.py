@@ -423,9 +423,10 @@ async def serve(socket: WebSocket):
                     session.faults.add(part)
                 else:
                     session.faults.discard(part)
-                if part == "voice" and message["on"] and listener.on:
-                    await listener.stop(reason="unavailable")
+                # The phone hears the switch first, so it notes hands-free was on (to restore it) before listening stops.
                 await send({"type": "test_switches", **{name: name in session.faults for name in TEST_PARTS}})
+                if part == "voice" and message["on"] and listener.on:
+                    await listener.stop()
                 continue
             if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
                 if portal["driver"] is not None:

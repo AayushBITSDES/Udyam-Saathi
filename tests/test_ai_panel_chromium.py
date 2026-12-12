@@ -85,3 +85,29 @@ def test_the_test_switches_show_only_when_the_server_allows_them(server):  # noq
     assert line[1].endswith("OpenAI was switched off for the test, so Sarvam took over.")
     assert hindi[0][2] == "टेस्ट: AI मॉडल बंद" and down_after is False
     assert errors == []
+
+
+def test_hands_free_comes_back_after_the_voice_switch(server):  # noqa: F811
+    from tests.test_browser_ui import SLOW_MIC
+
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            await page.evaluate("Object.assign(window.Udyam.state.config, { live: true, llm: true, switches: true })")
+            # This server has no Sarvam and would answer live_start with "off": play the server's part here.
+            await page.evaluate("window.Udyam.state.ws.send = () => {}")
+            await page.evaluate("void window.Udyam.live.start()")
+            await page.evaluate("window.__grant()")
+            await asyncio.sleep(0.3)
+            await page.evaluate("window.Udyam.live.onState({ on: true })")
+            before = await page.evaluate("window.Udyam.live.isWanted()")
+            # The server's order: the switch first, then listening stops.
+            await page.evaluate(EMIT, {"type": "test_switches", "model": False, "voice": True})
+            await page.evaluate(EMIT, {"type": "live_state", "on": False, "reason": "stopped"})
+            during = await page.evaluate("window.Udyam.live.isWanted()")
+            await page.evaluate(EMIT, {"type": "test_switches", "model": False, "voice": False})
+            await asyncio.sleep(0.3)
+            return before, during, await page.evaluate("window.Udyam.live.isWanted()"), page.errors
+
+    before, during, after, errors = asyncio.run(run())
+    assert (before, during, after) == (True, False, True)
+    assert errors == []

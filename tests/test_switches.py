@@ -138,3 +138,19 @@ def test_a_malformed_switch_changes_nothing(ws_client, switches, message):
         assert socket.receive_json()["type"] == "error"
         events = send_turn(socket, "user_text", text="namaste")
     assert "failover" not in next(event for event in events if event["type"] == "ai_stats")
+
+
+def test_voice_down_stops_hands_free_after_telling_the_phone(ws_client, switches):
+    from tests.test_speech import LiveSpeech
+
+    speech = LiveSpeech([])
+    agent = pair(FakeResponses(), FakeResponses())
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": True}
+        socket.send_json({"type": "test_switch", "part": "voice", "on": True})
+        first, second = socket.receive_json(), socket.receive_json()
+    # The phone notes hands-free was on before it hears listening stop, so it can bring it back.
+    assert first == {"type": "test_switches", "model": False, "voice": True}
+    assert second == {"type": "live_state", "on": False, "reason": "stopped"}
