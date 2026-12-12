@@ -87,6 +87,29 @@ def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(serv
     assert errors == []
 
 
+def test_config_arrival_leaves_press_to_talk_as_the_default(server):
+    async def run():
+        async with phone(server) as page:
+            # The path app.js takes when config arrives: state is filled, then live's hook runs.
+            await page.evaluate("""() => {
+              Object.assign(Udyam.state.config, { live: true, llm: true });
+              Udyam.state.portalTarget = "practice";
+              Udyam.live.configured();
+            }""")
+            wanted = await page.evaluate("Udyam.live.isWanted()")
+            switch_shown = await page.is_visible("#btn-live")
+            # A tap anywhere used to open the mic for the old auto-on default.
+            await page.mouse.click(195, 400)
+            await asyncio.sleep(0.3)
+            return wanted, switch_shown, await page.evaluate("Udyam.live.isWanted()"), sent_types(page), page.errors
+
+    wanted, switch_shown, after_click, sent, errors = asyncio.run(run())
+    assert not wanted and not after_click
+    assert switch_shown  # Hands-free is available, but the owner must switch it on.
+    assert "live_start" not in sent
+    assert errors == []
+
+
 def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     async def run():
         async with phone(server) as page:
