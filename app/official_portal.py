@@ -38,22 +38,22 @@ Report = Callable[[str, bool], None]
 Moved = Callable[[bool], Awaitable[None]]
 
 # Our field: (the official control ID where the page's own scripts name it, its label's words). A heading matches
-# the label exactly, or followed only by punctuation (" / हिंदी", "(as per Aadhaar)", " ?"); a label ending in "…"
-# may also go on with more words (the ITR question names the year). So "Bank Account Number Confirmation" is
-# never "Bank Account Number".
+# only the English words or the whole bilingual label as written here (its number and a trailing "*", ":" or "?"
+# aside); a label ending in "…" may also go on with more words (the ITR question names the year). Any other text
+# after the label can name another box ("Confirmation", "(दोबारा दर्ज करें)"), so it never matches.
 CONTROLS = {
-    "aadhaar": ("txtadharno", "Aadhaar Number"),
-    "name": ("txtownername", "Name of Entrepreneur"),
-    "organisation_type": ("ddlTypeofOrg", "Type of Organisation"),
+    "aadhaar": ("txtadharno", "Aadhaar Number / आधार संख्या"),
+    "name": ("txtownername", "Name of Entrepreneur / उद्यमी का नाम"),
+    "organisation_type": ("ddlTypeofOrg", "Type of Organisation / संगठन के प्रकार"),
     "pan": ("txtPan", "PAN"),
     "pan_name": ("", "Name of PAN Holder"),
     "pan_dob": ("txtdob", "DOB or DOI as per PAN"),
     "itr_filed": ("", "Have you filed the ITR…"),
     "gstin": ("rblWhetherGstn", "Do you have GSTIN"),
-    "business_name": ("", "Name of Enterprise"),
-    "mobile": ("txtmobile", "Mobile Number"),
+    "business_name": ("", "Name of Enterprise / उद्यम का नाम"),
+    "mobile": ("txtmobile", "Mobile Number / मोबाइल नंबर"),
     "email": ("txtemail", "Email"),
-    "social_category": ("", "Social Category"),
+    "social_category": ("", "Social Category / सामाजिक श्रेणी"),
     "gender": ("", "Gender"),
     "divyang": ("", "Specially Abled"),
     "address_flat": ("", "Flat/Door/Block No"),
@@ -112,14 +112,14 @@ CAPTURE_OTP_JS = """document.addEventListener('click', event => {
 LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").replace(/^[\s\d.)]+(?=\S)/, "")
-    .replace(/[\s*:]+$/, "").trim().toLowerCase();
-  // A heading is this field's when it is the label, or the label then a translation ("/ बैंक खाता संख्या") or
-  // marks: nothing after it in Latin letters or digits, since "(Confirmation)" or "- Re-enter" is another box.
-  // A label ending in "…" may go on in any words.
+    .replace(/[\s*:?]+$/, "").trim().toLowerCase();
+  // A heading is this field's when it is the label's English words or the whole bilingual label, nothing else.
+  // Only a label ending in "…" may go on in any words.
   const open = String(label || "").trim().endsWith("…");
-  const want = norm(String(label || "").replace(/…\s*$/, ""));
-  const named = (t) => t === want || (t.startsWith(want) && (open ||
-    (/^\s*[\/(?*]/.test(t.slice(want.length)) && !/[a-z0-9]/.test(t.slice(want.length)))));
+  const base = String(label || "").replace(/…\s*$/, "");
+  const want = norm(base.split(" / ")[0]);
+  const forms = [want, norm(base)];
+  const named = (t) => forms.includes(t) || (open && t.startsWith(want));
   const word = (s) => norm(String(s || "").split(" / ")[0]);
   const pick = (items, text) => {
     const want = word(value);
@@ -141,7 +141,7 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
     for (const exact of [true, false]) {
       for (const h of heads) {
         const t = norm(h.textContent);
-        if (!(exact ? t === want : named(t))) continue;
+        if (!(exact ? forms.includes(t) : named(t))) continue;
         const c = boxFor(h);
         if (c) return c;
       }

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.official_portal import LOCATE_JS, OfficialDriver
+from app.official_portal import CONTROLS, LOCATE_JS, OfficialDriver
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -411,7 +411,12 @@ BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box of its own; another fiel
     "confirmation in brackets": '<div class="form-group"><b>Bank Account Number (Confirmation)</b><input id="x"></div>',
     "re-entry after a dash": '<div class="form-group"><b>Bank Account Number - Re-enter</b><input id="x"></div>',
     "a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b><input id="x"></div>',
+    "re-entry in Hindi in brackets": '<div class="form-group"><b>Bank Account Number (दोबारा दर्ज करें)</b>'
+                                     '<input id="x"></div>',
+    "re-entry in Hindi after a slash": '<div class="form-group"><b>Bank Account Number / दोबारा दर्ज करें</b>'
+                                       '<input id="x"></div>',
 }
+BANK_LABEL = "Bank Account Number / बैंक खाता संख्या"  # As a field names its bilingual label in CONTROLS.
 BANK_OWN_BOX = {  # The box really is the bank account's.
     "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
     "label wraps the box": '<label>Bank Account Number <input id="x"></label>',
@@ -419,8 +424,6 @@ BANK_OWN_BOX = {  # The box really is the bank account's.
     "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
                                   '<input id="x"></div>',
     "bilingual label": '<div class="form-group"><b>18. Bank Account Number / बैंक खाता संख्या</b><input id="x"></div>',
-    "bilingual label in brackets": '<div class="form-group"><b>Bank Account Number (बैंक खाता संख्या)</b>'
-                                   '<input id="x"></div>',
     "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
                                         '<td><input id="x"></td></tr></table></div>',
 }
@@ -439,14 +442,14 @@ def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
             page = await browser.new_page()
             for name, html in {**BANK_NEXT_TO_IFSC, **BANK_OWN_BOX}.items():
                 await page.set_content(f"<form>{html}</form>")
-                result = await page.evaluate(LOCATE_JS, {"id": "", "label": "Bank Account Number", "value": "1",
+                result = await page.evaluate(LOCATE_JS, {"id": "", "label": BANK_LABEL, "value": "1",
                                                          "tag": "t"})
                 tagged = await page.evaluate("() => (document.querySelector('[data-saathi=t]') || {}).id || null")
                 found[name] = tagged if result.get("kind") == "text" else None
             await page.set_content('<div class="form-group"><b>11. Social Category</b><span id="c">'
                                    '<input type="radio" id="r0" name="cat"><label for="r0">General</label>'
                                    '<input type="radio" id="r1" name="cat"><label for="r1">OBC</label></span></div>')
-            found["radio group"] = await page.evaluate(LOCATE_JS, {"id": "", "label": "Social Category",
+            found["radio group"] = await page.evaluate(LOCATE_JS, {"id": "", "label": CONTROLS["social_category"][1],
                                                                    "value": "OBC", "tag": "t"})
             await browser.close()
         return found
