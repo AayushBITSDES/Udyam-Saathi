@@ -408,6 +408,9 @@ BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box of its own; another fiel
                                             '<div class="form-group"><label>Re-enter Bank Account Number <input id="x">'
                                             '</label></div><div class="form-group"><b>Bank Account Number Confirmation'
                                             '</b><input id="y"></div>',
+    "confirmation in brackets": '<div class="form-group"><b>Bank Account Number (Confirmation)</b><input id="x"></div>',
+    "re-entry after a dash": '<div class="form-group"><b>Bank Account Number - Re-enter</b><input id="x"></div>',
+    "a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b><input id="x"></div>',
 }
 BANK_OWN_BOX = {  # The box really is the bank account's.
     "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
@@ -416,8 +419,8 @@ BANK_OWN_BOX = {  # The box really is the bank account's.
     "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
                                   '<input id="x"></div>',
     "bilingual label": '<div class="form-group"><b>18. Bank Account Number / बैंक खाता संख्या</b><input id="x"></div>',
-    "label with a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b>'
-                                     '<input id="x"></div>',
+    "bilingual label in brackets": '<div class="form-group"><b>Bank Account Number (बैंक खाता संख्या)</b>'
+                                   '<input id="x"></div>',
     "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
                                         '<td><input id="x"></td></tr></table></div>',
 }

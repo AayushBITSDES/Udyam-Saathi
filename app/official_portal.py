@@ -113,10 +113,13 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
   const seen = (el) => !!el && !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const norm = (s) => String(s || "").replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").replace(/^[\s\d.)]+(?=\S)/, "")
     .replace(/[\s*:]+$/, "").trim().toLowerCase();
-  // A heading is this field's when it is the label, or the label followed only by punctuation; "…" allows words.
+  // A heading is this field's when it is the label, or the label then a translation ("/ बैंक खाता संख्या") or
+  // marks: nothing after it in Latin letters or digits, since "(Confirmation)" or "- Re-enter" is another box.
+  // A label ending in "…" may go on in any words.
   const open = String(label || "").trim().endsWith("…");
   const want = norm(String(label || "").replace(/…\s*$/, ""));
-  const named = (t) => t === want || (t.startsWith(want) && (open || /^\s*[\/(?:*\-–]/.test(t.slice(want.length))));
+  const named = (t) => t === want || (t.startsWith(want) && (open ||
+    (/^\s*[\/(?*]/.test(t.slice(want.length)) && !/[a-z0-9]/.test(t.slice(want.length)))));
   const word = (s) => norm(String(s || "").split(" / ")[0]);
   const pick = (items, text) => {
     const want = word(value);
