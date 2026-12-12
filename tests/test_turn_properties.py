@@ -313,9 +313,9 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
     ("secure_store", "aadhaar", "234567890124"),
     ("set_otp_verified",),
     ("portal_action_otp", "Yeah, that's correct."),
-    ("ask_secure", "aadhaar", "Yeah, that's correct.", False),
-    ("ask_secure", "aadhaar", "[Owner typed AADHAAR in the secure box ✓]", False),
-    ("ask_secure", "aadhaar", "I typed the wrong Aadhaar number", False),
+    ("ask_secure", "aadhaar", "Yeah, that's correct."),
+    ("ask_secure", "aadhaar", "[Owner typed AADHAAR in the secure box ✓]"),
+    ("ask_secure", "aadhaar", "I typed the wrong Aadhaar number"),
 ])
 @example([
     ("confirm_box", "mobile"),
@@ -349,7 +349,6 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
                     "My PAN has a typo",
                     "I typed the wrong Aadhaar number",
                 ]),
-                st.booleans(),
             ),
             st.tuples(st.just("set_otp_verified")),
             st.tuples(st.just("portal_action_otp"), st.sampled_from(["Yeah, that's correct.", "generate otp"])),
@@ -405,7 +404,7 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                 else:
                     session.store_vault(sk, sv)
             elif kind == "ask_secure":
-                _, sk, heard, _ = step
+                _, sk, heard = step
                 entered = sk in session.vault and sk not in session.vault_pending
                 reply = await ToolRunner(session, send, heard=heard).run("ask_secure", {"kind": sk, "prompt": f"{sk}?"})
                 if sk == "aadhaar" and session.otp_verified:  # A verified Aadhaar changes only in a New conversation.
