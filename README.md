@@ -47,6 +47,10 @@ cp .env.example .env
 
 `GET /api/config` shows which features are active.
 
+### Install it on a phone
+
+Open the HTTPS link on the phone. Android Chrome: menu → **Install app** (or **Add to Home screen**). iPhone Safari: **Share** → **Add to Home Screen**. It then opens full screen, without the browser bars, and with `ACCESS_CODE` the shared link's code is kept.
+
 ## Open-weight models on Sarvam Token Factory
 
 The conversation runs on OpenAI or on open-weight models served by [Sarvam Token Factory](https://docs.sarvam.ai/api/token-factory). Both use the Responses API with function tools, so the turn loop is the same; one Sarvam key then covers the model, speech and document reading.

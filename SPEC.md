@@ -26,7 +26,7 @@ Never use the words "agent" or "on your behalf" in user-facing copy. The app hel
 ```
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md
 app/
-  main.py        FastAPI: serves web/, GET /api/config, WS /ws (receive loop + per-socket worker)
+  main.py        FastAPI: serves web/, GET /api/config, GET /manifest.webmanifest, WS /ws (receive loop + per-socket worker)
   turns.py       handle(): one client message → one turn (STT, secure values, documents, read-back taps,
                  portal events), and the same for a message while the Demo runs
   agent.py       which model (OpenAI, or GLM / DeepSeek on Sarvam Token Factory) and the turn loop:
@@ -99,6 +99,12 @@ PORT=3000
 ```
 
 `GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
+
+`GET /manifest.webmanifest` returns the web app manifest (`application/manifest+json`, `Cache-Control: no-cache`). Its `start_url` is `/`, or `/?code=...` (URL-encoded) when `ACCESS_CODE` is set and the optional `?code=` query matches; a code that does not match is never echoed.
+
+## Installing on a phone
+
+The app installs to a home screen from the manifest: name, icons, standalone and portrait. The manifest is a route, not a static file, because an installed app opens its `start_url`, and a shared link's `?code=` would otherwise be lost and `/ws` refused. There is no service worker: Chrome no longer needs one to install, and one that cached files would keep serving stale code after a fix is pushed during a live event. Like the microphone, installing needs HTTPS.
 
 ## Fields
 
