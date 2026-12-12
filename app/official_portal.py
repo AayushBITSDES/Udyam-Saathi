@@ -159,14 +159,14 @@ LOCATE_JS = r"""({id, label, value, tag}) => {
       (r.nextSibling ? r.nextSibling.textContent : "") || r.value;
     const hit = pick(group.filter(seen), text);
     if (hit) hit.setAttribute("data-saathi", tag);
-    return { kind: "radio", found: !!hit, checked: !!hit && hit.checked };
+    return { kind: "radio", found: !!hit };
   }
   el.setAttribute("data-saathi", tag);
   if (el.tagName === "SELECT") {
     const hit = pick(Array.from(el.options).filter((o) => o.value && o.value !== "0"), (o) => o.text);
     return { kind: "select", option: hit ? hit.value : "" };
   }
-  return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0, value: el.value || "" };
+  return { kind: "text", readonly: el.readOnly, max: el.maxLength > 0 ? el.maxLength : 0 };
 }"""
 
 # Where the owner has got to, read off the page. The Udyam number counts only on a page other than the form
@@ -539,15 +539,17 @@ class OfficialDriver(PortalDriver):
         if not self.on_acknowledged_host():
             return False  # fill() holds the attempt for when the acknowledged form is back.
         self.tags += 1
+        tag = f"{name}-{self.tags}"
         again = await self.page.evaluate(LOCATE_JS, {"id": PREFIX + control if control else "", "label": label,
-                                                     "value": value, "tag": f"{name}-{self.tags}"})
+                                                     "value": value, "tag": tag})
+        if again.get("kind") != kind or not self.on_acknowledged_host():
+            return False
+        target = f'[data-saathi="{tag}"]'
         if kind == "radio":
-            return again.get("checked") is True
+            return again.get("found") is True and await self.page.is_checked(target) is True
         if kind == "select":
-            if again.get("option") != found["option"]:
-                return False
-            return await self.page.input_value(f'[data-saathi="{name}-{self.tags}"]') == found["option"]
-        return kept(name, value, again.get("value"))
+            return again.get("option") == found["option"] and await self.page.input_value(target) == found["option"]
+        return kept(name, value, await self.page.input_value(target))
 
     async def action(self, action: str, demo: bool) -> None:
         """Never a click: the owner presses it. The button is brought into view for them."""
