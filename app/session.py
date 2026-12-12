@@ -290,8 +290,6 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     # Fills sent to the portal but not yet confirmed taken by it, by their per-attempt id: id -> (name, value).
-    # A dispatch revision never goes backwards on failure or when a correction supersedes a pending fill.
-    fill_revisions: dict[str, int] = field(default_factory=dict)
     pending_fills: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
     # Lazily created on the running loop: set exactly while no fill attempt is outstanding, so a waiter
     # (the Demo's closing check) can sleep until the last acknowledgement instead of polling pacing sleeps.
@@ -348,10 +346,9 @@ class Session:
         """Note a value the portal has taken. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
         if not dispatched:  # A direct placement without an earlier begin_fill.
-            self.fill_revisions[name] = self.fill_revisions.get(name, 0) + 1
+            self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         self.filled.add(name)
         self.fill_failed.discard(name)
-        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         if name not in OTP_DETAILS or value is None:
             return False
         value = str(value).strip()
@@ -370,7 +367,7 @@ class Session:
             if pending_name == name:
                 del self.pending_fills[fill_id]
         fill_id = secrets.token_hex(16)
-        self.fill_revisions[name] = self.fill_revisions.get(name, 0) + 1
+        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         self.pending_fills[fill_id] = (name, value)
         self.fill_failed.discard(name)
         self.filled.discard(name)

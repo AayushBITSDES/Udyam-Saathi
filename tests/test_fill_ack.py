@@ -84,7 +84,7 @@ def test_a_stale_acknowledgement_for_a_superseded_value_is_ignored():
         return session
 
     session = asyncio.run(go())
-    assert session.fill_counts["business_name"] == 1  # Only the taken attempt counted.
+    assert session.fill_counts["business_name"] == 2  # Both dispatches advance the revision, neither ack does.
 
 
 def test_a_duplicate_or_unknown_acknowledgement_changes_nothing():
@@ -214,6 +214,34 @@ def test_phone_cannot_acknowledge_a_server_browser_job(ws_client, monkeypatch):
         socket.send_json({"type": "portal_fill_ack", "fill": attempt["fill"], "ok": True})
         send_turn(socket, "user_text", text="Thanks")
     assert "not yet confirmed taken: gender" in str(responses.calls[-1]["input"])
+
+
+def test_phone_relays_real_iframe_receipts_without_values(live_server, monkeypatch):
+    import json
+    from tests.test_browser_ui import phone
+
+    monkeypatch.setenv("PORTAL_MODE", "iframe")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def go():
+        async with phone(live_server) as page:
+            await page.evaluate("""() => {
+                Udyam.ws.emit({type:'portal_fill', name:'aadhaar', value:'234567890124', fill:'good'});
+                Udyam.ws.emit({type:'portal_fill', name:'unknown', value:'x', fill:'bad'});
+            }""")
+            async with asyncio.timeout(10):
+                while True:
+                    sent = [json.loads(s) for s in page.sent if isinstance(s, str) and 'portal_fill_ack' in s]
+                    if len(sent) >= 2:
+                        break
+                    await asyncio.sleep(0.05)
+            assert not page.errors
+            assert sent == [
+                {"type": "portal_fill_ack", "fill": "good", "name": "aadhaar", "ok": True},
+                {"type": "portal_fill_ack", "fill": "bad", "name": "unknown", "ok": False},
+            ]
+
+    asyncio.run(go())
 
 
 def test_missing_readback_is_not_success():

@@ -1,8 +1,8 @@
 """The form: field registry, choices and format validators matching SPEC.md; read-back cards and their
 confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options); and document photos."""
 
-import json
 import asyncio
+import json
 import re
 import secrets
 from dataclasses import dataclass

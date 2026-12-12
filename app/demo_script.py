@@ -291,7 +291,7 @@ class ScriptSteps:
 
     def pan_revision(self) -> int:
         """Every dispatch invalidates approval, even a correction superseding an unanswered attempt."""
-        return sum(self.session.fill_revisions.get(name, 0) for name in PAN_DETAILS)
+        return sum(self.session.fill_counts.get(name, 0) for name in PAN_DETAILS)
 
     def pan_result(self, ok: bool) -> None:
         """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never
