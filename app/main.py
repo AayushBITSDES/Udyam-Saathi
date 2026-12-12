@@ -229,7 +229,6 @@ async def serve(socket: WebSocket):
 
     await send({"type": "hello", "config": config()})
     agent = socket.app.state.assistant
-    warm_task = asyncio.create_task(agent.warm()) if agent.client is not None else None
 
     def placed(name: str, ok: bool) -> None:  # The official form took this field, or the owner fills it there.
         if ok:
@@ -463,10 +462,6 @@ async def serve(socket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        if warm_task is not None:
-            warm_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await warm_task
         with suppress(Exception):
             await listener.stop(notify=False)
         if portal_task is not None:

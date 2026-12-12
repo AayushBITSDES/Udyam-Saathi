@@ -212,16 +212,6 @@ class Agent:
             parallel_tool_calls=self.parallel_tools,
         )
 
-    async def warm(self) -> None:
-        """Prime the shared prompt prefix without any session data or scripted model calls."""
-        if not isinstance(self.client, AsyncOpenAI):
-            return
-        try:
-            request = self._request([{"role": "user", "content": "hi"}])
-            await self.client.responses.create(**request, max_output_tokens=16)
-        except Exception as exc:
-            LOG.info("prompt_warmup_failed %s", type(exc).__name__)
-
     async def _create(self, inputs: list, reply: Reply):
         """One model round. Streams speakable text into the reply; None if the owner cut it off."""
         request = self._request(inputs)
