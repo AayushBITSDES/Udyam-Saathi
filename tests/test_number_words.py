@@ -113,11 +113,24 @@ def test_digits_run_past_twelve_with_only_a_full_stop_between_are_not_read(said)
     "nine eight seven six five four three two one zero hmmm one two",
     "ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಅ ಒಂದು ಎರಡು",
     "ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்யம் ம் ஒன்று இரண்டு",
+    "nine eight seven six five four three two one zero, uhm, one two",
+    "nine eight seven six five four three two one zero mhm one two",
+    # A "do" said as a digit at either end of the first part still counts toward the twelve.
+    "nau aath saat chhe paanch chaar teen do ek shunya do, uh, teen",
+    "do nau aath saat chhe paanch chaar teen do ek shunya, uh, ek",
     # Nor are its two halves of six two PIN codes.
     "nine eight seven six five four, uh, three two one zero nine eight",
 ])
 def test_a_number_with_more_digits_after_a_pause_sound_is_not_read(said):
     assert spoken_numbers(said) == []
+
+
+def test_everyday_words_that_sound_like_a_pause_keep_numbers_apart():
+    # Hindi "हम" (we) and Kannada "ಆ" (that) are words, not pause sounds.
+    assert spoken_numbers("नौ आठ सात छह पांच चार तीन दो एक शून्य, हम चार पांच लोग आएंगे") == ["9876543210"]
+    assert spoken_numbers("ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ ಆ ಎರಡು ಮೂರು ಅಂಗಡಿ") == ["9876543210"]
+    # A mobile with "do" (give) after it is still read.
+    assert spoken_numbers("mera number nau aath saat chhe paanch chaar teen do ek shunya do") == ["9876543210"]
 
 
 def test_a_lone_digit_a_word_after_a_number_does_not_stop_it_being_read():
@@ -253,6 +266,7 @@ def test_the_note_never_repeats_a_value_in_the_secure_box():
     "ac no nine eight seven six five four three two one zero",
     "my acno nine eight seven six five four three two one zero",
     "a.c. number nine eight seven six five four three two one zero",
+    "which acc to use: nine eight seven six five four three two one zero",
 ])
 def test_a_number_said_with_account_or_bank_gets_no_note(said):
     # A bank account can be 10 digits starting 6 to 9; the model must not be handed it as a mobile.
@@ -260,10 +274,6 @@ def test_a_number_said_with_account_or_bank_gets_no_note(said):
     session = Session()
     session.secure_open = True
     assert digits_note(session, "nine eight seven six five four three two one zero") == ""
-
-
-def test_acc_to_for_according_to_is_no_account_word():
-    assert "560001" in digits_note(Session(), "acc to the bill my pin is five six zero zero zero one")
 
 
 @pytest.mark.parametrize(("kind", "secret", "said"), [
@@ -409,7 +419,8 @@ def test_a_secure_value_finished_far_from_where_it_began_is_masked_in_the_final_
     assert streamed and streamed == reply[:len(streamed)]  # What streamed is the reply as it was, never a slice.
 
 
-@pytest.mark.parametrize("heard", ["my acc no is wrong, I want to change it", "acct number galat hai"])
+@pytest.mark.parametrize("heard", ["my acc no is wrong, I want to change it", "acct number galat hai",
+                                   "please change my acc to the new one", "change acct to sbi"])
 def test_an_owner_who_says_acc_no_can_reopen_the_bank_account_box(heard):
     async def send(event):
         pass

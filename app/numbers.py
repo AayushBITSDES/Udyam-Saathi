@@ -80,8 +80,9 @@ _PLUS = "plus प्लस ಪ್ಲಸ್ பிளஸ் ப்ளஸ்"
 
 # Sounds speech-to-text writes for a pause, drawn out or not ("uhhh", "hmmm"), in Latin letters, Devanagari,
 # Kannada and Tamil. Numbers with only these between them may be one number.
-_FILLER_SOUND = re.compile(r"u+h+|u+m+|h+m+|m{2,}|a+h+|e+r+m*")
-_FILLERS = frozenset("अ आ उम उम्म हम हम्म ಅ ಆ ಅಂ ಉಂ ಹ್ಮ್ ಮ್ ಮ್ಮ್ அ ஆ ம் ம்ம் ஹ்ம் உம்".split())
+# Not "हम" (we), "आ" (come) or Kannada "ಆ" (that): those are words.
+_FILLER_SOUND = re.compile(r"u+h+|u+h*m+|h+m+|m+h+m+|m{2,}|a+h+|e+r+m*")
+_FILLERS = frozenset("अ उम उम्म हम्म ಅ ಅಂ ಉಂ ಹ್ಮ್ ಮ್ ಮ್ಮ್ அ ஆ ம் ம்ம் ஹ்ம் உம்".split())
 
 
 def _filler(key: str) -> bool:
@@ -271,7 +272,10 @@ def spoken_numbers(text: str, hidden=lambda digits: False) -> list[str]:
         clusters[-1].append(run)
     found = []
     for cluster in clusters:
-        said = [len(run[0]) if len(run[0]) in _WHOLE else run[4] for run in cluster if run[1]]
+        # A piece counts as said, before any "do" came off, once there is more than one piece: an Aadhaar
+        # "… shunya do, uh, teen" is 11 + 1. A mobile said alone with "do" (give) after it is still whole.
+        pieces = [run for run in cluster if run[1]]
+        said = [run[4] if len(pieces) > 1 or len(run[0]) not in _WHOLE else len(run[0]) for run in pieces]
         if sum(n for n in said if n not in _WHOLE) >= 2 or (len(said) > 1 and sum(said) == 12):
             continue
         found += [digits for digits in _readings(cluster, hidden) if digits not in found]
