@@ -509,3 +509,13 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_the_page_boots_and_carries_the_shared_code_into_the_manifest_link(server):
+    async def run():
+        async with phone(server.rstrip("/") + "/?code=a%20b") as page:
+            return await page.evaluate("document.getElementById('manifest-link').href"), page.errors
+
+    href, errors = asyncio.run(run())
+    assert href.endswith("/manifest.webmanifest?code=a%20b")
+    assert errors == []

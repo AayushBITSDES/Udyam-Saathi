@@ -159,7 +159,7 @@ def manifest(code: str | None = None) -> JSONResponse:
     return JSONResponse(
         web_manifest(code),
         media_type="application/manifest+json",
-        headers={"Cache-Control": "no-cache"},
+        headers={"Cache-Control": "no-store"},
     )
 
 

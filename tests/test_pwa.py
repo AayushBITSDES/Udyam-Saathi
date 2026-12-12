@@ -13,7 +13,7 @@ def test_manifest_has_the_fields_and_icons_a_phone_needs(ws_client, monkeypatch)
         response = client.get("/manifest.webmanifest")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/manifest+json")
-    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["cache-control"] == "no-store"
     manifest = response.json()
     assert manifest["id"] == "/" and manifest["scope"] == "/"
     assert manifest["name"] == "Udyam Saathi" and manifest["short_name"] == "Udyam Saathi"

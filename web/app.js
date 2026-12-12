@@ -85,13 +85,6 @@
     return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
   }
 
-  // The installed app opens the manifest's start_url, so the shared link's code has to be in the manifest.
-  function carryCodeToManifest() {
-    const code = new URLSearchParams(window.location.search).get("code");
-    const link = document.getElementById("manifest-link");
-    if (code && link) link.href = "manifest.webmanifest?code=" + encodeURIComponent(code);
-  }
-
   function setConnStatus(status) {
     el.connBadge.classList.remove("conn-open", "conn-connecting", "conn-closed");
     if (status === "open") {
@@ -554,6 +547,13 @@
     window.udyamTest = {
       emit: (msg) => U.ws.emit(msg)
     };
+  }
+
+  // The installed app opens the manifest's start_url, so the shared link's code has to be in the manifest.
+  function carryCodeToManifest() {
+    const code = new URLSearchParams(window.location.search).get("code");
+    const link = document.getElementById("manifest-link");
+    if (code && link) link.href = "manifest.webmanifest?code=" + encodeURIComponent(code);
   }
 
   function init() {

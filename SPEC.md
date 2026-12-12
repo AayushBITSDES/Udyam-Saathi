@@ -100,7 +100,7 @@ PORT=3000
 
 `GET /api/config` returns `{"llm": bool, "provider": "openai"|"sarvam"|"", "sarvam": bool, "live": bool, "model": str, "portal": "iframe"|"browser", "official": bool, "demo": bool}`. `live` is true when the Sarvam key is set and `LIVE_MODE` is not 0. `portal` is the mode asked for; a session that cannot launch Chromium still gets the iframe.
 
-`GET /manifest.webmanifest` returns the web app manifest (`application/manifest+json`, `Cache-Control: no-cache`). Its `start_url` is `/`, or `/?code=...` (URL-encoded) when `ACCESS_CODE` is set and the optional `?code=` query matches; a code that does not match is never echoed.
+`GET /manifest.webmanifest` returns the web app manifest (`application/manifest+json`, `Cache-Control: no-store`, since it can carry the access code). Its `start_url` is `/`, or `/?code=...` (URL-encoded) when `ACCESS_CODE` is set and the optional `?code=` query matches; a code that does not match is never echoed.
 
 ## Installing on a phone
 
