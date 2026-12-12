@@ -73,6 +73,9 @@ IDS = [
     "1,2,3,4", "otp 4,8,2,9,1,3", "1234,5678,9012", "A,B,C,D,E,1,2,3,4,F", "ABCDE 1_2_3_4 F", "1 2 3 4",
     "otp ४८२९१३", "चार आठ दो नौ", "ek do teen char", "nau, aath, saat, chhe", "one 2 three 4",
     "forty eight twenty nine thirteen", "12 and 34 and 56",
+    "OTP: four eight two and nine one three", "four–eight–two–nine", "4–8–2–9–1–3", "four—eight—two—nine",
+    "my otp", "aadhaar wala number", "PAN card", "pan no", "account number", "a/c", "IFSC", "आधार", "ओटीपी",
+    "पांच, छह और सात, आठ", "one and two and three and four",
 ]
 
 
@@ -91,7 +94,8 @@ def test_find_nic_refuses_id_details_before_anything_is_sent(value):
         _find("makes cricket bats " + "and more " * 20, search)  # A long text is not a few words.
     assert sent == []
     for allowed in ("teaches class 10 maths at home", "sells 3 kinds of tea", "class 10 and class 12 tuition",
-                    "do kaam: silai aur kadhai", "one or two cows, dairy", "2 wheeler repair, 4 wheeler wash"):
+                    "do kaam: silai aur kadhai", "one or two cows, dairy", "2 wheeler repair, 4 wheeler wash",
+                    "paan shop", "accounting and tax filing", "pin making", "mobile phone repair", "तीन पहिया रिक्शा"):
         assert _find(allowed, search)[0]["code"] == "56291", allowed
     assert _find("47110", search)[0]["code"] == "47110" and _find("14", search)  # Digits still browse.
 

@@ -23,18 +23,23 @@ SEARCH_TIMEOUT_S = 20.0
 EMBED_BATCH = 64
 # What find_nic sends out to be embedded is a few words about the work, never an identity number. Refused before
 # anything leaves: four digits with nothing but spaces or punctuation between them (however Aadhaar, PAN, account
-# numbers, OTPs and phones are written), six digits anywhere, four number words in a row (English or Hindi), and a
-# long text.
+# numbers, OTPs and phones are written), six digits anywhere, four numbers in all (digits or number words, English
+# or Hindi), any mention of an ID or OTP, and a long text.
 MAX_DESCRIPTION = 160
 MAX_DIGITS = 5
+MAX_NUMBERS = 3
 DIGIT_RUN = re.compile(r"\d(?:[\W_]*\d){3,}")
 NUMBER_WORDS = frozenset("""
-    zero oh nil one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+    zero nil one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
     seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh double
-    triple shunya shoonya sunya ek do teen tin char chaar panch paanch paach chhe chhah che saat sat aath ath nau no
-    das शून्य एक दो तीन चार पांच पाँच छह छः छे सात आठ नौ दस
+    triple shunya shoonya sunya ek do teen char chaar panch paanch paach chhe chhah saat aath nau das
+    शून्य एक दो तीन चार पांच पाँच छह छः छे सात आठ नौ दस
 """.split())
-NUMBER_RUN = 4
+WORDS = re.compile(r"[\w\u0900-\u097f]+")  # Devanagari vowel signs are not \w, so the block is named.
+ID_TERMS = re.compile(
+    r"\b(?:otp|one[\W_]*time|aadhaa?r|adhaa?r|uidai|pan[\W_]*(?:card|no|num(?:ber)?)|permanent[\W_]*account"
+    r"|account[\W_]*(?:no|num(?:ber)?)|a/c|acct|ifsc|password|passcode|pin[\W_]*code|cvv)\b"
+    r"|आधार|ओटीपी|पैन|खाता", re.I)
 # EmbeddingGemma is trained with a task prefix on every text and the API does not add it (Sarvam's model page).
 PREFIXES = {"embeddinggemma-2": ("task: search result | query: ", "title: none | text: ")}
 SEPARATOR = "|"
@@ -131,18 +136,12 @@ def nic_documents() -> dict[str, str]:
     return {code: f"{title}. {names[code]}" if code in names else title for code, title in sorted(nic_titles().items())}
 
 
-def spelled_number(query: str) -> bool:
-    run = 0
-    for word in re.split(r"[\s,.;:/|_\-]+", query.casefold()):
-        run = run + 1 if word in NUMBER_WORDS or word.isdigit() else 0
-        if run >= NUMBER_RUN:
-            return True
-    return False
-
-
 def check_description(query: str) -> None:
+    words = WORDS.findall(query.casefold())
+    numbers = sum(word in NUMBER_WORDS or word.isdigit() for word in words)
     digits = sum(char.isdigit() for char in query)
-    if len(query) > MAX_DESCRIPTION or digits > MAX_DIGITS or DIGIT_RUN.search(query) or spelled_number(query):
+    if (len(query) > MAX_DESCRIPTION or digits > MAX_DIGITS or numbers > MAX_NUMBERS or DIGIT_RUN.search(query)
+            or ID_TERMS.search(query)):
         raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
 
 
