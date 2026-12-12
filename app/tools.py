@@ -36,30 +36,7 @@ from .session import (
 # ------------------------------------------------------------------------------------------------------------
 # Form tools.
 
-# The owner talking about a number already in the vault (to change it), in their own words this turn.
-SECURE_WORDS = {
-    "aadhaar": r"aadha+r|aadhar|adhar|आधार",
-    "pan": r"\bpan\b|पैन",
-    "bank_account": r"\bbank\b|account|khata|खाता|बैंक",
-}
 BRACKETED_NOTE = re.compile(r"\[[^\]]*\]")
-INPUT_FIELD_WORDS = {
-    "mobile": r"mobile|phone|मोबाइल|फ़ोन|फोन",
-    "email": r"email|e-mail|ईमेल",
-    "pin": r"pin(?: ?code)?|postal code|पिन",
-    "ifsc": r"ifsc|आईएफएससी|आई एफ एस सी",
-    "organisation_type": r"organi[sz]ation(?: type)?|business type|proprietorship|partnership|संगठन",
-    "itr_filed": r"itr|tax return|आईटीआर|आयकर",
-    "gstin": r"gstin?|जीएसटी",
-    "social_category": r"(?:social )?category|श्रेणी|वर्ग",
-    "gender": r"gender|लिंग",
-    "divyang": r"divyang|disability|दिव्यांग",
-    "activity": r"(?:major )?activity|गतिविधि",
-}
-CHANGE_WORDS = re.compile(
-    r"\b(?:chang(?:e|ed|ing)|correct(?:ion)?|updat(?:e|ed|ing)|replace|wrong|new|instead|meant|"
-    r"galat|badal(?:na|na hai)?|गलत|बदल\w*|सुधार)\b", re.I,
-)
 
 
 def function(name: str, description: str, /, **properties: dict) -> dict:
@@ -93,7 +70,8 @@ def same_name(value: str, aadhaar: Fact | None) -> bool:
     return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
-    function("ask_secure", "Open the secure box and ask the owner to enter the value there.",
+    function("ask_secure", "Open the secure box and ask the owner to enter the value there. "
+             "Reopen an already entered value only when the owner asks to change it.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
              "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
@@ -122,7 +100,8 @@ TOOLS = [
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
              "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
              "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
-             "confirmation: the value is saved and filled, no card.",
+             "confirmation: the value is saved and filled, no card. Reopen an already confirmed field only "
+             "when the owner asks to change it.",
              name={**STRING, "enum": list(INPUT_NAMES)}, prompt=STRING, options={"type": "array", "items": STRING}),
     function("ask_photo", "Show a photo button under your reply for one document: aadhaar, pan, or passbook "
              "(a bank passbook or cheque). Offer it when a photo is easier than typing: they have the card or "
@@ -190,10 +169,6 @@ class ToolRunner:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
         if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
-        # Already entered: reopen only when the owner's own words this turn are about that number.
-        if kind in self.session.vault and kind not in self.session.vault_pending and not re.search(
-                SECURE_WORDS[kind], self.heard, re.I):
-            raise Refused(f"{LABELS[kind]} is already entered. Do not ask for it again; go on.")
         if self.answering_card is not None:
             self.answering_card = None
             await cancel_card(self.session, self.send)
@@ -205,7 +180,9 @@ class ToolRunner:
             self.pending_secure = event
         else:
             await self.send(event)
-        return "Secure button ready under your reply. Ask only for this value, then wait for the owner."
+        already = kind in self.session.vault and kind not in self.session.vault_pending
+        note = f" ({LABELS[kind]} is already entered; ask again only if the owner wants to change it.)" if already else ""
+        return f"Secure button ready under your reply. Ask only for this value, then wait for the owner.{note}"
 
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
@@ -255,15 +232,13 @@ class ToolRunner:
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
         box = build_box(self.session, name, prompt, options)
-        fact = self.session.facts.get(name)
-        if fact is not None and fact.status == "confirmed":
-            field_mentioned = re.search(rf"\b(?:{INPUT_FIELD_WORDS[name]})\b", self.heard, re.I)
-            if not field_mentioned or not CHANGE_WORDS.search(self.heard):
-                raise Refused(f"{name} is already confirmed. Reopen it only when the owner asks to change it.")
         await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
-        return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer."
+        fact = self.session.facts.get(name)
+        already = fact is not None and fact.status == "confirmed"
+        note = f" ({name} is already confirmed; ask again only if the owner wants to change it.)" if already else ""
+        return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer.{note}"
 
     async def ask_photo(self, document: str, prompt: str) -> str:
         if not self.session.photos:
