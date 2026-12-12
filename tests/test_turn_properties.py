@@ -313,14 +313,14 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
     ("secure_store", "aadhaar", "234567890124"),
     ("set_otp_verified",),
     ("portal_action_otp", "Yeah, that's correct."),
-    ("ask_secure", "aadhaar", "Yeah, that's correct."),
-    ("ask_secure", "aadhaar", "[Owner typed AADHAAR in the secure box ✓]"),
-    ("ask_secure", "aadhaar", "I typed the wrong Aadhaar number"),
+    ("ask_secure", "aadhaar", "Yeah, that's correct.", False),
+    ("ask_secure", "aadhaar", "[Owner typed AADHAAR in the secure box ✓]", False),
+    ("ask_secure", "aadhaar", "I typed the wrong Aadhaar number", False),
 ])
 @example([
-    ("confirm_box", "pin"),
-    ("ask_input", "pin", "[Owner typed change my PIN] Station Road"),
-    ("ask_input", "pin", "I need to change my PIN."),
+    ("confirm_box", "mobile"),
+    ("ask_input", "mobile", "My mobile number has a typo", False),
+    ("ask_input", "mobile", "My mobile number has a typo", True),
 ])
 @given(
     steps=st.lists(
@@ -332,21 +332,24 @@ def test_live_listener_drops_phantom_repeats_but_keeps_real_repeats(monkeypatch,
                 st.sampled_from(["pin", "mobile"]),
                 st.sampled_from([
                     "Next question",
-                    "my pin",
+                    "My mobile number has a typo",
                     "change it",
                     "[Owner typed change my PIN] Station Road",
-                    "I want to change my pin and mobile",
+                    "I need to change my PIN.",
                 ]),
+                st.booleans(),
             ),
-            st.tuples(st.just("secure_store"), st.just("aadhaar"), st.just("234567890124")),
+            st.tuples(st.just("secure_store"), st.sampled_from(["aadhaar", "pan"]), st.just("234567890124")),
             st.tuples(
                 st.just("ask_secure"),
-                st.just("aadhaar"),
+                st.sampled_from(["aadhaar", "pan"]),
                 st.sampled_from([
                     "Yeah, that's correct.",
                     "[Owner typed AADHAAR in the secure box ✓]",
+                    "My PAN has a typo",
                     "I typed the wrong Aadhaar number",
                 ]),
+                st.booleans(),
             ),
             st.tuples(st.just("set_otp_verified")),
             st.tuples(st.just("portal_action_otp"), st.sampled_from(["Yeah, that's correct.", "generate otp"])),
@@ -380,41 +383,38 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                 session.facts[name] = Fact(val, "confirmed")
                 session.filled.add(name)
             elif kind == "ask_input":
-                _, name, heard = step
+                _, name, heard, submit_new = step
                 already = session.facts.get(name)
                 reply = await ToolRunner(session, send, heard=heard).run("ask_input", {"name": name, "prompt": f"{name}?", "options": []})
+                assert not reply.startswith("refused:")
+                assert _of(events, "input_box")
                 if already is not None and already.status == "confirmed":
-                    owns_change = heard in ("I need to change my PIN.", "I want to change my pin and mobile")
-                    if owns_change:
-                        assert not reply.startswith("refused:")
-                        assert _of(events, "input_box")
+                    assert "already confirmed" in reply
+                    assert session.facts[name] == already  # Reopening does not clear the confirmed value.
+                    if submit_new:
                         new_val = "421103" if name == "pin" else "9123456789"
                         await apply_input(session, send, session.input_box, new_val)
                         assert {"type": "portal_fill", "name": name, "value": new_val} in events
-                    else:
-                        assert reply.startswith("refused:")
-                        assert not events
             elif kind == "secure_store":
-                _, sk, sv = step
-                if session.otp_verified and session.vault.get(sk) != sv:  # A verified Aadhaar is never swapped.
+                _, sk, raw = step
+                sv = "ABCDP1234F" if sk == "pan" else raw
+                if sk == "aadhaar" and session.otp_verified and session.vault.get(sk) != sv:  # A verified Aadhaar is never swapped.
                     with pytest.raises(AadhaarLocked):
                         session.store_vault(sk, sv)
                     assert session.vault.get(sk) != sv
                 else:
                     session.store_vault(sk, sv)
             elif kind == "ask_secure":
-                _, sk, heard = step
+                _, sk, heard, _ = step
                 entered = sk in session.vault and sk not in session.vault_pending
                 reply = await ToolRunner(session, send, heard=heard).run("ask_secure", {"kind": sk, "prompt": f"{sk}?"})
-                if entered and "Aadhaar" not in heard:  # Note "[Owner typed AADHAAR ...]" has bracketed AADHAAR stripped.
-                    assert reply.startswith("refused:")
-                    assert not events
-                elif entered and heard == "I typed the wrong Aadhaar number":
-                    if session.otp_verified:  # A verified Aadhaar changes only in a New conversation.
-                        assert "New conversation" in reply and not events
-                    else:
-                        assert not reply.startswith("refused:")
-                        assert [e["type"] for e in events] == ["secure_box"]
+                if sk == "aadhaar" and session.otp_verified:  # A verified Aadhaar changes only in a New conversation.
+                    assert "New conversation" in reply and not events
+                else:
+                    assert not reply.startswith("refused:")
+                    assert [e["type"] for e in events] == ["secure_box"]
+                    if entered:
+                        assert "already entered" in reply
             elif kind == "set_otp_verified":
                 session.otp_verified = True
             elif kind == "portal_action_otp":
