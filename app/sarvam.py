@@ -350,13 +350,15 @@ class SarvamClient:
     def tts_payload(self, text: str, lang: str, codec: str = "mp3") -> dict:
         code = normalize_lang(lang)
         model, speaker = voice_for(code, self.tts_model)
+        # Sarvam TTS spells out hyphenated number words like "12-digit" ("1 2 d i g i t"); a space reads "twelve digit".
+        spoken = re.sub(r"\b(\d+)-([A-Za-z]+)\b", r"\1 \2", text)[:TTS_MAX_CHARS]
         payload = {
-            "text": text[:TTS_MAX_CHARS],
+            "text": spoken,
             "language_code": SARVAM_LANGS[code],
             "speaker": speaker,
             "model": model,
             "output_audio_codec": codec,
-            # Reads "10-digit", dates and rupee amounts the way people say them.
+            # Reads dates and rupee amounts the way people say them.
             "enable_preprocessing": True,
         }
         if codec == "opus":

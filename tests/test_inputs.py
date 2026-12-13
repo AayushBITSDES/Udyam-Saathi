@@ -656,3 +656,34 @@ def test_replacement_photo_cannot_reuse_old_pending_pan(ws_client):
     assert {"type": "readback_cancelled", "id": old["id"]} in replacement
     assert [output.startswith("refused:") for output in results_from(responses)] == [True, True]
     assert not of(replacement + stale, "readback") and not of(replacement + stale, "portal_fill")
+
+
+def test_choice_ask_input_shows_all_official_options_and_refuses_non_owner_reopen():
+    import asyncio
+    from app.fields import ORGANISATIONS
+    from app.session import Fact, Session
+    from app.tools import ToolRunner
+
+    async def go():
+        events = []
+
+        async def send(event):
+            events.append(event)
+
+        session = Session()
+        runner = ToolRunner(session, send, heard="what type of business?")
+        reply = await runner.run("ask_input", {
+            "name": "organisation_type", "prompt": "Organisation type?",
+            "options": ["Proprietary", "Partnership", "Others"],
+        })
+        assert not reply.startswith("refused:")
+        assert [o["value"] for o in events[0]["options"]] == list(ORGANISATIONS)
+        # Confirmed choice cannot be reopened on a non-owner notification (like after entering PAN).
+        events.clear()
+        session.facts["organisation_type"] = Fact("Proprietary", "confirmed")
+        reopen = await ToolRunner(
+            session, send, heard="[Owner typed PAN in the secure box ✓]",
+        ).run("ask_input", {"name": "organisation_type", "prompt": "Type?", "options": []})
+        assert reopen.startswith("refused:") and "already confirmed" in reopen and not events
+
+    asyncio.run(go())

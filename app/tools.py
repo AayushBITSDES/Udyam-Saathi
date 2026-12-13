@@ -104,12 +104,13 @@ TOOLS = [
              action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
              "ask about the selected field. Only call this tool when asking for one of these exact form fields — "
-             "never for a general follow-up question or another field. "
+             "never for a general follow-up question, another field, or a number (PIN, mobile, email, IFSC) the owner "
+             "already gave in their message (use save_field and read_back instead). "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
-             "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
-             "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
-             "confirmation: the value is saved and filled, no card. Reopen an already confirmed field only "
-             "when the owner asks to change it.",
+             "always pass options [] to show all official choices (buttons up to 3, or a scrollable list for more). "
+             "pin with options: PIN choices from find_pin, labelled exactly as find_pin gave them. A submit or tap "
+             "is the owner's confirmation: the value is saved and filled, no card. Reopen an already confirmed field "
+             "only when the owner asks to change it.",
              name={**STRING, "enum": list(INPUT_NAMES)}, prompt=STRING, options={"type": "array", "items": STRING}),
     function("ask_photo", "Show a photo button under your reply for one document: aadhaar, pan, or passbook "
              "(a bank passbook or cheque). Offer it when a photo is easier than typing: they have the card or "
@@ -275,12 +276,17 @@ class ToolRunner:
             raise Refused("Wait for the pan_validated event before asking the next question.")
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        fact = self.session.facts.get(name)
+        already = fact is not None and fact.status == "confirmed"
+        if already and not self.heard.strip():
+            raise Refused(
+                f"{name} is already confirmed ({fact.value}). "
+                "Ask for the next missing field — never reopen a confirmed field unless the owner asked to change it."
+            )
         box = build_box(self.session, name, prompt, options)
         await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
-        fact = self.session.facts.get(name)
-        already = fact is not None and fact.status == "confirmed"
         note = f" ({name} is already confirmed; ask again only if the owner wants to change it.)" if already else ""
         return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer.{note}"
 

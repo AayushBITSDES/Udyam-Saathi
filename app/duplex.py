@@ -71,7 +71,7 @@ ACK_CACHE: dict[tuple[str, str], bytes] = {}
 
 
 def acks_enabled() -> bool:
-    return os.getenv("LIVE_DUPLEX_ACK", "1").strip() != "0"
+    return os.getenv("LIVE_DUPLEX_ACK", "0").strip() == "1"
 
 
 async def ack_pcm(sarvam, lang: str, turn: int) -> bytes:

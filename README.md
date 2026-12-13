@@ -16,8 +16,10 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 ## Features
 
 - **10 languages.** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil and Telugu. Replies follow how the owner speaks, including Hinglish, and switch when asked ("Hindi mein bolo").
-- **Hands-free voice.** The mic stays open and turns red while it listens, your words appear as you speak, a pause ends the turn, and talking over a reply stops it. Switch Hands-free off in the menu for press-to-talk. Replies stream and the voice starts after the first sentence.
-- **Taps instead of typing.** Short choices are buttons. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
+- **Full-duplex hands-free voice.** The mic stays open and turns red while it listens, your words appear as you speak, a pause ends the turn, and talking over a reply ducks or stops it while ignoring short backchannels ("haan", "hmm"). Replies stream raw PCM audio from Sarvam TTS (`app/duplex.py`), and history trims to what the owner actually heard. Switch Hands-free off in the menu for press-to-talk.
+- **Taps instead of typing.** Short choices are buttons; longer lists (such as all 11 Udyam organisation types) open as a scrollable list. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
+- **Official NIC-2008 search.** `find_nic` embeds the owner's everyday work description over the official NIC-2008 list (`app/nic.py`) and supports up to three activities per registration; only five-digit codes returned by `find_nic` in the current session can be saved.
+- **OTP sheet and full-form review.** OTPs open in the app's OTP sheet (with Resend OTP and refusal reasons in all 10 languages) without leaving the chat, and never reach the model. Once Submit unlocks, a **Review** sheet shows every filled detail in the owner's language and jumps straight to Submit.
 - **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. A choice fills as soon as the owner gives it as a plain answer ("mahila", "it's proprietary", "I did not file"); a question or a mixed answer gets tap buttons, and a tap on an answer button or a checked box is its own confirmation. A plain yes on a check card can include a few words ("yeah, they look correct").
 - **Photos where they help.** Aadhaar, PAN and a bank passbook or cheque can be sent as a photo instead of typed: from the secure box, the IFSC question, or when the assistant offers one. ID numbers read from a photo stay out of the model and come back masked for the owner to check.
 - **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
@@ -101,10 +103,12 @@ FastAPI app (one session per connection, in memory)
 | `app/fields.py` | Field rules, read-back confirmation, input boxes, document notes |
 | `app/session.py` | Session state, the vault and redaction, language detection |
 | `app/speech.py` | Streamed replies with per-sentence TTS; hands-free speech-to-text relay |
+| `app/duplex.py` | Full-duplex PCM streaming, barge-in ducking, backchannel filtering, heard-text history |
 | `app/sarvam.py` | Sarvam client and voice selection |
-| `app/lookup.py` | PIN, state and NIC lookups |
-| `app/browser_portal.py` | Browser mode: the portal in a server-side Chromium |
-| `web/` | Chat UI and practice portal, plain JavaScript with no build step |
+| `app/lookup.py` | PIN, district and state lookups (India Post list) |
+| `app/nic.py` | NIC-2008 embedding search, eligibility rules, and multi-activity validation |
+| `app/browser_portal.py`, `app/official_portal.py` | Browser mode: practice portal and official Udyam site adapter in server-side Chromium |
+| `web/` | Phone UI (Dhwani blue layout, OTP sheet, Review sheet) and practice portal, plain JS with no build step |
 
 `SPEC.md` is the full contract: fields, tools, WebSocket messages and the rules above. Domain knowledge lives in `app/skills/udyam.md` and the system prompt in `app/prompts/system.md`.
 
@@ -221,7 +225,7 @@ Source files aim for 400 to 500 lines, grouped by responsibility.
 ## Limits
 
 - The portal is a practice copy. Nothing here files a real registration, and the project is not affiliated with the Ministry of MSME. All identities shown are fictional.
-- The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills one NIC activity and one unit; the owner can add more.
+- The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills up to three NIC activities and one unit; the owner can add more.
 - The official sample form ends at the first Submit; the final OTP step here is modelled.
 - Browser mode needs a steady connection, and phone autocorrect may not reach the page.
 

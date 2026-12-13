@@ -234,12 +234,11 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
     pairs: list[tuple[str, str]] = []
     if name in CHOICES:
         allowed = CHOICES[name]
-        for option in options or allowed:
-            match = next((choice for choice in allowed if choice.casefold() == option.strip().casefold()), None)
-            if match is None:
+        for option in options:
+            if not any(choice.casefold() == option.strip().casefold() for choice in allowed):
                 raise Refused(f"Options for {name} must come from: {', '.join(allowed)}.")
-            if match not in (value for value, _ in pairs):
-                pairs.append((match, match))
+        # Always offer every official portal choice so the owner is never shown a truncated subset.
+        pairs = [(choice, choice) for choice in allowed]
         kind = "choice"
     elif name == "pin" and options:
         for option in options:

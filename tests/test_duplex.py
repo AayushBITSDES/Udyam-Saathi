@@ -147,6 +147,7 @@ def test_a_slow_answer_gets_a_short_acknowledgement_first(ws_client, monkeypatch
 
     import app.duplex as duplex
 
+    monkeypatch.setenv("LIVE_DUPLEX_ACK", "1")
     monkeypatch.setattr(duplex, "ACK_AFTER_S", 0.05)
     monkeypatch.setattr(duplex, "ACK_CACHE", {})
     speech = DuplexSpeech({1: [speech_start(), partial("namaste")], 2: [final("namaste, udyam karna hai")]}, seconds=0.5)

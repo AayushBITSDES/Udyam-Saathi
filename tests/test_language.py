@@ -566,3 +566,9 @@ def test_reply_audio_follows_the_browser_choice_across_reset(ws_client, query, c
     chunks = [event for event in first + second if event["type"] == "audio_chunk"]
     assert len(chunks) == 2 and {chunk["mime"] for chunk in chunks} == {mime}
     assert set(speech.codecs) == {codec}
+
+
+def test_tts_payload_strips_number_word_hyphens():
+    sarvam = SarvamClient("fake-key", None)
+    payload = sarvam.tts_payload("Enter your 12-digit Aadhaar and 10-character PAN.", "en")
+    assert payload["text"] == "Enter your 12 digit Aadhaar and 10 character PAN."
