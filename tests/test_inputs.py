@@ -103,6 +103,33 @@ def test_a_spoken_no_on_a_yes_no_field_is_saved(ws_client):
     assert "already confirmed and filled" in results_from(responses)[0]
 
 
+def test_confirmed_input_and_secure_boxes_reopen_for_natural_phrasing(ws_client):
+    agent, responses = make_agent(
+        ask("mobile"), say("Mobile number?"),
+        say("Got it."),
+        ask("mobile"), say("Enter the right mobile number."),
+        say("Updated."),
+        calls(function_call("ask_secure", kind="pan", prompt="Enter PAN")), say("Enter PAN."),
+        say("PAN saved."),
+        calls(function_call("ask_secure", kind="pan", prompt="Enter PAN")), say("Enter the updated PAN."),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        box, _ = open_box(socket, "mobile")
+        send_turn(socket, "input_value", box=box["id"], value="9876543210")
+        reopened = send_turn(socket, "user_text", text="My mobile number has a typo")
+        changed, = of(reopened, "input_box")
+        updated = send_turn(socket, "input_value", box=changed["id"], value="9123456789")
+        pan_open = send_turn(socket, "user_text", text="Here is my PAN")
+        send_turn(socket, "secure_value", kind="pan", value="ABCDP1234F")
+        pan_reopen = send_turn(socket, "user_text", text="There is a typo in that")
+    assert changed["name"] == "mobile"
+    assert {"type": "portal_fill", "name": "mobile", "value": "9123456789"} in updated
+    assert "already confirmed" in responses.calls[4]["input"][-1]["output"]
+    assert of(pan_open, "secure_box") and of(pan_reopen, "secure_box")
+    assert "already entered" in responses.calls[-1]["input"][-1]["output"]
+
+
 def test_the_secure_box_and_readback_are_offered_on_separate_turns(ws_client):
     check_name = function_call("read_back", names=["name"])
     generate = function_call("portal_action", action="generate_otp")
