@@ -130,6 +130,24 @@ def test_confirmed_input_and_secure_boxes_reopen_for_natural_phrasing(ws_client)
     assert "already entered" in responses.calls[-1]["input"][-1]["output"]
 
 
+def test_secure_box_refuses_immediate_repeat_after_entry_without_owner_request(ws_client):
+    """Right after the owner enters Aadhaar in the secure box (`owner_text=False`), calling `ask_secure` for
+    Aadhaar again (e.g. mistakenly trying to ask for the name) is refused and emits no secure button."""
+    agent, responses = make_agent(
+        calls(function_call("ask_secure", kind="aadhaar", prompt="Enter your Aadhaar")), say("Enter your Aadhaar."),
+        calls(function_call("ask_secure", kind="aadhaar", prompt="Enter your full name as on Aadhaar")),
+        say("What is your full name as printed on Aadhaar?"),
+    )
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        first = send_turn(socket, "user_text", text="I run a tailoring shop")
+        after = send_turn(socket, "secure_value", kind="aadhaar", value="234567890124")
+    assert of(first, "secure_box")
+    assert not of(after, "secure_box")
+    assert responses.calls[-1]["input"][-1]["output"].startswith("refused: AADHAAR is already entered")
+    assert next(e for e in after if e["type"] == "assistant")["text"] == "What is your full name as printed on Aadhaar?"
+
+
 def test_the_secure_box_and_readback_are_offered_on_separate_turns(ws_client):
     check_name = function_call("read_back", names=["name"])
     generate = function_call("portal_action", action="generate_otp")

@@ -72,8 +72,9 @@ def same_name(value: str, aadhaar: Fact | None) -> bool:
     return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
-    function("ask_secure", "Open the secure box and ask the owner to enter the value there. "
-             "Reopen an already entered value only when the owner asks to change it.",
+    function("ask_secure", "Open the secure box ONLY for the 12-digit Aadhaar number (aadhaar), 10-character PAN "
+             "number (pan), or bank account number (bank_account) — never for names, dates of birth, or any other "
+             "field. Reopen an already entered value only when the owner asks to change that number.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
              "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
@@ -171,6 +172,12 @@ class ToolRunner:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
         if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
+        already = kind in self.session.vault and kind not in self.session.vault_pending
+        if already and not self.heard.strip():
+            raise Refused(
+                f"{LABELS[kind]} is already entered in the secure box. "
+                "Ask for the next field in chat — never use ask_secure for names or other regular fields."
+            )
         if self.answering_card is not None:
             self.answering_card = None
             await cancel_card(self.session, self.send)
@@ -182,7 +189,6 @@ class ToolRunner:
             self.pending_secure = event
         else:
             await self.send(event)
-        already = kind in self.session.vault and kind not in self.session.vault_pending
         note = f" ({LABELS[kind]} is already entered; ask again only if the owner wants to change it.)" if already else ""
         return f"Secure button ready under your reply. Ask only for this value, then wait for the owner.{note}"
 
