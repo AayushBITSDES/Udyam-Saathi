@@ -527,8 +527,11 @@
     if (idx < 0) return;
     const [{ back, fallback }] = modals.splice(idx, 1);
     syncInert();
-    if (topModal()) return;  // Another sheet is still up: focus stays in it.
-    const target = visible(back) ? back : (visible(fallback) ? fallback : null);
+    // Back to the opener; if a sheet is still up (Review under a late box), stay inside that sheet.
+    const top = topModal();
+    const inTop = (n) => visible(n) && (!top || top.contains(n));
+    const target = [back, fallback].find(inTop) ||
+      (top && Array.from(top.querySelectorAll("button:not([disabled]), input:not([disabled]), [tabindex='0']")).find(visible));
     if (target) target.focus({ preventScroll: true });
   }
 

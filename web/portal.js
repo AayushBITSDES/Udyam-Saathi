@@ -226,6 +226,9 @@
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
     view.keys.setAttribute("aria-label", "Type into the portal");
+    // Tab and Escape go to the form; Shift+Tab is the keyboard way back to the chat (and the mic).
+    view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");
+    view.keys.setAttribute("aria-description", "Shift+Tab returns to the chat.");
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
@@ -272,6 +275,13 @@
       view.keys.value = "";
     });
     view.keys.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && e.shiftKey) {
+        // Leave the form: hands-free listening pauses while focus is here, so this must always work.
+        e.preventDefault();
+        U.portal.switchTab("chat");
+        el.btnMic.focus({ preventScroll: true });
+        return;
+      }
       if (!KEYS.has(e.key)) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });

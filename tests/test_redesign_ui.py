@@ -451,6 +451,39 @@ def test_box_over_review_keeps_review_modal_and_focus_returns_to_menu(server):
     assert focused == "btn-menu" and errors == []
 
 
+def test_shift_tab_leaves_the_browser_form_for_the_chat(server):
+    async def run():
+        async with phone(server) as page:
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', target: 'practice' })")
+            await page.focus(".portal-keys")
+            before = await page.evaluate("window.Udyam.live.formFocused()")
+            await page.keyboard.press("Tab")  # Goes to the form, focus stays.
+            still = await page.evaluate("document.activeElement.className")
+            await page.keyboard.press("Shift+Tab")
+            after = await page.evaluate("window.Udyam.live.formFocused()")
+            focused = await page.evaluate("document.activeElement.id")
+            return before, still, after, focused, page.errors
+
+    before, still, after, focused, errors = asyncio.run(run())
+    assert before is True and still == "portal-keys"
+    assert after is False and focused == "btn-mic" and errors == []
+
+
+def test_closing_a_box_over_review_keeps_focus_in_review(server):
+    async def run():
+        async with phone(server) as page:
+            await page.click("#btn-menu")
+            await page.click("#btn-review")
+            await page.evaluate("""() => window.Udyam.inputSheet.open(
+              { id: 'p1', kind: 'pin', name: 'pin', prompt: 'PIN?', options: [], lang: 'en' })""")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            return await page.evaluate("document.getElementById('review-sheet').contains(document.activeElement)"), page.errors
+
+    in_review, errors = asyncio.run(run())
+    assert in_review is True and errors == []
+
+
 def test_listening_block_never_shows_partial_words(server):
     async def run():
         async with phone(server) as page:
