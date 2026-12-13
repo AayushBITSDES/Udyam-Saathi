@@ -162,8 +162,10 @@ class Reply:
         """What history keeps: the words heard, once the browser reported how much played."""
         if self.heard_ms == 0 or self.unconfirmed:
             return ""
-        if self.heard_ms is None or not self.spoken:
+        if self.heard_ms is None:
             return text
+        if not self.spoken:
+            return ""
         return heard_text(self.spoken, self.heard_ms)
 
     @property
@@ -219,25 +221,27 @@ class Reply:
             # Always emit the end-of-sentence sentinel even if cancel() hits before the task runs.
             task.add_done_callback(lambda _task, q=chunks: q.put_nowait(None))
             self.tasks.append(task)
-            self.queue.put_nowait((sentence, chunks))
+            self.queue.put_nowait((sentence, chunks, task))
             return
         task = asyncio.create_task(self._tts(sentence, lang))
         self.tasks.append(task)
         self.queue.put_nowait(task)
 
-    async def _tts_pcm(self, sentence: str, lang: str, chunks: asyncio.Queue) -> None:
+    async def _tts_pcm(self, sentence: str, lang: str, chunks: asyncio.Queue) -> bool:
         try:
             async with self.voice.limit:
                 if self.cancelled:
-                    return
+                    return False
                 async for chunk in pcm_chunks(self.voice.sarvam, sentence, lang):
                     if self.cancelled:
-                        return
+                        return False
                     chunks.put_nowait(chunk)
+            return not self.cancelled
         except (httpx.HTTPError, ValueError):
             LOG.info("tts_failed")
         except Exception as exc:  # A broken sentence must never stall the reply or the socket.
             LOG.error("tts_crashed %s", type(exc).__name__)
+        return False
 
     async def _tts(self, sentence: str, lang: str) -> bytes | None:
         async with self.voice.limit:
@@ -254,10 +258,12 @@ class Reply:
     async def _send_pcm(self) -> None:
         try:
             while (item := await self.queue.get()) is not None:
-                sentence, chunks = item
+                sentence, chunks, task = item
                 before = self.audio_ms
+                sent_all = True
                 while (chunk := await chunks.get()) is not None:
                     if self.cancelled:
+                        sent_all = False
                         continue
                     if self.chunks == 0:
                         self.voice.mark("first_audio")
@@ -271,10 +277,10 @@ class Reply:
                         "b64": base64.b64encode(chunk).decode("ascii"),
                     })
                     self.chunks += 1
-                    if self.audio_ms == before:
-                        self.spoken.append((sentence, 0))
                     self.audio_ms += len(chunk) * 1000 // (PCM_RATE * 2)
-                    self.spoken[-1] = (sentence, self.audio_ms - before)
+                synthesized = task.done() and not task.cancelled() and task.exception() is None and task.result() is True
+                if sent_all and not self.cancelled and self.audio_ms > before and synthesized:
+                    self.spoken.append((sentence, self.audio_ms - before))
         finally:
             await self.voice.send({"type": "live_out_done", "id": self.id})
 

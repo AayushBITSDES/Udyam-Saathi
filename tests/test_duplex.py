@@ -326,11 +326,19 @@ def test_late_playback_receipt_for_reply_b_does_not_delete_identical_reply_a(ws_
 
 
 def test_zero_ms_receipt_while_first_sentence_still_streaming_omits_reply(ws_client):
+    _run_stalled_first_sentence_receipt(ws_client, ms=0)
+
+
+def test_positive_receipt_while_first_sentence_still_streaming_omits_incomplete_sentence(ws_client):
+    _run_stalled_first_sentence_receipt(ws_client, ms=200)
+
+
+def _run_stalled_first_sentence_receipt(ws_client, *, ms: int):
     gate = asyncio.Event()
 
     class StallingSpeech(DuplexSpeech):
         async def tts_pcm(self, text, lang):
-            yield b"\1\0" * 240
+            yield b"\1\0" * 4800  # 200 ms at 24 kHz, then stall before synthesis finishes.
             await gate.wait()
 
     speech = StallingSpeech({
@@ -344,7 +352,7 @@ def test_zero_ms_receipt_while_first_sentence_still_streaming_omits_reply(ws_cli
         first_chunk = until(socket, lambda e: e["type"] == "live_out_audio")
         reply_id = next(e for e in first_chunk if e["type"] == "live_out_audio")["id"]
         # Browser stop-before-send order while the first TTS sentence is still streaming.
-        socket.send_json({"type": "live_played", "id": reply_id, "ms": 0})
+        socket.send_json({"type": "live_played", "id": reply_id, "ms": ms})
         socket.send_json({"type": "user_text", "text": "ruko, dusra sawal"})
         gate.set()
         until(socket, lambda e: e["type"] == "assistant" and e["text"] == "दूसरा जवाब।")
