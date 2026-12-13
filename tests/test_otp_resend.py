@@ -46,7 +46,8 @@ def test_the_demo_stops_typing_a_code_once_the_owner_resends(server):
     partial, box, verified, last = asyncio.run(run())
     assert partial == "12"
     assert box == "" and verified == []
-    assert last == {"type": "otp_sent", "box": "aadhaar", "resent": True}
+    assert {k: v for k, v in last.items() if k != "ticket"} == {"type": "otp_sent", "box": "aadhaar", "resent": True}
+    assert last.get("ticket")
 
 
 def test_generate_pressed_while_a_resend_is_sent_still_sends_a_code(server):
@@ -69,5 +70,9 @@ def test_generate_pressed_while_a_resend_is_sent_still_sends_a_code(server):
         return codes
 
     codes = asyncio.run(run())
-    assert codes == [{"type": "otp_sent", "box": "aadhaar"}, {"type": "otp_sent", "box": "aadhaar", "resent": True},
-                     {"type": "otp_sent", "box": "aadhaar"}]
+    assert [{k: v for k, v in code.items() if k != "ticket"} for code in codes] == [
+        {"type": "otp_sent", "box": "aadhaar"},
+        {"type": "otp_sent", "box": "aadhaar", "resent": True},
+        {"type": "otp_sent", "box": "aadhaar"},
+    ]
+    assert len({code.get("ticket") for code in codes}) == 3 and all(code.get("ticket") for code in codes)
