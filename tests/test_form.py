@@ -496,8 +496,41 @@ def test_the_form_year_is_the_last_financial_year_that_ended(today, py, end):
 
 
 def test_the_model_is_told_today_and_the_form_year():
-    from app.agent import instructions
+    from app.agent import instructions, with_year
     year = form_year()
-    assert "{PY" not in instructions() and year["py"] in instructions()
+    assert "{PY" not in with_year(instructions()) and year["py"] in with_year(instructions())
     assert f"Today is {year['today']}" in Session().turn_state()
     assert MARKUP.count("<span data-py>") == 5 and "2024-25" not in MARKUP
+
+
+def test_a_server_running_past_31_march_asks_about_the_new_year(monkeypatch):
+    """The Agent is made once per process: the year is filled in per request, on India time."""
+    import datetime as dt
+    import app.session as session_module
+
+    class Clock(dt.datetime):
+        now_utc = dt.datetime(2027, 3, 31, 12, 0, tzinfo=dt.timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_utc.astimezone(tz)
+
+    monkeypatch.setattr(session_module, "datetime", Clock)
+    agent, responses = make_agent(say("Hi."), say("Hi."))
+
+    async def send(event):
+        pass
+
+    asyncio.run(agent.turn(Session(), send, "Hello", owner_text=True))
+    assert "2025–26" in responses.calls[-1]["instructions"]
+    Clock.now_utc = dt.datetime(2027, 3, 31, 19, 0, tzinfo=dt.timezone.utc)  # 00:30 on 1 April in India.
+    asyncio.run(agent.turn(Session(), send, "Hello", owner_text=True))
+    request = responses.calls[-1]
+    assert "2026–27" in request["instructions"] and "31 March 2027" in request["instructions"]
+    assert "2025–26" not in request["instructions"]
+
+
+def test_the_practice_form_uses_india_time_and_refreshes_on_reset():
+    forms, submit = script("forms.js"), script("submit.js")
+    assert 'timeZone: "Asia/Kolkata"' in forms
+    assert "showFormYear();" in submit.split("function resetAll() {", 1)[1].split("}", 1)[0]

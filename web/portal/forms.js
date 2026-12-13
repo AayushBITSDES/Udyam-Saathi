@@ -390,10 +390,11 @@ function bindPlaces() {
   loadLists();
 }
 
-// The form asks about the last financial year that ended (1 April to 31 March), worked out from today.
-(function () {
-  const now = new Date();
-  const start = now.getFullYear() - (now.getMonth() >= 3 ? 1 : 2);
+// The form asks about the last financial year that ended (1 April to 31 March), on India time.
+function showFormYear() {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).split("-").map(Number);
+  const start = y - (m >= 4 ? 1 : 2);
   const year = start + "-" + String(start + 1).slice(2);
   document.querySelectorAll("[data-py]").forEach(function (el) { el.textContent = year; });
-})();
+}
+showFormYear();

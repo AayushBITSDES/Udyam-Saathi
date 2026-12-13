@@ -7,7 +7,8 @@ import unicodedata
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -259,9 +260,12 @@ KEYTERM_FIELDS = (
 
 
 
+INDIA = ZoneInfo("Asia/Kolkata")
+
+
 def form_year(today: date | None = None) -> dict[str, str]:
     """The financial year the form asks about: the last one that ended (1 April to 31 March) before today."""
-    today = today or date.today()
+    today = today or datetime.now(INDIA).date()  # Udyam runs on India time, whatever the server's zone.
     start = today.year - 1 if today.month >= 4 else today.year - 2
     return {
         "py": f"{start}–{str(start + 1)[2:]}", "portal_py": f"{start}-{str(start + 1)[2:]}",
