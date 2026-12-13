@@ -482,16 +482,16 @@ button { cursor: pointer; }
 }
 
 .lang-grid {
-  margin-top: 20px;
+  margin-top: 24px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 
 .lang-card {
   position: relative;
-  height: 74px;
-  padding: 12px 14px;
+  height: 92px;
+  padding: 15px 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
@@ -510,8 +510,8 @@ button { cursor: pointer; }
 .lang-card:hover { border-color: var(--soft); }
 
 .lang-label {
-  font-size: 16px;
-  font-weight: 550;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.2;
   color: var(--ink);
   position: relative;
@@ -520,11 +520,11 @@ button { cursor: pointer; }
 
 .lang-glyph-text {
   position: absolute;
-  right: 12px;
+  right: 10px;
   bottom: -6px;
-  font-size: 40px;
+  font-size: 56px;
   font-weight: 650;
-  line-height: 1;
+  line-height: 0.88;
   color: #E2E5EC;
   pointer-events: none;
   user-select: none;

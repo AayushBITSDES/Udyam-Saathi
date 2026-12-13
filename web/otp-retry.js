@@ -136,6 +136,8 @@
   function resent(data) {
     if ((state.portalMode === "browser" || state.activeTab !== "portal") && state.currentSecureKind !== "otp") {
       U.secure.openOtpSheet(data.box, data.ticket);
+    } else if (state.currentSecureKind === "otp" && U.secure && U.secure.bindOtpChallenge) {
+      U.secure.bindOtpChallenge(data.box, data.ticket);
     }
     if (state.currentSecureKind !== "otp") return;
     if (U.secure && U.secure.clearBoxes) U.secure.clearBoxes();
@@ -168,7 +170,8 @@
     if (!waiting) return;
     clearTimeout(waiting);
     waiting = 0;
-    if (state.currentSecureKind !== "otp") U.el.btnSecureSubmit.disabled = false;
+    if (U.secure && U.secure.updateValidity) U.secure.updateValidity();
+    else if (state.currentSecureKind !== "otp") U.el.btnSecureSubmit.disabled = false;
   }
 
   resend.addEventListener("click", () => {
@@ -215,5 +218,5 @@
     return resetPortal.apply(this, arguments);
   };
 
-  U.otpRetry = { update, rejected, resent, onOpen, onClose, clear };
+  U.otpRetry = { update, rejected, resent, onOpen, onClose, clear, isWaiting: () => Boolean(waiting) };
 })();

@@ -216,6 +216,13 @@ class Backend:
     client: object
     config: LLMConfig
     down_until: float = 0.0
+    nic_search: NicSearch | None = None
+
+
+def _nic_search(client, config: LLMConfig) -> NicSearch | None:
+    if client is None:
+        return None
+    return NicSearch(client, EMBED_MODELS.get(config.provider, EMBED_MODELS["openai"]))
 
 
 def _prior_history(session: Session) -> list[dict]:
@@ -259,16 +266,22 @@ class Agent:
         self.model = config.model
         self.reasoning = config.reasoning
         self.max_output_tokens = config.max_output_tokens
-        self.backends = [Backend(client, config)]
+        self.backends = [Backend(client, config, nic_search=_nic_search(client, config))]
         if client is not None and fallback is not None:
-            self.backends.append(Backend(*fallback))
+            fb_client, fb_config = fallback
+            self.backends.append(Backend(fb_client, fb_config, nic_search=_nic_search(fb_client, fb_config)))
         self.failover_after = failover_after()
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
         self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
-        # find_nic searches the NIC list by meaning with the provider's own embedding model.
-        embed_model = EMBED_MODELS.get(config.provider, EMBED_MODELS["openai"])
-        self.nic_search = NicSearch(client, embed_model) if client else None
+
+    @property
+    def nic_search(self) -> NicSearch | None:
+        return self.backends[0].nic_search
+
+    @nic_search.setter
+    def nic_search(self, value: NicSearch | None) -> None:
+        self.backends[0].nic_search = value
 
     @property
     def client(self):
@@ -277,6 +290,7 @@ class Agent:
     @client.setter
     def client(self, value) -> None:
         self.backends[0].client = value
+        self.backends[0].nic_search = _nic_search(value, self.backends[0].config)
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
@@ -518,6 +532,7 @@ class Agent:
             if round_no == 0:  # The receipt counts a turn (owner or portal event) once its first request starts.
                 session.model_messages += 1
             response, pinned = await self._round(inputs, reply, voice, pinned)
+            runner.nic_search = pinned.nic_search if pinned is not None else None
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]
                 LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)

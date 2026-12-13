@@ -256,3 +256,46 @@ def test_find_nic_on_provider_path_searches_without_a_second_model_call(ws_clien
     assert requests[-1]["input"] == [query] and requests[-1]["model"] == "text-embedding-3-small"
     hits = json.loads(responses.calls[1]["input"][-1]["output"])
     assert len(hits) == 10 and "tiffin" in hits[0]["everyday"].lower()
+
+
+@pytest.mark.parametrize("mode", ["down", "switched_off"])
+def test_find_nic_uses_backup_embeddings_after_failover_and_model_switch(ws_client, monkeypatch, mode):
+    """After failover or Test: model down, find_nic uses the backup's embeddings — zero calls to the primary."""
+    from openai import APIConnectionError
+    from app.agent import LLMConfig, SARVAM_BASE_URL
+
+    class Down:
+        def __init__(self):
+            self.calls = []
+
+        async def create(self, **kwargs):
+            self.calls.append(kwargs)
+            raise APIConnectionError(request=None, message="primary down")
+
+    query = "daily tiffin delivery from home"
+    primary_resp = Down()
+    primary_emb, primary_emb_reqs = _fake_embeddings()
+    backup_resp = FakeResponses(calls(function_call("find_nic", query=query)), say("Tiffin service."))
+    backup_emb, backup_emb_reqs = _fake_embeddings()
+    openai_cfg = LLMConfig("openai", "o", None, "gpt-6-luna", "low", None)
+    sarvam_cfg = LLMConfig("sarvam", "s", SARVAM_BASE_URL, "glm5.3-flash", "low", 4096)
+    agent = Agent(
+        SimpleNamespace(responses=primary_resp, embeddings=primary_emb.embeddings),
+        config=openai_cfg,
+        fallback=(SimpleNamespace(responses=backup_resp, embeddings=backup_emb.embeddings), sarvam_cfg),
+    )
+    if mode == "switched_off":
+        monkeypatch.setenv("TEST_SWITCHES", "1")
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        if mode == "switched_off":
+            socket.send_json({"type": "test_switch", "part": "model", "on": True})
+            socket.receive_json()
+        send_turn(socket, "user_text", text="ghar se tiffin deti hoon")
+    if mode == "switched_off":
+        assert primary_resp.calls == []
+    assert primary_emb_reqs == []  # Never call the failed or switched-off primary for embeddings.
+    assert backup_emb_reqs and backup_emb_reqs[-1]["model"] == "embeddinggemma-2"
+    assert backup_emb_reqs[-1]["input"] == [f"task: search result | query: {query}"]
+    hits = json.loads(backup_resp.calls[1]["input"][-1]["output"])
+    assert len(hits) == 10 and "tiffin" in hits[0]["everyday"].lower()

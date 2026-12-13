@@ -103,7 +103,8 @@ TOOLS = [
              "add_plant adds the official address as the first plant/unit.",
              action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
-             "ask about the selected field. For a question about another field, do not call this tool. "
+             "ask about the selected field. Only call this tool when asking for one of these exact form fields — "
+             "never for a general follow-up question or another field. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
              "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
              "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "

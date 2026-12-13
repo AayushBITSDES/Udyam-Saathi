@@ -229,7 +229,8 @@
       el.btnSecureSubmit.disabled = !(meta.regex.test(v1) && v1 === v2);
     } else {
       el.secureMatchLine.hidden = true;
-      el.btnSecureSubmit.disabled = !meta.regex.test(v1);
+      const waiting = kind === "otp" && U.otpRetry && U.otpRetry.isWaiting && U.otpRetry.isWaiting();
+      el.btnSecureSubmit.disabled = waiting || !meta.regex.test(v1);
     }
   }
 
@@ -478,11 +479,17 @@
     updateSecureValidity();
   }
 
+  function bindOtpChallenge(box, ticket) {
+    const kind = box === "final" ? "final" : "aadhaar";
+    state.otpBox = kind;
+    otpChallenge = { box: kind, ticket: ticket !== undefined ? ticket : state.otpTicket, mode: state.portalMode };
+  }
+
   function openOtpSheet(box, ticket) {
     const kind = box === "final" ? "final" : "aadhaar";
     state.otpBox = kind;
     openSecureSheet("otp", "");
-    otpChallenge = { box: kind, ticket: ticket !== undefined ? ticket : state.otpTicket, mode: state.portalMode };
+    bindOtpChallenge(box, ticket);
   }
 
   function closeOtpSheet(box) {
@@ -533,7 +540,8 @@
   U.secure = {
     offer, markOfferedAnswered, openSecureSheet, closeSecureSheet,
     handleSecureSubmit, handleOtpClick, onSecureInput, onSecureConfirmInput, toggleReveal,
-    openOtpSheet, closeOtpSheet, clearBoxes, setSubmitAppearance, relabelOpen
+    openOtpSheet, closeOtpSheet, bindOtpChallenge, clearBoxes, updateValidity: updateSecureValidity,
+    setSubmitAppearance, relabelOpen
   };
 })();
 

@@ -7,8 +7,8 @@ from tests.test_browser_ui import phone, server  # noqa: F401  (server is a fixt
 
 EMIT = "(msg) => window.Udyam.ws.emit(msg)"
 CARDS = """() => Array.from(document.querySelectorAll('.receipt-card')).map((card) => ({
-  title: card.querySelector('.readback-title').textContent,
-  tiles: Array.from(card.querySelectorAll('.readback-item')).map((t) =>
+  title: card.querySelector('.cert-title').textContent,
+  tiles: Array.from(card.querySelectorAll('.cert-item')).map((t) =>
     [t.querySelector('dt').textContent, t.querySelector('dd').textContent]),
   lines: Array.from(card.querySelectorAll('.receipt-lines li')).map((li) => li.textContent),
 }))"""

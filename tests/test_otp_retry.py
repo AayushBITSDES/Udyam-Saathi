@@ -398,11 +398,13 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             await page.click("#btn-otp-resend")
             await page.click("#btn-otp-resend", force=True)  # A second tap before the form answers.
             second_tap_blocked = await page.is_disabled("#btn-otp-resend")
-            # The typed digits go and Send waits until the form answers, so they can't race the new code.
+            # The typed digits go and Send waits until the form answers, even if 6 digits are typed while waiting.
             send_waits = (await page.is_disabled("#btn-secure-submit"), await page.input_value("#secure-input"))
+            await page.fill("#secure-input", "654321")
+            send_waits_six = await page.is_disabled("#btn-secure-submit")
             await page.evaluate("(code) => window.Udyam.config.setLang(code, false)", "hi")  # The menu's own path.
             hindi = (await page.inner_text("#portal-otp-note"), await page.inner_text("#btn-otp-resend"))
-            await page.evaluate(relay, {"type": "otp_sent", "box": "final", "resent": True})
+            await page.evaluate(relay, {"type": "otp_sent", "box": "final", "resent": True, "ticket": "f2"})
             await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
             # Submit stays disabled while the 6 OTP boxes are empty; Resend is ready again.
             answered = (await page.is_disabled("#btn-secure-submit"), await page.is_enabled("#btn-otp-resend"))
@@ -413,47 +415,52 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             closed = await page.is_hidden("#portal-otp-note")
             # The Demo types the Aadhaar code itself, so no sheet; a Resend the owner pressed on the form does.
             await page.evaluate("() => { window.Udyam.state.demo = true; }")
-            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar"})
+            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "ticket": "a1"})
             demo_sheet = await page.is_visible("#secure-sheet")
-            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True})
+            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True, "ticket": "a2"})
             await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
             demo_sheet_ready = (await page.is_visible("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
-            # A second Resend in the Demo: the sheet stays open, and digits typed while the form resent go.
+            # A second Resend in the Demo: the open sheet rebinds to the fresh ticket and clears typed digits.
             await page.click("#btn-otp-resend")
-            await page.fill("#secure-input", "5")
-            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True})
+            await page.fill("#secure-input", "555555")
+            demo_waiting_six = await page.is_disabled("#btn-secure-submit")
+            await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True, "ticket": "a3"})
             demo_again = (await page.input_value("#secure-input"), await page.is_disabled("#btn-secure-submit"))
             # A press that never left the phone (no connection) leaves Resend enabled.
             await page.evaluate("() => { window.Udyam.ws.send = () => false; }")
             await page.click("#btn-otp-resend")
             unsent = (await page.is_enabled("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
-            # A form that never answers: Resend comes back after 4 seconds (Submit enables once 6 digits are typed).
+            # A form that never answers: 6 digits stay blocked while waiting, then Send enables on timeout.
             await page.evaluate("() => { window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; }; }")
             await page.click("#btn-otp-resend")
+            await page.fill("#secure-input", "123456")
             held = (await page.is_disabled("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
             await page.clock.fast_forward(4100)
             await page.wait_for_function("() => !document.getElementById('btn-otp-resend').disabled", timeout=5000)
-            await page.fill("#secure-input", "123456")
             back = await page.is_enabled("#btn-secure-submit")
-            resends = [m for m in await page.evaluate("window.__sent") if m.get("kind") == "otp_resend"]
+            await page.click("#btn-secure-submit")
+            sent_all = await page.evaluate("window.__sent")
+            resends = [m for m in sent_all if m.get("kind") == "otp_resend"]
+            otp_sent = [m for m in sent_all if m.get("kind") == "otp"]
             errors = page.errors
             await context.close()
-        return (notice_after_typing, second_tap_blocked, send_waits, hindi, answered, reopened, closed, demo_sheet,
-                demo_sheet_ready, demo_again, unsent, held, back, resends, errors)
+        return (notice_after_typing, second_tap_blocked, send_waits, send_waits_six, hindi, answered, reopened, closed,
+                demo_sheet, demo_sheet_ready, demo_waiting_six, demo_again, unsent, held, back, resends, otp_sent, errors)
 
-    (notice_after_typing, second_tap_blocked, send_waits, hindi, answered, reopened, closed, demo_sheet,
-     demo_sheet_ready, demo_again, unsent, held, back, resends, errors) = asyncio.run(run())
+    (notice_after_typing, second_tap_blocked, send_waits, send_waits_six, hindi, answered, reopened, closed,
+     demo_sheet, demo_sheet_ready, demo_waiting_six, demo_again, unsent, held, back, resends, otp_sent, errors) = asyncio.run(run())
     assert not notice_after_typing and second_tap_blocked
-    assert send_waits == (True, "")
+    assert send_waits == (True, "") and send_waits_six
     assert answered == (True, True)
     assert hindi[0].startswith("इस OTP की समय-सीमा") and hindi[1] == "OTP फिर से भेजें (Resend OTP)"
     assert reopened and closed
-    assert not demo_sheet and demo_sheet_ready == (True, True)
+    assert not demo_sheet and demo_sheet_ready == (True, True) and demo_waiting_six
     assert demo_again == ("", True)
     assert unsent == (True, True)
     assert held == (True, True) and back
     assert [m["box"] for m in resends] == ["final", "aadhaar", "aadhaar"]
     assert all(m == {"type": "portal_input", "kind": "otp_resend", "box": m["box"]} for m in resends)
+    assert otp_sent == [{"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "123456", "ticket": "a3"}]
     assert errors == []
 
 
