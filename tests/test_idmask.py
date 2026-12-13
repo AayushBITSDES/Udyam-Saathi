@@ -426,3 +426,44 @@ def test_mask_ids_hides_ids_typed_or_spoken_in_any_language():
 )
 def test_mask_ids_leaves_other_text_exactly_as_given(text):
     assert mask_ids(text) == text
+
+
+def test_a_pan_split_or_spelled_next_to_the_word_is_masked():
+    pan = hidden("pan")
+    assert mask_ids("My PAN is ABCDP 1234 F.") == f"My PAN is {pan}."
+    assert mask_ids("My PAN is abcdp-1234-f.") == f"My PAN is {pan}."
+    assert mask_ids("My PAN is A B C D P one two three four F.") == f"My PAN is {pan}."
+    assert mask_ids("My PAN is A B C D P 1 2 3 4 F.") == f"My PAN is {pan}."
+    assert scrub("My PAN is ABCDP 1234 F.").text == "My PAN is [PAN]."
+    # No label: an unlabeled letter group is not a PAN. A GSTIN stays whole beside a real one.
+    assert mask_ids("A B C D P one two three four F.") == "A B C D P one two three four F."
+    assert mask_ids(f"GSTIN {GSTIN}, PAN AAAPL1234C") == f"GSTIN {GSTIN}, PAN {pan}"
+    assert mask_ids(f"GSTIN {GSTIN}") == f"GSTIN {GSTIN}"
+
+
+def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
+    number = "91876543210" + check_digit("91876543210")  # 91[6-9], Verhoeff-valid, same fixture both ways
+    grouped = f"{number[:2]} {number[2:7]} {number[7:]}"
+    assert scrub(grouped).text == grouped  # unlabeled mobile shape stays
+    assert mask_ids(f"call {grouped} please") == f"call {grouped} please"
+    assert mask_ids(f"my aadhaar is {grouped}.") == f"my aadhaar is {hidden('aadhaar')}."
+    words = " ".join("zero one two three four five six seven eight nine".split()[int(d)] for d in number)
+    spoken = f"Mobile plus {words}"
+    assert numerals(spoken) == f"Mobile plus {number}"
+    assert not scrub(numerals(spoken)).blocked
+    assert mask_ids(spoken) == spoken
+
+
+def test_masking_one_id_leaves_the_rest_of_the_message_unchanged():
+    names = "zero one two three four five six seven eight nine".split()
+    words = " ".join(names[int(d)] for d in A)
+    pin = "४२१३०१"
+    text = (
+        f"aadhaar {words}. mobile nine eight seven six five four three two one zero, "
+        f"otp four eight two one nine three, ek do teen, pin {pin}"
+    )
+    assert mask_ids(text) == (
+        f"aadhaar {hidden('aadhaar')} mobile nine eight seven six five four three two one zero, "
+        f"otp four eight two one nine three, ek do teen, pin {pin}"
+    )
+    assert mask_ids(f"aadhaar {A} pin {pin}") == f"aadhaar {hidden('aadhaar')} pin {pin}"

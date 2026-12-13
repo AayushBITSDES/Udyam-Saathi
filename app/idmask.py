@@ -39,9 +39,21 @@ _OCR_DIGITS = str.maketrans("OoIl", "0011")
 # Letters and digits bound a PAN, not \b: "_" is a word character, so "pan_ABCDE1234F" hid one from \b.
 # A GSTIN embeds a PAN (chars 3-12); the digits around it keep this pattern out.
 _PAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{5}[0-9]{4}[A-Za-z](?![A-Za-z0-9])")
+# "My PAN is ABCDP 1234 F" and "My PAN is A B C D P 1234 F". Only next to the word PAN, so a GSTIN
+# and an unlabeled letter group stay. The gap after the label is short ("is", "number", a colon).
+_PAN_LABEL = re.compile(r"(?<![A-Za-z])pan(?![A-Za-z])|पैन", re.IGNORECASE)
+_PAN_SPLIT = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z]{5}[\s./-]{1,3}[0-9]{4}[\s./-]{1,3}[A-Za-z](?![A-Za-z0-9])"
+)
+_PAN_SPELLED = re.compile(
+    r"(?<![A-Za-z0-9])(?:[A-Za-z]\s+){4}[A-Za-z]\s+(?:[0-9]{4}|(?:[0-9]\s+){3}[0-9])\s+[A-Za-z](?![A-Za-z0-9])"
+)
 # "91 98765 43210" and "+919876543210" are how a mobile with the country code is written. A 12-digit
-# Aadhaar written in one of these shapes and starting 91[6-9] would stay; any other shape is checked.
+# Aadhaar written in one of these shapes and starting 91[6-9] would stay, unless the owner calls it
+# an Aadhaar or VID. "plus nine one …" is the spoken form of the same mobile.
 _PHONE_SHAPES = ([2, 10], [2, 5, 5], [2, 3, 3, 4], [2, 4, 3, 3])
+_ID_CUE = re.compile(r"(?i)(?<![A-Za-z])(?:aadhaar|aadhar|vid)(?![A-Za-z])|आधार")
+_PHONE_CUE = re.compile(r"(?i)(?<![A-Za-z])(?:mobile|phone|plus)(?![A-Za-z])|मोबाइल")
 AADHAAR, PAN = "[AADHAAR]", "[PAN]"
 
 
@@ -52,23 +64,47 @@ class Scrubbed:
     blocked: bool  # an Aadhaar number or VID was found
 
 
+def _normalize_mapped(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Same text as _normalize, plus the original span of each kept character."""
+    chars: list[str] = []
+    origins: list[tuple[int, int]] = []
+    for i, c in enumerate(text):
+        cat = unicodedata.category(c)
+        if c.isdigit():
+            chars.append(str(unicodedata.digit(c)))
+            origins.append((i, i + 1))
+        elif cat in ("Mn", "Me") and chars and chars[-1].isdigit():
+            start, _ = origins[-1]
+            origins[-1] = (start, i + 1)  # a mark on a digit ("2️⃣") belongs to that digit
+        elif cat == "Zs":
+            chars.append(" ")
+            origins.append((i, i + 1))
+        elif cat == "Pd" or c == chr(0x2212):
+            chars.append("-")
+            origins.append((i, i + 1))
+        else:
+            chars.append(c)
+            origins.append((i, i + 1))
+    raw = "".join(chars)
+    kept: list[str] = []
+    kept_at: list[tuple[int, int]] = []
+    last = 0
+    for match in _HIDDEN.finditer(raw):
+        kept.append(raw[last:match.start()])
+        kept_at.extend(origins[last:match.start()])
+        if kept_at:  # a hidden character between digits stays inside the neighbouring span
+            start, _ = kept_at[-1]
+            kept_at[-1] = (start, origins[match.end() - 1][1])
+        last = match.end()
+    kept.append(raw[last:])
+    kept_at.extend(origins[last:])
+    return "".join(kept), kept_at
+
+
 def _normalize(text: str) -> str:
     """Any-script, superscript and circled digits -> ASCII; marks on digits dropped ("2️⃣" -> "2");
     odd spaces -> " "; dashes -> "-"; hidden characters between digits dropped."""
-    out: list[str] = []
-    for c in text:
-        cat = unicodedata.category(c)
-        if c.isdigit():
-            out.append(str(unicodedata.digit(c)))
-        elif cat in ("Mn", "Me") and out and out[-1].isdigit():
-            continue
-        elif cat == "Zs":
-            out.append(" ")
-        elif cat == "Pd" or c == chr(0x2212):
-            out.append("-")
-        else:
-            out.append(c)
-    return _HIDDEN.sub("", "".join(out))
+    return _normalize_mapped(text)[0]
 
 
 def _is_id(t: str, groups: list[re.Match], digits: str) -> bool:
@@ -80,9 +116,14 @@ def _is_id(t: str, groups: list[re.Match], digits: str) -> bool:
         return _verhoeff(digits)  # a 16-digit bank account number usually fails
     if len(digits) != 12:
         return False
-    plus = t[: groups[0].start()].rstrip().endswith("+")
-    if digits.startswith("91") and digits[2] in "6789" and (sizes in _PHONE_SHAPES or (plus and sizes == [12])):
-        return False  # a mobile number with the country code
+    prefix = t[: groups[0].start()]
+    intro = re.split(r"[\n.!?।]", prefix)[-1]
+    called_id = _ID_CUE.search(intro) is not None
+    called_phone = _PHONE_CUE.search(intro) is not None or prefix.rstrip().endswith("+")
+    phone_shape = sizes in _PHONE_SHAPES or (called_phone and sizes == [12])
+    # Unlabeled, a 91[6-9] number in a mobile shape stays. Named as Aadhaar or VID, the checksum decides.
+    if digits.startswith("91") and digits[2] in "6789" and phone_shape and not called_id:
+        return False
     return digits[0] in "23456789" and _verhoeff(digits)
 
 
@@ -116,15 +157,58 @@ def _id_spans(t: str) -> list[tuple[int, int]]:
     return [(s, e) for s, e in spans]
 
 
+def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(start, end) for start, end in merged]
+
+
+def _labeled_pan_spans(t: str) -> list[tuple[int, int]]:
+    """A PAN broken into pieces, or spelled letter by letter, in the few words after the word PAN."""
+    found = []
+    for label in _PAN_LABEL.finditer(t):
+        window = t[label.end():label.end() + 48]
+        for pattern in (_PAN_SPLIT, _PAN_SPELLED):
+            match = pattern.search(window)
+            if match and match.start() <= 32:
+                found.append((label.end() + match.start(), label.end() + match.end()))
+    return found
+
+
+def _pan_spans(t: str) -> list[tuple[int, int]]:
+    return _merge([(match.start(), match.end()) for match in _PAN.finditer(t)] + _labeled_pan_spans(t))
+
+
+def _hits(t: str) -> list[tuple[int, int, str]]:
+    """Non-overlapping Aadhaar/VID and PAN spans in t. PAN wins a tie, so a GSTIN's digits stay put."""
+    tagged = [(start, end, "pan") for start, end in _pan_spans(t)]
+    tagged += [(start, end, "aadhaar") for start, end in _id_spans(t)]
+    kept: list[tuple[int, int, str]] = []
+    for start, end, kind in sorted(tagged):
+        if end <= start:
+            continue
+        if kept and start < kept[-1][1]:
+            prev_start, prev_end, prev_kind = kept[-1]
+            if kind == prev_kind:
+                kept[-1] = (prev_start, max(prev_end, end), prev_kind)
+            elif end > prev_end:
+                kept.append((prev_end, end, kind))
+        else:
+            kept.append((start, end, kind))
+    return kept
+
+
 def scrub(text: str) -> Scrubbed:
     """Aadhaar and VID (Verhoeff) to [AADHAAR], a PAN to [PAN]. A plain number stays."""
     t = _normalize(text)
-    pan = bool(_PAN.search(t))
-    t = _PAN.sub(PAN, t)
-    spans = _id_spans(t)
-    for s, e in reversed(spans):
-        t = t[:s] + AADHAAR + t[e:]
-    return Scrubbed(t, pan, bool(spans))
+    hits = _hits(t)
+    for start, end, kind in reversed(hits):
+        t = t[:start] + (PAN if kind == "pan" else AADHAAR) + t[end:]
+    return Scrubbed(t, any(kind == "pan" for _, _, kind in hits), any(kind == "aadhaar" for _, _, kind in hits))
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -198,38 +282,96 @@ def _left(text: str) -> int:
     return sum(c.isdigit() for c in scrub(text).text)
 
 
-def numerals(text: str) -> str:
-    """Spelled-out digit runs to numerals, so scrub can catch a spoken Aadhaar or VID."""
-    tokens = text.split()
-    if not tokens:
-        return text
-    out: list[str] = []
+def _numeral_pieces(text: str) -> list[tuple[str, int, int]]:
+    """Collapsed digit-word runs as (text, start, end) in `text`. Other tokens stay as written."""
+    located = [(match.start(), match.end(), match.group()) for match in re.finditer(r"\S+", text)]
+    if not located:
+        return []
+    tokens = [token for _, _, token in located]
+    pieces: list[tuple[str, int, int]] = []
     i = 0
     while i < len(tokens):
         digits, n, words = _run(tokens, i)
         # Only collapse when a digit *word* is in the run: numeral groups ("91 98765 43210") stay as the
         # owner wrote them, since regrouping them 4-4-4 would look like an Aadhaar.
         if words and n and sum(c.isdigit() for c in digits) >= MIN_DIGITS:
-            out.append(digits)
+            pieces.append((digits, located[i][0], located[i + n - 1][1]))
             i += n
         else:
-            out.append(tokens[i])
+            pieces.append((tokens[i], located[i][0], located[i][1]))
             i += 1
-    for k, part in enumerate(out):
-        if " " in part:  # a run with pauses: keep the form, spaced or joined, that scrub catches more of
-            spaced = " ".join(out)
-            out[k] = part.replace(" ", "")
-            if _left(" ".join(out)) >= _left(spaced):
-                out[k] = part
-    return " ".join(out)
+    chosen = [list(piece) for piece in pieces]
+    for k, part in enumerate(chosen):
+        if " " not in part[0]:
+            continue
+        spaced = " ".join(item[0] for item in chosen)  # a run with pauses: keep the form scrub catches more of
+        part[0] = part[0].replace(" ", "")
+        if _left(" ".join(item[0] for item in chosen)) >= _left(spaced):
+            part[0] = pieces[k][0]
+    return [(item[0], item[1], item[2]) for item in chosen]
+
+
+def numerals(text: str) -> str:
+    """Spelled-out digit runs to numerals, so scrub can catch a spoken Aadhaar or VID."""
+    if not text.split():
+        return text
+    return " ".join(part for part, _, _ in _numeral_pieces(text))
+
+
+def _numerals_mapped(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """numerals(text), with each output character's span in `text`."""
+    if not text.split():
+        return text, [(i, i + 1) for i in range(len(text))]
+    pieces = _numeral_pieces(text)
+    chars: list[str] = []
+    origins: list[tuple[int, int]] = []
+    for n, (part, start, end) in enumerate(pieces):
+        if n:
+            chars.append(" ")
+            origins.append((pieces[n - 1][2], start))
+        if part == text[start:end]:
+            for offset, char in enumerate(part):
+                chars.append(char)
+                origins.append((start + offset, start + offset + 1))
+        else:  # a collapsed word run: any hit inside it covers the whole run
+            chars.extend(part)
+            origins.extend([(start, end)] * len(part))
+    return "".join(chars), origins
+
+
+def _cover(span: tuple[int, int], origins: list[tuple[int, int]]) -> tuple[int, int]:
+    start, end = span
+    return origins[start][0], origins[end - 1][1]
 
 
 def mask_ids(text: str) -> str:
     """Owner chat with any Aadhaar, VID or PAN, in digits or in words, replaced by a placeholder that
-    sends the model to the secure box. Text with none comes back exactly as given."""
-    first = scrub(text)
-    spoken = scrub(numerals(first.text))
-    if not (first.blocked or first.pan or spoken.blocked or spoken.pan):
+    sends the model to the secure box. Only the matched text changes; everything else stays as given."""
+    if not text:
         return text
-    masked = spoken.text if spoken.blocked or spoken.pan else first.text
-    return masked.replace(AADHAAR, hidden("aadhaar")).replace(PAN, hidden("pan"))
+    norm, norm_at = _normalize_mapped(text)
+    spoken, spoken_at = _numerals_mapped(norm)
+    found: list[tuple[int, int, str]] = []
+    for start, end, kind in _hits(norm):
+        found.append((*_cover((start, end), norm_at), kind))
+    for start, end, kind in _hits(spoken):
+        found.append((*_cover(_cover((start, end), spoken_at), norm_at), kind))
+    if not found:
+        return text
+    kept: list[tuple[int, int, str]] = []
+    for start, end, kind in sorted(found):
+        end = min(end, len(text))
+        if end <= start:
+            continue
+        if kept and start < kept[-1][1]:
+            prev_start, prev_end, prev_kind = kept[-1]
+            if kind == prev_kind:
+                kept[-1] = (prev_start, max(prev_end, end), prev_kind)
+            elif end > prev_end:
+                kept.append((max(start, prev_end), end, kind))
+        else:
+            kept.append((start, end, kind))
+    out = text
+    for start, end, kind in reversed(kept):
+        out = out[:start] + hidden(kind) + out[end:]
+    return out

@@ -42,6 +42,22 @@ def test_typed_and_spoken_chat_reaches_model_unchanged(ws_client):
     assert [request["input"][-1]["content"] for request in responses.calls] == [chat, spoken]
 
 
+def test_a_split_or_spelled_pan_never_reaches_the_model_or_later_history(ws_client):
+    chat = "My PAN is ABCDP 1234 F."
+    spoken = "My PAN is A B C D P one two three four F."
+    agent, responses = make_agent(say("Use the box."), say("Box."), say("Theek hai."))
+    with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text=chat)
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm")
+        send_turn(socket, "user_text", text="theek hai")  # The next turn replays history.
+    said = "\n".join(
+        item["content"] for request in responses.calls for item in request["input"] if item.get("role") == "user"
+    )
+    for secret in ("ABCDP", "1234 F", "one two three four", "A B C D P"):
+        assert secret not in said, secret
+
+
 def test_ids_typed_or_spoken_in_chat_never_reach_the_model(ws_client):
     chat = "Mera PAN abcdp1234f aur aadhaar 2345 6789 0124 hai."
     spoken = "VID 2345-6789-0123-4508, aadhaar दो तीन चार पाँच छह सात आठ नौ शून्य एक दो चार."
