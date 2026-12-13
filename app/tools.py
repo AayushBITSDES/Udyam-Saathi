@@ -117,7 +117,9 @@ TOOLS = [
              "birth, address or IFSC to save and read back. Only these three documents.",
              document={**STRING, "enum": list(PHOTO_DOCUMENTS)}, prompt=STRING),
     function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
-             "Use empty strings for parts you don't know.",
+             "Write each part in English letters as India Post spells it (Jaipur, not जयपुर; Lucknow, not "
+             "लखनऊ). Use empty strings for parts you don't know. If nothing matches, try once more with "
+             "another common spelling (Laxmi or Lakshmi) or just the city and district.",
              locality=STRING, city=STRING, district=STRING, state=STRING),
     function("find_nic", "Find NIC codes for the owner's work. query is a short English description of what "
              "they actually do, keeping the specific product or trade and whether they make it, sell it or do it as a "
