@@ -367,6 +367,7 @@
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
         showPortalClosed(false);
+        if (U.otpRetry) U.otpRetry.clear();
         // Sent again when the official page comes back to its host after leaving it, or on a reopened page:
         // acknowledge it again.
         const first = state.portalTarget === null;
@@ -383,6 +384,7 @@
       case "portal_closed":
         state.awaitingOtp = false;
         U.secure.closeOtpSheet();
+        if (U.otpRetry) U.otpRetry.clear();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
         showPortalClosed(true);
         U.review.portalAvailable(state.portalTarget, false);

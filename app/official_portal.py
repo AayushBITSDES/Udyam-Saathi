@@ -328,7 +328,7 @@ class OfficialDriver(PortalDriver):
         kind = message.get("kind")
         if kind in ("click", "key", "text", "scroll", "otp"):
             self.inputs.put_nowait(message)
-        elif kind == "show_submit":  # Only the practice page knows this message; the real site gets nothing.
+        elif kind in ("show_submit", "otp_resend"):  # Practice-form-only messages; the official site gets nothing.
             return
         elif kind != "dialog":
             await super().owner_input(message)

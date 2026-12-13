@@ -121,11 +121,15 @@
   // The portal's events, from the iframe or (browser mode) relayed by the server from its page.
   function handlePortalData(data) {
     if (!data || typeof data !== "object") return;
+    if (U.otpRetry) U.otpRetry.update(data);  // The note above the form: a refused code, or a new one sent.
 
     if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
       if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
+      if (U.otpRetry && data.resent === true) U.otpRetry.resent(data);
+    } else if (data.type === "otp_rejected") {  // Which box refused a code and why; never the code, never the AI.
+      if (U.otpRetry) U.otpRetry.rejected(data);
     } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
