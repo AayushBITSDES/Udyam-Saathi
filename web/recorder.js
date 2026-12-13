@@ -47,20 +47,16 @@
     el.btnMic.setAttribute("aria-pressed", String(active));
     el.btnMic.dataset.i18nAria = active ? "stopMic" : "startMic";
     el.btnMic.setAttribute("aria-label", U.tr(el.btnMic.dataset.i18nAria));
-    el.recBar.hidden = !active;
     el.btnMic.closest(".dock").classList.toggle("is-recording", active);
 
     if (active) {
-      el.recStatusText.textContent = statusText || U.tr("listening");
-      state.recStartAt = Date.now();
-      el.recTimer.textContent = "0:00";
-      state.recTimerId = setInterval(() => {
-        const secs = Math.floor((Date.now() - state.recStartAt) / 1000);
-        const mins = Math.floor(secs / 60);
-        const rem = String(secs % 60).padStart(2, "0");
-        el.recTimer.textContent = `${mins}:${rem}`;
-      }, 250);
+      if (el.dockIdle) el.dockIdle.textContent = U.tr("recordingHint");
+      U.chat.ensureListening();
+      if (statusText) U.chat.updateListening("", "");
     } else {
+      U.chat.hideListening();
+      if (U.live && U.live.render) U.live.render();
+      else if (el.dockIdle) el.dockIdle.textContent = U.tr("pressMic");
       if (state.recTimerId) {
         clearInterval(state.recTimerId);
         state.recTimerId = null;
@@ -208,6 +204,7 @@
           sumSq += centered * centered;
         }
         const rms = Math.sqrt(sumSq / data.length);
+        U.chat.setMeterLevel(rms);
         if (rms > 0.02) {
           lastSoundAt = Date.now();
         } else if (Date.now() - lastSoundAt >= 6000) {
@@ -278,7 +275,7 @@
       }
       tok.finalText = finalStr.trim();
       tok.interimText = interimStr.trim();
-      if (current === tok) el.recStatusText.textContent = "…";
+      if (current === tok) U.chat.updateListening(tok.finalText, tok.interimText);
     });
 
     rec.addEventListener("error", (e) => {

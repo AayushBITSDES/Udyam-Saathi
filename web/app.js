@@ -66,7 +66,7 @@
 
   function setDestination(target, statusKey, hostname) {
     state.portalTarget = target;
-    el.paneChat.inert = el.panePortal.inert = !target;
+    U.modal.sync();  // Chat and form stay inert until the destination is known.
     const notice = document.getElementById("portal-destination");
     notice.hidden = !statusKey && target !== "official";
     if (statusKey) {
@@ -290,7 +290,6 @@
         break;
 
       case "audio_chunk":
-        U.messages.addBubbleAudio(msg.id, msg.b64);
         if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
         break;
 
@@ -490,13 +489,17 @@
     el.textInput.value = "";
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
+    if (U.review) U.review.close();
     U.choices.reset();
     U.docs.cancelPending();
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
-    U.review.reset();
+    if (U.review && U.review.reset) U.review.reset();
+    if (el.stepBar) el.stepBar.hidden = true;
+    if (U.live && U.live.setHintOverride) U.live.setHintOverride("");
     state.awaitingOtp = false;
+    state.otpVerified = false;
     state.talkLang = null;
     state.demo = false;  // A fresh session is never in Demo mode: no stale flag, no ▶ Continue, mic back to normal.
     document.getElementById("btn-demo-continue").hidden = true;
@@ -556,11 +559,18 @@
     el.tabChat.addEventListener("click", () => U.portal.switchTab("chat"));
     el.tabPortal.addEventListener("click", () => U.portal.switchTab("portal"));
 
-    el.btnProgressToggle.addEventListener("click", () => {
-      const expanded = el.btnProgressToggle.getAttribute("aria-expanded") === "true";
-      el.btnProgressToggle.setAttribute("aria-expanded", String(!expanded));
-      el.progressBody.hidden = expanded;
-    });
+    if (el.stepBar) el.stepBar.addEventListener("click", () => U.review && U.review.open());
+    if (el.btnReviewBack) el.btnReviewBack.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewWordmark) el.btnReviewWordmark.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewPortal) {
+      el.btnReviewPortal.addEventListener("click", () => {
+        if (U.review && U.review.goToSubmit) U.review.goToSubmit();
+        else {
+          if (U.review) U.review.close();
+          U.portal.switchTab("portal");
+        }
+      });
+    }
 
     el.btnMic.addEventListener("click", () => {
       U.ui.setMode("voice");
@@ -582,6 +592,8 @@
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
     el.btnSecureSubmit.addEventListener("click", U.secure.handleOtpClick);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);
+    if (el.secureInputConfirm) el.secureInputConfirm.addEventListener("input", U.secure.onSecureConfirmInput);
+    if (el.btnSecureToggle) el.btnSecureToggle.addEventListener("click", U.secure.toggleReveal);
     el.btnSecureCancel.addEventListener("click", U.secure.closeSecureSheet);
     el.secureSheet.addEventListener("click", (e) => {
       if (e.target === el.secureSheet) U.secure.closeSecureSheet();
@@ -592,6 +604,7 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
+        else if (U.review && U.review.isOpen()) U.review.close();
       }
     });
 

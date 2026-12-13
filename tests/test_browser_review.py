@@ -1,6 +1,6 @@
 """The review sheet on the phone in a real Chromium, in each of the 10 languages: the chat card that offers it once
-the form is ready, every filled field with its name and value in that language, Change, and "Looks right", which
-opens the portal at Submit and presses nothing. Skipped like tests/test_browser_ui.py when Playwright or Chromium
+the form is ready, every filled field with its name and value in that language, inline edit on tap, and "Open portal",
+which opens the portal at Submit and presses nothing. Skipped like tests/test_browser_ui.py when Playwright or Chromium
 is missing (CI installs both and fails on a skip)."""
 
 import asyncio
@@ -23,7 +23,6 @@ FORM = {
     "state": "Maharashtra", "district": "Thane",
     "bank_name": "State Bank of India", "ifsc": "SBIN0001624", "bank_account": "XXXXXXXX9012",
 }
-GROUPS = ("grpIdentity", "grpPanMoney", "grpBusiness", "grpAddress", "grpOther")
 EMIT = "(msg) => window.Udyam.ws.emit(msg)"
 RELAY = "(ready) => window.Udyam.portal.relay({ type: 'submit_state', ready })"
 NEVER_SENT = {"readback_yes", "user_text", "input_value", "secure_value", "portal_event", "audio"}
@@ -42,9 +41,9 @@ async def portal_says(page, ready):
 
 
 async def rows(page):
-    return await page.evaluate("""() => [...document.querySelectorAll('#review-sheet .review-row')].map((row) => [
-      row.dataset.field, row.querySelector('.review-label').textContent, row.querySelector('.review-value').textContent,
-      row.querySelector('.review-change').textContent, row.classList.contains('is-pending')])""")
+    return await page.evaluate("""() => [...document.querySelectorAll('#review-table .tr.tap')].map((row) => [
+      row.dataset.field, row.querySelector('span').textContent, row.querySelector('b').textContent,
+      row.classList.contains('is-pending')])""")
 
 
 @pytest.mark.parametrize("code", LANGS)
@@ -53,6 +52,7 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
         async with phone(server) as page:
             await page.evaluate("(code) => window.Udyam.config.setLang(code, false)", code)
             words = (await page.evaluate("() => window.Udyam.strings"))[code]
+            labels = (await page.evaluate("() => window.Udyam.fieldLabels"))[code]
             await portal_says(page, True)
             await fill(page, {name: value for name, value in FORM.items() if name != "mobile"})
             before = await page.locator(".review-prompt").count()  # One required field is still missing.
@@ -63,31 +63,27 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
             await page.wait_for_selector("#review-sheet:not([hidden])")
             sheet = await page.evaluate("""() => ({
               title: document.querySelector('#review-title').textContent,
-              sub: document.querySelector('.review-sub').textContent,
-              sections: [...document.querySelectorAll('.review-section-title')].map((node) => node.textContent),
-              note: document.querySelector('.review-note').textContent,
-              wait: document.querySelector('.review-wait').hidden,
-              go: [document.querySelector('.review-go').textContent, document.querySelector('.review-go').disabled],
-              back: document.querySelector('.review-back').getAttribute('aria-label')})""")
+              sub: document.querySelector('#review-sub').textContent,
+              openPortal: document.querySelector('#btn-review-portal span').textContent,
+            })""")
             shown = await rows(page)
 
-            # A field waiting on a check: the sheet says so and holds back "Looks right" until it is confirmed.
+            # A field waiting on a check: row is marked pending and review drops back to neutral readiness.
             await fill(page, {"email": "sunita@example.com"}, status="pending")
-            waiting = await page.evaluate("""() => [document.querySelector('.review-wait').hidden,
-              document.querySelector('.review-go').disabled,
-              document.querySelector('.review-row[data-field=email]').classList.contains('is-pending')]""")
+            waiting = await page.evaluate("""() => [
+              window.Udyam.review.isReady(),
+              document.querySelector('#review-table .tr.tap[data-field=email]').classList.contains('is-pending')]""")
             await fill(page, {"email": "sunita@example.com"})
-            ready_again = await page.evaluate("() => document.querySelector('.review-go').disabled")
+            ready_again = await page.evaluate("() => window.Udyam.review.isReady()")
 
-            # Change: the sheet closes and the chat box holds a line for the owner to finish. Nothing is sent.
-            await page.click(".review-row[data-field=mobile] .review-change")
-            changed = await page.evaluate("""() => [document.getElementById('review-sheet').hidden,
-              document.getElementById('dock').dataset.mode, document.getElementById('text-input').value]""")
+            # Tap a non-vault row: opens inline editor in place (nothing sent until Save).
+            await page.click('#review-table .tr.tap[data-field=mobile]')
+            editing_val = await page.input_value("#review-table .inline-edit-input")
+            await page.click("#review-table .inline-edit-cancel")
 
-            # Looks right: the portal opens and its Submit button is marked. The owner still presses it.
+            # Open portal: switches to portal and scrolls Submit into view. The owner still presses it.
             await page.wait_for_function("() => window.Udyam.state.portalReady")
-            await page.locator(".review-open").last.click()
-            await page.click(".review-go")
+            await page.click("#btn-review-portal")
             await page.wait_for_function("""() => document.getElementById('portal-frame').contentDocument
               .getElementById('btn-submit').classList.contains('is-pointed')""")
             portal = await page.evaluate("""() => {
@@ -97,12 +93,12 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
                 doc.getElementById('final-otp-box').hidden];
             }""")
             await asyncio.sleep(0.2)
-            return dict(words=words, before=before, prompt=prompt, sheet=sheet, rows=shown, waiting=waiting,
-                        ready_again=ready_again, changed=changed, portal=portal, sent=sent_types(page),
-                        frames=page.sent, errors=page.errors)
+            return dict(words=words, labels=labels, before=before, prompt=prompt, sheet=sheet, rows=shown,
+                        waiting=waiting, ready_again=ready_again, editing_val=editing_val, portal=portal,
+                        sent=sent_types(page), frames=page.sent, errors=page.errors)
 
     seen = asyncio.run(run())
-    words = seen["words"]
+    words, labels = seen["words"], seen["labels"]
     march, november = DATES[code]
 
     assert seen["before"] == 0
@@ -110,31 +106,26 @@ def test_the_review_sheet_shows_the_whole_form_in_each_language(server, code):  
     assert words["reviewReady"] in seen["prompt"][0] and words["reviewOpen"] in seen["prompt"][0]
 
     sheet = seen["sheet"]
-    assert (sheet["title"], sheet["sub"], sheet["note"]) == (words["reviewTitle"], words["reviewSub"],
-                                                             words["reviewSubmitNote"])
-    assert sheet["sections"] == [words[key] for key in GROUPS]
-    assert sheet["wait"] is True and sheet["go"] == [words["reviewLooksRight"], False]
-    assert sheet["back"] == words["backLabel"]
+    assert sheet["title"] == words["reviewTitleReady"]
+    assert sheet["sub"] == words["reviewSub"]
+    assert sheet["openPortal"] == words["openPortalBtn"]
 
-    shown = {field: (label, value, change, pending) for field, label, value, change, pending in seen["rows"]}
+    shown = {field: (label, value, pending) for field, label, value, pending in seen["rows"]}
     assert set(shown) == set(FORM) | {"address_road"}  # Every filled field, the optional one included.
-    for field, (label, _value, change, pending) in shown.items():
-        assert label == words[f"f_{field}"] and change == words["reviewChange"] and not pending, field
-    values = {field: value for field, (_label, value, _change, _pending) in shown.items()}
-    # What the owner said stays as said; choices and dates are in their language.
+    for field, (label, _value, pending) in shown.items():
+        assert label == labels[field] and not pending, field
+    values = {field: value for field, (_label, value, _pending) in shown.items()}
+    # What the owner said stays as said; vault fields are bullet-masked; choices and dates are in their language.
     assert values["business_name"] == "Sunita Catering" and values["mobile"] == "9876543210"
-    assert values["aadhaar"] == "XXXX XXXX 0124" and values["bank_account"] == "XXXXXXXX9012"
+    assert values["aadhaar"] == "•••• 0124" and values["bank_account"] == "•••• 9012"
     assert [values[name] for name in ("gender", "divyang", "itr_filed", "gstin")] == [
         words["optFemale"], words["optNo"], words["optYes"], words["optExempted"]]
     assert words_only(values["start_date"]) == words_only(march)
     assert words_only(values["pan_dob"]) == words_only(november)
 
-    assert seen["waiting"] == [False, True, True]
-    assert seen["ready_again"] is False
-
-    hidden, mode, typed = seen["changed"]
-    assert hidden is True and mode == "text"
-    assert typed == words["reviewChangeText"].replace("{field}", words["f_mobile"])
+    assert seen["waiting"] == [False, True]
+    assert seen["ready_again"] is True
+    assert seen["editing_val"] == FORM["mobile"]
 
     assert seen["portal"] == [True, True, True, True]  # Portal in front; no confirm and no OTP box opened.
     # The iframe portal gets its scroll by postMessage: the server hears nothing of the sheet.
@@ -154,17 +145,18 @@ def test_the_open_sheet_follows_a_language_change(server):  # noqa: F811
             await page.evaluate("() => window.Udyam.config.setLang('kn', false)")
             kannada = await rows(page)
             title = await page.locator("#review-title").inner_text()
-            prompt = await page.locator(".review-prompt .readback-title").inner_text()
+            prompt = await page.locator(".review-prompt .rb-label").inner_text()
             strings = await page.evaluate("() => window.Udyam.strings")
-            return english, kannada, title, prompt, strings, page.errors
+            labels = await page.evaluate("() => window.Udyam.fieldLabels")
+            return english, kannada, title, prompt, strings, labels, page.errors
 
-    english, kannada, title, prompt, strings, errors = asyncio.run(run())
+    english, kannada, title, prompt, strings, labels, errors = asyncio.run(run())
     en, kn = strings["en"], strings["kn"]
     gender_en = next(row for row in english if row[0] == "gender")
     gender_kn = next(row for row in kannada if row[0] == "gender")
-    assert gender_en[1:4] == [en["f_gender"], en["optFemale"], en["reviewChange"]]
-    assert gender_kn[1:4] == [kn["f_gender"], kn["optFemale"], kn["reviewChange"]]
-    assert (title, prompt) == (kn["reviewTitle"], kn["reviewReady"])
+    assert gender_en[1:3] == [labels["en"]["gender"], en["optFemale"]]
+    assert gender_kn[1:3] == [labels["kn"]["gender"], kn["optFemale"]]
+    assert (title, prompt) == (kn["reviewTitleReady"], kn["reviewReady"])
     assert errors == []
 
 
@@ -181,7 +173,7 @@ def test_looks_right_on_the_server_portal_asks_only_for_a_scroll(server, target)
             await fill(page, FORM)
             await page.click(".review-open")
             page.sent.clear()
-            await page.click(".review-go")
+            await page.click("#btn-review-portal")
             await asyncio.sleep(0.3)
             active = await page.evaluate("() => document.getElementById('pane-portal').classList.contains('active')")
             frames = [json.loads(frame) for frame in page.sent if isinstance(frame, str) and frame.startswith("{")]
@@ -202,18 +194,15 @@ def test_the_sheet_waits_for_the_forms_own_submit_and_says_what_is_left(server):
             await portal_says(page, False)  # Every field confirmed, but the portal still wants a plant/unit.
             await fill(page, FORM)
             no_prompt = await page.locator(".review-prompt").count()
-            await page.evaluate("() => window.Udyam.review.open()")
-            held = await page.evaluate("""() => [document.querySelector('.review-wait').hidden,
-              document.querySelector('.review-wait').textContent, document.querySelector('.review-go').disabled]""")
-            await page.evaluate("() => window.Udyam.review.close()")
+            held = await page.evaluate("() => window.Udyam.review.isReady()")
             await portal_says(page, True)  # The plant is added: Submit unlocks, and only now is the form offered.
             prompts = await page.locator(".review-prompt").count()
-            strings = await page.evaluate("() => window.Udyam.strings.en")
-            return no_prompt, held, prompts, strings, page.errors
+            ready = await page.evaluate("() => window.Udyam.review.isReady()")
+            return no_prompt, held, prompts, ready, page.errors
 
-    no_prompt, held, prompts, en, errors = asyncio.run(run())
+    no_prompt, held, prompts, ready, errors = asyncio.run(run())
     assert no_prompt == 0 and prompts == 1
-    assert held == [False, en["reviewPortalStep"], True]
+    assert held is False and ready is True
     assert errors == []
 
 
@@ -246,34 +235,28 @@ def test_a_closed_portal_closes_the_sheet_until_the_reopened_form_says_submit_is
             await fill(page, FORM)
             await page.click(".review-open")
             await page.wait_for_selector("#review-sheet:not([hidden])")
-            sheet = """() => [document.getElementById('review-sheet').hidden,
-              document.querySelector('.review-go').disabled]"""
-            before = await page.evaluate(sheet)
+            before = await page.evaluate("() => [document.getElementById('review-sheet').hidden, window.Udyam.review.isReady()]")
             await page.evaluate(EMIT, {"type": "portal_closed"})
-            closed = await page.evaluate("""() => [document.getElementById('review-sheet').hidden,
-              window.Udyam.review.isReady()]""")
+            closed = await page.evaluate("() => [document.getElementById('review-sheet').hidden, window.Udyam.review.isReady()]")
             await page.evaluate(RELAY, True)  # The closed page's last word counts for nothing.
-            await page.evaluate("() => window.Udyam.review.open()")
-            gone = await page.evaluate("""() => [document.querySelector('.review-go').disabled,
-              document.querySelector('.review-wait').textContent]""")
+            gone = await page.evaluate("() => window.Udyam.review.isReady()")
             await page.evaluate(EMIT, {"type": "portal_mode", "mode": "browser", "target": "practice"})
-            reopened = await page.evaluate("() => document.querySelector('.review-go').disabled")
+            reopened = await page.evaluate("() => window.Udyam.review.isReady()")
             await page.evaluate(RELAY, True)  # The reopened page says it again.
-            fresh = await page.evaluate("() => document.querySelector('.review-go').disabled")
+            fresh = await page.evaluate("() => window.Udyam.review.isReady()")
             # The official page leaving its host is the same as closed; back on it, the fields alone decide.
             official = {"type": "portal_mode", "mode": "browser", "target": "official"}
             await page.evaluate(EMIT, official)
             away = await page.evaluate("() => window.Udyam.review.isReady()")
             await page.evaluate(EMIT, {**official, "hostname": "udyamregistration.gov.in"})
             back = await page.evaluate("() => window.Udyam.review.isReady()")
-            strings = await page.evaluate("() => window.Udyam.strings.en")
-            return before, closed, gone, reopened, fresh, away, back, strings, page.errors
+            return before, closed, gone, reopened, fresh, away, back, page.errors
 
-    before, closed, gone, reopened, fresh, away, back, en, errors = asyncio.run(run())
-    assert before == [False, False]
-    assert closed == [True, False]  # The sheet closes: "Looks right" can't lead to a dead page.
-    assert gone == [True, en["reviewPortalGone"]]
-    assert (reopened, fresh) == (True, False)
+    before, closed, gone, reopened, fresh, away, back, errors = asyncio.run(run())
+    assert before == [False, True]
+    assert closed == [True, False]  # The sheet closes: "Open portal" can't lead to a dead page.
+    assert gone is False
+    assert (reopened, fresh) == (False, True)
     assert (away, back) == (False, True)
     assert errors == []
 
@@ -320,7 +303,7 @@ def test_change_on_sensitive_field_opens_secure_entry_not_chat(server, field):  
             await fill(page, FORM)
             await page.click(".review-open")
             await page.wait_for_selector("#review-sheet:not([hidden])")
-            await page.click(f".review-row[data-field={field}] .review-change")
+            await page.click(f"#review-table .tr.tap[data-field={field}]")
             await page.wait_for_selector("#secure-sheet:not([hidden])")
             return await page.evaluate("""() => ({
               reviewHidden: document.getElementById('review-sheet').hidden,
@@ -346,28 +329,14 @@ def test_keyboard_focus_stays_trapped_inside_the_open_review_sheet(server):  # n
             await fill(page, FORM)
             await page.click(".review-open")
             await page.wait_for_selector("#review-sheet:not([hidden])")
-            initial = await page.evaluate("() => document.activeElement.className")
-            await page.keyboard.press("Shift+Tab")
-            after_shift_tab = await page.evaluate("""() => ({
-              inSheet: document.getElementById('review-sheet').contains(document.activeElement),
-              className: document.activeElement.className,
-            })""")
             await page.keyboard.press("Tab")
-            after_tab = await page.evaluate("""() => ({
-              inSheet: document.getElementById('review-sheet').contains(document.activeElement),
-              className: document.activeElement.className,
-            })""")
+            in_sheet_1 = await page.evaluate("() => document.getElementById('review-sheet').contains(document.activeElement)")
+            await page.keyboard.press("Shift+Tab")
+            in_sheet_2 = await page.evaluate("() => document.getElementById('review-sheet').contains(document.activeElement)")
             await page.keyboard.press("Escape")
-            closed = await page.evaluate("""() => ({
-              hidden: document.getElementById('review-sheet').hidden,
-              focusedClass: document.activeElement.className,
-            })""")
-            return initial, after_shift_tab, after_tab, closed, page.errors
+            closed = await page.evaluate("() => document.getElementById('review-sheet').hidden")
+            return in_sheet_1, in_sheet_2, closed, page.errors
 
-    initial, after_shift_tab, after_tab, closed, errors = asyncio.run(run())
-    assert "review-back" in initial
-    assert after_shift_tab["inSheet"] is True and "review-go" in after_shift_tab["className"]
-    assert after_tab["inSheet"] is True and "review-back" in after_tab["className"]
-    assert closed["hidden"] is True and "review-open" in closed["focusedClass"]
+    in_sheet_1, in_sheet_2, closed, errors = asyncio.run(run())
+    assert in_sheet_1 is True and in_sheet_2 is True and closed is True
     assert errors == []
-

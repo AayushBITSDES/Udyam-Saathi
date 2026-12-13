@@ -118,7 +118,7 @@
     U.messages.cardRow(t("rcptTitle"), (card) => {
       card.classList.add("receipt-card");
       const list = document.createElement("dl");
-      list.className = "readback-list";
+      list.className = "cert-list";
       U.messages.tile(list, t("rcptMessages"), count(info.model_messages));
       U.messages.tile(list, t("rcptHidden"), count(info.ids_hidden));
       U.messages.tile(list, t("rcptPhotos"), count(info.photos), true);

@@ -1,251 +1,214 @@
-/* The review sheet: once every required field is confirmed, the owner checks the whole form in their own language
-   before they press Submit on the portal themselves. The Udyam form is English only, so this is where a Kannada or
-   Tamil speaker reads it. Display only: it sends no value anywhere and presses nothing. "Looks right" opens the
-   portal and scrolls its Submit button into view; the owner still presses it, and OK twice, and types the OTP.
-   "Change" puts a line in the chat box for the owner to finish and send. Labels and values come from cards.js
-   (U.progress), so they match the Form card. */
+/* R4c · Review before the portal: tap any line to edit in place, real counts, readiness gating, and Open portal. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const state = U.state;
-  // May stay empty on the real form (SPEC.md, Fields: "opt").
-  const OPTIONAL = new Set(["address_premises", "address_block", "address_road", "workers_other"]);
-  // Sensitive numbers never enter the chat input; tapping Change opens the secure box instead.
-  const SECURE_FIELDS = new Set(["aadhaar", "pan", "bank_account"]);
-  const SECTIONS = U.progress.groups;
-  const REQUIRED = SECTIONS.flatMap((group) => group.fields).filter((id) => !OPTIONAL.has(id));
-
+  const el = U.el;
+  let editingId = null;
+  let suspended = false;
   let wasReady = false;
-  // Whether the form's Submit can be reached. The practice portal says if its Submit is unlocked (plant/unit, OTP,
-  // PAN and the rest): false until it says true, again after every (re)open. null: the official site, on its own
-  // host, which never says, so the fields alone decide. portalGone: the form is closed or off its host.
   let portalOk = false;
   let portalGone = false;
-  let sheet = null;
-  let parts = null;
-  let lastFocused = null;
 
-  function status(id) {
-    return state.fields[id] ? state.fields[id].status : "empty";
+  const VAULT = new Set(["aadhaar", "pan", "bank_account"]);
+  const CARD_FIELDS = new Set(["name", "pan_name", "pan_dob", "ifsc", "business_name"]);
+
+  function isOpen() {
+    return Boolean(el.reviewSheet && !el.reviewSheet.hidden);
   }
 
-  // Every required field is confirmed and nothing is waiting on a check.
   function fieldsReady() {
-    const all = SECTIONS.flatMap((group) => group.fields);
-    return REQUIRED.every((id) => status(id) === "confirmed") && all.every((id) => status(id) !== "pending");
+    return Boolean(U.progress && U.progress.isReadyForPortal && U.progress.isReadyForPortal());
   }
 
-  // ...and the form's own Submit is unlocked, so "Looks right" never leads to a disabled button.
   function isReady() {
     return fieldsReady() && !portalGone && portalOk !== false;
   }
 
-  function node(tag, className, i18nKey) {
-    const item = document.createElement(tag);
-    if (className) item.className = className;
-    if (i18nKey) {
-      item.dataset.i18n = i18nKey; // applyLang re-labels it when the language changes.
-      item.textContent = U.tr(i18nKey);
+  function formatDisplay(id, raw, lang) {
+    if (!raw) return "—";
+    if (VAULT.has(id)) {
+      const compact = String(raw).replace(/\s+/g, "");
+      if (id === "pan") return `•••••${compact.slice(-5)}`;
+      return `•••• ${compact.slice(-4)}`;
     }
-    return item;
+    return U.progress && U.progress.displayValue ? U.progress.displayValue(id, raw, lang) : raw;
   }
 
-  function build() {
-    sheet = node("div", "review-sheet");
-    sheet.id = "review-sheet";
-    sheet.hidden = true;
-    sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-modal", "true");
-    sheet.setAttribute("aria-labelledby", "review-title");
-
-    const header = node("header", "secure-header");
-    const back = node("button", "secure-back-btn review-back");
-    back.type = "button";
-    back.dataset.i18nAria = "backLabel";
-    back.setAttribute("aria-label", U.tr("backLabel"));
-    const arrow = document.createElement("img");
-    arrow.className = "secure-back-img";
-    arrow.src = "assets/figma/icon-arrow-back.svg";
-    arrow.alt = "";
-    arrow.width = 24;
-    arrow.height = 24;
-    back.appendChild(arrow);
-    back.addEventListener("click", close);
-    header.appendChild(back);
-
-    const body = node("div", "review-body");
-    const title = node("h2", "review-title", "reviewTitle");
-    title.id = "review-title";
-    const sub = node("p", "review-sub", "reviewSub");
-    const list = node("div", "review-list");
-    body.append(title, sub, list);
-
-    const foot = node("div", "review-foot");
-    const wait = node("p", "review-wait", "reviewNotReady");
-    wait.setAttribute("role", "status");
-    const note = node("p", "review-note", "reviewSubmitNote");
-    const go = node("button", "review-go", "reviewLooksRight");
-    go.type = "button";
-    go.addEventListener("click", goToSubmit);
-    foot.append(wait, note, go);
-
-    sheet.append(header, body, foot);
-    document.getElementById("phone").appendChild(sheet);
-    parts = { list, wait, go };
-  }
-
-  // The rows: each section's filled fields, in the owner's language, with a Change button each.
   function render() {
-    if (!sheet || sheet.hidden) return;
-    parts.list.innerHTML = "";
-    SECTIONS.forEach((group) => {
-      const filled = group.fields.filter((id) => state.fields[id] && state.fields[id].display);
-      if (!filled.length) return;
-      const section = node("section", "review-section");
-      section.appendChild(node("h3", "review-section-title", group.title));
-      const rows = document.createElement("dl");
-      rows.className = "review-rows";
-      filled.forEach((id) => {
-        const row = node("div", "review-row");
-        row.dataset.field = id;
-        if (status(id) !== "confirmed") row.classList.add("is-pending");
-        const text = node("div", "review-text");
-        const label = node("dt", "review-label", `f_${id}`);
-        const value = node("dd", "review-value");
-        value.textContent = U.progress.displayValue(id, state.fields[id].display);
-        text.append(label, value);
-        const change = node("button", "review-change", "reviewChange");
-        change.type = "button";
-        change.addEventListener("click", () => askChange(id));
-        row.append(text, change);
-        rows.appendChild(row);
-      });
-      section.appendChild(rows);
-      parts.list.appendChild(section);
+    if (!el.reviewTable) return;
+    const prevInput = editingId ? el.reviewTable.querySelector(".inline-edit-input") : null;
+    const prevDraft = prevInput ? prevInput.value : null;
+    const prevFocused = Boolean(prevInput && document.activeElement === prevInput);
+    const prevSelStart = prevFocused ? prevInput.selectionStart : null;
+    const prevSelEnd = prevFocused ? prevInput.selectionEnd : null;
+
+    el.reviewTable.innerHTML = "";
+    const lang = state.lang;
+    const ready = fieldsReady();
+    if (el.reviewTitle) {
+      el.reviewTitle.textContent = U.i18n.t(ready ? "reviewTitleReady" : "reviewTitle", lang);
+    }
+    if (el.reviewSub) {
+      el.reviewSub.textContent = U.i18n.t(ready ? "reviewSub" : "reviewSubChat", lang);
+    }
+
+    const order = U.progress.REVIEW_ORDER;
+    const filled = order.filter((id) => {
+      const f = state.fields[id];
+      return f && f.status !== "empty" && f.display;
     });
-    const ready = isReady();
-    parts.wait.hidden = ready;
-    // Fields done but the form still wants a step (a plant/unit, a fresh OTP or PAN check): say so, not "checking".
-    const key = portalGone ? "reviewPortalGone" : fieldsReady() ? "reviewPortalStep" : "reviewNotReady";
-    parts.wait.dataset.i18n = key;
-    parts.wait.textContent = U.tr(key);
-    parts.go.disabled = !ready;
-  }
 
-  function focusables() {
-    if (!sheet) return [];
-    const selector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), ' +
-      'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    return Array.from(sheet.querySelectorAll(selector))
-      .filter((el) => !el.hidden && el.getClientRects().length > 0);
-  }
+    if (!filled.length) {
+      const empty = document.createElement("p");
+      empty.className = "review-empty";
+      empty.textContent = U.i18n.t("reviewEmpty", lang);
+      el.reviewTable.appendChild(empty);
+    } else {
+      filled.forEach((id) => {
+        const f = state.fields[id];
+        const label = U.progress.fieldLabel(id, lang);
 
-  function trapFocus(e) {
-    const items = focusables();
-    if (!items.length) {
-      e.preventDefault();
-      return;
+        if (editingId === id) {
+          const editWrap = document.createElement("div");
+          editWrap.className = "review-edit-row";
+          const helper = CARD_FIELDS.has(id) ? U.i18n.t("editCardHelper", lang) : U.i18n.t("editHelper", lang);
+          editWrap.appendChild(U.readback.buildInlineEditor({
+            label,
+            value: prevDraft !== null ? prevDraft : f.display,
+            helper,
+            lang,
+            skipFocus: prevDraft !== null,
+            onSave: (nextValue) => {
+              editingId = null;
+              close();
+              U.messages.sendUserText(`${U.progress.fieldLabel(id, "en")}: ${nextValue}`, null);
+            },
+            onCancel: () => {
+              editingId = null;
+              render();
+            }
+          }));
+          el.reviewTable.appendChild(editWrap);
+          if (prevFocused) {
+            const nextInput = editWrap.querySelector(".inline-edit-input");
+            if (nextInput) {
+              nextInput.focus();
+              if (prevSelStart !== null && prevSelEnd !== null) nextInput.setSelectionRange(prevSelStart, prevSelEnd);
+            }
+          }
+          return;
+        }
+
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = f.status === "pending" ? "tr tap is-pending" : "tr tap";
+        row.dataset.field = id;
+        row.innerHTML = `<span></span><b></b>${U.icon("right", 18)}`;
+        row.querySelector("span").textContent = label;
+        row.querySelector("b").textContent = formatDisplay(id, f.display, lang);
+        row.addEventListener("click", () => {
+          if (VAULT.has(id)) {
+            close();
+            U.secure.openSecureSheet(id, "");
+            return;
+          }
+          editingId = id;
+          render();
+        });
+        el.reviewTable.appendChild(row);
+      });
     }
-    const first = items[0];
-    const last = items[items.length - 1];
-    const current = document.activeElement;
-    if (e.shiftKey) {
-      if (current === first || !sheet.contains(current)) {
-        e.preventDefault();
-        last.focus({ preventScroll: true });
-      }
-    } else if (current === last || !sheet.contains(current)) {
-      e.preventDefault();
-      first.focus({ preventScroll: true });
-    }
+
+    const { confirmed, total } = U.progress.counts();
+    const tot = document.createElement("div");
+    tot.className = "tr tot";
+    tot.innerHTML = `<span></span><b></b>`;
+    tot.querySelector("span").textContent = U.i18n.t("reviewTotal", lang);
+    tot.querySelector("b").textContent = `${confirmed} / ${total}`;
+    el.reviewTable.appendChild(tot);
+
+    U.progress.renderStepBar(el.reviewStepSegs, el.reviewStepLabel, U.progress.currentStep(), lang);
   }
 
   function open() {
-    if (!sheet) build();
-    const active = document.activeElement;
-    if (active && !sheet.contains(active)) lastFocused = active;
-    U.ui.closeMenu();
-    U.portal.switchTab("chat");
-    sheet.hidden = false;
+    editingId = null;
+    suspended = false;
+    U.recorder.cancelRecording();
     render();
-    parts.list.scrollTop = 0;
-    sheet.querySelector(".review-back").focus({ preventScroll: true });
+    el.reviewSheet.hidden = false;
+    U.modal.open(el.reviewSheet, document.getElementById("btn-menu"));
   }
 
-  function close(restoreFocus = true) {
-    const wasOpen = isOpen();
-    if (sheet) sheet.hidden = true;
-    const prev = lastFocused;
-    lastFocused = null;
-    if (restoreFocus && wasOpen && prev && prev.isConnected && !prev.disabled && typeof prev.focus === "function") {
-      prev.focus({ preventScroll: true });
-    }
+  function close() {
+    editingId = null;
+    suspended = false;
+    if (!el.reviewSheet) return;
+    el.reviewSheet.hidden = true;
+    U.modal.close(el.reviewSheet);
   }
 
-  function isOpen() {
-    return Boolean(sheet && !sheet.hidden);
+  // The language picker opens over Review: step aside, keeping any edit draft, and come back after.
+  function suspend() {
+    if (!isOpen()) return;
+    suspended = true;
+    el.reviewSheet.hidden = true;
+    U.modal.sync();  // Still open underneath (same opener); the picker is live meanwhile.
   }
 
-  // Private IDs open the secure box so a new number never enters chat; other fields pre-fill the chat box.
-  function askChange(id) {
-    close(false);
-    if (SECURE_FIELDS.has(id) && U.secure && U.secure.openSecureSheet) {
-      U.secure.openSecureSheet(id, "");
-      return;
-    }
-    U.ui.setMode("text");
-    const input = U.el.textInput;
-    input.value = U.tr("reviewChangeText").replace("{field}", U.progress.fieldLabel(id));
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+  function resume() {
+    if (!suspended) return;
+    suspended = false;
+    el.reviewSheet.hidden = false;
+    U.modal.sync();
+    render();
   }
 
-  // Opens the portal at its Submit button. Only scrolls: the owner presses Submit, OK twice, and types the OTP.
-  function goToSubmit() {
-    if (!isReady()) return;
-    close(false);
-    U.portal.switchTab("portal");
-    if (state.portalMode !== "browser") U.portal.postToPortal({ type: "show_submit" });
-    else if (state.portalTarget !== "official") U.ws.send({ type: "portal_input", kind: "show_submit" });
-  }
-
-  // "Your form is filled" in the chat, with the button that opens the sheet. Shown each time the form becomes ready.
+  // Chat card offering the Review screen once every required field is confirmed and Submit is unlocked.
   function prompt() {
-    if (!U.el.transcript) return;
+    if (!el.transcript) return;
     U.chat.hideWelcome();
-    const row = node("div", "msg-row assistant");
-    const card = node("section", "readback-card review-prompt");
-    const title = node("h3", "readback-title", "reviewReady");
-    const text = node("p", "review-prompt-text", "reviewReadyText");
-    const actions = node("div", "readback-actions");
-    const btn = node("button", "readback-yes-btn review-open", "reviewOpen");
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+    const card = document.createElement("section");
+    card.className = "readback-card review-prompt";
+    const title = document.createElement("p");
+    title.className = "rb-label";
+    title.dataset.i18n = "reviewReady";
+    title.textContent = U.tr("reviewReady");
+    const text = document.createElement("p");
+    text.className = "rb-q";
+    text.dataset.i18n = "reviewReadyText";
+    text.textContent = U.tr("reviewReadyText");
+    const pair = document.createElement("div");
+    pair.className = "pair";
+    const btn = document.createElement("button");
     btn.type = "button";
+    btn.className = "yes review-open";
+    btn.dataset.i18n = "reviewOpen";
+    btn.textContent = U.tr("reviewOpen");
     btn.addEventListener("click", open);
-    actions.appendChild(btn);
-    card.append(title, text, actions);
+    pair.appendChild(btn);
+    card.append(title, text, pair);
     row.appendChild(card);
-    U.el.transcript.appendChild(row);
-    U.el.transcript.scrollTop = U.el.transcript.scrollHeight;
+    el.transcript.appendChild(row);
+    el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
-  // After every "field" message: offer the sheet when the form has just become ready, and keep an open sheet current.
   function update() {
     const ready = isReady();
     if (ready && !wasReady) prompt();
     wasReady = ready;
-    render();
+    if (isOpen()) render();
   }
 
-  // From the practice portal (portal.js): whether its Submit button is unlocked.
   function portalState(ready) {
-    if (portalGone) return; // A closed page's last word: the reopened one must say it again.
+    if (portalGone) return;
     portalOk = ready;
     update();
   }
 
-  // From app.js: the form came up (portal_mode on its host) or went away (closed, or the official page left its
-  // host). Gone closes the sheet, so "Looks right" can never send the owner to a dead page.
   function portalAvailable(target, available) {
     portalGone = !available;
     portalOk = available && target === "official" ? null : false;
@@ -253,26 +216,36 @@
     update();
   }
 
-  // New conversation on the same connection: the form stays where it is (the server sends no new portal_mode), so
-  // the official site keeps field-only gating and a closed form stays closed. The practice form is emptied and
-  // says again whether its Submit is unlocked.
   function reset() {
     wasReady = false;
     if (portalOk !== null) portalOk = false;
     close();
   }
 
+  // Opens the portal and scrolls Submit into view when ready (practice form only). Only scrolls: the owner presses Submit.
+  function goToSubmit() {
+    close();
+    U.portal.switchTab("portal");
+    if (!isReady()) return;
+    if (state.portalMode !== "browser") U.portal.postToPortal({ type: "show_submit" });
+    else if (state.portalTarget !== "official") U.ws.send({ type: "portal_input", kind: "show_submit" });
+  }
+
   document.addEventListener("keydown", (e) => {
-    if (!isOpen()) return;
-    if (e.key === "Escape") close();
-    else if (e.key === "Tab") trapFocus(e);
+    if (!isOpen() || e.key !== "Tab") return;
+    const items = Array.from(el.reviewSheet.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter((n) => !n.hidden && n.getClientRects().length > 0);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !el.reviewSheet.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!e.shiftKey && (document.activeElement === last || !el.reviewSheet.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
   });
 
-  document.addEventListener("focusin", (e) => {
-    if (!isOpen() || !sheet || sheet.contains(e.target)) return;
-    const target = focusables()[0] || sheet.querySelector(".review-back");
-    if (target) target.focus({ preventScroll: true });
-  });
-
-  U.review = { update, open, close, isOpen, isReady, render, reset, portalState, portalAvailable };
+  U.review = { open, close, render, isOpen, isReady, update, reset, portalState, portalAvailable, goToSubmit, suspend, resume };
 })();

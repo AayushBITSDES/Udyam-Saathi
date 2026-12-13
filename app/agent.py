@@ -180,7 +180,7 @@ def instructions() -> str:
     system = system_path.read_text(encoding="utf-8") if system_path.is_file() else ""
     skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
     basics = (
-        "Help the owner prepare their own application on a mock Udyam portal, talking the way they talk: "
+        "Help the owner prepare their own application on the Udyam portal, talking the way they talk: "
         "English, Hindi, Hinglish, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, or Malayalam. "
         "When a step needs tools, use them before writing your reply. Ask for Aadhaar, PAN and bank account "
         "only in the secure box. The owner enters the OTP in the OTP box. "

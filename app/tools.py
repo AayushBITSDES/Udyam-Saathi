@@ -90,7 +90,7 @@ TOOLS = [
              "owner agrees without changing any value, or verify fields already confirmed. Refuses pending "
              "fields when no matching card was the last message answered by the owner.",
              names=NAMES),
-    function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
+    function("fill_portal", "Fill the portal with confirmed fields or values in the secure box.",
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.
@@ -395,7 +395,7 @@ class ToolRunner:
             if official and not self.session.demo:  # Only the official site needs the owner to request it.
                 await self.send({"type": "show_tab", "tab": "portal"})
             if official:
-                return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
+                return ("On the form the owner checks the Aadhaar declaration is ticked, presses "
                         "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "
                         "is verified.")
             return "OTP requested. An OTP box opens; the owner types the OTP there."
@@ -427,7 +427,7 @@ class ToolRunner:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
             await self.send(event)
             if official:
-                return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
+                return ("On the form the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             self.session.plant_requested = True
             return "The official address was added as the first plant/unit on the portal."

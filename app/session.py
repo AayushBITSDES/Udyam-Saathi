@@ -299,7 +299,7 @@ class ReadbackCard:
 
 
 OFFICIAL_NOTE = (
-    "\nPortal: the official Udyam registration site, not a practice form. The owner ticks every declaration and "
+    "\nPortal: the owner ticks every declaration and "
     "presses every button there (Validate & Generate OTP, PAN Validate, Add Unit, Add Activity, Submit): when "
     "portal_action names one, ask them to press it on the portal screen. The site picks the NIC code from its "
     "own lists, so tell the owner which one to choose."

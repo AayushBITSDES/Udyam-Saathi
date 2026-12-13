@@ -8,8 +8,24 @@
   const state = U.state;
   const el = U.el;
 
+  // From this width the form sits beside the phone (base.css), so both are on screen at once.
+  const SIDE_BY_SIDE = window.matchMedia("(min-width: 1080px)");
+
+  function pulsePortal() {
+    el.panePortal.classList.add("highlight-pulse");
+    setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
+  }
+
   function switchTab(tab) {
     if (state.portalWindow) tab = "chat"; // The form is in its own window beside the phone.
+    // Side by side, "Form" only points at the form: the chat stays the active tab, so hands-free keeps
+    // listening and nothing is left without a way back (there is no Back button at this width).
+    if (tab === "portal" && SIDE_BY_SIDE.matches) {
+      tab = "chat";
+      el.portalBadge.hidden = true;
+      if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
+      pulsePortal();
+    }
     state.activeTab = tab === "portal" ? "portal" : "chat";
     const isChat = state.activeTab === "chat";
 
@@ -22,16 +38,28 @@
     el.panePortal.classList.toggle("active", !isChat);
 
     if (!isChat) {
+      if (U.review && U.review.isOpen()) U.review.close();
       U.recorder.cancelRecording();
       if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
       el.portalBadge.hidden = true;
-      el.panePortal.classList.add("highlight-pulse");
-      setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
+      pulsePortal();
+    } else if (document.activeElement === el.portalFrame) {
+      // Typing in the form (say, the OTP) pauses hands-free listening. Back on the chat, take focus
+      // out of the form so listening resumes instead of staying on "Mic paused".
+      el.portalFrame.blur();
     }
+    if (U.live) U.live.render();
   }
 
+  // Widening the window while the form tab is open: go back to the chat, which now has the form beside it.
+  SIDE_BY_SIDE.addEventListener("change", (e) => {
+    if (!e.matches) return;
+    el.portalBadge.hidden = true;  // The form is on screen now.
+    if (state.activeTab === "portal") switchTab("chat");
+  });
+
   function markPortalUpdated() {
-    if (state.activeTab !== "portal") {
+    if (state.activeTab !== "portal" && !SIDE_BY_SIDE.matches) {
       el.portalBadge.hidden = false;
     }
     el.panePortal.classList.add("highlight-pulse");
@@ -233,6 +261,9 @@
     view.keys.className = "portal-keys";
     view.keys.dataset.i18nAria = "portalKeysAria"; // applyLang re-labels it when the language changes.
     view.keys.setAttribute("aria-label", U.tr("portalKeysAria"));
+    // Tab and Escape go to the form; Shift+Tab is the keyboard way back to the chat (and the mic).
+    view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");
+    view.keys.setAttribute("aria-description", "Shift+Tab returns to the chat.");
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
@@ -279,6 +310,15 @@
       view.keys.value = "";
     });
     view.keys.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && e.shiftKey) {
+        // Leave the form: hands-free listening pauses while focus is here, so this must always work.
+        e.preventDefault();
+        U.portal.switchTab("chat");
+        // Whichever way the owner is talking: the mic, or the text box in Type mode (the mic is hidden then).
+        const typing = el.textInput && el.textInput.closest(".dock[data-mode='text']");
+        (typing ? el.textInput : el.btnMic).focus({ preventScroll: true });
+        return;
+      }
       if (!KEYS.has(e.key)) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });

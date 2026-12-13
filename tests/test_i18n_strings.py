@@ -11,7 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 UI_LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
-SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
+SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc", "pan", "gstin", "ifsc"}  # Official terms, written the same in every language.
 TABLE_FILES = ("i18n-strings.js", "i18n-fields.js", "i18n-notices.js", "i18n-errors.js", "i18n-review.js", "base.js")
 # Only a broken client gets these: the phone never sends such a message, so the owner never sees them.
 PROTOCOL_ERRORS = {"Send a JSON message.", "Unrecognized message type.", "Unrecognized portal event.",
@@ -141,7 +141,13 @@ def test_every_ui_string_is_written_in_each_language(code):
 
 
 def test_the_fixed_spots_have_their_keys_in_every_language():
-    tables = dict((name, table) for name, table in string_tables() if name != "base.js")
+    tables = {}
+    for name, table in string_tables():
+        if name == "base.js":
+            continue
+        merged = tables.setdefault(name, {})
+        for code, words in table.items():
+            merged.setdefault(code, {}).update(words)
     fields = ["f_" + field for field in ("aadhaar", "name", "mobile", "email", "social_category", "gender", "divyang",
               "organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin", "investment", "turnover",
               "business_name", "incorporation_date", "start_date", "activity", "nic_code", "workers_male",
@@ -157,14 +163,21 @@ def test_the_fixed_spots_have_their_keys_in_every_language():
 
 @pytest.mark.parametrize("code", UI_LANGS)
 def test_each_language_names_all_twelve_months(code):
-    fields = dict(string_tables())["i18n-fields.js"]
-    months = fields[code]["months"].split(", ")  # cards.js splits on ", " when a browser has no date data.
+    fields = next(table for name, table in string_tables() if name == "i18n-fields.js" and "months" in table["en"])
+    months = fields[code]["months"].split(", ")  # progress.js splits on ", " when a browser has no date data.
     assert len(months) == 12 and len(set(months)) == 12 and all(month.strip() == month for month in months), code
 
 
 def test_every_static_ui_key_has_all_ten_languages():
     html = (WEB / "index.html").read_text()
-    strings_js = (WEB / "i18n-strings.js").read_text()
+    strings_js = (
+        (WEB / "i18n-strings.js").read_text()
+        + (WEB / "i18n-redesign.js").read_text()
+        + (WEB / "i18n-redesign-south.js").read_text()
+        + (WEB / "i18n-notices.js").read_text()
+        + (WEB / "i18n-errors.js").read_text()
+        + (WEB / "i18n-review.js").read_text()
+    )
     base_js = (WEB / "base.js").read_text()
     keys = set(re.findall(r'data-i18n(?:-(?:ph|aria|title))?="([^"]+)"', html))
     assert {"pickerTitle", "pickerSub", "welcomeHello", "welcomeSub", "watchDemo", "llmBanner", "pressMic"} <= keys

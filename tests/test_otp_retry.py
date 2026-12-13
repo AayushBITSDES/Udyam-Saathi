@@ -404,7 +404,8 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             hindi = (await page.inner_text("#portal-otp-note"), await page.inner_text("#btn-otp-resend"))
             await page.evaluate(relay, {"type": "otp_sent", "box": "final", "resent": True})
             await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
-            answered = (await page.is_enabled("#btn-secure-submit"), await page.is_enabled("#btn-otp-resend"))
+            # Submit stays disabled while the 6 OTP boxes are empty; Resend is ready again.
+            answered = (await page.is_disabled("#btn-secure-submit"), await page.is_enabled("#btn-otp-resend"))
             await page.evaluate("() => window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser' })")
             reopened = await page.is_hidden("#portal-otp-note")
             await page.evaluate(relay, {"type": "otp_rejected", "box": "final", "reason": "wrong"})
@@ -416,22 +417,23 @@ def test_the_note_goes_when_the_form_closes_and_resend_is_one_press(server):
             demo_sheet = await page.is_visible("#secure-sheet")
             await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True})
             await shown(page, "#otp-notice", "आपके मोबाइल पर नया OTP भेजा गया है। नया OTP डालिए।")
-            demo_sheet_ready = (await page.is_visible("#btn-otp-resend"), await page.is_enabled("#btn-secure-submit"))
+            demo_sheet_ready = (await page.is_visible("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
             # A second Resend in the Demo: the sheet stays open, and digits typed while the form resent go.
             await page.click("#btn-otp-resend")
             await page.fill("#secure-input", "5")
             await page.evaluate(relay, {"type": "otp_sent", "box": "aadhaar", "resent": True})
-            demo_again = (await page.input_value("#secure-input"), await page.is_enabled("#btn-secure-submit"))
-            # A press that never left the phone (no connection) leaves both buttons as they were.
+            demo_again = (await page.input_value("#secure-input"), await page.is_disabled("#btn-secure-submit"))
+            # A press that never left the phone (no connection) leaves Resend enabled.
             await page.evaluate("() => { window.Udyam.ws.send = () => false; }")
             await page.click("#btn-otp-resend")
-            unsent = (await page.is_enabled("#btn-otp-resend"), await page.is_enabled("#btn-secure-submit"))
-            # A form that never answers: both buttons come back after 4 seconds.
+            unsent = (await page.is_enabled("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
+            # A form that never answers: Resend comes back after 4 seconds (Submit enables once 6 digits are typed).
             await page.evaluate("() => { window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; }; }")
             await page.click("#btn-otp-resend")
             held = (await page.is_disabled("#btn-otp-resend"), await page.is_disabled("#btn-secure-submit"))
             await page.clock.fast_forward(4100)
             await page.wait_for_function("() => !document.getElementById('btn-otp-resend').disabled", timeout=5000)
+            await page.fill("#secure-input", "123456")
             back = await page.is_enabled("#btn-secure-submit")
             resends = [m for m in await page.evaluate("window.__sent") if m.get("kind") == "otp_resend"]
             errors = page.errors

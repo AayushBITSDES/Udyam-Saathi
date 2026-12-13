@@ -138,7 +138,8 @@
       U.secure.openOtpSheet(data.box, data.ticket);
     }
     if (state.currentSecureKind !== "otp") return;
-    U.el.secureInput.value = "";  // Anything typed while the form was resending was for the old code.
+    if (U.secure && U.secure.clearBoxes) U.secure.clearBoxes();
+    else U.el.secureInput.value = "";  // Anything typed while the form was resending was for the old code.
     render(notice, "otpResent", false);
     resend.disabled = false;
     waited();
@@ -167,7 +168,7 @@
     if (!waiting) return;
     clearTimeout(waiting);
     waiting = 0;
-    U.el.btnSecureSubmit.disabled = false;
+    if (state.currentSecureKind !== "otp") U.el.btnSecureSubmit.disabled = false;
   }
 
   resend.addEventListener("click", () => {
@@ -181,7 +182,8 @@
     // One press, one new code. The form's answer opens the sheet again, which turns both buttons back on;
     // so does this timer, in case the form had nothing to resend.
     resend.disabled = true;
-    U.el.secureInput.value = "";
+    if (U.secure && U.secure.clearBoxes) U.secure.clearBoxes();
+    else U.el.secureInput.value = "";
     U.el.btnSecureSubmit.disabled = true;
     clearTimeout(waiting);
     waiting = setTimeout(() => { resend.disabled = false; waited(); }, 4000);
@@ -196,6 +198,11 @@
   U.el.secureInput.addEventListener("input", () => {
     if (state.currentSecureKind === "otp") hide(notice);
   });
+  if (U.el.secureBoxes) {
+    U.el.secureBoxes.addEventListener("input", () => {
+      if (state.currentSecureKind === "otp") hide(notice);
+    });
+  }
 
   // A reset, a reopened form or a closed one: the last note no longer applies.
   function clear() {
