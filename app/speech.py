@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .duplex import PCM_RATE, Floor, capable, duplex_enabled, heard_text, pcm_chunks, silence_ms
+from .duplex import PCM_RATE, Floor, capable, duplex_enabled, heard_text, pcm_chunks, silence_ms, trim_history
 from .sarvam import TTS_MAX_CHARS, TTS_MIME, sarvam_lang
 from .session import Send, Session, assistant_event, reply_lang, script_lang
 
@@ -143,18 +143,31 @@ class Reply:
         self.spoken: list[tuple[str, int]] = []  # (sentence, ms of audio) as sent, for what the owner heard.
         self.audio_ms = 0
         self.play_start: float | None = None
+        self.cleared_at: float | None = None
         self.heard_ms: int | None = None
+        self.played_event: asyncio.Event = asyncio.Event()
 
     @property
     def play_until(self) -> float:
         """When the browser runs out of this reply's audio, assuming it plays as it arrives (duplex only)."""
         return 0.0 if self.play_start is None else self.play_start + self.audio_ms / 1000
 
+    def mark_cleared(self) -> None:
+        if self.cleared_at is None:
+            self.cleared_at = time.monotonic()
+
+    def conservative_heard_ms(self) -> int:
+        """Fallback estimate when live_played has not arrived yet after live_out_clear."""
+        if self.play_start is None:
+            return 0
+        until = self.cleared_at if self.cleared_at is not None else time.monotonic()
+        return min(self.audio_ms, max(0, int((until - self.play_start) * 1000)))
+
     def history_text(self, text: str) -> str:
         """What history keeps: the words heard, once the browser reported how much played."""
         if self.heard_ms is None or not self.spoken:
             return text
-        return heard_text(self.spoken, self.heard_ms) or text
+        return heard_text(self.spoken, self.heard_ms)
 
     @property
     def session(self) -> Session:
@@ -206,6 +219,8 @@ class Reply:
         if self.duplex:
             chunks: asyncio.Queue = asyncio.Queue()
             task = asyncio.create_task(self._tts_pcm(sentence, lang, chunks))
+            # Always emit the end-of-sentence sentinel even if cancel() hits before the task runs.
+            task.add_done_callback(lambda _task, q=chunks: q.put_nowait(None))
             self.tasks.append(task)
             self.queue.put_nowait((sentence, chunks))
             return
@@ -226,8 +241,6 @@ class Reply:
             LOG.info("tts_failed")
         except Exception as exc:  # A broken sentence must never stall the reply or the socket.
             LOG.error("tts_crashed %s", type(exc).__name__)
-        finally:
-            chunks.put_nowait(None)
 
     async def _tts(self, sentence: str, lang: str) -> bytes | None:
         async with self.voice.limit:
@@ -575,6 +588,8 @@ class Listener:
             self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
             if not text:
+                if self.floor is not None:
+                    await self.floor.dismiss(utterance, "")
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,
@@ -594,6 +609,8 @@ class Listener:
                 )
             self.last_final = (key, now, card, turns)
             if repeat:
+                if self.floor is not None:
+                    await self.floor.dismiss(utterance, "")
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             language = event.get("language")
@@ -610,6 +627,8 @@ class Listener:
 
     async def submit_live(self, utterance: str, text: str, card: str | None, language: str) -> None:
         if self.floor is not None:
+            await self.floor.wait_played()
+        if self.floor is not None:
             self.floor.submitted(text)
         await self.submit({"type": "live_text", "id": utterance, "text": text, "card": card, "language_code": language})
 
@@ -618,10 +637,6 @@ class Listener:
         reply = self.session.spoken.get(reply_id) if isinstance(reply_id, str) else None
         if reply is None or not isinstance(ms, (int, float)) or ms < 0:
             return
-        full = reply.shown.strip()
         reply.heard_ms = int(ms)
-        heard = reply.history_text(full)
-        for item in reversed(self.session.history[-4:]):
-            if item.get("role") == "assistant" and item.get("content") == full:
-                item["content"] = heard
-                break
+        reply.played_event.set()
+        trim_history(self.session, reply)

@@ -187,3 +187,98 @@ def test_pcm_chunks_streams_linear16_from_the_real_sarvam_client():
     assert sent[0]["output_audio_codec"] == "linear16"
     assert sent[0]["speech_sample_rate"] == PCM_RATE
     assert b"".join(chunks) == b"\x01\x02\x03\x04"  # whole 16-bit samples only
+
+
+def test_cancel_before_pcm_producers_start_does_not_wedge_drain(ws_client):
+    from app.session import Session
+    from app.speech import Voice
+
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    async def run():
+        session = Session()
+        session.duplex = True
+        speech = DuplexSpeech({})
+        voice = Voice(send, session, speech, live=True)
+        reply = voice.reply()
+        # Start the reply, queue sentences, and cancel before the PCM producer tasks run.
+        await reply.start()
+        reply._speak("पहला वाक्य।")
+        reply._speak("दूसरा वाक्य।")
+        reply.cancel()
+        await reply.finish()
+        await asyncio.wait_for(voice.drain(), timeout=1.0)
+
+    asyncio.run(run())
+    assert any(e["type"] == "live_out_done" for e in events)
+
+
+def test_empty_and_deduped_finals_restore_ducking(ws_client):
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji, udyam ke baare mein batao")],
+        3: [speech_start(), partial("hmm")], 4: [final("हम्म।")],
+        5: [speech_start(), partial("hmm")], 6: [final("हम्म।")],
+        7: [speech_start()], 8: [final("")],
+    }, seconds=6.0)
+    agent, responses = make_agent(say("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        run_reply_then(socket)
+        frames(socket, 2)
+        first_hmm = until(socket, lambda e: e.get("type") == "live_partial" and e.get("done"))
+        frames(socket, 2)
+        second_hmm = until(socket, lambda e: e.get("type") == "live_partial" and e.get("done"))
+        frames(socket, 2)
+        empty = until(socket, lambda e: e.get("type") == "live_partial" and e.get("done"))
+    ducks = [e["on"] for e in (first_hmm + second_hmm + empty) if e["type"] == "live_out_duck"]
+    assert ducks == [True, False, True, False, True, False]
+    assert len(responses.calls) == 1
+
+
+def test_final_only_interruption_waits_for_live_played_before_next_model_call(ws_client):
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji, udyam ke baare mein batao")],
+        3: [speech_start()], 4: [final("ruko, fees kitni hai?")],
+    }, seconds=6.0)
+    agent, responses = make_agent(say("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"), say("कोई फ़ीस नहीं है।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        first = run_reply_then(socket)
+        reply_id = next(e for e in first if e["type"] == "live_out_audio")["id"]
+        frames(socket, 2)
+        cut = until(socket, lambda e: e["type"] == "live_out_clear")
+        assert cut[-1] == {"type": "live_out_clear", "id": reply_id}
+        socket.send_json({"type": "live_played", "id": reply_id, "ms": 1500})
+        second = until(socket, lambda e: e["type"] == "live_out_done")
+    assert next(e for e in second if e["type"] == "transcript")["text"] == "ruko, fees kitni hai?"
+    history = responses.calls[1]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said and said[0].endswith("…") and len(said[0]) < len("उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।")
+
+
+def test_final_only_interruption_without_live_played_and_zero_ms_history(ws_client, monkeypatch):
+    import app.duplex as duplex
+    from app.session import Session
+    from app.speech import Voice
+
+    session = Session()
+    reply = Voice(lambda _e: asyncio.sleep(0), session, DuplexSpeech({}), live=True).reply()
+    reply.spoken = [("पहला वाक्य।", 1000), ("दूसरा वाक्य।", 1000)]
+    reply.heard_ms = 0
+    assert reply.history_text("पहला वाक्य। दूसरा वाक्य।") == ""
+
+    monkeypatch.setattr(duplex, "PLAYED_WAIT_S", 0.02)
+    speech = DuplexSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji, udyam ke baare mein batao")],
+        3: [speech_start()], 4: [final("ruko, fees kitni hai?")],
+    }, seconds=6.0)
+    full = "उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"
+    agent, responses = make_agent(say(full), say("कोई फ़ीस नहीं है।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        run_reply_then(socket)
+        frames(socket, 2)
+        until(socket, lambda e: e["type"] == "live_out_done")
+    history = responses.calls[1]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said != [full]

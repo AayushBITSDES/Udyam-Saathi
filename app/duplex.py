@@ -21,6 +21,8 @@ import re
 import secrets
 import time
 
+from contextlib import suppress
+
 from .sarvam import BASE, V3_MODEL, v3_speaker
 
 PCM_RATE = 24000
@@ -28,6 +30,7 @@ BARGE_AFTER_S = 2.0  # Speech over the reply longer than this is an interruption
 HOLD_S = 0.9  # Extra wait for the rest of an utterance that sounds unfinished.
 ACK_AFTER_S = 0.6  # No answer audio this long after the owner finished: say a short "जी।" first.
 CARD_TAIL_S = 1.0  # A "haan" that starts this close to the end of a reply asking about a card is an answer.
+PLAYED_WAIT_S = 0.15  # Max wait for live_played after live_out_clear before falling back to elapsed playback.
 WORD = re.compile(r"[\w\u0900-\u0963\u0966-\u0DFF]+")  # Indic letters, not the danda.
 
 # Short acknowledgements per language (romanized and native), said while listening, not to take a turn.
@@ -162,12 +165,29 @@ async def pcm_chunks(sarvam, text: str, lang: str):
         return
 
 
+def trim_history(session, reply) -> None:
+    """Update the assistant entry in session.history to keep only what the owner heard."""
+    full = reply.shown.strip()
+    if not full:
+        return
+    heard = reply.history_text(full)
+    for i in range(len(session.history) - 1, max(-1, len(session.history) - 5), -1):
+        item = session.history[i]
+        if item.get("role") == "assistant" and item.get("content") == full:
+            if heard:
+                item["content"] = heard
+            else:
+                session.history.pop(i)
+            break
+
+
 class Floor:
     """Who has the floor in hands-free duplex mode. The Listener hands it VAD and transcript events."""
 
     def __init__(self, listener):
         self.listener = listener
         self.over = None  # The reply that was audible when the owner started talking.
+        self.cleared_reply = None  # The reply most recently cleared via barge(), awaiting live_played.
         self.speech_at = 0.0
         self.speech_end_at: float | None = None  # Partials keep arriving after VAD says speech ended.
         self.barged = False
@@ -234,15 +254,44 @@ class Floor:
         if reply is None:
             return
         reply.cancel()
+        reply.mark_cleared()
+        self.cleared_reply = reply
         await self.send({"type": "live_out_clear", "id": reply.id})
 
-    async def final(self, text: str, card: str | None, language: str, utterance: str) -> bool:
-        """Decide what a final transcript means. Returns True if the Listener should submit it now
-        (with self.text_out), False if it was a backchannel or is being held."""
+    async def _unduck(self) -> tuple[object | None, bool]:
         over, barged = self.over, self.barged
         self.over, self.barged = None, False
         if over is not None and not barged:
             await self.send({"type": "live_out_duck", "id": over.id, "on": False})
+        return over, barged
+
+    async def dismiss(self, utterance: str = "", language: str = "") -> None:
+        """Restore ducking and re-arm any held unfinished utterance when a final is empty or deduped."""
+        await self._unduck()
+        if self.pending and self.hold is None:
+            self.hold = asyncio.create_task(self._release(utterance, language))
+
+    async def wait_played(self) -> None:
+        """Wait briefly for live_played after live_out_clear, or apply a conservative elapsed estimate."""
+        reply, self.cleared_reply = self.cleared_reply, None
+        if reply is None:
+            return
+        if not reply.played_event.is_set() and reply.heard_ms is None:
+            elapsed = 0.0 if reply.cleared_at is None else time.monotonic() - reply.cleared_at
+            left = max(0.0, PLAYED_WAIT_S - elapsed)
+            if left > 0:
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(reply.played_event.wait(), timeout=left)
+        if reply.heard_ms is None:
+            reply.heard_ms = reply.conservative_heard_ms()
+            reply.played_event.set()
+            trim_history(self.session, reply)
+
+    async def final(self, text: str, card: str | None, language: str, utterance: str) -> bool:
+        """Decide what a final transcript means. Returns True if the Listener should submit it now
+        (with self.text_out), False if it was a backchannel or is being held."""
+        over, barged = await self._unduck()
+        if over is not None and not barged:
             card_answer = self.session.readback_card is not None and over.play_until - self.speech_at < CARD_TAIL_S
             if is_backchannel(text) and not card_answer:
                 return False
@@ -299,5 +348,5 @@ class Floor:
         for task in (self.hold, self.ack):
             if task is not None:
                 task.cancel()
-        self.hold, self.pending, self.carry, self.over = None, "", "", None
+        self.hold, self.pending, self.carry, self.over, self.cleared_reply = None, "", "", None, None
 

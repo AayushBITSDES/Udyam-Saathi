@@ -299,7 +299,10 @@ class Agent:
                     await cancel_card(session, send)
                 text, lang = await reply.finish()
                 if text:
-                    session.history.extend([user, {"role": "assistant", "content": reply.history_text(text)}])
+                    heard = reply.history_text(text)
+                    session.history.append(user)
+                    if heard:
+                        session.history.append({"role": "assistant", "content": heard})
                 return text, lang
             replay, outputs = [], []
             for item in response.output:
@@ -339,7 +342,10 @@ class Agent:
                 runner.answering_card = None
                 await cancel_card(session, send)
             text, lang = await reply.finish()
-            session.history.extend([user, {"role": "assistant", "content": text}])
+            heard = reply.history_text(text)
+            session.history.append(user)
+            if heard:
+                session.history.append({"role": "assistant", "content": heard})
             session.note_sent("assistant")
             card = runner.pending_card
             if card is not None and card.unchanged(session):

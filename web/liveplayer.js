@@ -54,13 +54,19 @@
   function entry(id) {
     let item = state.replies.get(id);
     if (!item) {
-      item = { next: 0, waiting: new Map(), sources: [], startedAt: null, queuedSec: 0, done: false };
+      item = { next: 0, waiting: new Map(), sources: [], segments: [], done: false };
       state.replies.set(id, item);
     }
     return item;
   }
 
-  function play(item, b64, rate) {
+  function retire(id, item) {
+    if (item && item.done && item.sources.length === 0 && item.waiting.size === 0) {
+      state.replies.delete(id);
+    }
+  }
+
+  function play(item, id, b64, rate) {
     const ctx = context();
     const samples = pcm(b64);
     if (!ctx || !samples.length) return;
@@ -71,12 +77,12 @@
     source.buffer = buffer;
     source.connect(state.gain);
     const at = Math.max(ctx.currentTime + (state.nextAt > ctx.currentTime ? 0 : LEAD), state.nextAt);
-    if (item.startedAt === null) item.startedAt = at;
     state.nextAt = at + buffer.duration;
-    item.queuedSec += buffer.duration;
+    item.segments.push({ start: at, end: at + buffer.duration });
     item.sources.push(source);
     source.onended = () => {
       item.sources = item.sources.filter((s) => s !== source);
+      retire(id, item);
       refreshSpeaking();
     };
     source.start(at);
@@ -91,13 +97,18 @@
       const chunk = item.waiting.get(item.next);
       item.waiting.delete(item.next);
       item.next += 1;
-      play(item, chunk.b64, chunk.rate);
+      play(item, id, chunk.b64, chunk.rate);
     }
   }
 
   function heardMs(item) {
-    if (!state.ctx || item.startedAt === null) return 0;
-    const sec = Math.min(item.queuedSec, Math.max(0, state.ctx.currentTime - item.startedAt));
+    if (!state.ctx || !item.segments.length) return 0;
+    const now = state.ctx.currentTime;
+    let sec = 0;
+    for (const seg of item.segments) {
+      if (now <= seg.start) break;
+      sec += Math.min(now, seg.end) - seg.start;
+    }
     return Math.round(sec * 1000);
   }
 
@@ -120,7 +131,10 @@
 
   function done(id) {
     const item = state.replies.get(id);
-    if (item) item.done = true;
+    if (!item) return;
+    item.done = true;
+    retire(id, item);
+    refreshSpeaking();
   }
 
   function duck(on) {

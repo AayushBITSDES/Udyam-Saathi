@@ -515,3 +515,63 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_live_player_excludes_stream_stalls_and_retires_finished_replies(server):
+    # Deterministic Web Audio clock so we can queue 1 s, stall 2 s, queue 1 s, and cut 100 ms in.
+    FAKE_AUDIO = """
+    window.__audioTime = 0;
+    window.__sources = [];
+    window.AudioContext = window.webkitAudioContext = function () {
+      const ctx = {
+        get currentTime() { return window.__audioTime; },
+        state: "running",
+        destination: {},
+        resume: () => Promise.resolve(),
+        createGain: () => ({ connect: () => {}, gain: { setTargetAtTime: () => {} } }),
+        createBuffer: (ch, len, rate) => ({
+          duration: len / rate,
+          copyToChannel: () => {}
+        }),
+        createBufferSource: () => {
+          const src = {
+            buffer: null,
+            onended: null,
+            connect: () => {},
+            start: () => {},
+            stop: () => {}
+          };
+          window.__sources.push(src);
+          return src;
+        }
+      };
+      return ctx;
+    };
+    """
+
+    async def run():
+        async with phone(server, FAKE_AUDIO) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.state.ws.send = (raw) => { window.__sent.push(JSON.parse(raw)); };
+              const pcm1s = btoa(String.fromCharCode(...new Uint8Array(24000 * 2)));
+              // Finished reply: must retire after done + onended so stop() never reports it later.
+              Udyam.livePlayer.push("old-ack", 0, pcm1s, 24000);
+              Udyam.livePlayer.done("old-ack");
+              window.__sources.shift().onended();
+
+              // Active reply: 1 s at t=0.05..1.05, then a 2 s stall until t=3.05, then 1 s at t=3.10..4.10.
+              Udyam.livePlayer.push("r1", 0, pcm1s, 24000);
+              window.__audioTime = 3.05;
+              Udyam.livePlayer.push("r1", 1, pcm1s, 24000);
+              // Interrupt 100 ms into the second buffer (3.10 + 0.10 = 3.20).
+              window.__audioTime = 3.20;
+              Udyam.livePlayer.clear("r1");
+              Udyam.livePlayer.stop();
+            }""")
+            return await page.evaluate("window.__sent"), page.errors
+
+    sent, errors = asyncio.run(run())
+    played = [m for m in sent if m.get("type") == "live_played"]
+    assert played == [{"type": "live_played", "id": "r1", "ms": 1100}]
+    assert errors == []
