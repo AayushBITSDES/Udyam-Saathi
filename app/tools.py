@@ -298,6 +298,12 @@ class ToolRunner:
             raise Refused("Step 1 is not done: ask for their full name as printed on Aadhaar in chat, with no box.")
         fact = self.session.facts.get(name)
         already = fact is not None and fact.status == "confirmed"
+        if already and name in CHOICES:  # A spoken change saves directly, so a confirmed picker never comes back.
+            raise Refused(
+                f"{name} is already confirmed ({fact.value}). If the owner named a different choice, save_field it; "
+                "if they want to change it without saying to what, ask which one in chat. Otherwise ask the next "
+                "missing field."
+            )
         if already and not self.heard.strip():
             raise Refused(
                 f"{name} is already confirmed ({fact.value}). "

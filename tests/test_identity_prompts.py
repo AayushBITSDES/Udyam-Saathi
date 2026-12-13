@@ -250,3 +250,35 @@ def test_a_dropped_pan_can_be_offered_again():
     session.store_vault("pan", "ABCDP1234F", confirmed=False)
     session.retire("pan")  # A later photo found no PAN, so the staged one is dropped.
     assert pan_due(session)
+
+
+def test_a_confirmed_choice_picker_never_comes_back():
+    """Live: the confirmed organisation picker showed again under the PAN date-of-birth question."""
+    from app.session import Fact
+    session = Session()
+    session.facts["organisation_type"] = Fact("Proprietary", "confirmed")
+    agent, _ = make_agent(
+        calls(function_call("ask_input", name="organisation_type", options=[], prompt="Date of birth on PAN?")),
+        say("PAN par janmatithi batayiye."),
+    )
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    asyncio.run(agent.turn(session, send, "Haan PAN par bhi Aayush Khare hai", owner_text=True))
+    assert not any(e["type"] == "input_box" for e in events)
+    assert session.facts["organisation_type"] == Fact("Proprietary", "confirmed")
+
+
+def test_a_spoken_change_of_a_confirmed_choice_still_saves():
+    from app.session import Fact
+    session = Session()
+    session.facts["organisation_type"] = Fact("Proprietary", "confirmed")
+    agent, _ = make_agent(calls(function_call("save_field", name="organisation_type", value="Partnership")), say("Done."))
+
+    async def send(event):
+        pass
+
+    asyncio.run(agent.turn(session, send, "Partnership kar do", owner_text=True))
+    assert session.facts["organisation_type"] == Fact("Partnership", "confirmed")
