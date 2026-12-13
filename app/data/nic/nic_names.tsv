@@ -1,0 +1,1309 @@
+# Everyday English names for NIC-2008 codes: find_nic's embedding search reads them with each title (app/nic.py).
+# Written by gpt-6-luna with scripts/build_nic_names.py on 2026-12-07, then the English aliases from the earlier
+# hand-written nic.json appended. 16294, 18119 and 32119 corrected by hand; the rest still need a person's review.
+# Columns: code, names (comma-separated). Never shown to the owner as is.
+code	names
+01111	Wheat farming, wheat fields
+01112	Jowar farming, bajra fields, millet crops
+01113	Cereal crop farming, grain crops
+01114	Dal crops, pea farming, bean farming
+01115	Mustard seed farming, mustard fields
+01116	Groundnut farming, peanut crops
+01117	Sunflower seed farming, sunflower fields
+01118	Soya bean farming, soya crops
+01119	Oilseed farming, oil-bearing crop fields
+01121	Organic basmati paddy, organic basmati rice farming
+01122	Organic rice paddy, organic non-basmati rice farming
+01123	Basmati paddy farming, basmati rice fields
+01124	Non-basmati paddy farming, non-basmati rice fields
+01131	Leafy vegetable farming, cabbage and cauliflower crops, spinach growing
+01132	Tomato farming, cucumber crops, melon growing
+01133	Onion farming, onion fields
+01134	Garlic growing, carrot farming, beet and turnip crops
+01135	Potato farming, sweet potato growing, yam crops
+01136	Mushroom farming, mushroom growing
+01137	Vegetable seed farming, vegetable seed growing
+01139	Vegetable farming, mixed vegetable crops
+01140	Sugarcane farming, cane fields
+01150	Tobacco farming, tobacco leaf growing
+01161	Cotton farming, cotton fields
+01162	Jute farming, jute fields
+01169	Fibre crop farming, plant fibre crops
+01191	Rose growing, rose farming
+01192	Gladiolus growing, gladiolus flowers
+01193	Flower farming, cut flowers, flower seed growing
+01199	Beet seed growing, crop padding materials
+01210	Grape growing, grape vineyards
+01221	Mango farming, mango orchards
+01222	Banana farming, banana plantations
+01223	Pineapple farming, pineapple fields
+01224	Litchi farming, litchi orchards
+01225	Guava farming, guava orchards
+01229	Tropical fruit farming, papaya and sapota growing
+01231	Orange farming, orange orchards
+01232	Mosambi farming, grapefruit growing
+01233	Lemon growing, lime farming
+01239	Citrus fruit farming, citrus orchards
+01241	Apple farming, apple orchards
+01242	Apricot farming, peach and nectarine growing
+01243	Cherry farming, cherry orchards
+01249	Pome fruit farming, stone fruit orchards
+01251	Strawberry farming, berry growing
+01252	Cashew farming, almond and walnut growing
+01259	Tree fruit farming, bush fruit growing
+01261	Coconut farming, coconut plantations
+01262	Olive growing, oil palm farming
+01269	Oil-bearing fruit farming, oil fruit crops
+01271	Tea growing, tea gardens
+01272	Coffee growing, coffee plantations
+01273	Cocoa growing, cocoa plantations
+01279	Beverage crop farming, drink crop growing
+01281	Ginger farming, ginger growing
+01282	Chilli farming, chilli growing
+01283	Cardamom farming, cardamom growing
+01284	Spice farming, pepper and clove growing, aromatic crop farming
+01285	Medicinal crop farming, narcotic crop growing
+01286	medicinal plants, perfume plants, insect-repellent plants
+01287	mehendi farming, henna leaf growing
+01291	rubber tree farming, rubber plantations
+01292	sap-yielding trees, tree sap farming
+01293	bamboo farming, cane growing
+01299	other perennial crops, long-term farm crops
+01301	plant nursery stock, plants for planting
+01302	tree nursery, young trees for sale
+01309	other plant growing, miscellaneous crop plants
+01411	cow and buffalo rearing, cattle breeding
+01412	milk dairy, cow milk, buffalo milk
+01413	bull semen, cattle breeding semen
+01420	horse rearing, pony farming
+01430	camel rearing, camel breeding
+01441	sheep rearing, goat farming
+01442	goat milk, sheep milk
+01443	raw wool, sheep wool
+01450	pig farming, pig breeding
+01461	chicken farm, duck farm, turkey farm
+01462	egg farm, poultry eggs
+01463	chicken hatchery, poultry chicks
+01491	pet breeding, puppies and kittens, pet birds
+01492	beekeeping, honey, beeswax
+01493	silkworm rearing, silk cocoons
+01499	other animal rearing, miscellaneous livestock
+01500	mixed farm, crops and livestock
+01611	farm labour contractor, crop spraying service, field preparation
+01612	farm irrigation service, irrigation equipment operator
+01619	farm gardening, crop support work, other farm services
+01620	livestock care service, cattle breeding service
+01631	crop cleaning, produce grading, crop sorting
+01632	cotton ginning, cotton cleaning, cotton baling
+01633	tobacco leaf preparation, tobacco leaf curing
+01639	other crop preparation, post-harvest crop work
+01640	seed cleaning, seed treatment, sowing seed processing
+01700	hunting service, trapping service
+02101	timber tree farming, forest tree planting
+02102	forest tree nursery, forest saplings
+02109	pulpwood growing, firewood trees, other forest work
+02201	firewood collection, firewood cutting
+02202	tree felling, timber cutting, rough logs
+02203	forest charcoal making, traditional charcoal
+02209	other timber cutting, logging work
+02301	tendu leaf collection, bidi leaf picking
+02302	lac collection, tree resin collection, natural gum gathering
+02303	wild mushroom picking, berry gathering, nut gathering
+02309	forest produce gathering, wild plant collection
+02401	forest management service, timber survey, forest pest control
+02402	log transport in forests, timber hauling
+03111	sea fishing, coastal fishing, prawns and shellfish catching
+03112	seaweed gathering, coral gathering, sponge gathering
+03113	fishing boat, onboard fish cleaning, onboard fish preserving
+03121	inland fishing, river fishing, freshwater prawn catching
+03122	freshwater animal gathering, river shellfish catching
+03211	sea fish farming, marine ornamental fish farming
+03212	sea prawn farming, oyster farming, mussel farming
+03213	edible seaweed farming, seaweed growing
+03214	brackish-water fish farming, saltwater tank fish farming
+03215	marine fish hatchery, sea fish fry production
+03219	other sea farming, marine aquaculture work
+03221	Fish farm, ornamental fish farm, freshwater fish ponds
+03222	Freshwater prawn farm, freshwater mussel farm, aquatic animal farm
+03223	Fish hatchery, fish seed farm, freshwater fish breeding
+03229	Freshwater fish farming, freshwater aquatic farm, other fish farm
+05101	Open-pit coal mine, surface coal mine, coal digging
+05102	Underground coal mine, deep coal mine, coal digging
+05103	Coal sorting, coal crushing, coal powder making
+05109	Coal processing work, coal briquette making, coal mine support
+05201	Open-pit lignite mine, surface brown coal mine, lignite digging
+05202	Underground lignite mine, deep brown coal mine, lignite digging
+05203	Lignite washing, brown coal drying, lignite powder making
+05209	Lignite processing work, brown coal briquette making, lignite mine support
+06101	Offshore oil well, offshore oil drilling, sea oil extraction
+06102	Onshore oil well, land oil drilling, crude oil extraction
+06201	Offshore gas well, offshore gas drilling, sea gas extraction
+06202	Onshore gas well, land gas drilling, natural gas extraction
+07100	Iron ore mine, iron ore digging, iron ore extraction
+07210	Uranium ore mine, thorium ore mine, uranium and thorium digging
+07291	Copper ore mine, copper ore digging, copper extraction
+07292	Bauxite mine, bauxite digging, aluminium ore extraction
+07293	Manganese ore mine, manganese ore digging, manganese extraction
+07294	Chromium ore mine, chromite mine, chromium ore digging
+07295	Gold mine, silver mine, precious metal ore digging
+07296	Lead ore mine, zinc ore mine, lead and zinc digging
+07299	Tin ore mine, nickel ore mine, other metal ore digging
+08101	Marble quarry, marble stone digging, marble blocks
+08102	Granite quarry, granite stone digging, granite blocks
+08103	Slate quarry, building stone quarry, monument stone
+08104	Dolomite quarry, dolomite digging, dolomite stone
+08105	Gypsum mine, gypsum digging, selenite quarry
+08106	Sand pit, gravel pit, stone crushing, clay pit
+08107	Limestone quarry, chalk quarry, lime rock digging
+08108	Kaolin mine, bentonite mine, clay mineral digging
+08109	Magnesite mine, refractory mineral digging, kyanite mine
+08911	Sulphur mine, pyrite mine, sulphur mineral digging
+08912	Phosphate mine, apatite mine, natural phosphate digging
+08913	Ochre mine, red oxide digging, natural earth pigment
+08914	Fluorspar mine, fluorite digging, fluorspar quarry
+08915	Barytes mine, barite digging, barytes quarry
+08919	Potash mine, borate mineral digging, chemical mineral mine
+08920	Peat digging, peat cutting, peat collection
+08931	Rock salt mine, salt quarry, salt screening
+08932	Sea salt making, salt pans, salt evaporation
+08991	Gemstone mine, diamond digging, ruby and sapphire mining
+08992	Pumice mine, natural abrasive digging, emery mining
+08993	Mica mine, mica digging, mica collection
+08994	Graphite mine, natural graphite digging, graphite extraction
+08995	Asbestos mine, asbestos digging, asbestos extraction
+08996	Vermiculite mine, perlite mine, chlorite digging
+08997	Feldspar mine, quartz mine, silica mineral digging
+08998	Talc mine, soapstone quarry, steatite digging
+08999	Laterite digging, diatomite mine, natural bitumen extraction
+09101	Offshore oilfield services, sea oil well support, offshore drilling support
+09102	Onshore oilfield services, land oil well support, oil drilling support
+09103	Offshore gasfield services, sea gas well support, offshore drilling support
+09104	Onshore gasfield services, land gas well support, gas drilling support
+09900	Mine support services, quarry support work, mining site services
+10101	Mutton butcher, goat meat processing, sheep meat preparation
+10102	Beef butcher, beef meat processing, cattle meat preparation
+10103	Pork butcher, pork meat processing, pig meat preparation
+10104	Poultry slaughter, chicken dressing, poultry meat preparation
+10105	Meat canning, canned meat, processed meat packing
+10106	Animal hide trade, raw hides, slaughterhouse skins
+10107	Animal cooking fat, lard making, edible animal fat
+10108	Animal offal processing, liver and tripe preparation, edible offal
+10109	Sausage making, kebab meat preparation, other meat products
+10201	Sun-dried fish, dried fish making, dried seafood
+10202	Machine-dried fish, dehydrated seafood, dried prawns
+10203	Radiation-treated fish, fish preservation service, seafood preservation
+10204	Fish cleaning and processing, prawn processing, seafood packing
+10205	Canned fish, fish canning, tinned seafood
+10206	Frog leg preparation, frog leg packing, frog leg canning
+10207	Fishmeal, fish powder for feed, fish powder for food
+10209	Dried prawns, fish paste, other fish products
+10301	Sun-dried vegetables, dried fruit, dried chillies
+10302	Machine-dried fruit, dehydrated vegetables, dried fruit slices
+10303	Radiation-treated vegetables, fruit preservation service, produce preservation
+10304	Fruit juice, squash and syrup, juice concentrate, fruit powder, juice factory, squash making, fruit squash
+10305	Jam, jelly, tomato sauce, fruit marmalade
+10306	Pickles, chutney, achar, pickle, pickle making, mango pickle
+10307	Canned fruit, canned vegetables, tinned produce
+10308	Potato flour, vegetable meal, ready vegetable meals
+10309	Fruit preservation, vegetable preservation, preserved produce
+10401	Vanaspati, hydrogenated cooking fat, vegetable ghee
+10402	Groundnut oil, mustard oil, cooking oil pressing, oil mill, mustard oil mill, ghani, oil ghani, sarson oil
+10403	Animal ghee, edible animal fat, cooking fat
+10404	Fish oil, fish liver oil, fish oil making
+10405	Animal tallow, non-food animal fat, animal oil
+10406	Oil cake, cattle-feed cake, oilseed meal
+10407	Peanut flour, sesame meal, oilseed flour
+10409	Other cooking oils, plant oil pressing, animal fat products
+10501	Pasteurised milk, packed milk, flavoured milk, milk, milk packing, milk plant, milk processing
+10502	Milk powder, condensed milk, ice-cream mix powder
+10503	Baby milk formula, infant milk powder, baby milk food
+10504	Butter, cheese, curd, ghee, khoya, dairy, dairy products, paneer, makhan
+10505	Ice cream, kulfi, frozen dessert, icecream, kulfi making
+10509	Paneer, dairy sweets, other milk products
+10611	Flour mill, wheat atta, chakki, atta chakki, flour milling, wheat flour mill, atta
+10612	Rice mill, rice huller, rice polishing, rice milling, rice, rice miller
+10613	Dal mill, pulse splitting, lentil milling, pulse mill, dal milling
+10614	Grain mill, millet flour, maize flour
+10615	Root flour, dried vegetable flour, nut meal
+10616	Cornflakes, breakfast cereal, puffed rice cereal
+10617	Baking flour mix, cake mix, bread dough
+10618	Idli mix, gulab jamun mix, ready cooking powders
+10619	Grain cleaning and milling, grain processing, other grain products
+10621	Rice starch, potato starch, corn starch
+10622	Sago, sabudana, sago pearls
+10623	Glucose syrup, glucose powder, maltose syrup
+10624	Wheat gluten, gluten powder, food gluten
+10625	Tapioca, cassava flour, tapioca pearls
+10626	Corn oil, maize oil, cooking oil
+10629	Starch products, modified starch, starch powder
+10711	Bread bakery, pav making, loaf bread, bakery, bread, double roti, bakery shop
+10712	Biscuits, cakes, pastries, rusks, cake, biscuit, cookies, pastry, rusk, cake bakery
+10719	Buns, naan bread, bakery snacks
+10721	Cane sugar, sugar mill, refined sugar
+10722	Cane gur, jaggery making, desi gur
+10723	Palm jaggery, date jaggery, other gur
+10724	Khandsari sugar, cane khandsari, raw cane sugar
+10725	khandsari from palm juice, khandsari from beet juice
+10726	cane boora, cane sugar candy
+10727	boora from palm sugar, candy from beet sugar
+10728	molasses, sugar syrup by-product
+10729	palm sugar, beet sugar
+10731	cocoa powder, cocoa butter
+10732	chocolate bars, chocolate sweets
+10733	toffees, sugar candies
+10734	mithai, peda and barfi, sweets, sweet making, halwai, laddu, barfi, peda
+10735	chewing gum, bubble gum
+10736	sugar-coated fruit, candied peel
+10739	cocoa sweets, other sugar treats
+10740	macaroni, noodles, pasta
+10750	ready meals, packed curries
+10791	tea blending, instant tea
+10792	coffee roasting, ground coffee
+10793	roasted nuts, salted nuts
+10794	malted health drink, baby cereal
+10795	masala grinding, spice powder, spice grinding, masala, masala mill
+10796	papad, appalam, papadum, papad making
+10797	protein flour, fried dal
+10798	iodised salt, table salt
+10799	sambar powder, egg powder, instant food mixes, namkeen, bhujia, namkeen making, mixture namkeen
+10801	cattle feed, dairy animal feed
+10802	chicken feed, poultry mash, poultry feed, poultry-feed, poultry feed mill
+10803	dog food, fish feed
+10809	goat feed, other animal feed
+11011	whisky, gin and mixed drinks
+11012	country liquor, desi daru
+11019	liquor blending, spirit refining
+11020	grape wine, fruit wine
+11031	beer, lager
+11032	ale, malt liquor
+11033	brewing malt, malt grain
+11039	malt drinks, other malt liquor
+11041	soda, fizzy drinks
+11042	soft drink syrup, flavoured drink concentrate
+11043	mineral water, bottled drinking water
+11044	ice blocks, packaged ice
+11045	soft drinks, fruit drinks
+11049	non-alcoholic drinks, other bottled drinks
+12001	tobacco leaf sorting, tobacco leaf redrying
+12002	bidis, bidi rolling
+12003	cigarettes, cigarette tobacco
+12004	cigars, cheroots
+12005	snuff, powdered tobacco
+12006	zarda, flavoured chewing tobacco
+12007	katha, chewing lime
+12008	pan masala, supari mix
+12009	chewing tobacco, tobacco mixtures
+13111	cotton yarn, blended cotton yarn
+13112	silk yarn, blended silk yarn
+13113	wool yarn, animal-hair yarn
+13114	synthetic yarn, man-made fibre yarn
+13119	jute yarn, natural fibre yarn
+13121	cotton cloth, cotton blend fabric, handloom, weaver, weaving, khadi, hand weaving, cloth weaving
+13122	silk cloth, silk blend fabric
+13123	wool cloth, wool blend fabric
+13124	synthetic fabric, man-made blend cloth
+13129	jute cloth, natural fibre fabric
+13131	Cotton cloth dyeing, cotton fabric printing, cotton cloth bleaching
+13132	Silk cloth dyeing, silk fabric printing, silk cloth finishing
+13133	Wool cloth dyeing, wool fabric finishing, wool cloth pressing
+13134	Polyester cloth dyeing, synthetic fabric printing, man-made cloth finishing
+13135	Jute fabric dyeing, jute cloth printing, coir fabric finishing
+13136	Screen printing on cloth, T-shirt screen printing, fabric screen printing
+13139	Fabric dyeing, cloth bleaching, textile finishing work
+13911	Cotton knitted fabric, cotton jersey fabric, cotton knit cloth
+13912	Wool knitted fabric, wool jersey fabric, wool knit cloth
+13913	Polyester knitted fabric, synthetic jersey fabric, synthetic knit cloth
+13919	Knitted fabric, crocheted fabric, knit cloth
+13921	Curtains, bed covers, sofa covers
+13922	Crochet table covers, crochet mats, crochet household items
+13923	Mosquito nets, bed nets, window mosquito nets
+13924	Quilts, pillows, sleeping bags, mattresses
+13925	Tarpaulins, truck covers, waterproof covers
+13926	Wool blankets, cotton blankets, bed blankets
+13929	Tablecloths, textile bags, cloth flags
+13931	Cotton carpets, cotton rugs, cotton floor mats
+13932	Wool carpets, wool rugs, wool floor mats
+13933	Silk carpets, silk rugs, silk floor coverings
+13934	Synthetic carpets, polyester rugs, synthetic floor mats
+13935	Jute mats, coir mats, jute carpets
+13939	Floor mats, reed mats, other floor coverings
+13941	Sewing thread, embroidery thread, thread balls
+13942	Jute rope, jute twine, jute cord
+13943	Coir rope, coir twine, coir cord
+13944	Nylon rope, plastic rope, synthetic cord
+13945	Fishing nets, rope nets, cargo nets
+13946	Newar, cloth tape, lamp wicks
+13949	Rope, cord, twine
+13991	Embroidery work, lace making, fringe making, embroidery, kadhai, aari work, zardozi, thread embroidery
+13992	Zari work, gota work, decorative trims, zari, gotta patti, gota patti
+13993	Linoleum flooring, linoleum sheets, floor covering rolls
+13994	Gas mantles, lantern mantles
+13995	Tents, canvas sails, canvas covers
+13996	Cotton wadding, sanitary pads, textile tampons
+13997	Zari yarn, covered rubber cord, metallic thread
+13998	Waterproof fabric, waterproof clothing fabric, waterproof cloth
+13999	Textile crafts, cloth novelties, other textile goods
+14101	Shirts, dresses, school uniforms, clothing accessories, garment making, garment factory, garment manufacturing, kurti making, clothes making, garment unit
+14102	Raincoats, plastic rainwear, waterproof coats
+14103	Hats, caps, gloves, belts, ties
+14104	Leather jackets, leather trousers, leather clothing
+14105	Tailoring, made-to-measure clothes, blouse stitching, tailor, silai, stitching, darzi, custom tailoring, silai machine
+14109	Aprons, robes, clothing not elsewhere listed
+14201	Fur coats, fur clothing, fur accessories
+14202	Fur rugs, animal-skin rugs, fur mats
+14209	Fur accessories, fur trimmings, other fur goods
+14301	Knitted sweaters, cardigans, jerseys, waistcoats
+14309	Socks, stockings, knitted gloves, knitted clothing
+15111	Hide curing, raw skin curing, hide preservation
+15112	Sole leather, shoe sole leather, leather for soles
+15113	Industrial leather, machine belt leather, leather for industrial use
+15114	Fur skin dyeing, fur hide cleaning, fur skin preparation
+15115	Shoe upper leather, leather lining, garment leather
+15116	Leather embroidery, leather embossing, embossed leather goods
+15119	Leather dyeing, leather finishing, leather embossing
+15121	Suitcases, travel bags, holdalls, luggage
+15122	Purses, ladies' handbags, leather novelties, leather bag, handbag making, purse making, wallet making, leather goods making
+15123	Horse saddles, horse harness, bullock harness
+15129	Leather wallets, leather belts, leather bags
+15201	Leather shoes, leather sandals, leather chappals, shoe making, footwear making, chappal making, shoe manufacturer, mojari
+15202	Rubber slippers, plastic sandals, moulded shoes
+15209	Canvas shoes, sports shoes, other footwear
+16101	Saw mill, wood cutting, timber planing
+16102	Parquet flooring, wooden floor boards, wooden floor tiles
+16103	Wooden railway sleepers, railway track timber
+16109	Log cutting, timber sizing, wood mill work
+16211	Plywood sheets, veneer sheets, plywood boards
+16212	Particle board, fibreboard, densified wood boards
+16213	Flush doors, wooden panels, door boards
+16219	Plywood products, plywood mouldings, plywood parts
+16221	Wooden roof trusses, wooden beams, roof rafters
+16222	Wooden prefab houses, wooden building sections, portable wooden buildings
+16229	Wooden doors and windows, wooden stairs, building woodwork
+16231	Wooden packing boxes, barrels, tubs
+16232	Plywood chests, plywood trunks, plywood storage boxes
+16233	Bamboo baskets, grain bins, reed baskets
+16239	Cane baskets, rattan goods, bamboo containers
+16291	Wooden industrial parts, wooden machine parts, wooden tool handles
+16292	Cork sheets, cork stoppers, cork goods
+16293	Wooden ploughs, wooden yokes, wooden farm tools
+16294	Bamboo crafts, bamboo mats (chatai), bamboo and cane baskets, grass baskets
+16295	Broom handles, broomsticks, broom making
+16296	Palm leaf plates, leaf bowls, khajoor leaf goods
+16297	Sholapith crafts, pith decorations, pith flowers
+16299	Wooden toys, wooden frames, other wood goods
+17011	Paper pulp, wood pulp, recycled paper pulp
+17012	Newsprint, newspaper paper rolls
+17013	Paper rolls, plain paper sheets, base paper
+17014	Packing paper, wrapping paper, kraft paper
+17015	Filter paper, tracing paper, tissue paper
+17016	Paperboard, strawboard, thick paper sheets
+17017	Hardboard, chipboard, pressed fibreboard
+17019	Composite paper, laminated paperboard, other paper base
+17021	Corrugated sheets, corrugated board
+17022	Corrugated cartons, shipping boxes, packing cartons
+17023	Cardboard boxes, folding cartons, gift boxes
+17024	Paper bags, paper sacks, shopping bags
+17029	Paperboard containers, paper tubes, paper drums
+17091	Computer printer paper, continuous paper, dot matrix paper
+17092	Paper cups, paper plates, paper cones
+17093	Writing paper, photocopy paper, printing paper
+17094	Egg trays, paper pulp trays, moulded pulp goods
+17095	File covers, file boards, office file folders
+17096	Wallpaper, wall covering paper, printed wall sheets
+17097	Carbon paper, stationery, duplicating sheets
+17099	Paper napkins, paper labels, paper decorations
+18111	Newspaper printing, daily paper printing
+18112	Book printing, magazine printing, poster printing, printing, printing press, offset printing, visiting card printing
+18113	Cheque printing, stamp printing, secure document printing
+18114	Currency note printing, banknote printing
+18115	Fabric printing, flex printing, glass printing
+18119	Screen printing, sign printing, printing on plastic, wedding card screen printing
+18121	Book binding, notebook binding, document binding
+18122	Rubber stamp engraving, printing blocks, metal etching
+18129	Print finishing, typesetting, pre-press work
+18200	CD copying, DVD copying, recorded media duplication
+19101	Coke making, semi-coke production, coke fuel production
+19109	coal tar, coke oven gas, coal gas by-products
+19201	lubricating oil, fuel oil, kerosene
+19202	paraffin wax, candle wax
+19203	LPG cylinder filling, CNG filling
+19204	coal briquettes, lignite briquettes
+19209	petroleum jelly, petroleum coke, road bitumen
+20111	oxygen gas, medical gas, industrial gas
+20112	sulphuric acid, hydrochloric acid
+20113	leather tanning extract, dye extracts
+20114	industrial dyes, colour pigments
+20115	turpentine oil, pine resin
+20116	basic chemical elements, chemical elements
+20117	distilled water, lab distilled water
+20118	aroma chemicals, synthetic fragrance ingredients
+20119	industrial chemicals, chemical compounds
+20121	urea fertiliser, organic fertiliser
+20122	mixed fertiliser, chemical fertiliser
+20123	ammonia, ammonium salts
+20129	other fertiliser, farm fertiliser mixes
+20131	plastic resin, raw plastic granules
+20132	synthetic rubber, raw rubber compound
+20133	rubber compound, rubber-like gum mix
+20211	crop pesticide, weed killer
+20212	farm disinfectant, disinfectant liquid
+20219	other farm chemicals, crop treatment chemicals
+20221	paint, varnish
+20222	ceramic glaze, glass enamel
+20223	printing ink, screen-printing ink
+20224	artist colours, ready paint pigments
+20229	wall filler, paint thinner
+20231	soap bars, liquid soap, soap, soap making, bathing soap, sabun
+20232	floor polish, metal polish
+20233	washing powder, laundry detergent, detergent, detergent powder, washing powder making
+20234	perfume, cologne
+20235	toothpaste, mouthwash
+20236	hair oil, shampoo, hair dye, hair oil making
+20237	makeup, shaving cream, cosmetic making, lipstick, lipstick making, beauty cream making
+20238	agarbatti, dhoop, incense, incense stick, agarbatti making
+20239	toilet preparations, personal care products
+20291	matchboxes, safety matches
+20292	fireworks, ammunition
+20293	essential oils, processed oils and fats
+20294	photographic film, photo paper
+20295	glue, adhesive
+20296	electronic-grade chemicals, doped chemical materials
+20297	textile chemicals, leather chemicals
+20299	lab reagents, hydraulic fluid
+20301	synthetic filament tow, artificial filament tow
+20302	synthetic staple fibre, artificial staple fibre
+20303	synthetic yarn, polyester filament yarn
+20304	synthetic monofilament, plastic strip
+20313	plant growth regulator, anti-sprouting chemical
+21001	drug ingredients, vitamin ingredients
+21002	allopathic medicines, tablets and capsules
+21003	ayurvedic medicines, Unani medicines
+21004	homeopathic medicines, biochemic medicines
+21005	veterinary medicines, animal medicines
+21006	medical gauze, bandages and dressings
+21009	henna powder, herbal products
+22111	vehicle tyres, motorcycle tubes
+22112	cycle tyres, cycle tubes, rickshaw tyres, rickshaw tubes
+22113	tyre retreading, tyre tread repair, old tyre rebuilding
+22119	vehicle tyres, rubber tyres, inner tubes
+22191	rubber sheets, rubber pipes, rubber hoses, rubber rods
+22192	rubber conveyor belts, rubber drive belts, machine belts
+22193	rubber condoms, latex condoms
+22194	rubber balloons, party balloons
+22199	rubber seals, rubber mats, rubber gloves, rubber parts
+22201	plastic sheets, plastic film, plastic rolls, plastic strips
+22202	plastic buckets, plastic mugs, plastic kitchenware, plastic flasks
+22203	plastic bags, plastic bottles, plastic containers, plastic packaging
+22204	plastic bathroom fittings, plastic washbasins, plastic cisterns
+22205	plastic suitcases, plastic vanity bags, plastic travel bags
+22206	plastic spectacle frames, plastic eyeglass frames
+22207	plastic machine parts, plastic electrical fittings, plastic moulded parts
+22208	plastic water tanks, PVC water tanks, synthetic water tanks
+22209	plastic household items, plastic toys, plastic parts
+23101	window glass, mirror glass, toughened glass, coloured glass
+23102	fibreglass, glass wool, glass fibre cloth, fibreglass mats
+23103	glass bottles, glass jars, packing bottles
+23104	lab glassware, medicine bottles, glass test tubes
+23105	glass tumblers, glass plates, glass kitchenware
+23106	glass bangles, chudi bangles
+23107	glass showpieces, imitation jewellery glass, glass decoration items
+23109	glass blocks, clock glass, optical glass, construction glass
+23911	furnace mortar, heatproof concrete, refractory cement
+23912	fire bricks, furnace bricks, heatproof tiles
+23913	furnace ceramic parts, kiln parts, heatproof ceramic goods
+23919	furnace linings, heatproof blocks, refractory parts
+23921	bricks, building bricks, kiln bricks
+23922	ceramic sinks, ceramic toilets, ceramic washbasins
+23923	clay pipes, ceramic drain pipes, pipe fittings
+23929	clay roof tiles, clay floor tiles, clay building blocks
+23931	earthen statues, pottery, china ornaments, clay figures, potter, kumhar, kumbhar, clay pot, clay pots, earthen pot
+23932	ceramic plates, ceramic cups, pottery dishes, bathroom ceramics
+23933	ceramic idols, ceramic figurines, ceramic showpieces
+23934	ceramic insulators, electrical porcelain fittings
+23935	ceramic labware, chemical ceramic parts, industrial ceramic parts
+23939	ceramic pots, ceramic tiles, ceramic household items
+23941	cement clinker, cement lumps, clinker
+23942	Portland cement, slag cement, building cement, hydraulic cement
+23943	asbestos cement products, fibre cement goods
+23944	quicklime, slaked lime, building lime
+23945	gypsum plaster, plaster powder, casting plaster
+23949	plaster powder, cement mixtures, building plaster
+23951	plaster statues, plaster idols, plaster figures
+23952	concrete tiles, cement bricks, cement blocks, concrete products
+23953	asbestos roofing sheets, asbestos sheets
+23954	RCC bricks, RCC blocks, reinforced concrete blocks
+23955	Hume pipes, concrete pipes, precast concrete parts
+23956	cement-bonded boards, straw cement boards, wood-fibre boards
+23959	cement pipes, cement roofing products, asbestos cement goods
+23960	stone cutting, stone polishing, stone shaping, marble finishing
+23991	mica sheets, mica parts, worked mica
+23992	gypsum boards, plasterboard sheets, drywall boards
+23993	grinding stones, sharpening stones, sandpaper, abrasive wheels
+23994	graphite blocks, graphite parts, graphite products
+23999	asbestos cloth, asbestos rope, asbestos yarn, mineral products
+24101	pig iron, foundry iron, iron ingots
+24102	sponge iron, direct-reduced iron, iron pellets
+24103	steel ingots, semi-finished steel
+24104	ferroalloys, alloy-making metals
+24105	rolled steel sheets, steel coils
+24106	steel pipes, pipe fittings
+24107	railway rails, steel track sections
+24108	drawn steel wire, steel wire rods
+24109	basic steel products, other steel goods
+24201	copper bars, copper alloys
+24202	aluminium sheets, aluminium alloys
+24203	lead products, zinc and tin alloys
+24204	chrome alloys, nickel products
+24205	gold refining, silver refining
+24209	other non-ferrous metal products, metal alloys
+24311	cast iron pipes, cast steel pipe fittings
+24319	iron castings, steel castings
+24320	aluminium castings, brass castings
+25111	metal doors, metal window frames, welding, welder, fabrication, fabricator, grill making, gate making
+25112	steel trusses, bridge sections
+25113	industrial steel frames, furnace frames
+25119	metal building parts, steel railings
+25121	LPG cylinders, gas cylinders
+25122	steel water tanks, metal storage tanks
+25123	heating radiators, boiler parts
+25129	metal drums, metal storage containers
+25131	steam boilers, hot water boilers
+25132	nuclear reactor equipment, reactor parts
+25133	boiler condensers, steam economizers
+25139	steam generator equipment, steam plant parts
+25200	guns, ammunition
+25910	forged metal parts, pressed metal parts
+25920	metal turning, metal plating
+25931	kitchen knives, scissors
+25932	hand hoes, garden shears
+25933	pliers, screwdrivers
+25934	padlocks, door hinges
+25939	saw blades, metal clamps
+25991	nuts and bolts, nails and screws
+25992	food tins, metal boxes
+25993	metal wire ropes, wire mesh
+25994	steel pots, metal plates
+25995	metal sinks, steel washbasins
+25996	metal safes, strongroom doors
+25999	other metal goods, fabricated metal parts
+26101	electronic coils, capacitors
+26102	diodes, transistors
+26103	computer chips, integrated circuits
+26104	circuit boards, assembled circuit boards
+26105	LED display parts, LCD display parts
+26106	USB cables, printer cables
+26107	microprocessor chips, processor chips
+26109	electronic parts, electronic components
+26201	desktop computers, laptop computers
+26202	USB flash drives, computer storage drives
+26203	computer keyboards, computer monitors
+26204	printers, barcode scanners
+26205	ATM terminals, card payment terminals
+26209	computer accessories, computer equipment
+26301	TV cameras, broadcast studio equipment
+26302	telephone sets, fax machines
+26303	routers, network gateways
+26304	Cable TV boxes, dish antennas, VSAT equipment
+26305	Mobile phones, pagers, phone communication devices
+26309	Walkie-talkies, intercom systems, telecom equipment
+26401	Televisions, TV screens, computer displays
+26402	VCRs, video cassette copying machines
+26403	Audio tape players, music recording machines
+26404	Radio sets, radio receivers
+26405	Speakers, amplifiers, microphones, headphones, karaoke machines
+26406	CD players, DVD players
+26409	Video cameras, electronic home entertainment devices
+26511	Material testing machines, hardness testers, inspection instruments
+26512	Vehicle pollution testing machines, exhaust gas testers
+26513	Electricity meters, water meters, gas meters, flow meters
+26514	Weather instruments, rain gauges, wind meters
+26515	GPS devices, radar equipment, navigation instruments
+26516	Lab scales, balances, incubators, testing instruments
+26517	Factory control panels, process control instruments
+26519	Measuring instruments, gauges, meters
+26521	Watches, clocks, dashboard clocks
+26522	Watch dials, clock hands, watch cases, clock parts
+26523	Attendance clocks, parking meters, time clocks
+26529	Special clocks, other timepieces
+26600	X-ray machines, ECG machines, medical therapy equipment
+26700	Binoculars, microscopes, telescopes, camera lenses
+26800	CDs, DVDs, magnetic tapes, data storage discs
+27101	Generators, motor-generator sets, power generators
+27102	Power transformers, welding transformers, voltage regulators
+27103	Electric motors, industrial motors, pump motors
+27104	Switches, fuse boxes, circuit breakers, electrical control panels
+27201	Dry-cell batteries, rechargeable batteries, battery cells
+27202	Car batteries, inverter batteries, battery parts
+27310	Fibre-optic cables, internet cables, optical data cables
+27320	Electrical wires, insulated cables, copper cables
+27331	Switches, switch boxes, lamp holders, cable lugs
+27339	Plug sockets, electrical connectors, wiring fittings
+27400	LED lights, bulbs, tube lights, lamps
+27501	Mixers, grinders, refrigerators, washing machines, vacuum cleaners
+27502	Water heaters, electric irons, ovens, toasters, microwave ovens
+27503	Ceiling fans, table fans, pedestal fans
+27504	Gas stoves, wood stoves, room heaters, water heaters
+27509	Other home appliances, domestic kitchen appliances
+27900	Electrical equipment, electrical devices, power supplies
+28110	Industrial engines, steam turbines, power turbines
+28120	Hydraulic equipment, pneumatic equipment, fluid power parts
+28131	Hand pumps, manual water pumps
+28132	Water pumps, compressors, taps, valves
+28140	Bearings, gears, gearboxes, drive shafts
+28150	Industrial ovens, furnaces, furnace burners
+28161	Lifts, escalators, moving walkways
+28162	Hoists, cranes, winches, lifting equipment
+28170	Office machines, photocopiers, office equipment
+28180	Power drills, electric saws, power tools
+28191	Industrial chillers, cold storage equipment, commercial freezers
+28192	Split AC units, vehicle AC units, air conditioners
+28193	Fire extinguishers, spray machines, sandblasting machines
+28194	Weighing scales, platform scales, industrial weighing machines
+28195	Water filters, air filters, gas purifiers, industrial filtration units
+28199	Industrial fans, exhaust hoods, rolling machines
+28211	Tractors, farm tractors, forestry tractors
+28212	Ploughs, seeders, harrows, manure spreaders, threshers
+28213	farm spray pumps, crop spraying machines
+28219	harvest machines, forestry machines
+28221	metal lathes, drilling and milling machines
+28222	electroplating machines, metal coating equipment
+28223	lathe parts, milling machine parts
+28229	metal bending machines, sheet metal presses
+28230	steel-making machines, metal foundry equipment
+28241	underground mine conveyors, mine lifting systems
+28242	tunnel boring machines, mining drills
+28243	bulldozers, road graders
+28244	construction tractors, mining tractors
+28245	concrete mixers, road surfacing machines
+28246	excavator parts, concrete mixer parts
+28249	stone crushing machines, quarry equipment
+28251	milk processing machines, dairy equipment
+28252	flour mill machines, grain cleaners
+28253	fruit juice presses, fruit crushers
+28254	bakery machines, pasta-making machines
+28255	oil expellers, oilseed presses
+28256	tobacco processing machines, cigarette-making machines
+28259	tea processing machines, food packing machines
+28261	power looms, spinning machines
+28262	cloth printing machines, fabric printing equipment
+28263	cloth dyeing machines, fabric cutting machines
+28264	commercial washing machines, dry-cleaning machines
+28265	sewing machines, sewing machine needles
+28266	shoe-making machines, leather tanning machines
+28269	embroidery machines, garment-making machines
+28291	paper-making machines, cardboard-making machines
+28292	plastic moulding machines, rubber processing machines
+28293	printing presses, bookbinding machines
+28299	special-purpose factory machines, custom industrial machines
+29101	cars, passenger cars
+29102	trucks, vans
+29103	car chassis, truck chassis
+29104	car engines, truck engines
+29109	specialty motor vehicles, motor vehicle assembly
+29201	car bodies, truck cabins
+29202	goods trailers, passenger trailers
+29209	car accessories, vehicle fittings
+29301	brake parts, gearboxes
+29302	car doors, seat belts
+29303	car seats, vehicle seats
+29304	vehicle wiring harnesses, car alternators
+30111	cargo ships, passenger ferries
+30112	naval ships, research ships
+30113	fishing boats, fish processing boats
+30114	floating oil drilling platforms, offshore drilling rigs
+30115	floating docks, barges
+30120	sailboats, motorboats
+30201	railway engines, train locomotives
+30202	railway maintenance vehicles, self-driving rail coaches
+30203	railway coaches, goods wagons
+30204	train wheels, railway brakes
+30205	railway signal systems, road traffic signals
+30206	mine locomotives, mine rail cars
+30301	aeroplanes, aircraft
+30302	helicopters, helicopter parts
+30303	hot air balloons, gliders
+30304	satellites, space rockets
+30305	aircraft parts, aeroplane wings and fuselages, landing gear parts
+30400	guns and rifles, ammunition, bullets and shells
+30911	motorcycles, scooters, mopeds, two-wheeler engines
+30912	auto-rickshaws, three-wheeler engines, goods three-wheelers
+30913	bike spare parts, auto-rickshaw parts, sidecars
+30921	bicycles, cycle-rickshaws, baby carriages
+30922	wheelchairs, motorised wheelchairs, mobility carts
+30923	cycle parts, rickshaw parts, wheelchair parts
+30991	bullock carts, horse carts, animal-drawn carts
+30999	pushcarts, handcarts, luggage trolleys
+31001	wooden beds, wooden chairs, wooden cupboards, furniture, carpenter, carpentry, wooden furniture, wood furniture, furniture making
+31002	cane chairs, reed furniture, cane tables
+31003	metal beds, steel chairs, metal cupboards, steel furniture, metal furniture, steel almirah, steel cupboard
+31004	plastic chairs, plastic tables, plastic stools
+31005	mattresses, pillows, cushions
+31009	office furniture, shop furniture, other furniture
+32111	gold jewellery, silver jewellery, gemstone jewellery, jewellery, jewelry, jewellery making, jewelry making, goldsmith, sonar
+32112	diamond cutting, gemstone polishing, precious stone cutting
+32113	worked pearls, pearl beads, pearl strings
+32114	coins, commemorative coins, metal tokens
+32119	Silverware, gold and silver utensils, precious metal articles other than jewellery
+32120	imitation jewellery, artificial earrings, fashion necklaces, artificial jewellery, fashion jewellery, costume jewellery, imitation jewelry
+32201	sitar, guitar, violin, veena
+32202	harmonium, flute, shehnai, mouth organ
+32203	drums, tabla, cymbals, percussion instruments
+32204	electronic keyboards, synthesizers, electronic musical instruments
+32209	musical instrument parts, music boxes, other musical instruments
+32300	cricket bats, footballs, hockey sticks, sports goods
+32401	dolls, teddy bears, toy animals
+32402	toy tricycles, ride-on toy cars, plastic toy bicycles
+32403	billiard tables, coin-operated game machines, casino game tables
+32404	playing cards, card decks, game cards
+32405	video game machines, electronic game consoles, arcade games
+32409	board games, jigsaw puzzles, toy blocks
+32501	dental fillings, dental wax, dental tools
+32502	lab centrifuges, lab sterilizers, laboratory equipment
+32503	dentist chairs, examination tables, operating tables
+32504	syringes, needles, catheters, bone screws
+32505	thermometers, medical measuring instruments, laboratory thermometers
+32506	artificial limbs, braces, orthopaedic supports
+32507	spectacles, prescription lenses, contact lenses
+32509	dental instruments, surgical instruments, medical instruments
+32901	pens, pencils, rubber stamps, office stationery
+32902	safety helmets, fireproof clothing, safety belts
+32903	umbrellas, walking sticks, sunshades
+32904	combs, vacuum flasks, wigs, cigarette lighters
+32909	miscellaneous household articles, badges, small manufactured goods, candle, candles, mombatti, candle making, wax candle, handicraft
+33111	steel structure repairs, gate repairs, metal frame repairs
+33112	water pipe repairs, pipeline repairs, industrial pipe repairs
+33113	steel tank repairs, water tank repairs, drum repairs
+33114	boiler repairs, steam generator repairs, condenser repairs
+33119	metal product repairs, metal container repairs, fabricated metal repairs
+33121	industrial engine repairs, turbine repairs, generator engine repairs
+33122	pump repairs, valve repairs, hydraulic equipment repairs
+33123	lathe repairs, machine tool repairs, power tool repairs
+33124	tractor repairs, farm machinery repairs, forestry machine repairs
+33125	mining machine repairs, construction equipment repairs, oilfield machinery repairs
+33126	flour mill machine repairs, food factory machine repairs, beverage machinery repairs
+33127	loom repairs, textile machine repairs, leather machine repairs
+33129	weighing scale repairs, photocopier repairs, vending machine repairs
+33131	weighing scale repair, lab instrument repair, speedometer repair
+33132	X-ray machine repair, ECG machine repair, therapy equipment repair
+33133	binocular repair, telescope repair, camera lens repair
+33140	motor rewinding, pump repair, fan repair, generator repair, motor winding, motor repair
+33150	tractor repair, boat repair, railway coach repair, aircraft repair
+33190	sewing machine repair, gym equipment repair, musical instrument repair
+33200	factory machine fitting, machine setup, production line installation
+35101	hydel power generation, small hydro plant
+35102	coal power plant, thermal power generation
+35103	diesel power generation, gas power plant
+35104	nuclear power generation, atomic power plant
+35105	solar power generation, solar farm
+35106	wind power generation, biogas power generation, biomass power
+35107	high-voltage power lines, electricity transmission
+35109	electricity supply, local power distribution
+35201	gas production, town gas making
+35202	piped gas supply, gas line distribution
+35301	steam supply, hot water supply
+35302	chilled water supply, cooling air supply
+35303	ice making, ice factory, block ice
+36000	water supply, water purification plant, tanker water supply
+37001	sewer line upkeep, drain system upkeep
+37002	septic tank emptying, sewage tanker service, drain water collection
+37003	sewage treatment plant, wastewater cleaning
+38110	garbage collection, scrap pickup, household waste collection
+38120	chemical waste pickup, medical waste collection, hazardous waste transport
+38210	garbage processing, composting, landfill waste disposal
+38221	animal carcass disposal, contaminated waste disposal, hazardous waste burning
+38222	nuclear waste storage, radioactive waste disposal
+38300	scrap sorting, metal recycling, paper recycling, plastic recycling
+39000	land cleanup, polluted soil cleanup, waste site cleanup
+41001	house building, shop construction, building contractor, construction, contractor, civil contractor, building construction, thekedar
+41002	house renovation, building repair, home extension
+41003	prefab house assembly, portable cabin setup, prefab shed erection
+42101	road building, bridge construction, footpath construction
+42102	railway track work, railway bridge construction
+42103	airport runway construction, runway repair
+42201	power plant construction, power station building
+42202	electric line work, mobile tower line work, transmission tower fitting
+42203	gas pipeline work, water pipeline laying, long-distance pipeline work
+42204	water pipeline work, canal construction, irrigation channel work
+42205	sewer line construction, sewage pumping station work
+42206	borewell drilling, water well drilling
+42209	utility project work, public service infrastructure work
+42901	refinery construction, chemical plant construction, factory plant building
+42902	harbour construction, canal dredging, river works
+42903	dam construction, dam repair, reservoir dam work
+42904	sports ground construction, outdoor court building, stadium field work
+42909	civil works, public works construction, other infrastructure work
+43110	building demolition, house demolition, structure dismantling
+43121	mine site clearing, mining land preparation, overburden removal
+43122	test drilling, soil boring, construction site sampling
+43123	land levelling, earthwork, trench digging, excavation
+43129	construction site preparation, land clearing, ground preparation
+43211	house wiring, shop wiring, switch fitting, light fitting, electrician, wiring, electrical wiring, wiring contractor
+43212	computer network cabling, TV cable fitting, fibre cable fitting
+43213	street light fitting, traffic signal fitting
+43214	fire alarm fitting, burglar alarm fitting, security alarm setup
+43219	electrical fitting work, electrical equipment installation
+43221	water pipe fitting, gas pipe fitting, toilet plumbing, plumber, plumbing, pipe fitting, tap repair, sanitary fitting
+43222	heater fitting, furnace fitting, solar water heater fitting
+43229	plumbing work, AC and cooling work, pipe fitting
+43291	lift fitting, escalator fitting
+43292	building insulation, soundproofing work, heat insulation work
+43299	special construction work, other construction work
+43301	door and window fitting, kitchen fitting, wooden door fitting
+43302	flooring work, tile laying, wallpaper work, false ceiling work
+43303	house painting, glass fitting, plastering, wall decorating, painter, house painter, building painter, wall painting, painting contractor
+43309	building finishing work, finishing carpentry, other finishing work
+43900	specialist construction work, piling work, scaffolding work, labour contractor, labor contractor, manpower contractor, labour supply
+45101	new car and truck sales, new jeep sales, new ambulance sales
+45102	second-hand car sales, used truck sales, used jeep sales
+45200	car repair, garage work, vehicle servicing, auto repair, car mechanic, garage, mechanic, puncture, tyre puncture
+45300	car spare parts, vehicle accessories, auto parts shop, auto parts, spare parts, car parts shop, automobile spare
+45401	new motorcycle sales, scooter sales, three-wheeler sales
+45402	bike spare parts, scooter accessories, three-wheeler parts
+45403	bike repair, scooter repair, moped servicing, bike, bike mechanic, scooter, motorcycle repair, two wheeler repair, scooter mechanic
+46101	farm produce commission agent, livestock broker, textile commission agent
+46102	timber broker, fuel commission agent, chemical products broker
+46103	machinery commission agent, equipment broker
+46109	wholesale commission agent, goods broker
+46201	grain wholesaler, pulses wholesaler, dal wholesaler
+46202	tobacco wholesaler, paan leaf wholesaler, raw tobacco trader
+46203	livestock trader, poultry wholesaler, live animal dealer
+46204	fodder wholesaler, cattle feed trader, poultry feed wholesaler
+46205	flower wholesaler, plant wholesaler, nursery plant trader
+46206	hide trader, skin wholesaler, leather trader
+46207	oilseed wholesaler, seed trader, groundnut wholesaler
+46208	sugarcane wholesaler, cane trader
+46209	raw farm produce wholesaler, agricultural materials trader
+46301	fruit wholesaler, vegetable wholesaler, mandi produce trader
+46302	milk wholesaler, dairy products trader, paneer wholesaler
+46303	meat wholesaler, fish wholesaler, egg wholesaler
+46304	biscuit wholesaler, bakery goods trader, soft drinks wholesaler
+46305	cooking oil wholesaler, sugar trader, spice wholesaler
+46306	tea wholesaler, coffee wholesaler, cocoa trader
+46307	cigarette wholesaler, bidi wholesaler, tobacco products trader
+46308	wine wholesaler, liquor wholesaler, spirits trader
+46309	grocery food wholesaler, packaged food trader, food supplies wholesaler
+46411	cloth wholesaler, sari wholesaler, bedsheet trader, sportswear wholesaler
+46412	umbrella wholesaler, belt wholesaler, clothing accessories trader
+46413	shoe wholesaler, footwear trader, sandal wholesaler
+46419	clothing goods wholesaler, garment accessories trader
+46491	cosmetics wholesaler, perfume trader, toiletry wholesaler
+46492	utensil wholesaler, crockery trader, glassware wholesaler
+46493	furniture wholesaler, office furniture trader, home furnishings wholesaler
+46494	watch wholesaler, clock trader, optical goods wholesaler
+46495	CD and DVD wholesaler, recorded music trader, video disc trader
+46496	stationery wholesaler, book wholesaler, newspaper distributor
+46497	medicine wholesaler, medical supplies trader, pharmacy stockist
+46498	gold wholesaler, jewellery trader, precious metals dealer
+46499	home goods wholesaler, toy trader, sports goods wholesaler, bicycle wholesaler
+46511	computer wholesaler, laptop trader, computer parts wholesaler
+46512	software wholesaler, computer software trader
+46521	microchip wholesaler, semiconductor trader, circuit board wholesaler
+46522	TV wholesaler, audio equipment trader, CD player wholesaler
+46523	blank CD wholesaler, blank DVD trader, computer disk wholesaler
+46524	mobile phone wholesaler, telephone equipment trader, communication parts wholesaler
+46529	electronics parts wholesaler, electronic equipment trader
+46531	tractor wholesaler, farm tractor trader, forestry tractor dealer
+46532	tractor ploughs, seed drills, threshers, harvesters
+46533	milking machines, poultry farm machines, beekeeping machines
+46539	tractors, irrigation pumps, farm sprayers, rice mills
+46591	photocopiers, office printers, calculators, typewriters
+46592	railway equipment, ship equipment, aircraft parts
+46593	electric motors, generators, transformers, switchgear
+46594	cement mixers, road rollers, construction cranes, stone crushers
+46595	textile mill machines, sawmill machines, metalworking machines
+46596	X-ray machines, hospital equipment, lab testing machines
+46599	sewing machines, knitting machines, computer-controlled machine tools
+46610	petrol, diesel, LPG, coal
+46620	iron and steel, copper, aluminium, metal ores
+46631	sawn timber, logs, plywood, wood boards
+46632	sand, gravel, bricks, cement
+46633	hardware, taps and pipes, hand tools, flat glass
+46634	paint, varnish, lacquer
+46639	scaffolding, construction site equipment, concrete mixers
+46691	industrial acids, solvents, chemical raw materials
+46692	fertiliser, pesticides, weed killers, crop sprays
+46693	plastic granules, PVC resin, plastic raw material
+46694	rubber sheets, rubber blocks, raw rubber
+46695	cotton fibre, wool fibre, jute fibre
+46696	bulk paper, paper rolls, printing paper
+46697	diamonds, rubies, emeralds, precious stones
+46699	kabadi scrap, iron scrap, copper scrap, waste metal
+46901	online wholesale, bulk goods sold online, internet wholesale
+46909	mixed wholesale goods, general wholesale supplies, assorted bulk goods
+47110	kirana shop, grocery shop, provision store, general store, kirana, grocery, grocery store, ration shop
+47190	general goods shop, variety store, household goods shop
+47211	grains and pulses, tea and spices, flour and atta, grain shop, atta shop, spice shop, masala shop, dal shop
+47212	fruit shop, vegetable shop, fresh produce shop, vegetable, vegetable seller, fruit, fruit seller, sabzi, sabziwala
+47213	meat shop, chicken shop, fish shop, seafood shop, chicken, mutton shop, butcher, mutton
+47214	bakery, milk and dairy shop, egg shop, bread shop, milk booth, milk shop, milk parlour, doodh parlour, dairy booth
+47215	sweet shop, mithai shop, confectionery shop, sweet store
+47219	packaged food shop, snacks shop, edible oil shop, ready-to-eat food, namkeen shop, farsan shop
+47221	liquor shop, wine shop, beer shop
+47222	cold drinks, bottled water, ice cream, juice
+47230	paan shop, cigarette shop, tobacco shop
+47300	petrol pump, diesel pump, fuel station, petrol, petrol bunk, diesel, cng pump
+47411	computer shop, laptop shop, computer parts, computer accessories, computer store
+47412	video games, gaming discs, console games
+47413	computer software, business software, packaged software
+47414	mobile phones, phone accessories, telecom equipment, mobile, mobile shop, phone shop, mobile store, phone store
+47420	TV shop, speakers, home theatre, audio equipment
+47510	cloth shop, saree shop, dress materials, fabric
+47521	bricks, timber, sanitary ware, building materials
+47522	hardware shop, paint shop, tools, DIY supplies, hardware, hardware store, paint dealer
+47523	glass shop, window glass, mirror glass
+47531	carpet shop, rugs, curtains, net curtains
+47532	wallpaper, vinyl flooring, laminate flooring
+47591	furniture shop, beds, sofas, dining tables, furniture store, furniture showroom
+47592	kitchen utensils, cutlery, crockery, pottery
+47593	gas stoves, kitchen appliances, cookers
+47594	fridges, washing machines, household electrical goods
+47595	musical instruments, harmoniums, sitars, guitars
+47599	safes, locks, wooden household goods, cane baskets
+47611	book shop, textbooks, novels, children’s books, book store, bookstore, bookseller
+47612	newspaper shop, magazines, journals
+47613	stationery shop, pens and pencils, office paper, stationery
+47620	music CDs, film DVDs, recorded music, video recordings
+47630	cricket bats and balls, sports shop, gym gear
+47640	toy shop, board games, dolls and toys
+47711	clothes shop, saree shop, hosiery shop, gloves and belts, boutique, garment shop, clothing shop, dress shop, ladies garment shop
+47712	fur coats, artificial fur clothing
+47713	shoe shop, chappal shop, sandals and boots, footwear shop, shoe store
+47714	bags and wallets, leather goods, suitcases
+47721	medical shop, pharmacy, surgical supplies, toilet items, medical store, chemist, medicine shop
+47722	perfume shop, makeup and cosmetics, cosmetic shop, perfume, beauty product shop
+47731	camera shop, spectacles and lenses, optical instruments
+47732	watch shop, clocks and watches
+47733	jewellery shop, gold and silver ornaments, imitation jewellery, jewelry shop, gold shop, ornament shop
+47734	flower shop, nursery plants, pet shop, pet food
+47735	souvenir shop, handicrafts, puja items, stamps and coins
+47736	cooking gas cylinders, firewood, coal, heating oil
+47737	seeds and fertilizers, pesticides, farm tools, chakki equipment
+47738	art gallery, paintings and artwork
+47739	gun shop, ammunition, non-food specialty goods
+47740	second-hand shop, used furniture, old clothes, used goods
+47810	food stall, tea and snacks stall, tobacco stall, market food seller
+47820	cloth stall, saree stall, clothes and footwear stall
+47890	market stall, handicraft stall, household goods stall
+47911	mail-order shop, catalogue sales, goods sold by post
+47912	online shop, internet sales, e-commerce seller
+47990	door-to-door seller, street vendor, home delivery seller
+49110	passenger train service, railway passenger transport
+49120	goods train service, rail freight
+49211	city bus service, local bus
+49212	tram service, city tram
+49213	metro train, underground railway, elevated train
+49219	local passenger transport, other city transport
+49221	long-distance bus, intercity bus
+49222	coach hire, tour bus, excursion bus
+49223	car with driver, private car hire
+49224	taxi service, cab service, taxi, cab, auto, auto rickshaw, radio taxi, e-rickshaw
+49225	school bus, staff bus, employee transport
+49226	horse cart, bullock cart, hand-pulled rickshaw
+49229	outstation passenger transport, other long-distance travel
+49231	truck transport, lorry service, goods delivery, tempo, truck, goods transport, freight transport, loader tempo, pickup transport
+49232	cycle cart goods transport, handcart delivery
+49300	pipeline gas transport, oil pipeline service
+50111	sea ferry, coastal ferry
+50112	boat tours, water taxi, sightseeing cruise
+50113	long-distance sea passenger travel, coastal passenger ship
+50119	other coastal boat service, sea passenger transport
+50120	sea freight, coastal cargo ship
+50211	river ferry, ferry boat
+50212	river cruise, river boat taxi, boat rides
+50213	long-distance river passenger boat
+50219	other inland boat service, lake boat transport
+50220	river cargo boat, inland freight boat
+51101	passenger airline, air travel
+51102	helicopter rides, helicopter passenger service
+51109	other passenger air travel, small aircraft service
+51201	air cargo, freight plane service
+51202	satellite launch, space vehicle launch
+52101	cold storage, refrigerated warehouse, freezer storage
+52102	general warehouse, non-cold storage
+52109	goods storage, furniture storage, vehicle storage
+52211	car parking, bike parking, cycle parking
+52212	station help services, bus stand services, bridge support services
+52213	Rail yard shunting, moving trains between tracks
+52219	Road transport support, other land transport help
+52220	Port services, boat docking help, harbour support
+52231	Airport ground services, passenger and cargo handling at airports
+52232	Airport fire brigade, airport fire safety
+52241	Land freight loading, goods unloading, warehouse loading
+52242	Port cargo loading, ship unloading, dockside cargo handling
+52243	Airport cargo loading, air freight handling, airport baggage handling
+52291	Travel agent, tour operator, holiday package booking
+52292	Shipping agent, sea freight booking, cargo forwarding by ship
+52293	Packers and movers, house shifting, goods packing
+52294	Weighbridge, goods weighing, truck weighing
+53100	Post office, letter delivery, parcel post
+53200	Courier service, parcel delivery, document delivery, courier, parcel service, courier boy
+55101	Hotel, motel, resort, houseboat stay, lodge, guest house, budget hotel
+55102	Government guest house, company guest house, circuit house
+55109	Holiday home, private guest house, short-stay rooms
+55200	Camping site, caravan park, tent camping
+55901	Student hostel, school dormitory, student residence
+55902	Workers' hostel, boarding house, staff accommodation, paying guest, pg, pg accommodation, hostel, pg hostel
+56101	Restaurant, family restaurant, dhaba, eatery, highway dhaba
+56102	Fast-food stall, food stall, cafeteria, fast food, chaat, snack stall, samosa stall, street food
+56103	Ice cream cart, mobile food cart, street food cart, food cart, thela
+56104	Train restaurant, ship restaurant, airline meal service
+56210	Event caterer, wedding food service, party catering, catering, caterer, event catering, wedding catering
+56291	Contract food service, meals for transport companies, onboard meal supply, tiffin, tiffin service, tiffin delivery, daily meal delivery, dabba, ghar ka khana delivery
+56292	Factory canteen, office canteen, school canteen, hospital canteen, canteen, canteen contract, canteen ka theka
+56301	Bar, restaurant with drinks, pub
+56302	Tea shop, coffee shop, chai stall, tea, tea stall, chai, chaiwala, coffee
+56303	Fruit juice shop, juice bar, fresh juice stall, juice, fruit juice, fresh juice, juice shop, sugarcane juice
+56304	Tea cart, coffee cart, mobile drinks stall, cold drink, soft drink stall, sharbat, nariyal pani, soda stall
+58111	Book publisher, brochure printing and publishing, leaflet publisher
+58112	Map publisher, atlas publisher, chart publisher
+58113	Audiobook publisher, spoken-book publisher
+58121	Phone directory publisher, mailing list publisher
+58122	Directory publisher, legal reference publisher, medicine reference publisher
+58131	Newspaper publisher, daily paper publisher
+58132	Magazine publisher, journal publisher, periodical publisher
+58191	Online statistics publisher, online information publisher
+58199	Online publisher, other publication publisher
+58201	Operating system publisher, system software publisher
+58202	Business software publisher, application publisher, computer software publisher
+58203	Computer game publisher, mobile game publisher, video game publisher
+59111	Film maker, movie production, feature film producer
+59112	Video maker, video production, video shoot service, videography, videographer, wedding video, video shooting
+59113	TV show producer, TV ad maker, television programme maker
+59121	Film editing, movie sound mixing, film finishing
+59122	TV show editing, TV ad finishing, television sound mixing
+59123	Video editing, video sound mixing, video finishing
+59131	Film distributor, movie release service, cinema film supplier
+59132	Video distributor, DVD distributor, recorded film supplier
+59133	TV programme distributor, television show supplier
+59141	Cinema hall, movie theatre, open-air cinema
+59142	Film club, movie club, cine club
+59201	Recording studio, song recording, audio recording
+59202	Song publishing, music rights publishing, music publisher
+60100	Radio station, FM radio broadcasting, community radio
+60200	TV channel, television broadcasting, TV programme broadcasting
+61101	STD booth, ISD booth, telephone and internet service
+61102	Telephone line repair, telecom cable maintenance, phone network upkeep
+61103	Cable TV operator, cable TV connection
+61104	Wired internet provider, broadband connection
+61201	Wireless internet provider, mobile broadband
+61202	Mobile network operator, pager service
+61209	Wireless phone service, other wireless network service
+61301	Satellite internet provider, satellite broadband
+61309	Satellite phone service, satellite communication
+61900	Telephone service, telecom connection provider
+62011	Custom software, business software development, software, software development, app development, programming, computer programming, app developer
+62012	Website design, web page design, web design, website, web development, website making
+62013	Software help, software repair and updates, software support, software maintenance, software maintenance service
+62020	Computer consultant, IT systems manager
+62091	Software setup, computer software installation
+62092	Computer data recovery, disaster recovery service
+62099	IT support, computer troubleshooting
+63111	Data processing, computerised report preparation
+63112	Website hosting, web server space
+63113	Mainframe computer rental, shared mainframe access
+63114	Data entry, typing service, data entry operator
+63119	Data processing service, online data hosting
+63121	Search engine website, searchable web directory
+63122	Online portal, news and media website
+63910	News supply service, news reporting agency
+63991	Phone information service, telephone enquiry line
+63992	Cyber cafe, internet cafe, net cafe, gaming cafe
+63999	Online information service, information research service
+64110	Central bank, reserve bank
+64191	Commercial bank, savings bank
+64192	Home loan bank, housing finance bank
+64199	Postal savings service, other bank service
+64200	Holding company, company investment firm
+64300	Investment trust, financial fund
+64910	Equipment leasing, finance lease
+64920	Loan service, money lender
+64990	Financial service, investment finance service
+65110	Life insurance, life cover
+65120	General insurance, vehicle insurance
+65200	Insurance for insurance companies, reinsurance service
+65300	Pension fund, retirement fund
+66110	Stock exchange operations, financial market operator
+66120	Share broker, commodity broker
+66190	Financial service support, stock market support
+66210	Insurance damage assessor, insurance surveyor
+66220	Insurance agent, insurance broker
+66290	Insurance claim support, pension service support
+66301	Mutual fund manager, mutual fund office
+66302	Pension fund manager, retirement fund manager
+66309	Investment fund manager, unit trust manager
+68100	Property rental, own-property sales
+68200	Real estate agent, property broker, real estate, property dealer, property agent, estate agent
+69100	Lawyer, advocate, legal consultant, law firm
+69201	Chartered accountant, bookkeeper, accounting, accountant, bookkeeping, ca, accounts, munim
+69202	Tax consultant, income tax adviser, tax, tax consultancy, gst return, income tax, gst filing
+70100	Company head office, business headquarters
+70200	Business consultant, management adviser
+71100	Architect, civil engineer
+71200	Product testing lab, material testing service
+72100	Science research lab, engineering research
+72200	Social science research, humanities research
+73100	Advertising agency, ad design service, marketing, digital marketing, advertising, social media marketing, online marketing, ad agency
+73200	market surveys, customer opinion surveys, polling, market research, opinion poll
+74101	clothing design, jewellery design, furniture design, shoe design, fashion designer, fashion design
+74102	home interior decoration, room decoration, shop interior decoration, interior, interior design, interior designer, interior decorator, home interior
+74103	logo design, poster design, graphic design, print design, graphic designer, logo, logo designer
+74109	product design, packaging design, industrial design
+74201	wedding photography, studio portraits, product photography, event photography, photo, photography, photographer, photo studio, wedding photographer
+74202	photo film developing, photo film printing, film processing
+74203	newspaper photography, news photos, press photography
+74204	document microfilming, record microfilming, archive microfilming
+74209	photo restoration, photo copying, photo enlargements, photo framing
+74901	business buying and selling broker, business sale agent, business transfer broker
+74902	patent sale broker, patent licensing broker, patent rights agent
+74903	weather forecasts, local weather reports, weather information service
+74904	security advice, security risk checks, safety planning
+74909	technical consulting, professional advice, specialist consultancy
+75000	veterinary clinic, animal doctor, pet treatment, livestock vet
+77100	car rental, van hire, truck rental, self-drive vehicle hire, self drive, vehicle hire, rent a car, car hire
+77210	sports gear hire, cycle rental, boating gear hire, camping gear hire
+77220	movie DVD rental, video disc hire, film rental
+77291	tent house rental, furniture hire, crockery rental, kitchen utensil hire, tent house, shamiana, tent rental, mandap decoration, wedding decoration, event decoration
+77292	book rental, magazine hire, journal rental
+77293	jewellery hire, musical instrument rental, costume hire, stage scenery hire
+77294	clothes rental, footwear hire, bedding rental, backpack hire
+77299	household goods rental, personal item hire, home appliance rental
+77301	factory machine rental, industrial equipment hire, workshop machinery rental
+77302	tractor rental, farm machinery hire, harvester rental
+77303	JCB rental, crane hire, road roller rental, construction machinery hire
+77304	printer rental, photocopier hire, office equipment rental
+77305	rail wagon hire, goods wagon rental, non-car transport equipment hire
+77306	boat rental, ship hire, barge rental
+77307	aircraft rental, helicopter hire, plane leasing
+77308	container rental, pallet hire, animal rental
+77309	machinery hire, equipment rental, industrial tool rental
+77400	software licensing, patent use rights, brand name licensing, royalty rights
+78100	job placement, job finding service, recruitment agency
+78200	temporary staff supply, contract worker supply, daily labour supply
+78300	outsourced staff management, payroll staff management, workforce management
+79110	travel agent, air ticket booking, train ticket booking, holiday booking, travel, travel agency, railway ticket, travel booking
+79120	tour packages, guided trips, sightseeing tours, pilgrimage tours, tour operator, tour package, holiday package
+79900	hotel booking, travel reservations, ticket booking, tourist information
+80100	security guards, watchmen, private guards, bouncer service
+80200	CCTV installation, alarm fitting, security camera repair, access control fitting
+80300	private detective, background checks, missing person searches, surveillance
+81100	building maintenance, office upkeep, apartment maintenance, facility caretaking
+81210	house cleaning, office cleaning, shop cleaning, building cleaning
+81291	bus cleaning, train cleaning, aircraft cleaning, coach washing
+81292	factory machine cleaning, industrial equipment cleaning, machinery degreasing
+81299	water tank cleaning, chimney cleaning, factory cleaning, exterior building washing
+81300	garden maintenance, lawn mowing, hedge trimming, park gardening
+82110	office administration, reception service, mail handling, office support
+82191	photocopying, document copying, blueprint printing, duplicating, photocopy, xerox, xerox shop, photocopy shop
+82192	typing service, document formatting, desktop publishing, letter preparation, typing, dtp, hindi typing, computer typing
+82199	office filing, mailing service, document sorting, office support
+82200	call centre, telephone answering, customer support calls, phone sales, call center, bpo, telecalling
+82300	exhibition organiser, trade fair organiser, conference organiser, event organiser, event management, wedding planner, event organizer
+82910	debt collection, unpaid bill recovery, credit information checks, credit reports
+82920	product packing, parcel packing, gift packing, repacking
+82990	business support service, form filling service, document handling, business assistance
+84111	government administration, public office services, executive government services
+84112	law-making office services, legislative administration, assembly office services
+84119	general government office, public service office
+84121	health inspection office, hospital licensing office
+84122	school inspection office, education licensing office
+84129	social service inspection office, welfare service regulator
+84130	business licensing office, trade regulation office
+84210	embassy, consulate
+84220	army, navy, air force
+84230	police station, fire service, public safety office
+84300	pension office, government social insurance office
+85101	playschool, nursery school, kindergarten
+85102	primary school, junior school
+85103	adult reading classes, adult basic learning classes
+85104	special needs primary school, primary school for disabled children
+85109	primary-level learning centre, basic education classes
+85211	secondary school up to Class 10, high school
+85212	senior secondary school, higher secondary school
+85213	special needs high school, secondary school for disabled students
+85221	vocational training centre, trade training school
+85222	vocational training for disabled students, special needs trade school
+85223	professional driving school, heavy vehicle driving school
+85301	arts college, science college, commerce college
+85302	engineering college, technical degree college
+85303	medical college, biotechnology college
+85304	business management college, MBA college
+85305	law college, legal studies college
+85306	professional degree college, vocational degree college
+85307	higher studies institute, non-degree college
+85410	sports coaching, swimming lessons, yoga classes, yoga, yoga class, yoga teacher, yogashala
+85420	music lessons, dance classes, art classes, dance class, music class, dance teacher, music teacher
+85491	private tuition, subject coaching, tuition, coaching, home tuition, private tutor, tutor, tuition class
+85492	entrance exam coaching, professional exam coaching, exam coaching, competitive exam, iit coaching, jee coaching, neet coaching
+85493	pilot training school, flying lessons
+85494	car driving lessons, scooter driving lessons
+85499	other classes, skills lessons
+85500	school admission help, education counselling, exam administration
+86100	hospital, private hospital, nursing home
+86201	doctor’s clinic, general physician, clinic, doctor, doctor clinic, medical practice, physician
+86202	dentist, dental clinic, dental
+86901	Ayurvedic doctor, Ayurveda clinic, ayurveda, ayurvedic, vaidya
+86902	Unani doctor, Unani clinic
+86903	homeopathy doctor, homeopathy clinic
+86904	nurse, masseur, physiotherapist
+86905	pathology lab, diagnostic lab, blood testing lab
+86906	blood bank, blood storage centre
+86909	ambulance service, health testing service, other health clinic
+87100	nursing home, residential nursing care
+87200	mental health care home, substance recovery home
+87300	old age home, residential care for disabled people
+87900	residential care home, shelter home
+88100	home help for elderly people, disability support at home
+88900	social support service, welfare help centre
+90001	stage show production, theatre production
+90002	concert hall, theatre hall, arts venue
+90003	sculptor, painter, cartoonist
+90004	novelist, freelance writer, technical writer
+90005	freelance journalist, news reporter
+90006	painting restoration, artwork repair
+90009	puppet show, magic show, independent entertainer, dj, disc jockey, wedding dj, dj sound
+91010	library, archive
+91020	museum, heritage site
+91030	botanical garden, zoo, nature reserve
+92001	lottery ticket wholesaler, lottery ticket distributor
+92002	lottery ticket shop, lottery ticket seller
+92009	betting shop, gambling games, bookie
+93110	sports ground, swimming pool, gym, stadium, gymnasium, fitness centre, fitness center, health club, fitness club
+93120	cricket club, football club, sports club
+93190	sports coaching, sports event services, sports referee
+93210	amusement park, theme park, funfair
+93290	gaming arcade, amusement rides, recreation centre
+94110	business association, employers association, traders association
+94120	doctors association, lawyers association, professional association
+94200	trade union, workers union, labour union
+94910	temple trust, mosque committee, church organisation, religious group
+94920	political party office, political group, election campaign organisation
+94990	residents association, cultural association, hobby club, community group
+95111	computer repair, laptop repair, printer repair, laptop, pc repair
+95112	ATM repair, card machine repair, POS terminal repair
+95120	mobile phone repair, telephone repair, radio repair, mobile repair, phone, phone repair, mobile mechanic, phone mechanic
+95210	TV repair, audio system repair, home electronics repair, tv, television, television repair, led tv repair
+95221	fridge repair, washing machine repair, AC repair, stove repair, ac, air conditioner repair, refrigerator repair, cooler repair, ceiling fan repair, appliance repair
+95222	lawn mower repair, grass trimmer repair, garden tool repair
+95230	shoe repair, sandal repair, leather bag repair, cobbler, mochi, chappal repair, footwear repair
+95240	furniture repair, sofa repair, chair repair, mattress repair, furniture polishing
+95291	bicycle repair, cycle puncture repair
+95292	tailor alterations, clothes repair, zip replacement
+95293	jewellery repair, ring resizing, necklace repair, jewelry repair
+95294	watch repair, clock repair, watch battery replacement
+95295	guitar repair, sitar repair, musical instrument repair
+95299	umbrella repair, suitcase repair, household goods repair
+96010	laundry, dry cleaning, ironing service, dry clean, dhobi, press, clothes press, ironing, laundry shop
+96020	hair salon, barber shop, beauty parlour, makeup service, beauty parlor, salon, parlour, parlor, barber, haircut
+96030	funeral service, cremation arrangements, burial service
+96091	marriage bureau, matchmaking service, escort service
+96092	pet boarding, dog grooming, pet training, pet sitting
+96093	shoe shining, porter service, valet parking
+96094	photo booth, weighing machine, blood pressure machine
+96095	sauna, steam bath, massage parlour, spa, massage, beauty spa
+96096	astrologer, horoscope reader, palm reader, spiritualist, jyotish, kundli
+96097	aaya, babysitter, governess, dhai
+96098	home cleaning, utensil washing, dusting, floor cleaning
+97000	household employing a maid, household employing a cook, household employing a driver
+98100	household making goods for its own use, home food preparation for own use
+98200	household services for its own use, household cleaning for own use
+99000	United Nations office, foreign embassy, international organisation office

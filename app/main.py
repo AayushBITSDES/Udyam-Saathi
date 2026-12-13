@@ -83,6 +83,15 @@ async def lifespan(app: FastAPI):
                     warming = asyncio.create_task(prewarm(speech))
                     stack.callback(warming.cancel)
             app.state.assistant = Agent(llm, config=settings, fallback=fallback)
+            if search := app.state.assistant.nic_search:
+                nic_warming = asyncio.create_task(search.warm())
+
+                async def stop_nic_warming() -> None:  # Before the client closes: stopped and awaited.
+                    nic_warming.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await nic_warming
+
+                stack.push_async_callback(stop_nic_warming)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
             app.state.connections = 0

@@ -11,7 +11,8 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from .lookup import PIN, STATES, NicError, check_nic, pin_place
+from .lookup import PIN, STATES, book, pin_place
+from .nic import NicError, check_nic
 from .sarvam import IFSC_CODE, shield_ids
 from .session import LABELS, OTP_CLEARED_NOTE, PAN_DETAILS, VAULT_KINDS, Fact, Send, Session, ascii_digits, masked
 
