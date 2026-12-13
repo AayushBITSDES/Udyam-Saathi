@@ -8,7 +8,7 @@
   const S = U.strings = U.strings || {};
   // Keys match the portal verbatim. Only display labels are translated.
   U.choiceLabels = {
-    hi: {
+    "hi": {
       "Proprietary": "एकल स्वामित्व",
       "Hindu Undivided Family": "हिंदू अविभाजित परिवार",
       "Partnership": "साझेदारी",
@@ -26,7 +26,7 @@
       "ST": "अनुसूचित जनजाति",
       "OBC": "अन्य पिछड़ा वर्ग"
     },
-    gu: {
+    "gu": {
       "Proprietary": "એકલ માલિકી",
       "Hindu Undivided Family": "હિન્દુ અવિભાજિત કુટુંબ",
       "Partnership": "ભાગીદારી",
@@ -44,7 +44,7 @@
       "ST": "અનુસૂચિત જનજાતિ",
       "OBC": "અન્ય પછાત વર્ગ"
     },
-    bn: {
+    "bn": {
       "Proprietary": "একক মালিকানা",
       "Hindu Undivided Family": "হিন্দু অবিভক্ত পরিবার",
       "Partnership": "অংশীদারি",
@@ -62,7 +62,7 @@
       "ST": "তফসিলি উপজাতি",
       "OBC": "অন্যান্য অনগ্রসর শ্রেণি"
     },
-    mr: {
+    "mr": {
       "Proprietary": "एकल मालकी",
       "Hindu Undivided Family": "हिंदू अविभक्त कुटुंब",
       "Partnership": "भागीदारी",
@@ -80,7 +80,7 @@
       "ST": "अनुसूचित जमाती",
       "OBC": "इतर मागासवर्ग"
     },
-    pa: {
+    "pa": {
       "Proprietary": "ਇਕੱਲੀ ਮਾਲਕੀ",
       "Hindu Undivided Family": "ਹਿੰਦੂ ਅਣਵੰਡਿਆ ਪਰਿਵਾਰ",
       "Partnership": "ਭਾਈਵਾਲੀ",
@@ -98,7 +98,7 @@
       "ST": "ਅਨੁਸੂਚਿਤ ਕਬੀਲਾ",
       "OBC": "ਹੋਰ ਪੱਛੜੇ ਵਰਗ"
     },
-    kn: {
+    "kn": {
       "Proprietary": "ಏಕ ಮಾಲೀಕತ್ವ",
       "Hindu Undivided Family": "ಹಿಂದೂ ಅವಿಭಕ್ತ ಕುಟುಂಬ",
       "Partnership": "ಪಾಲುದಾರಿಕೆ",
@@ -116,7 +116,7 @@
       "ST": "ಪರಿಶಿಷ್ಟ ಪಂಗಡ",
       "OBC": "ಇತರೆ ಹಿಂದುಳಿದ ವರ್ಗಗಳು"
     },
-    te: {
+    "te": {
       "Proprietary": "వ్యక్తిగత యాజమాన్యం",
       "Hindu Undivided Family": "హిందూ ఉమ్మడి కుటుంబం",
       "Partnership": "భాగస్వామ్యం",
@@ -134,7 +134,7 @@
       "ST": "షెడ్యూల్డ్ తెగలు",
       "OBC": "ఇతర వెనుకబడిన తరగతులు"
     },
-    ta: {
+    "ta": {
       "Proprietary": "தனி உரிமை",
       "Hindu Undivided Family": "இந்து கூட்டுக் குடும்பம்",
       "Partnership": "கூட்டாண்மை",
@@ -152,7 +152,7 @@
       "ST": "பட்டியல் பழங்குடியினர்",
       "OBC": "இதர பிற்படுத்தப்பட்ட வகுப்பினர்"
     },
-    ml: {
+    "ml": {
       "Proprietary": "ഏക ഉടമസ്ഥത",
       "Hindu Undivided Family": "ഹിന്ദു അവിഭക്ത കുടുംബം",
       "Partnership": "പങ്കാളിത്തം",
