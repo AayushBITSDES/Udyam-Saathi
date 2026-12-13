@@ -54,7 +54,7 @@
   // The form keeps English values ("Yes", "05/03/2020" or "5 March 2020"); the screen shows them in the owner's
   // language. Display only: what goes to the form and the portal stays as it is.
   const VALUE_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
-  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang"];
+  const CHOICE_FIELDS = ["itr_filed", "gstin", "gender", "divyang", "organisation_type", "activity", "social_category"];
   const DATE_FIELDS = ["pan_dob", "incorporation_date", "start_date"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December"];
@@ -69,7 +69,11 @@
 
   function displayValue(name, text, lang) {
     const code = lang || state.lang;
-    if (CHOICE_FIELDS.includes(name) && VALUE_KEYS[text]) return U.i18n.t(VALUE_KEYS[text], code);
+    if (CHOICE_FIELDS.includes(name)) {
+      if (Object.hasOwn(VALUE_KEYS, text)) return U.i18n.t(VALUE_KEYS[text], code);
+      const labels = U.choiceLabels[U.i18n.normalize(code)];
+      return labels && Object.hasOwn(labels, text) ? labels[text] : text;
+    }
     const date = DATE_FIELDS.includes(name) ? parseDate(text) : null;
     const when = date && new Date(Date.UTC(date[0], date[1], date[2]));
     if (!when || when.getUTCMonth() !== date[1] || when.getUTCDate() !== date[2]) return text;

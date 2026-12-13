@@ -285,8 +285,12 @@ class ToolRunner:
             )
         box = build_box(self.session, name, prompt, options)
         await self.offer(box)
-        shown = ", ".join(label for _, label in box.options)
-        what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
+        if name in CHOICES:
+            what = "All choices are displayed in the owner's language. Do not recite the list or English labels."
+        elif box.options:
+            what = "Tap options shown: " + ", ".join(label for _, label in box.options) + "."
+        else:
+            what = f"The {box.kind} box opens under your reply."
         note = f" ({name} is already confirmed; ask again only if the owner wants to change it.)" if already else ""
         return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer.{note}"
 
