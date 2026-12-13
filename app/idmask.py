@@ -55,6 +55,8 @@ _PAN_SPELLED = re.compile(
 _PHONE_SHAPES = ([2, 10], [2, 5, 5], [2, 3, 3, 4], [2, 4, 3, 3])
 _ID_CUE = re.compile(r"(?i)(?<![A-Za-z])(?:aadhaar|aadhar|vid)(?![A-Za-z])|आधार")
 _PHONE_CUE = re.compile(r"(?i)(?<![A-Za-z])(?:mobile|phone|plus)(?![A-Za-z])|मोबाइल")
+# A sentence ends at ".", except the abbreviation "no." ("Aadhaar no. 2345…").
+_BREAK = re.compile(r"(?i)(?<!no)\.|[;\n!?।]|\d")
 AADHAAR, PAN = "[AADHAAR]", "[PAN]"
 
 
@@ -117,23 +119,29 @@ def _is_id(t: str, groups: list[re.Match], digits: str) -> bool:
         return _verhoeff(digits)  # a 16-digit bank account number usually fails
     if len(digits) != 12:
         return False
-    cue = _nearest_cue(_intro_before(t, groups[0].start()))
+    cue = _cue_for(t, groups[0].start(), groups[-1].end())
     phone_shape = sizes in _PHONE_SHAPES or (cue == "phone" and sizes == [12])
-    # Unlabeled, a 91[6-9] number in a mobile shape stays. The label has to belong to this number:
-    # "Aadhaar no." counts, and an earlier Aadhaar does not relabel a later mobile.
+    # Unlabeled, a 91[6-9] number in a mobile shape stays. The label has to sit on this number,
+    # before it ("Aadhaar no.") or after it ("is my Aadhaar"), not in an earlier sentence.
     if digits.startswith("91") and digits[2] in "6789" and phone_shape and cue != "id":
         return False
     return digits[0] in "23456789" and _verhoeff(digits)
 
 
 def _intro_before(t: str, start: int) -> str:
-    """The words that introduce the number starting at `start`. Stops at the previous number or a
-    clause break. A period in "no." is not a break, so "Aadhaar no." still labels this number."""
+    """Words before the number, back to the previous number or a real sentence break."""
     prefix = t[:start]
     cut = 0
-    for match in re.finditer(r"\d|[;\n!?।]", prefix):
+    for match in _BREAK.finditer(prefix):
         cut = match.end()
     return prefix[cut:]
+
+
+def _intro_after(t: str, end: int) -> str:
+    """The few words after the number, stopping at a sentence break ("… is my Aadhaar")."""
+    rest = t[end:end + 32]
+    stop = _BREAK.search(rest)
+    return rest[:stop.start()] if stop else rest
 
 
 def _nearest_cue(intro: str) -> str | None:
@@ -146,6 +154,15 @@ def _nearest_cue(intro: str) -> str | None:
     if intro.rstrip().endswith("+"):
         return "phone"
     return None if found is None else found[1]
+
+
+def _cue_for(t: str, start: int, end: int) -> str | None:
+    """An ID label on either side of this number beats a mobile label. Otherwise the nearer one."""
+    before = _nearest_cue(_intro_before(t, start))
+    after = _nearest_cue(_intro_after(t, end))
+    if before == "id" or after == "id":
+        return "id"
+    return after or before
 
 
 def _digit_id_spans(t: str) -> list[tuple[int, int]]:
@@ -196,8 +213,9 @@ def _labeled_pan_spans(t: str) -> list[tuple[int, int]]:
         before_at = max(0, label.start() - 64)
         before = t[before_at:label.start()]
         for pattern in (_PAN_SPLIT, _PAN_SPELLED):
-            match = pattern.search(after)
-            if match and match.start() <= 32:
+            for match in pattern.finditer(after):
+                if match.start() > 32:  # "PAN ABCDP 1234 F, not ABCDP 2345 F" — both, not only the first
+                    break
                 found.append((label.end() + match.start(), label.end() + match.end()))
             for earlier in pattern.finditer(before):
                 if len(before) - earlier.end() <= 32:  # "ABCDP 1234 F is my PAN"
@@ -294,9 +312,10 @@ def _run(tokens: list[str], i: int) -> tuple[str, int, bool, list[int]]:
         d_nxt = _as_digit(nxt)
         if word in _MULTI and d_nxt is not None:
             count = _MULTI[word]
-            digits += d_nxt * count
-            origins.append(j)
-            origins.extend([j + 1] * (count - 1))
+            emitted = d_nxt * count  # "double 12" is four characters, not two
+            digits += emitted
+            for copy in range(count):
+                origins.extend([j if copy else j + 1] * len(d_nxt))
             n, words, j = n + 2, True, j + 2
         elif word in _ONES:
             digits += _ONES[word]
@@ -405,7 +424,10 @@ def _numerals_mapped(text: str) -> tuple[str, list[tuple[int, int]]]:
 
 def _cover(span: tuple[int, int], origins: list[tuple[int, int]]) -> tuple[int, int]:
     start, end = span
-    return origins[start][0], origins[end - 1][1]
+    covered = origins[start:min(end, len(origins))]
+    if not covered:  # a short map must not take down hands-free listening
+        return 0, 0
+    return min(item[0] for item in covered), max(item[1] for item in covered)
 
 
 def mask_ids(text: str) -> str:

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.idmask import _PAN, mask_ids, numerals, scrub
+from app.idmask import _PAN, _normalize_mapped, _numerals_mapped, mask_ids, numerals, scrub
 from app.session import hidden
 
 # Independent Verhoeff: dihedral group D5 table, p[i] = p[1] composed i times.
@@ -443,6 +443,8 @@ def test_a_pan_split_or_spelled_next_to_the_word_is_masked():
     assert mask_ids("A B C D P one two three four F.") == "A B C D P one two three four F."
     assert mask_ids(f"GSTIN {GSTIN}, PAN AAAPL1234C") == f"GSTIN {GSTIN}, PAN {pan}"
     assert mask_ids(f"GSTIN {GSTIN}") == f"GSTIN {GSTIN}"
+    assert mask_ids("PAN ABCDP 1234 F, not ABCDP 2345 F.") == f"PAN {pan}, not {pan}."
+    assert mask_ids("ABCDP 1234 F, not ABCDP 2345 F.") == "ABCDP 1234 F, not ABCDP 2345 F."
 
 
 def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
@@ -457,6 +459,9 @@ def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
     assert not scrub(numerals(spoken)).blocked
     assert mask_ids(spoken) == spoken
     assert mask_ids(f"My Aadhaar no. {grouped}.") == f"My Aadhaar no. {hidden('aadhaar')}."
+    assert mask_ids(f"My Aadhaar No. {grouped}.") == f"My Aadhaar No. {hidden('aadhaar')}."
+    assert mask_ids(f"{grouped} is my Aadhaar.") == f"{hidden('aadhaar')} is my Aadhaar."
+    assert mask_ids(f"My Aadhaar is ready. Call {grouped}.") == f"My Aadhaar is ready. Call {grouped}."
     other = G(A)
     beside = f"My Aadhaar is {other}; mobile plus {words}"
     assert mask_ids(beside) == f"My Aadhaar is {hidden('aadhaar')}; mobile plus {words}"
@@ -477,3 +482,14 @@ def test_masking_one_id_leaves_the_rest_of_the_message_unchanged():
     assert mask_ids(f"aadhaar {A} pin {pin}") == f"aadhaar {hidden('aadhaar')} pin {pin}"
     code = "four eight two one nine three"
     assert mask_ids(f"{words}. {code}.") == f"{hidden('aadhaar')}. {code}."
+
+
+def test_a_repeated_number_token_keeps_a_span_per_character():
+    pan = hidden("pan")
+    mixed = "Say double 12. My PAN is A B C D P one two three four F. Thanks."
+    norm, norm_at = _normalize_mapped(mixed)
+    spoken, spoken_at = _numerals_mapped(norm)
+    assert len(norm) == len(norm_at) and len(spoken) == len(spoken_at)
+    assert numerals("double 12") == "1212"
+    assert mask_ids("My PAN is ABCDP double 12 F.") == f"My PAN is {pan}."
+    assert mask_ids(mixed) == f"Say double 12. My PAN is {pan}. Thanks."

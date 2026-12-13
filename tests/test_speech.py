@@ -419,6 +419,19 @@ def test_closing_the_secure_box_resumes_listening(ws_client):
     assert [event["event"] for event in speech.conns[0].sent] == ["audio_input", "end"]
 
 
+def test_double_12_in_a_pan_does_not_end_live_listening(ws_client):
+    speech = LiveSpeech({1: [partial("My PAN is ABCDP double 12 F.")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "double" not in shown["text"] and "12" not in shown["text"] and "HIDDEN" in shown["text"]
+    assert shown["text"].endswith(".")
+
+
 def test_a_split_pan_with_spaced_digits_is_masked_in_live_partials(ws_client):
     speech = LiveSpeech({1: [partial("My PAN is ABCDP 1 2 3 4 F")], 2: [final("")]})
     with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
