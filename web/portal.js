@@ -100,7 +100,9 @@
     onFrameLoad();
   }
 
-  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp", "other"];
+  // Only these codes reach the model; anything else from the form becomes "other" (never a raw error).
+  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp",
+                     "name_mismatch", "dob_mismatch", "temporary", "other"];
   // The certificate and next-steps cards show once per session, until the portal is reset.
   let certShown = false;
 
@@ -143,6 +145,8 @@
       const msg = { type: "portal_event", event: "pan_validated", ok };
       if (!ok) msg.code = PAN_CODES.includes(data.code) ? data.code : "other";
       U.ws.send(msg);
+    } else if (data.type === "form_issue") {
+      U.ws.send({ type: "portal_event", event: "form_issue", code: data.code });
     } else if (data.type === "dialog") {
       // The official site's own alert or "are you sure?": the owner answers it here, and only the owner.
       const text = typeof data.text === "string" ? data.text : "";
@@ -184,6 +188,8 @@
   const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
 
   function send(msg) {
+    // Direct edits need not trigger a server-side field event.
+    if (["click", "key", "text"].includes(msg.kind)) U.review?.invalidate();
     U.ws.send(Object.assign({ type: "portal_input" }, msg));
   }
 

@@ -156,6 +156,19 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             assert not any(name in ("organisation_type", "business_name") and not ok for name, ok in report)
             assert not await page.is_checked(P + "chkDecaration")  # Declarations are the owner's.
 
+            # Review the actual tagged fields, not a full page containing identifiers.
+            await driver.action("review_form", False)
+            review = sent[-1]
+            assert review["type"] == "review_images" and review["ok"]
+            assert {s["id"] for s in review["sections"]} == {"business_name", "investment", "ifsc"}
+            assert all(s["image"].startswith("/9j/") for s in review["sections"])
+            assert await value(P + "txtPan") == "ABCDE1234F"
+            assert not await page.is_checked(P + "chkDecaration")
+            driver.acknowledged = False
+            await driver.action("review_form", False)
+            assert not sent[-1]["sections"]
+            driver.acknowledged = True
+
             # A number in the form's own text (an "already registered" notice, say) is not a submission.
             await page.evaluate("n => { document.getElementById(n).textContent = 'Already registered: "
                                 "UDYAM-MH-21-0099999'; }", P[1:] + "lblmsg")

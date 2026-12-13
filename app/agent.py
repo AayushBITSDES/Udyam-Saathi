@@ -159,7 +159,7 @@ class Agent:
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        voice: Voice | None = None, note: str = "",
+        voice: Voice | None = None, note: str = "", clarify_only: bool = False,
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
@@ -197,6 +197,7 @@ class Agent:
         heard = safe_text if owner_text else ""
         return await self._run(
             session, send, safe_text, card_note, voice, heard=heard, answering_card=answering_card,
+            clarify_only=clarify_only,
         )
 
     def _request(self, inputs: list) -> dict:
@@ -267,11 +268,11 @@ class Agent:
 
     async def _run(
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
-        *, heard: str, answering_card: str | None = None,
+        *, heard: str, answering_card: str | None = None, clarify_only: bool = False,
     ) -> tuple[str, str]:
         runner = ToolRunner(
             session, send, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo,
+            allow_portal=not session.demo, clarify_only=clarify_only,
         )
 
         def current_state() -> str:

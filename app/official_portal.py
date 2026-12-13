@@ -27,6 +27,8 @@ from contextlib import suppress
 from urllib.parse import urlsplit
 
 from .browser_portal import TYPE_DELAY_MS, PortalDriver, SendBytes, portal_mode
+from .official_review import official_review
+from .recovery import notice_event
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -177,7 +179,12 @@ STEPS_JS = r"""({prefix, form}) => {
   const otp = Array.from(document.querySelectorAll("input")).some((e) =>
     e.type !== "hidden" && /otp/i.test(e.id + " " + e.name + " " + (e.placeholder || "")) && seen(e));
   const text = document.body ? document.body.innerText : "";
+  const notices = [...document.querySelectorAll(
+    '[role="alert"], .alert-danger, .validation-summary-errors, .field-validation-error, .text-danger, span[id*="Error" i], span[id*="lblmsg" i]'
+  )].filter(el => seen(el) && getComputedStyle(el).visibility === 'visible')
+    .map(el => el.innerText.trim().slice(0, 600)).filter(Boolean).slice(0, 12);
   return {
+    notices,
     otp_sent: otp,
     otp_verified: shown("ddlTypeofOrg") || shown("txtPan"),
     pan_validated: shown("txtmobile") || shown("txtemail"),
@@ -266,6 +273,7 @@ class OfficialDriver(PortalDriver):
         # correction can never be overwritten by the value it replaced.
         self.latest: dict[str, str] = {}
         self.dialog = None
+        self.last_issue: dict | None = None
         # Each lookup tags its control afresh, so a redraw can't leave a stale match; the count starts at random,
         # so a page on another host can't carry a matching tag.
         self.tags = secrets.randbelow(1 << 30)
@@ -327,13 +335,19 @@ class OfficialDriver(PortalDriver):
         owner answers it, and the answer has to get through meanwhile."""
         kind = message.get("kind")
         if kind in ("click", "key", "text", "scroll", "otp"):
+            if kind != "scroll":
+                self._review_generation += 1
             self.inputs.put_nowait(message)
         elif kind != "dialog":
             await super().owner_input(message)
         elif (dialog := self.dialog) is not None:
             self.dialog = None
+            issue = notice_event(dialog.message, self.step) if dialog.type == 'alert' else None
+            loads = self.navigations
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
+                if issue and self.on_acknowledged_host() and self.navigations == loads:
+                    await self.report_issue(issue)
 
     def capture_challenge(self, source: dict, revision: dict) -> None:
         if source["frame"] != self.page.main_frame or not isinstance(revision, dict):
@@ -405,6 +419,7 @@ class OfficialDriver(PortalDriver):
             self.challenge_revision = None
             self.applied_revisions.clear()
             self.relayed.clear()
+            self.last_issue = None
             await self.page.goto(self.url, wait_until="load")
 
     async def idle(self) -> None:
@@ -513,7 +528,9 @@ class OfficialDriver(PortalDriver):
 
     async def action(self, action: str, demo: bool) -> None:
         """Never a click: the owner presses it. The button is brought into view for them."""
-        if words := BUTTONS.get(action):
+        if action == "review_form":
+            await self.send(await official_review(self, typed))
+        elif words := BUTTONS.get(action):
             with suppress(Exception):
                 await self.page.evaluate(SCROLL_JS, words)
 
@@ -540,6 +557,14 @@ class OfficialDriver(PortalDriver):
             if self.navigations == loads and self.on_acknowledged_host():
                 await self.advance(steps or {})
 
+    async def report_issue(self, issue: dict | None) -> None:
+        # An inline error may stay visible through many polls. Speak once per appearance.
+        if issue == self.last_issue:
+            return
+        self.last_issue = issue
+        if issue:
+            await self.send({"type": "portal_relay", "data": issue})
+
     async def advance(self, steps: dict) -> None:
         if not self.on_acknowledged_host():
             return
@@ -555,6 +580,9 @@ class OfficialDriver(PortalDriver):
         # Only after the whole form was reached and on its receipt page: never from text on the form itself.
         if number and self.step == 3:
             await self.once("submitted", {"type": "submitted", "official": True, "urn": number})
+        if not number:
+            issues = (notice_event(text, self.step) for text in steps.get("notices", []))
+            await self.report_issue(next(filter(None, issues), None))
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
                 self.jobs.put_nowait(self.held.pop(name))

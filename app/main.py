@@ -239,6 +239,7 @@ async def serve(socket: WebSocket):
 
     def portal_closed() -> None:
         portal["driver"] = None
+        session.browser_review = False
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
@@ -246,6 +247,7 @@ async def serve(socket: WebSocket):
         started_session = session
         confirmed_on_official = started_session.official
         if reopen:
+            started_session.browser_review = False
             reopen_wanted = False
             if portal["driver"] is not None:
                 await portal["driver"].close()
@@ -281,6 +283,7 @@ async def serve(socket: WebSocket):
                     driver.enqueue(event)
         elif reopen:
             session.official = False
+        session.browser_review = driver is not None
         same_session = session is started_session
         switched = reopen and same_session and session.official != confirmed_on_official  # Confirmed for the other kind of form.
         if switched:  # Before any await below, so no fill in between can reach the new form unchecked.
@@ -433,7 +436,8 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos, audio=audio, official=session.official)
+                session = Session(photos=photos, audio=audio, official=session.official,
+                                  browser_review=session.browser_review)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)

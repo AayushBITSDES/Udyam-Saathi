@@ -23,6 +23,13 @@ PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")
 OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier OTP verification no longer counts. "
                     "Generate a new OTP; the owner types it on the portal.]")
 
+# PAN validation recovery. The portal rejects PAN with one of these allowlisted codes. A mismatch may be retried
+# only with a different value the owner has checked and confirmed; a temporary failure gets one safe retry;
+# anything else is a clarification, never a guess or a raw error copied from the form.
+PAN_MISMATCH_FIELDS = {"name_mismatch": "pan_name", "dob_mismatch": "pan_dob"}
+PAN_RECOVERABLE = frozenset({*PAN_MISMATCH_FIELDS, "temporary"})
+MAX_PAN_RETRIES = 2
+
 
 def masked(value: str) -> str:
     """How a secure value shows on screen: only its last 4 characters."""
@@ -319,6 +326,10 @@ class Session:
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
     reverify_pan: bool = False
+    # A PAN rejection: code, the field to correct (or None), the rejected value and its fill count when it was
+    # rejected, how many revalidations followed, and whether the temporary retry was used. Revalidation is gated
+    # by this so the same mismatched details can never be sent twice and retries stay bounded.
+    pan_recovery: dict = field(default_factory=dict, repr=False)
     # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
     otp_details: dict[str, str] = field(default_factory=dict, repr=False)
     otp_revisions: dict[str, str] = field(default_factory=dict, repr=False)
@@ -329,6 +340,7 @@ class Session:
     # PORTAL_TARGET=official and the browser portal is up: the real Udyam form. Fields it had no place for
     # at that step are listed for the model, which asks the owner to fill them on the portal screen.
     official: bool = False
+    browser_review: bool = False  # A live driver, not simply PORTAL_MODE=browser (iframe fallback).
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
     demo_ctl: object | None = field(default=None, repr=False)
@@ -386,7 +398,7 @@ class Session:
     def pan_revision(self) -> int:
         return sum(self.fill_counts.get(name, 0) for name in PAN_DETAILS)
 
-    def validate_pan(self, ok: bool) -> None:
+    def validate_pan(self, ok: bool) -> bool:
         # Answers arrive in order. A late success for old details cannot approve a correction.
         # The owner can also press Validate directly, without a pending tool request.
         current = self.pan_revision()
@@ -394,14 +406,77 @@ class Session:
         self.pan_validated = ok and requested == current
         if self.pan_validated:
             self.reverify_pan = False
+        return requested == current
+
+    def pan_validation_failed(self, code: str) -> None:
+        """Record a portal PAN rejection. `code` is already allowlisted; retries carry across successive failures
+        so a chain of rejections cannot loop forever."""
+        retries = self.pan_recovery.get("retries", 0) if self.pan_recovery else 0
+        temporary_retried = self.pan_recovery.get("temporary_retried", False) if self.pan_recovery else False
+        name = PAN_MISMATCH_FIELDS.get(code)
+        self.pan_recovery = {
+            "code": code,
+            "field": name,
+            "rejected": self.facts[name].value if name in self.facts else None,
+            "rejected_fill": self.fill_counts.get(name, 0) if name else 0,
+            "retries": retries,
+            "temporary_retried": temporary_retried,
+        }
+
+    def pan_validation_succeeded(self) -> None:
+        self.pan_recovery = {}
+
+    def pan_recovery_field(self) -> str | None:
+        """The field the owner must correct before PAN can be revalidated, if any."""
+        return self.pan_recovery.get("field") if self.pan_recovery else None
+
+    def pan_revalidate_gate(self) -> str | None:
+        """Why this turn may not revalidate PAN, or None when it may. This enforces the recovery rules in code:
+        bounded retries, no unchanged mismatch retried, one safe retry for a temporary failure, no blind retry for
+        an unknown reason."""
+        recovery = self.pan_recovery
+        if not recovery:
+            return None
+        retries = recovery.get("retries", 0)
+        if retries >= MAX_PAN_RETRIES:
+            return ("PAN validation was already retried. Ask the owner for corrected details or to try again "
+                    "later; do not keep retrying.")
+        code = recovery.get("code")
+        if code == "temporary":
+            if recovery.get("temporary_retried"):
+                return ("PAN validation failed temporarily once already. Do not retry again; ask the owner to "
+                        "try again shortly.")
+            return None  # The one safe retry uses the same, unchanged details.
+        name = PAN_MISMATCH_FIELDS.get(code)
+        if name is None:
+            return ("PAN validation failed for an unknown reason. Ask the owner what the form said instead of "
+                    "guessing or retrying blindly.")
+        fact = self.facts.get(name)
+        if (
+            fact is None or fact.status != "confirmed" or fact.value == recovery.get("rejected")
+            or self.fill_counts.get(name, 0) <= recovery.get("rejected_fill", 0)
+        ):
+            return (f"The {name} the form rejected has not been changed, confirmed by the owner and filled again. "
+                    f"Ask for the value on the PAN card, read it back for the owner to confirm, fill it, then "
+                    f"revalidate once. Never retry unchanged details.")
+        return None
+
+    def pan_retry_sent(self) -> None:
+        """Count a revalidation sent after a rejection, so the retry limit holds."""
+        if not self.pan_recovery:
+            return
+        self.pan_recovery["retries"] = self.pan_recovery.get("retries", 0) + 1
+        if self.pan_recovery.get("code") == "temporary":
+            self.pan_recovery["temporary_retried"] = True
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
-        """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
+        """A closed or reopened portal page has no Aadhaar OTP verification, PAN approval or rejection."""
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
         self.pan_sent.clear()
         self.pan_requests.clear()
         self.pan_validated = self.plant_requested = False
+        self.pan_recovery = {}
         if reopened:
             self.reverify_otp = True
             self.reverify_pan = True
@@ -411,6 +486,7 @@ class Session:
         again before it may fill the new form."""
         self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
         self.vault_pending.update(self.vault)
+        self.pan_recovery = {}
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
@@ -500,6 +576,24 @@ class Session:
             f"{' and '.join(reverify)} {'have' if len(reverify) > 1 else 'has'} to be done again."
             if reverify else ""
         )
+        recovery_note = ""
+        if self.pan_recovery:
+            code = self.pan_recovery.get("code")
+            if code == "temporary":
+                recovery_note = ("\nPAN validation failed temporarily. One safe retry with the same details is "
+                                 "allowed; do not change details. If it fails again, ask the owner to try again "
+                                 "shortly.")
+            elif code in PAN_MISMATCH_FIELDS:
+                name = PAN_MISMATCH_FIELDS[code]
+                recovery_note = (
+                    f"\nPAN validation rejected the {name}. Ask the owner for the value printed on their PAN card "
+                    f"(a PAN photo works too), save it with save_field, and confirm it on a read_back card before "
+                    f"it is filled and PAN is revalidated once. Even a name that matches Aadhaar needs the owner's "
+                    f"confirmation. Never retry unchanged details or guess a value."
+                )
+            else:
+                recovery_note = ("\nPAN validation failed for an unknown reason. Ask the owner what the form said; "
+                                 "never paste raw errors, guess or retry blindly.")
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
             f"Fields already sent to the form: {', '.join(sorted(self.filled)) or 'none'}.\n"
@@ -508,6 +602,7 @@ class Session:
             "Keep field values saved via save_field in English/Latin script as the portal requires."
             + (OFFICIAL_NOTE if self.official else "")
             + reverify_note
+            + recovery_note
             + (f"\nThe portal had no box for {', '.join(sorted(self.on_screen))} where it was filled: ask the owner "
                "to fill these on the portal screen themselves." if self.on_screen else "")
         )

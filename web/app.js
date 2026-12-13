@@ -324,6 +324,7 @@
         break;
 
       case "field":
+        if (U.review) U.review.invalidate();
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
         if (msg.status === "confirmed") {
@@ -337,11 +338,18 @@
         break;
 
       case "portal_fill":
+        if (U.review) U.review.invalidate();
         U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value, revision: msg.revision });
         U.portal.markPortalUpdated();
         break;
 
       case "portal_action":
+        if (msg.action === "review_form") {
+          // Both browser drivers answer with review_images. Never forward a review request as a form action.
+          if (state.portalMode !== "browser" && U.review) U.review.manual("manual");
+          break;
+        }
+        if (U.review) U.review.invalidate();
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
         // The owner types the OTP on the portal; chat comes back in front once it is verified.
@@ -350,7 +358,12 @@
         U.portal.markPortalUpdated();
         break;
 
+      case "review_images":
+        if (U.review) U.review.show(msg);
+        break;
+
       case "portal_mode":
+        if (U.review) U.review.invalidate();
         if (msg.target === "official" && !msg.hostname) {
           setDestination(null, "connConnecting");
           break;
@@ -370,6 +383,7 @@
         break;
 
       case "portal_closed":
+        if (U.review) U.review.invalidate();
         state.awaitingOtp = false;
         U.secure.closeOtpSheet();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
@@ -377,6 +391,7 @@
         break;
 
       case "portal_relay":
+        if (U.review) U.review.invalidate();
         if (state.portalMode === "browser") U.portal.relay(msg.data);
         break;
 
@@ -438,6 +453,7 @@
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
     U.choices.reset();
+    if (U.review) U.review.reset();
     U.docs.cancelPending();
 
     U.progress.resetFieldState();

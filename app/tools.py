@@ -21,6 +21,7 @@ from .fields import (
     send_fill,
 )
 from .lookup import NicError, find_nic, find_pin
+from .recovery import review_warnings
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -94,8 +95,9 @@ TOOLS = [
     # brings the form forward for the OTP, and the chat comes back by itself.
     function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). For generate_otp, "
              "first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
-             "add_plant adds the official address as the first plant/unit.",
-             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
+             "add_plant adds the official address as the first plant/unit. At final review and after corrections, "
+             "review_form checks for inconsistencies and requests private screenshots; read a short summary aloud.",
+             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant", "review_form"]}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
              "ask about the selected field. For a question about another field, do not call this tool. "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
@@ -133,7 +135,7 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
-        allow_portal: bool = True,
+        allow_portal: bool = True, clarify_only: bool = False,
     ):
         self.session = session
         self.send = send
@@ -146,8 +148,11 @@ class ToolRunner:
         self.pan_validation_requested = False
         # False while the scripted Demo runs: the script presses its own portal steps.
         self.allow_portal = allow_portal
+        self.clarify_only = clarify_only
 
     async def run(self, tool: str, args: dict) -> str:
+        if self.clarify_only and tool not in ("find_pin", "find_nic", "classify"):
+            return "refused: Ask the owner for clarification and permission before attempting a fix."
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
@@ -193,6 +198,23 @@ class ToolRunner:
         value = clean_field(name, value)
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
             raise Refused("A hidden value cannot be saved in a regular field.")
+        if name == self.session.pan_recovery_field():
+            # A correction after PAN was rejected never confirms on its own, not even the "same as Aadhaar"
+            # name shortcut: the owner checks it on a card before it may be filled and revalidated.
+            rejected = self.session.pan_recovery.get("rejected")
+            if rejected is not None and value == rejected:
+                raise Refused("That is the same value the form rejected. Ask the owner for the value printed on "
+                              "their PAN card; do not retry unchanged details or guess one.")
+            self.pending_card = None
+            self.answering_card = None
+            await cancel_card(self.session, self.send)
+            fact = Fact(value, "pending")
+            self.session.facts[name] = fact
+            self.session.filled.discard(name)
+            await self.send(field_event(name, fact))
+            return (f"{name} = {value} is saved but not confirmed. Put it on a read_back card and wait for the "
+                    "owner to confirm it before filling it and revalidating PAN once. Even if it matches Aadhaar, "
+                    "confirm with the owner first; never guess a value.")
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
@@ -377,6 +399,20 @@ class ToolRunner:
         if self.session.demo:
             event["demo"] = True
         official = self.session.official
+        if action == "review_form":
+            if self.session.vault_pending or any(f.status == "pending" for f in self.session.facts.values()):
+                raise Refused("Confirm pending changes before reviewing. Never describe drafts as filled.")
+            if not self.session.filled:
+                raise Refused("No fields have been sent to the form yet.")
+            if self.session.browser_review:
+                await self.send(event)
+                result = "Review images requested; ask the owner to check the portal if unavailable."
+            else:
+                result = "No images available. Review directly on the portal."
+            warnings = review_warnings(self.session)
+            if warnings:
+                return result + " Check before proceeding: " + " ".join(warnings)
+            return result + " Read a short summary aloud and ask what to change. Only the owner presses Submit."
         if action == "generate_otp":
             if self.session.otp_verified:
                 return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
@@ -393,6 +429,9 @@ class ToolRunner:
                         "is verified.")
             return "OTP requested. An OTP box opens; the owner types the OTP there."
         if action == "validate_pan":
+            gate = self.session.pan_revalidate_gate()
+            if gate is not None:
+                raise Refused(gate)
             if "pan" not in self.session.vault:
                 raise Refused("Ask for PAN in the secure box before validating.")
             if "pan" in self.session.vault_pending:
@@ -409,6 +448,7 @@ class ToolRunner:
             if not official and not self.session.demo:
                 self.session.pan_requests.append(revision)
             self.pan_validation_requested = True
+            self.session.pan_retry_sent()
             self.pending_input = None
             if official:
                 return ("Ask the owner to tick the PAN declaration and press PAN Validate on the portal. "

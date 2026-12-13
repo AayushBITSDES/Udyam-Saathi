@@ -5,14 +5,16 @@ import base64
 from .agent import Agent
 from .demo import DONE_LINE
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .recovery import ISSUES
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
-from .session import LABELS, Send, Session, assistant_event
+from .session import LABELS, PAN_RECOVERABLE, Send, Session, assistant_event
 from .speech import Voice
 from .tools import ToolRunner
 
 
 PORTAL_EVENTS = {
     "otp_verified": "[The owner entered the OTP and it was verified.]",
+    "form_issue": None,
     "pan_validated": None,  # Formatted below from ok and the optional code.
 }
 PAN_FAILURES = {
@@ -21,7 +23,30 @@ PAN_FAILURES = {
     "dob_format": "The date of birth format is invalid.",
     "no_consent": "The owner needs to give PAN consent on the portal.",
     "no_otp": "The Aadhaar OTP is not verified yet. The owner types it in the OTP box first.",
+    "name_mismatch": "The entered name does not match the PAN record.",
+    "dob_mismatch": "The date of birth or incorporation date does not match the PAN card.",
+    "temporary": "PAN validation could not be completed right now.",
     "other": "Validation failed.",
+}
+# Fixed, model-safe recovery steps for the live codes. The model says this to the owner in their own words; it
+# never sees a raw error. Code in Session/ToolRunner enforces the confirmation and retry rules.
+PAN_RECOVERY_GUIDE = {
+    "name_mismatch": (
+        "If a previous PAN photo supplied a different name, propose it; otherwise ask the owner to read the "
+        "name from the card or upload a PAN photo. Save only that "
+        "corrected name with save_field, put it on a read_back card and wait for the owner to confirm it before "
+        "filling it and revalidating once. Even if they say it is the same as Aadhaar, still confirm it on the "
+        "card: never confirm a corrected name without the owner's check and never guess one."
+    ),
+    "dob_mismatch": (
+        "Use a date from a PAN photo if available; otherwise ask for the date of birth or incorporation date "
+        "printed on the PAN card. Save only that corrected date with save_field, put it on a read_back card and wait for the owner to "
+        "confirm it before filling it and revalidating once. Never guess a date."
+    ),
+    "temporary": (
+        "The details are not the problem: retry portal_action(validate_pan) once with the same details. If it "
+        "fails again, stop retrying and ask the owner to try again shortly; do not change details or guess."
+    ),
 }
 
 
@@ -67,8 +92,12 @@ def pan_validated_note(message: dict) -> str:
     if ok:
         return "[PAN was validated on the portal.]"
     code = message.get("code")
-    reason = PAN_FAILURES.get(code, PAN_FAILURES["other"]) if isinstance(code, str) else PAN_FAILURES["other"]
-    return f"[PAN validation failed on the portal: {reason}]"
+    code = code if isinstance(code, str) and code in PAN_FAILURES else "other"
+    reason = PAN_FAILURES[code]
+    note = f"[PAN validation failed on the portal: {reason}]"
+    if guide := PAN_RECOVERY_GUIDE.get(code):
+        note += " " + guide
+    return note
 
 
 def media(message: dict) -> tuple[bytes, str]:
@@ -147,7 +176,8 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             pan_validated_note(message)  # Checks the shape.
             session.validate_pan(message["ok"])
             if control is not None:
-                control.pan_result(message["ok"])
+                code = message.get("code")
+                control.pan_result(message["ok"], code if isinstance(code, str) and code in PAN_FAILURES else "other")
         elif portal_event == "otp_verified":
             if not session.verify_otp(message.get("revision")):
                 return
@@ -186,6 +216,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         return
 
     owner_text = event in ("user_text", "audio", "live_text")
+    clarify_only = False
     language_code = ""
     await send({"type": "thinking", "on": True})
     try:
@@ -254,11 +285,25 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:
                 raise BadMessage("Unrecognized portal event.")
-            if portal_event == "pan_validated":
+            if portal_event == "form_issue":
+                code = message.get("code")
+                issue = ISSUES.get(code) if isinstance(code, str) else None
+                clarify_only = True
+                text = (f"[{issue or ISSUES['other']} Explain briefly. Ask permission before any fix. "
+                        "Do not retry submission or claim success.]")
+            elif portal_event == "pan_validated":
                 text = pan_validated_note(message)
-                session.validate_pan(message["ok"])
-                if message["ok"] and not session.pan_validated:
+                if not session.validate_pan(message["ok"]):
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
+                else:
+                    code = message.get("code")
+                    clarify_only = not message["ok"] and (
+                        not isinstance(code, str) or code not in PAN_FAILURES or code == "other"
+                    )
+                    if not message["ok"] and isinstance(code, str) and code in PAN_RECOVERABLE:
+                        session.pan_validation_failed(code)
+                    else:
+                        session.pan_validation_succeeded()
             else:
                 if not session.verify_otp(message.get("revision")):
                     if session.official:
@@ -272,7 +317,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         try:
             reply, lang = await agent.turn(
                 session, send, text, owner_text=owner_text, language_code=language_code,
-                card_id=message.get("card") if owner_text else None, voice=voice,
+                card_id=message.get("card") if owner_text else None, voice=voice, clarify_only=clarify_only,
             )
             if not voice.used:
                 await voice.say(reply, lang)
