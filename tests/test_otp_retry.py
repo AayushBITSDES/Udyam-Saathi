@@ -201,11 +201,11 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
     assert "expired" in expired and not issued_early
     assert resent == "A new OTP has been sent to your mobile."
     assert [data["type"] for data in relayed(sent)] == [
-        "otp_sent", "otp_verified", "pan_validated", "otp_sent", "otp_rejected", "otp_rejected", "otp_sent",
-        "submitted"]
+        "otp_sent", "otp_verified", "pan_validated", "submit_state", "otp_sent", "otp_rejected", "otp_rejected",
+        "otp_sent", "submitted"]
     assert rejections(sent) == [{"type": "otp_rejected", "box": "final", "reason": "wrong"},
                                 {"type": "otp_rejected", "box": "final", "reason": "expired"}]
-    assert relayed(sent)[6] == {"type": "otp_sent", "box": "final", "resent": True}
+    assert relayed(sent)[7] == {"type": "otp_sent", "box": "final", "resent": True}
     assert WRONG not in json.dumps(sent) and RIGHT not in json.dumps(sent)
 
 

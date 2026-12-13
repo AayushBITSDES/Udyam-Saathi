@@ -9,7 +9,7 @@ import pytest
 from tests.test_browser_ui import phone, server  # noqa: F401 (server is a fixture)
 
 LANGS = ("en", "hi", "gu", "bn", "mr", "pa", "kn", "te", "ta", "ml")
-SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc"}  # Official terms, written the same in every language.
+SAME_AS_ENGLISH = {"f_pan", "f_gstin", "f_ifsc", "kindPan"}  # Official terms, written the same in every language.
 # 5 March 2020 and 23 November 1990 as each language writes them, in English digits like a PAN card (CLDR long
 # dates; commas aside, so a small punctuation change in Chromium's ICU doesn't fail it, while a wrong month, digit
 # or order does). Some Chromium builds have no Punjabi date data, so Punjabi comes from the month names in

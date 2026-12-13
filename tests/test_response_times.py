@@ -46,8 +46,9 @@ def test_a_spoken_reply_reports_first_words_and_first_audio(ws_client, monkeypat
 
 
 def test_first_words_waits_for_words_the_owner_can_see(ws_client):
-    """With a secure value stored, the last 64 characters wait so a value split across deltas is masked whole: a
-    short reply shows nothing until it ends, and "first words" counts that wait, not the empty bubble."""
+    """When a streamed reply starts with a partial match of a stored secure value, mask_prefix holds those
+    characters back until it knows whether the full value follows: the owner sees nothing until it resolves,
+    and "first words" counts that wait, not the empty bubble."""
     import asyncio as aio
     from tests.conftest import FakeStream, stream_events
 
@@ -62,7 +63,7 @@ def test_first_words_waits_for_words_the_owner_can_see(ws_client):
 
         async def create(self, **kwargs):
             self.calls.append(kwargs)
-            return Slow(stream_events(say("Theek hai, aage badhte hain."), chunk=4))
+            return Slow(stream_events(say("ABCDE1234"), chunk=1))
 
     from types import SimpleNamespace
     from app.agent import Agent
@@ -74,8 +75,8 @@ def test_first_words_waits_for_words_the_owner_can_see(ws_client):
         events = send_turn(socket, "user_text", text="aage chalo")
     event = stats(events)
     deltas = [e for e in events if e["type"] == "assistant_delta" and e["text"].strip()]
-    assert len(deltas) == 1  # Held back until the end of this short reply.
-    assert event["first_words_ms"] >= 150  # About seven 30 ms steps, not the empty bubble at the first one.
+    assert len(deltas) == 1  # Held back until the end while it still matched the start of the PAN.
+    assert event["first_words_ms"] >= 150  # About nine 30 ms steps, not the empty bubble at the first one.
 
 
 def test_a_recording_also_reports_speech_to_text(ws_client):

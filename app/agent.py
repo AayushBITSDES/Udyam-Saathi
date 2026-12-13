@@ -253,7 +253,6 @@ class Agent:
         self, client: AsyncOpenAI | None, *, stream: bool | None = None, config: LLMConfig | None = None,
         fallback: tuple[object, LLMConfig] | None = None,
     ):
-        self.client = client
         config = config or llm_config()
         self.model = config.model
         self.reasoning = config.reasoning
@@ -265,6 +264,14 @@ class Agent:
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
         self.parallel_tools = os.getenv("OPENAI_PARALLEL_TOOLS", "1").strip() != "0"
+
+    @property
+    def client(self):
+        return self.backends[0].client
+
+    @client.setter
+    def client(self, value) -> None:
+        self.backends[0].client = value
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
@@ -453,7 +460,8 @@ class Agent:
 
         state = current_state()
         user = {"role": "user", "content": safe_text}
-        inputs = [*_prior_history(session), {"role": "developer", "content": state}, user]
+        prior = _prior_history(session)
+        inputs = [*prior, {"role": "developer", "content": state}, user]
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
 
         async def finish_interrupted() -> tuple[str, str]:
@@ -506,7 +514,7 @@ class Agent:
                     return await finish_interrupted()
             if outputs:
                 # A tool batch can close the last gap or invalidate a prior PAN approval.
-                inputs[len(history)] = {"role": "developer", "content": current_state()}
+                inputs[len(prior)] = {"role": "developer", "content": current_state()}
                 inputs.extend([*replay, *outputs])
                 continue
             # Speak only the final answer when the model marks commentary with a phase.
