@@ -1,13 +1,15 @@
 /* Owner input outside the chat: the secure sheet, checked input boxes, and tap answers. */
 
 /* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account go to the server's
-   vault. In browser mode the OTPs are typed here too: they go straight to the form, never to the AI. */
+   vault. OTPs are entered here too, but go straight to the form, never to the vault or the AI. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+
+  let otpChallenge = null;
 
   // Titles, hints and errors are the i18n keys `${i18n}Title`, `${i18n}Hint` and `${i18n}Err`.
   const SECURE_META = {
@@ -129,6 +131,7 @@
     el.secureError.hidden = true;
     el.secureError.textContent = "";
     state.currentSecureKind = null;
+    otpChallenge = null;
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
   }
 
@@ -154,10 +157,9 @@
       return;
     }
 
-    // Never log secure values. The OTP goes to the form's own box, never to the AI.
-    const sent = kind === "otp"
-      ? U.ws.send({ type: "portal_input", kind: "otp", box: state.otpBox || "aadhaar", value: val })
-      : U.ws.send({ type: "secure_value", kind, value: val });
+    // This is the owner's press of Validate or Final Submit, not a model action.
+    if (kind === "otp" && !e.isTrusted) return;
+    const sent = kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value", kind, value: val });
     val = "";
     el.secureInput.value = "";
     if (sent) {
@@ -180,10 +182,16 @@
     el.secureError.hidden = true;
   }
 
-  // Browser mode: the form sent an OTP, so the owner types it here instead of in the form window.
-  function openOtpSheet(box) {
-    state.otpBox = box === "final" ? "final" : "aadhaar";
+  function sendOtp(value) {
+    if (!otpChallenge || otpChallenge.mode !== state.portalMode) return false;
+    const { box, ticket, mode } = otpChallenge;
+    return mode === "iframe" ? U.portal.sendIframeOtp(box, ticket, value)
+      : U.ws.send({ type: "portal_input", kind: "otp", box, value });
+  }
+
+  function openOtpSheet(box, ticket) {
     openSecureSheet("otp", "");
+    otpChallenge = { box: box === "final" ? "final" : "aadhaar", ticket, mode: state.portalMode };
   }
 
   function closeOtpSheet() {

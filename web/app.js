@@ -344,7 +344,7 @@
       case "portal_action":
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
-        // The owner types the OTP on the portal; chat comes back in front once it is verified.
+        // The secure OTP sheet opens once the form has actually requested the code.
         if (msg.action === "generate_otp") state.awaitingOtp = true;
         U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();

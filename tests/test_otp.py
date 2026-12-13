@@ -62,6 +62,25 @@ def test_late_otp_cannot_verify_an_unfilled_replacement_or_a_return_to_the_first
         assert "New conversation" in sock.receive_json()["message"]
 
 
+@pytest.mark.parametrize("official", [False, True])
+def test_only_the_official_form_needs_to_open_for_aadhaar_otp(official):
+    async def go():
+        session, sent = Session(official=official), []
+        session.mark_filled("aadhaar", "234567890124")
+        session.mark_filled("name", "Sunita Devi")
+
+        async def send(event):
+            sent.append(event)
+
+        await ToolRunner(session, send).portal_action("generate_otp")
+        return sent
+
+    expected = [{"type": "portal_action", "action": "generate_otp"}]
+    if official:
+        expected.append({"type": "show_tab", "tab": "portal"})
+    assert asyncio.run(go()) == expected
+
+
 def test_a_corrected_aadhaar_number_asks_for_a_new_otp():
     async def go():
         session, sent = Session(demo=True), []

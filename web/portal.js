@@ -53,6 +53,16 @@
     el.portalFrame.contentWindow.postMessage(message, getTargetOrigin());
   }
 
+  function sendIframeOtp(box, ticket, value) {
+    // Never queue a code for a frame that has not loaded or has moved away from the practice form.
+    if (state.portalMode !== "iframe" || !state.portalReady || !frameIsPortal()) {
+      U.showToast(U.tr("otpUnplaced"), 6000);
+      return false;
+    }
+    el.portalFrame.contentWindow.postMessage({ type: "otp", box, ticket, value }, window.location.origin);
+    return true;
+  }
+
   function flushPortalQueue() {
     if (!state.portalReady || !el.portalFrame.contentWindow) return;
     while (state.portalQueue.length > 0) {
@@ -125,11 +135,15 @@
     if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
-      if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
+      if (data.box === "final" || !state.demo) {
+        if (state.portalMode === "iframe") switchTab("chat");
+        U.secure.openOtpSheet(data.box, data.ticket);
+      }
     } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
+      state.awaitingOtp = false;
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
-    } else if (data.type === "otp_unplaced") {  // Official site: the code from the sheet did not reach the form.
+    } else if (data.type === "otp_unplaced") {  // The code from the sheet did not reach an active form box.
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
@@ -160,7 +174,8 @@
     }
   }
 
-  U.portal = { switchTab, markPortalUpdated, postToPortal, resetPortal, bindFrame, onPortalMessage, relay: handlePortalData };
+  U.portal = { switchTab, markPortalUpdated, postToPortal, sendIframeOtp, resetPortal, bindFrame,
+    onPortalMessage, relay: handlePortalData };
   bindFrame();
 })();
 

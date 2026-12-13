@@ -39,6 +39,14 @@ function revealBox(box, inputEl) {
   });
 }
 
+// Iframe sheets may only answer the challenge that opened them, even after a resend or reload.
+let otpChallenge;
+
+function announceOtp(box) {
+  otpChallenge = { box, ticket: crypto.getRandomValues(new Uint32Array(4)).join("-") };
+  post({ type: "otp_sent", ...otpChallenge });
+}
+
 async function generateOtp(demoFill) {
   if (generating || otpVerified) return;
   const err = $("aadhaar-error");
@@ -62,7 +70,7 @@ async function generateOtp(demoFill) {
   generating = false;
   if (gone()) return;
   $("otp-box").hidden = false;
-  post({ type: "otp_sent", box: "aadhaar" });
+  announceOtp("aadhaar");
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
   await revealBox($("otp-box"), $("otp"));
@@ -204,7 +212,7 @@ async function openFinalOtp() {
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
   $("btn-final-submit").disabled = false;
-  post({ type: "otp_sent", box: "final" });
+  announceOtp("final");
   await revealBox($("final-otp-box"), $("final-otp"));
 }
 
@@ -229,6 +237,21 @@ async function submitFinalOtp() {
     return;
   }
   showCertificate();
+}
+
+async function placeOtp({ box, ticket, value }) {
+  const final = box === "final";
+  const busy = final ? submitting || certIssued || !readyToSubmit() : generating || validating || otpVerified;
+  if (!otpChallenge || box !== otpChallenge.box || ticket !== otpChallenge.ticket || busy ||
+      $(final ? "final-otp-box" : "otp-box").hidden || typeof value !== "string" || !/^\d{6}$/.test(value)) {
+    post({ type: "otp_unplaced" });
+    return;
+  }
+  const input = $(final ? "final-otp" : "otp");
+  input.value = value;
+  const result = final ? submitFinalOtp() : validateOtp(); // Both read the value before waiting for postback.
+  input.value = "";
+  await result;
 }
 
 function stateParts(name) {
@@ -364,6 +387,7 @@ function resetAll() {
   otpRound++;
   identityRevisions = {};
   challengeRevisions = {};
+  otpChallenge = null;
   otpVerified = false;
   panVerified = false;
   generating = false;
@@ -490,6 +514,10 @@ function init() {
     }
     if (data.type === "action" && data.action === "add_plant") {
       enqueue(addPlantFromOffice);
+      return;
+    }
+    if (data.type === "otp" && window.parent !== window && event.source === window.parent) {
+      enqueue(function () { return placeOtp(data); });
       return;
     }
     if (data.type === "reset") resetAll();
