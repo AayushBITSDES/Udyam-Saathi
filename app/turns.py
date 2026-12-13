@@ -8,7 +8,7 @@ import httpx
 from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
-from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .fields import InputBox, Refused, apply_input, cancel_card, confirm_card, document_note
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
@@ -270,7 +270,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             del fields
         elif event == "input_value":
             box = session.input_box
-            if box is None or message.get("box") != box.id:
+            if not isinstance(box, InputBox) or message.get("box") != box.id:
                 if stale := message_id({"id": message.get("box")}):
                     await send({"type": "input_closed", "id": stale})
                 raise BadMessage("That question has closed. Answer in the chat instead.")
@@ -287,6 +287,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
+            organisation_answered = "organisation_type" in confirmed
             lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
             text = "\n".join(lines)
         elif event == "portal_event":

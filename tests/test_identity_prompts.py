@@ -46,6 +46,31 @@ def test_pan_button_after_organisation_answer(spoken, explicit):
     asyncio.run(run())
 
 
+def test_pan_button_after_tapping_correct_on_organisation_card():
+    session = Session()
+    session.otp_verified = True
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="organisation_type", value="Proprietary"),
+              function_call("read_back", names=["organisation_type"])),
+        say("Is that right?"), say("Use the PAN button."),
+    )
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    async def run():
+        await agent.turn(session, send, "[Aadhaar OTP verified]")
+        card, = [e for e in events if e["type"] == "readback"]
+        assert not any(e["type"] == "secure_box" for e in events)
+        events.clear()
+        await handle(session, send, agent, None, {"type": "readback_yes", "card": card["id"]})
+        assert "organisation_type" in session.filled
+        assert [e["kind"] for e in events if e["type"] == "secure_box"] == ["pan"]
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("verified,has_pan", [(False, False), (True, True)])
 def test_no_fallback_before_verification_or_after_pan_entry(verified, has_pan):
     session = Session()
