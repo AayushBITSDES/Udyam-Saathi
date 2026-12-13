@@ -281,17 +281,6 @@ class Agent:
             parallel_tool_calls=self.parallel_tools,
         )
 
-    async def warm(self) -> None:
-        """Prime the shared prompt prefix without any session data or scripted model calls."""
-        for backend in self.backends:
-            if not isinstance(backend.client, AsyncOpenAI):
-                continue
-            try:
-                request = self._request([{"role": "user", "content": "hi"}], backend.config)
-                await backend.client.responses.create(**request, max_output_tokens=16)
-            except Exception as exc:
-                LOG.info("prompt_warmup_failed %s", type(exc).__name__)
-
     def _order(self) -> list[Backend]:
         """Backends in the configured order, any still cooling down after a failure last."""
         now = time.monotonic()
