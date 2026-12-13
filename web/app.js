@@ -62,7 +62,7 @@
 
   function setDestination(target, statusKey, hostname) {
     state.portalTarget = target;
-    el.paneChat.inert = el.panePortal.inert = !target;
+    U.modal.sync();  // Chat and form stay inert until the destination is known.
     const notice = document.getElementById("portal-destination");
     notice.hidden = !statusKey && target !== "official";
     if (statusKey) {

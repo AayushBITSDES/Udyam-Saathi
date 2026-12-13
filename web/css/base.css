@@ -383,6 +383,8 @@ button { cursor: pointer; }
 .pane-portal.highlight-pulse { box-shadow: 0 0 0 3px var(--soft), 0 25px 50px -12px rgba(15, 23, 42, 0.25); }
 
 .portal-window .pane-portal, .portal-window .portal-pill { display: none !important; }
+/* The form has its own window, so the dock's Form button has nothing to open (kept in place for balance). */
+.portal-window .dock-side:has(#tab-portal) { visibility: hidden; }
 
 .phone-status {
   position: absolute; top: 0; left: 0; right: 0; z-index: 30; height: 40px; padding: 0 22px 0 26px;

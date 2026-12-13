@@ -120,17 +120,40 @@
     U.progress.renderStepBar(el.reviewStepSegs, el.reviewStepLabel, U.progress.currentStep(), lang);
   }
 
+  let suspended = false;
+
   function open() {
     editingId = null;
+    suspended = false;
     U.recorder.cancelRecording();
     render();
     el.reviewSheet.hidden = false;
+    U.modal.open(el.reviewSheet);
   }
 
   function close() {
     editingId = null;
-    if (el.reviewSheet) el.reviewSheet.hidden = true;
+    suspended = false;
+    if (!el.reviewSheet) return;
+    el.reviewSheet.hidden = true;
+    U.modal.close(el.reviewSheet);
   }
 
-  U.review = { open, close, render, isOpen };
+  // The language picker opens over Review: step aside, keeping any edit draft, and come back after.
+  function suspend() {
+    if (!isOpen()) return;
+    suspended = true;
+    el.reviewSheet.hidden = true;
+    U.modal.close(el.reviewSheet);
+  }
+
+  function resume() {
+    if (!suspended) return;
+    suspended = false;
+    el.reviewSheet.hidden = false;
+    U.modal.open(el.reviewSheet);
+    render();
+  }
+
+  U.review = { open, close, render, isOpen, suspend, resume };
 })();

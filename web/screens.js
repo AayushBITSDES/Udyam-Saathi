@@ -367,11 +367,13 @@
 
   function open(code) {
     select(code || state.lang || "en");
+    if (U.review) U.review.suspend();
     el.phone.dataset.screen = "picker";
   }
 
   function close() {
     el.phone.dataset.screen = "chat";
+    if (U.review) U.review.resume();
   }
 
   function init() {

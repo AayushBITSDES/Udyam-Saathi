@@ -329,6 +329,82 @@ def test_back_to_chat_takes_focus_out_of_the_form(server):
     assert in_form is True and still_in_form is False and errors == []
 
 
+def test_review_language_button_shows_a_usable_picker_and_keeps_the_draft(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => window.Udyam.ws.emit(
+              { type: "field", name: "name", status: "confirmed", display: "Sunita Devi" })""")
+            await page.click("#step-bar")
+            await page.click("#review-table .tr.tap[data-field='name']")
+            await page.fill("#review-table .inline-edit-input", "Sunita Verma")
+            await page.click("#btn-review-lang")
+            await page.click(".lang-card[data-code='hi']", timeout=3000)  # Fails if Review still covers it.
+            await page.click("#btn-lang-proceed")
+            back = await page.is_visible("#review-sheet")
+            draft = await page.input_value("#review-table .inline-edit-input")
+            return back, draft, page.errors
+
+    back, draft, errors = asyncio.run(run())
+    assert back is True and draft == "Sunita Verma" and errors == []
+
+
+def test_sheets_are_modal_and_return_focus(server):
+    async def run():
+        async with phone(server) as page:
+            await page.focus("#btn-type")
+            await page.evaluate("window.Udyam.secure.openSecureSheet('otp', '')")
+            form_inert = await page.evaluate("Boolean(document.getElementById('tab-portal').closest('[inert]'))")
+            portal_inert = await page.evaluate("document.getElementById('pane-portal').inert")
+            await page.keyboard.press("Shift+Tab")
+            await page.keyboard.press("Shift+Tab")
+            inside = await page.evaluate("document.getElementById('secure-sheet').contains(document.activeElement)")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            focus_back = await page.evaluate("document.activeElement.id")
+            chat_inert = await page.evaluate("document.getElementById('pane-chat').inert")
+            return form_inert, portal_inert, inside, focus_back, chat_inert, page.errors
+
+    form_inert, portal_inert, inside, focus_back, chat_inert, errors = asyncio.run(run())
+    assert form_inert is True and portal_inert is True and inside is True
+    assert focus_back == "btn-type" and chat_inert is False and errors == []
+
+
+def test_otp_sheet_copy_paste_in_indian_digits_and_next_label(server):
+    async def run():
+        async with phone(server) as page:
+            await page.wait_for_function("window.Udyam.state.portalTarget === 'practice'")
+            await page.evaluate("window.Udyam.secure.openSecureSheet('otp', '')")
+            sub = await page.locator("#secure-subtitle").inner_text()
+            await page.evaluate("""() => {
+              const dt = new DataTransfer();
+              dt.setData("text", "\u0ae7\u0ae8\u0ae9\u0aea\u0aeb\u0aec");
+              document.querySelector("#secure-boxes .box-digit").dispatchEvent(
+                new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+            }""")
+            otp = await page.input_value("#secure-input")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            await page.evaluate("window.Udyam.inputSheet.open({ id: 'p1', kind: 'pin', name: 'pin', prompt: 'PIN?', options: [], lang: 'en' })")
+            label = await page.locator("#secure-label-1").text_content()
+            return sub, otp, label, page.errors
+
+    sub, otp, label, errors = asyncio.run(run())
+    assert "any 6 digits" in sub and "Aadhaar" not in sub
+    assert otp == "123456"
+    assert "OTP" not in label and label.strip() and errors == []
+
+
+def test_form_button_side_by_side_keeps_the_chat_active(server):
+    async def run():
+        async with phone(server) as page:
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.click("#tab-portal")
+            tab = await page.evaluate("window.Udyam.state.activeTab")
+            chat_visible = await page.is_visible("#transcript")
+            return tab, chat_visible, page.errors
+
+    tab, chat_visible, errors = asyncio.run(run())
+    assert tab == "chat" and chat_visible is True and errors == []
+
+
 def test_listening_block_never_shows_partial_words(server):
     async def run():
         async with phone(server) as page:

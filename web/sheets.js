@@ -42,14 +42,22 @@
   function cleanVal(raw, kind) {
     const meta = SECURE_META[kind];
     if (!meta) return raw;
-    if (kind === "pan") return String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, meta.maxLength);
-    return String(raw || "").replace(/\D/g, "").slice(0, meta.maxLength);
+    // Digits in any Indian script (a pasted ૧૨૩૪૫૬) count as 0–9 before anything is stripped (digits.js).
+    const text = asciiDigits(String(raw || ""));
+    if (kind === "pan") return text.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, meta.maxLength);
+    return text.replace(/\D/g, "").slice(0, meta.maxLength);
   }
 
   function setSubmitAppearance(key, iconName, lang) {
     const code = lang || state.lang;
     if (el.btnSecureSubmitText) el.btnSecureSubmitText.textContent = U.i18n.t(key, code);
     if (el.btnSecureSubmitIcon) el.btnSecureSubmitIcon.innerHTML = U.icon(iconName || "arrow", 20);
+  }
+
+  // The practice form sends no SMS and takes any 6 digits; the real one sends a code to the owner's phone.
+  // Which phone depends on the step, so the copy doesn't guess a number.
+  function otpSubtitle(lang) {
+    return U.i18n.t(state.portalTarget === "practice" ? "otpPracticeSub" : "otpSentSub", lang || state.lang);
   }
 
   function boxAriaLabel(kind, idx, count, lang) {
@@ -239,10 +247,7 @@
 
     el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
     if (kind === "otp") {
-      const mob = state.fields.mobile && state.fields.mobile.display ? state.fields.mobile.display.replace(/\D/g, "") : "";
-      el.secureSubtitle.textContent = mob.length >= 4
-        ? U.tr("otpSentEnding").replace("{last4}", mob.slice(-4))
-        : U.tr("otpSentSub");
+      el.secureSubtitle.textContent = otpSubtitle(state.lang);
       el.secureSubtitle.hidden = false;
     } else if (meta.typeTwice) {
       el.secureSubtitle.hidden = true;  // The two labelled fields explain themselves.
@@ -308,6 +313,7 @@
     if (photo) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
     el.btnSecureSubmit.disabled = true;
     el.secureSheet.hidden = false;
+    U.modal.open(el.secureSheet);
 
     if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: "secure_open" }));
@@ -369,6 +375,7 @@
       state.ws.send(JSON.stringify({ type: "secure_cancel" }));
     }
     el.secureSheet.hidden = true;
+    U.modal.close(el.secureSheet);
     el.secureInput.value = "";
     el.secureInputConfirm.value = "";
     el.secureBoxes.innerHTML = "";
@@ -472,10 +479,7 @@
     if (!meta || !el.secureSheet || el.secureSheet.hidden) return;
     el.secureTitle.textContent = U.i18n.t(`${meta.i18n}Title`, code);
     if (kind === "otp") {
-      const mob = state.fields.mobile && state.fields.mobile.display ? state.fields.mobile.display.replace(/\D/g, "") : "";
-      el.secureSubtitle.textContent = mob.length >= 4
-        ? U.i18n.t("otpSentEnding", code).replace("{last4}", mob.slice(-4))
-        : U.i18n.t("otpSentSub", code);
+      el.secureSubtitle.textContent = otpSubtitle(code);
     } else if (meta.typeTwice) {
       el.secureSubtitle.hidden = true;
     } else if (kind === "pan") {
@@ -550,6 +554,8 @@
     el.otpAiNote.hidden = true;
     el.btnSecureToggle.hidden = true;
     el.secureLabel1.hidden = true;
+    // The hidden label still names the field for screen readers: never leave the last sheet's name on it.
+    el.secureLabel1.textContent = U.tr(`${m.key}Title`);
 
     el.secureTitle.textContent = U.tr(`${m.key}Title`);
     el.secureSubtitle.textContent = U.tr(`${m.key}Hint`);
@@ -587,6 +593,7 @@
     el.secureError.hidden = !error;
     el.btnSecureSubmit.disabled = true;
     el.secureSheet.hidden = false;
+    U.modal.open(el.secureSheet);
     setTimeout(() => input.focus(), 50);
   }
 

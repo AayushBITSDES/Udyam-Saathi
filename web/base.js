@@ -489,7 +489,39 @@
     });
   }
 
+  // One full-screen sheet (Review or the secure box) at a time is modal: everything else in the phone and
+  // the form beside it is inert, so Tab and screen readers stay in the sheet. Closing puts focus back.
+  // The chat and form panes also stay inert while no form destination is known (the destination lock).
+  let modal = null;
+  let modalReturn = null;
+
+  function syncInert() {
+    const locked = !state.portalTarget;
+    Array.from(el.phone.children).forEach((child) => {
+      if (child === modal) child.inert = false;
+      else if (child === el.paneChat) child.inert = locked || Boolean(modal);
+      else child.inert = Boolean(modal);
+    });
+    el.panePortal.inert = locked || Boolean(modal);
+  }
+
+  function openModal(node) {
+    if (modal !== node) modalReturn = document.activeElement;
+    modal = node;
+    syncInert();
+  }
+
+  function closeModal(node) {
+    if (modal !== node) return;
+    modal = null;
+    syncInert();
+    const back = modalReturn;
+    modalReturn = null;
+    if (back && back.isConnected && back !== document.body && !back.closest("[inert]")) back.focus({ preventScroll: true });
+  }
+
   window.Udyam = window.Udyam || {};
+  window.Udyam.modal = { open: openModal, close: closeModal, sync: syncInert };
   window.Udyam.state = state;
   window.Udyam.el = el;
   window.Udyam.tr = tr;
