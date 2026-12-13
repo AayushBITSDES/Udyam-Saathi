@@ -39,6 +39,14 @@ function revealBox(box, inputEl) {
   });
 }
 
+// Iframe sheets may only answer the challenge that opened them, even after a resend or reload.
+let otpChallenge;
+
+function announceOtp(box, extra) {
+  otpChallenge = { box, ticket: crypto.getRandomValues(new Uint32Array(4)).join("-") };
+  post({ type: "otp_sent", ...otpChallenge, ...(extra || {}) });
+}
+
 async function generateOtp(demoFill) {
   while (resending) await delay(50); // A Resend's postback first, so this press is not lost.
   if (generating || validating || otpVerified) return; // The site disables Generate while it checks a code.
@@ -66,7 +74,7 @@ async function generateOtp(demoFill) {
   issueOtp("aadhaar");
   issue = otpIssues;
   $("otp-box").hidden = false;
-  post({ type: "otp_sent", box: "aadhaar" });
+  announceOtp("aadhaar");
   $("otp").disabled = false;
   $("btn-validate-otp").disabled = false;
   await revealBox($("otp-box"), $("otp"));
@@ -205,21 +213,21 @@ async function validatePan(fromAction) {
 }
 
 // Only after the owner pressed Submit and OK on both confirms (trusted clicks, see fields.js).
-async function openFinalOtp() {
+async function openFinalOtp(review) {
   if (submitting || !readyToSubmit()) return; // Not while a final code is being checked.
-  const token = epoch;
   await postbackWait("btn-submit");
-  if (token !== epoch || !readyToSubmit()) return;
+  if (!checkFinalReview(review)) return;
   issueOtp("final");
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
   $("btn-final-submit").disabled = false;
-  post({ type: "otp_sent", box: "final" });
+  announceOtp("final");
   await revealBox($("final-otp-box"), $("final-otp"));
 }
 
 async function submitFinalOtp() {
-  if (submitting || resending || certIssued || $("final-otp-box").hidden || !readyToSubmit()) return;
+  const review = finalReview;
+  if (submitting || resending || certIssued || $("final-otp-box").hidden || !checkFinalReview(review)) return;
   const val = $("final-otp").value.trim();
   if (otpProblem("final", val) === "format") {
     rejectOtp("final", "format");
@@ -234,7 +242,7 @@ async function submitFinalOtp() {
   await postbackWait("btn-final-submit");
   if (token !== epoch) return;
   submitting = false;
-  if (certIssued || !readyToSubmit() || issue !== otpIssues) { // A new code meanwhile: the typed one is old.
+  if (certIssued || !checkFinalReview(review) || issue !== otpIssues) { // A new code meanwhile: the typed one is old.
     $("btn-final-submit").disabled = certIssued;
     return;
   }
@@ -244,7 +252,23 @@ async function submitFinalOtp() {
     rejectOtp("final", problem);
     return;
   }
+  finalReview = null;
   showCertificate();
+}
+
+async function placeOtp({ box, ticket, value }) {
+  const final = box === "final";
+  const busy = resending || (final ? submitting || certIssued || !readyToSubmit() : generating || validating || otpVerified);
+  if (!otpChallenge || box !== otpChallenge.box || ticket !== otpChallenge.ticket || busy ||
+      $(final ? "final-otp-box" : "otp-box").hidden || typeof value !== "string" || !/^\d{6}$/.test(value)) {
+    post({ type: "otp_unplaced" });
+    return;
+  }
+  const input = $(final ? "final-otp" : "otp");
+  input.value = value;
+  const result = final ? submitFinalOtp() : validateOtp(); // Both read the value before waiting for postback.
+  input.value = "";
+  await result;
 }
 
 function stateParts(name) {
@@ -380,6 +404,8 @@ function resetAll() {
   otpRound++;
   identityRevisions = {};
   challengeRevisions = {};
+  otpChallenge = null;
+  finalReview = null;
   otpVerified = false;
   panVerified = false;
   generating = false;
@@ -473,6 +499,9 @@ function init() {
   updateSubmit();
 
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
+  ["input", "change"].forEach(function (type) {
+    $("aspnetForm").addEventListener(type, function () { checkFinalReview(finalReview); });
+  });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
   $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
   bindOtps();
@@ -521,6 +550,14 @@ function init() {
       return;
     }
     if (data.type === "show_submit") showSubmit();
+    if (data.type === "otp" && window.parent !== window && event.source === window.parent) {
+      enqueue(function () { return placeOtp(data); });
+      return;
+    }
+    if (data.type === "otp_resend" && window.parent !== window && event.source === window.parent) {
+      enqueue(function () { return resendOtp(data.box); });
+      return;
+    }
     if (data.type === "reset") resetAll();
   });
 

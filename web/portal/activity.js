@@ -138,10 +138,9 @@ function renderNicRows() {
   $("nic-table").hidden = nicRows.length === 0;
   const first = nicRows[0];
   const el = $("f-nic_code");
-  const before = el.dataset.raw || "";
   el.dataset.raw = first ? first.code + " " + first.title : "";
   setTick("nic_code", Boolean(first));
-  if (el.dataset.raw !== before) updateSubmit();
+  updateSubmit();
 }
 
 function searchNic(query) {

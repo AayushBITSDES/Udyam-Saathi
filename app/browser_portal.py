@@ -68,7 +68,10 @@ def post_js(ms: int) -> str:
 
 POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
-RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "pan_validated", "submit_state", "submitted"})
+RELAYED = frozenset({
+    "otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "final_otp_cleared",
+    "pan_validated", "submit_state", "submitted",
+})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,

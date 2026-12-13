@@ -114,7 +114,7 @@
   function update(data) {
     if (data.type === "otp_rejected") render(note, REASONS[data.reason] || "otpWrong", true);
     else if (data.type === "otp_sent" && data.resent === true) render(note, "otpResent", false);
-    else if (["otp_sent", "otp_verified", "otp_cleared", "submitted"].includes(data.type)) hide(note);
+    else if (["otp_sent", "otp_verified", "otp_cleared", "final_otp_cleared", "submitted"].includes(data.type)) hide(note);
   }
 
   // The note takes room from the browser-mode view, so whenever its height changes (shown, hidden, new
@@ -125,16 +125,18 @@
     }).observe(note);
   }
 
-  // Browser mode: the owner typed the code in the OTP sheet, so the sheet comes back with the reason.
+  // When the owner used the OTP sheet (browser mode, or chat tab in iframe mode), bring it back with the reason.
   function rejected(data) {
-    if (state.portalMode !== "browser") return;
-    U.secure.openOtpSheet(data.box);
+    if (state.portalMode !== "browser" && state.activeTab === "portal") return;
+    U.secure.openOtpSheet(data.box, state.otpTicket);
     render(notice, REASONS[data.reason] || "otpWrong", true);
   }
 
-  // The owner asked for it, so in browser mode the sheet shows even in the Demo, which stopped typing.
+  // The owner asked for it, so the sheet shows even in the Demo (which stopped typing) unless they are on the portal tab.
   function resent(data) {
-    if (state.portalMode === "browser" && state.currentSecureKind !== "otp") U.secure.openOtpSheet(data.box);
+    if ((state.portalMode === "browser" || state.activeTab !== "portal") && state.currentSecureKind !== "otp") {
+      U.secure.openOtpSheet(data.box, data.ticket);
+    }
     if (state.currentSecureKind !== "otp") return;
     U.el.secureInput.value = "";  // Anything typed while the form was resending was for the old code.
     render(notice, "otpResent", false);
@@ -172,7 +174,10 @@
     if (state.currentSecureKind !== "otp" || state.portalTarget === "official") return;
     hide(notice);
     const box = state.otpBox === "final" ? "final" : "aadhaar";
-    if (!U.ws.send({ type: "portal_input", kind: "otp_resend", box })) return;
+    const sent = state.portalMode === "iframe"
+      ? U.portal.sendIframeResend(box)
+      : U.ws.send({ type: "portal_input", kind: "otp_resend", box });
+    if (!sent) return;
     // One press, one new code. The form's answer opens the sheet again, which turns both buttons back on;
     // so does this timer, in case the form had nothing to resend.
     resend.disabled = true;

@@ -1,13 +1,15 @@
 /* Owner input outside the chat: the secure sheet, checked input boxes, and tap answers. */
 
 /* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account go to the server's
-   vault. In browser mode the OTPs are typed here too: they go straight to the form, never to the AI. */
+   vault. OTPs are entered here too, but go straight to the form, never to the vault or the AI. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const state = U.state;
   const el = U.el;
+
+  let otpChallenge = null;
 
   // Titles, hints and errors are the i18n keys `${i18n}Title`, `${i18n}Hint` and `${i18n}Err`.
   const SECURE_META = {
@@ -131,6 +133,8 @@
     el.secureError.textContent = "";
     if (U.otpRetry) U.otpRetry.onClose();
     state.currentSecureKind = null;
+    state.otpBox = null;
+    otpChallenge = null;
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
   }
 
@@ -156,16 +160,20 @@
       return;
     }
 
-    // Never log secure values. The OTP goes to the form's own box, never to the AI.
-    const sent = kind === "otp"
-      ? U.ws.send({ type: "portal_input", kind: "otp", box: state.otpBox || "aadhaar", value: val })
-      : U.ws.send({ type: "secure_value", kind, value: val });
+    // requestSubmit() can produce a trusted submit event. OTP requires the owner's Send button
+    // activation instead (including the browser's implicit click when the owner presses Enter).
+    if (kind === "otp" && (e.type !== "click" || !e.isTrusted)) return;
+    const sent = kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value", kind, value: val });
     val = "";
     el.secureInput.value = "";
     if (sent) {
       markOfferedAnswered(kind);
       closeSecureSheet();
     }
+  }
+
+  function handleOtpClick(e) {
+    if (state.currentSecureKind === "otp") handleSecureSubmit(e);
   }
 
   function onSecureInput() {
@@ -182,17 +190,26 @@
     el.secureError.hidden = true;
   }
 
-  // Browser mode: the form sent an OTP, so the owner types it here instead of in the form window.
-  function openOtpSheet(box) {
-    state.otpBox = box === "final" ? "final" : "aadhaar";
+  function sendOtp(value) {
+    if (!otpChallenge || otpChallenge.mode !== state.portalMode) return false;
+    const { box, ticket, mode } = otpChallenge;
+    return mode === "iframe" ? U.portal.sendIframeOtp(box, ticket, value)
+      : U.ws.send({ type: "portal_input", kind: "otp", box, value });
+  }
+
+  function openOtpSheet(box, ticket) {
+    const kind = box === "final" ? "final" : "aadhaar";
+    state.otpBox = kind;
     openSecureSheet("otp", "");
+    otpChallenge = { box: kind, ticket: ticket !== undefined ? ticket : state.otpTicket, mode: state.portalMode };
   }
 
-  function closeOtpSheet() {
-    if (state.currentSecureKind === "otp") closeSecureSheet();
+  function closeOtpSheet(box) {
+    if (state.currentSecureKind === "otp" && (!box || otpChallenge?.box === box)) closeSecureSheet();
   }
 
-  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
+  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit,
+    handleOtpClick, onSecureInput, openOtpSheet, closeOtpSheet };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.

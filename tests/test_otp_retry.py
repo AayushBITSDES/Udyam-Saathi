@@ -117,7 +117,9 @@ def test_the_aadhaar_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_ve
         "otp_sent", "otp_rejected", "otp_rejected", "otp_sent", "otp_verified"]
     assert rejections(sent) == [{"type": "otp_rejected", "box": "aadhaar", "reason": "wrong"},
                                 {"type": "otp_rejected", "box": "aadhaar", "reason": "expired"}]
-    assert relayed(sent)[3] == {"type": "otp_sent", "box": "aadhaar", "resent": True}
+    assert {k: v for k, v in relayed(sent)[3].items() if k != "ticket"} == {
+        "type": "otp_sent", "box": "aadhaar", "resent": True}
+    assert relayed(sent)[3].get("ticket") and relayed(sent)[3]["ticket"] != relayed(sent)[0].get("ticket")
     assert WRONG not in json.dumps(sent) and RIGHT not in json.dumps(sent)  # Only why, never the code.
 
 
@@ -205,7 +207,9 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
         "otp_sent", "submitted"]
     assert rejections(sent) == [{"type": "otp_rejected", "box": "final", "reason": "wrong"},
                                 {"type": "otp_rejected", "box": "final", "reason": "expired"}]
-    assert relayed(sent)[7] == {"type": "otp_sent", "box": "final", "resent": True}
+    assert {k: v for k, v in relayed(sent)[7].items() if k != "ticket"} == {
+        "type": "otp_sent", "box": "final", "resent": True}
+    assert relayed(sent)[7].get("ticket") and relayed(sent)[7]["ticket"] != relayed(sent)[4].get("ticket")
     assert WRONG not in json.dumps(sent) and RIGHT not in json.dumps(sent)
 
 
@@ -256,6 +260,9 @@ def test_typed_in_the_practice_form_each_otp_problem_is_explained_in_the_owners_
                 await frame.locator("#f-aadhaar").blur()
                 await frame.locator("#f-name").fill("Sunita Devi")
                 await frame.locator("#btn-generate-otp").click()
+                await page.wait_for_selector("#secure-sheet", state="visible")
+                await page.evaluate("Udyam.secure.closeSecureSheet()")  # Exercise the form's manual fallback.
+                await page.click("#tab-portal")
                 await frame.locator("#otp-box").wait_for(state="visible")
 
                 async def enter(value):

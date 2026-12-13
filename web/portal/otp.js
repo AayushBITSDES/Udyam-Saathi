@@ -69,7 +69,7 @@ async function resendOtp(box) {
   if (token !== epoch || round !== otpRound || !canResend(box)) return;
   issueOtp(box);
   $(ids.resent).hidden = false;
-  post({ type: "otp_sent", box: box, resent: true });
+  announceOtp(box, { resent: true });
   $(ids.input).focus();
 }
 
