@@ -283,12 +283,34 @@ def test_pending_optional_field_keeps_review_neutral_and_marked(server):
             step_text = await page.locator("#review-step-label").inner_text()
             pending_marked = await page.locator("#review-table .tr.is-pending[data-field='address_premises']").count()
             ready = await page.evaluate("window.Udyam.progress.isReadyForPortal()")
-            return title, step_text, pending_marked, ready, page.errors
+            await page.evaluate("""() => window.Udyam.ws.emit(
+              { type: "field", name: "address_premises", status: "confirmed", display: "Shop 4" })""")
+            done_title = await page.locator("#review-title").inner_text()
+            return title, step_text, pending_marked, ready, done_title, page.errors
 
-    title, step_text, pending_marked, ready, errors = asyncio.run(run())
+    title, step_text, pending_marked, ready, done_title, errors = asyncio.run(run())
     assert title == "Review your details" and ready is False
     assert step_text.startswith("Step 4 of 6")
     assert pending_marked == 1 and errors == []
+    # Confirmed in chat is not the same as accepted by the portal, so the title says only the former.
+    assert done_title == "All details confirmed" and "portal" not in done_title.lower()
+
+
+def test_turns_name_the_speaker_for_screen_readers_only(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.Udyam.ws.emit({ type: "transcript", id: "t1", text: "I run a tiffin service" });
+              window.Udyam.ws.emit({ type: "assistant", id: "a1", text: "Nice. What is your name?", lang: "en" });
+            }""")
+            labels = await page.evaluate("""() => Array.from(document.querySelectorAll("#transcript .msg-row .sr-only"))
+              .map((n) => [n.closest(".msg-row").classList.contains("owner") ? "owner" : "assistant", n.textContent,
+                           n.getBoundingClientRect().width])""")
+            return labels, page.errors
+
+    labels, errors = asyncio.run(run())
+    assert ["owner", "You:", 1] in labels and ["assistant", "Saathi:", 1] in labels
+    assert errors == []
 
 
 def test_listening_block_never_shows_partial_words(server):

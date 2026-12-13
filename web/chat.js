@@ -20,6 +20,14 @@
   function tr(key) { return U() && U().i18n ? U().i18n.t(key, currentLang()) : key; }
   function icon(name, size) { return U() && U().icon ? U().icon(name, size) : ""; }
 
+  // Who spoke, for screen readers only (the layout shows it visually).
+  function srLabel(text) {
+    const span = document.createElement("span");
+    span.className = "sr-only";
+    span.textContent = `${text}:`;
+    return span;
+  }
+
   function hideWelcome() {
     const welcome = document.getElementById("welcome-card");
     if (welcome && !welcome.hidden) welcome.hidden = true;
@@ -45,6 +53,7 @@
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row owner";
+    row.appendChild(srLabel(tr("youLabel")));  // Bubbles show who spoke visually; this says it to screen readers.
     row.appendChild(contentNode);
     const root = transcriptEl();
     if (listenEl && listenEl.parentElement === root) {
@@ -209,7 +218,7 @@
 
   window.Udyam = window.Udyam || {};
   window.Udyam.chat = {
-    placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker,
+    placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker, srLabel,
     formatTime, hideWelcome, markOlder, ensureListening, updateListening, setMeterLevel, hideListening
   };
 })();
@@ -220,7 +229,7 @@
 
   const U = window.Udyam;
   const el = U.el;
-  const { hideWelcome, markOlder } = U.chat;
+  const { hideWelcome, markOlder, srLabel } = U.chat;
 
   function scrollTranscript() {
     el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -256,6 +265,7 @@
     replayBtn.querySelector("span").textContent = U.i18n.t("playAgain", lang);
     replayBtn.addEventListener("click", () => replay(row, lang));
 
+    row.appendChild(srLabel(U.i18n.t("saathiName", lang)));
     row.appendChild(body);
     row.appendChild(replayBtn);
     row.udyamBody = body;
