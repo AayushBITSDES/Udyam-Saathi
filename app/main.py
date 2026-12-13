@@ -21,6 +21,7 @@ from .lookup import portal_data
 from .official_portal import OfficialDriver, official_configured, portal_target
 from .sarvam import DOCUMENT_KINDS, SarvamClient, SarvamError, normalize_lang
 from .session import LABELS, Send, Session, assistant_event
+from .duplex import duplex_enabled
 from .speech import Listener, Voice, live_enabled
 from .tools import run_demo
 
@@ -231,9 +232,10 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
+    "live_played",
 }
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
-LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
+LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "live_played"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 PORTAL_JOBS = {"portal_fill", "portal_action"}
@@ -298,6 +300,7 @@ def config() -> dict:
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
         "model": settings.model, "portal": portal_mode(), "official": official_configured(),
+        "live_engine": "sarvam", "live_duplex": sarvam and live_enabled() and duplex_enabled(),
     }
 
 
@@ -489,6 +492,8 @@ async def serve(socket: WebSocket):
                     await listener.start()
                 elif event == "live_stop":
                     await listener.stop()
+                elif event == "live_played":
+                    listener.played(message.get("id"), message.get("ms"))
                 elif event == "secure_open":
                     session.secure_open = True
                 else:  # The owner closed the secure box without entering a value.
