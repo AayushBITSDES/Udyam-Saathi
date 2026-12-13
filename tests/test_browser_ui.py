@@ -112,20 +112,22 @@ def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
             }""")
             await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'aadhaar' })")
             opened = await page.is_visible("#secure-sheet")
+            boxes = page.locator("#secure-boxes .box-digit")
+            box_count = await boxes.count()
             await page.fill("#secure-input", "12345")
-            await page.click("#btn-secure-submit")
-            short = await page.is_visible("#secure-error")
-            await page.fill("#secure-input", "654321")
+            short_disabled = await page.is_disabled("#btn-secure-submit")
+            await boxes.nth(5).fill("6")
+            enabled_after_six = not await page.is_disabled("#btn-secure-submit")
             await page.click("#btn-secure-submit")
             closed = await page.is_hidden("#secure-sheet")
             await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'final' })")
             await page.evaluate("window.Udyam.portal.relay({ type: 'submitted', urn: 'U', enterprise: 'E' })")
             closed_on_submit = await page.is_hidden("#secure-sheet")
-            return opened, short, closed, closed_on_submit, await page.evaluate("window.__sent")
+            return opened, box_count, short_disabled, enabled_after_six, closed, closed_on_submit, await page.evaluate("window.__sent")
 
-    opened, short, closed, closed_on_submit, sent = asyncio.run(run())
-    assert opened and short and closed and closed_on_submit
-    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "654321"} in sent
+    opened, box_count, short_disabled, enabled_after_six, closed, closed_on_submit, sent = asyncio.run(run())
+    assert opened and box_count == 6 and short_disabled and enabled_after_six and closed and closed_on_submit
+    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "123456"} in sent
     assert not any(msg.get("type") == "secure_value" for msg in sent)  # Never the AI's secure path.
 
 

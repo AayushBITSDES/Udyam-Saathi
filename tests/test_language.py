@@ -442,7 +442,11 @@ def test_every_static_ui_key_has_all_ten_languages():
 
     web = Path(__file__).resolve().parent.parent / "web"
     html = (web / "index.html").read_text()
-    strings_js = (web / "i18n-strings.js").read_text()
+    strings_js = (
+        (web / "i18n-strings.js").read_text()
+        + (web / "i18n-redesign.js").read_text()
+        + (web / "i18n-redesign-south.js").read_text()
+    )
     base_js = (web / "base.js").read_text()
     keys = set(re.findall(r'data-i18n(?:-(?:ph|aria|title))?="([^"]+)"', html))
     assert {"pickerTitle", "pickerSub", "welcomeHello", "welcomeSub", "watchDemo", "llmBanner", "pressMic"} <= keys
