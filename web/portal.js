@@ -150,8 +150,11 @@
       if (data.kind === "confirm") ok = window.confirm(text);
       else window.alert(text);
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
+    } else if (data.type === "submit_state") {  // Whether the practice form's Submit button is unlocked.
+      if (U.review) U.review.portalState(data.ready === true);
     } else if (data.type === "submitted") {
       U.secure.closeOtpSheet();
+      if (U.review) U.review.close();
       if (certShown) return;
       certShown = true;
       U.messages.showSubmitted(data);

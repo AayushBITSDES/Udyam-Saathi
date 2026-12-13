@@ -143,6 +143,9 @@ input:focus, select:focus { outline: 2px solid #86b7fe; outline-offset: 0; borde
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn.ghost { background: #fff; color: var(--navy); border: 1px solid var(--navy); }
 .btn.pressing { transform: scale(0.94); box-shadow: 0 0 0 3px #86b7fe; }
+/* Brought into view by the app's review sheet: the owner presses it themselves. */
+.btn.is-pointed { box-shadow: 0 0 0 4px #86b7fe; animation: pointed 1s ease-in-out 4; }
+@keyframes pointed { 50% { box-shadow: 0 0 0 8px rgba(134, 183, 254, 0.35); } }
 
 .err { color: var(--err); font-weight: 700; margin: 6px 0; }
 .ok { color: var(--ok); font-weight: 700; margin: 6px 0; }

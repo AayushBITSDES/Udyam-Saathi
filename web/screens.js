@@ -259,6 +259,7 @@
       U.progress.updateProgressSummary();
     }
     if (U.readback) U.readback.relabel(key);
+    if (U.review) U.review.render();  // Values such as dates and Yes/No in the new language.
   }
 
   function bind() {
