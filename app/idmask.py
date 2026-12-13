@@ -39,14 +39,15 @@ _OCR_DIGITS = str.maketrans("OoIl", "0011")
 # Letters and digits bound a PAN, not \b: "_" is a word character, so "pan_ABCDE1234F" hid one from \b.
 # A GSTIN embeds a PAN (chars 3-12); the digits around it keep this pattern out.
 _PAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{5}[0-9]{4}[A-Za-z](?![A-Za-z0-9])")
-# "My PAN is ABCDP 1234 F" and "My PAN is A B C D P 1234 F". Only next to the word PAN, so a GSTIN
-# and an unlabeled letter group stay. The gap after the label is short ("is", "number", a colon).
+# "My PAN is ABCDP 1234 F", "ABCDP 1 2 3 4 F", and "A B C D P 1234 F", with the word PAN
+# just before or just after. An unlabeled letter group and a GSTIN stay.
 _PAN_LABEL = re.compile(r"(?<![A-Za-z])pan(?![A-Za-z])|पैन", re.IGNORECASE)
+_PAN_DIGITS = r"(?:[0-9]{4}|(?:[0-9][\s./-]+){3}[0-9])"
 _PAN_SPLIT = re.compile(
-    r"(?<![A-Za-z0-9])[A-Za-z]{5}[\s./-]{1,3}[0-9]{4}[\s./-]{1,3}[A-Za-z](?![A-Za-z0-9])"
+    rf"(?<![A-Za-z0-9])[A-Za-z]{{5}}[\s./-]{{1,3}}{_PAN_DIGITS}[\s./-]{{1,3}}[A-Za-z](?![A-Za-z0-9])"
 )
 _PAN_SPELLED = re.compile(
-    r"(?<![A-Za-z0-9])(?:[A-Za-z]\s+){4}[A-Za-z]\s+(?:[0-9]{4}|(?:[0-9]\s+){3}[0-9])\s+[A-Za-z](?![A-Za-z0-9])"
+    rf"(?<![A-Za-z0-9])(?:[A-Za-z]\s+){{4}}[A-Za-z]\s+{_PAN_DIGITS}\s+[A-Za-z](?![A-Za-z0-9])"
 )
 # "91 98765 43210" and "+919876543210" are how a mobile with the country code is written. A 12-digit
 # Aadhaar written in one of these shapes and starting 91[6-9] would stay, unless the owner calls it
@@ -116,15 +117,35 @@ def _is_id(t: str, groups: list[re.Match], digits: str) -> bool:
         return _verhoeff(digits)  # a 16-digit bank account number usually fails
     if len(digits) != 12:
         return False
-    prefix = t[: groups[0].start()]
-    intro = re.split(r"[\n.!?।]", prefix)[-1]
-    called_id = _ID_CUE.search(intro) is not None
-    called_phone = _PHONE_CUE.search(intro) is not None or prefix.rstrip().endswith("+")
-    phone_shape = sizes in _PHONE_SHAPES or (called_phone and sizes == [12])
-    # Unlabeled, a 91[6-9] number in a mobile shape stays. Named as Aadhaar or VID, the checksum decides.
-    if digits.startswith("91") and digits[2] in "6789" and phone_shape and not called_id:
+    cue = _nearest_cue(_intro_before(t, groups[0].start()))
+    phone_shape = sizes in _PHONE_SHAPES or (cue == "phone" and sizes == [12])
+    # Unlabeled, a 91[6-9] number in a mobile shape stays. The label has to belong to this number:
+    # "Aadhaar no." counts, and an earlier Aadhaar does not relabel a later mobile.
+    if digits.startswith("91") and digits[2] in "6789" and phone_shape and cue != "id":
         return False
     return digits[0] in "23456789" and _verhoeff(digits)
+
+
+def _intro_before(t: str, start: int) -> str:
+    """The words that introduce the number starting at `start`. Stops at the previous number or a
+    clause break. A period in "no." is not a break, so "Aadhaar no." still labels this number."""
+    prefix = t[:start]
+    cut = 0
+    for match in re.finditer(r"\d|[;\n!?।]", prefix):
+        cut = match.end()
+    return prefix[cut:]
+
+
+def _nearest_cue(intro: str) -> str | None:
+    """The last Aadhaar/VID or mobile label in `intro`. The nearer label wins."""
+    found: tuple[int, str] | None = None
+    for kind, pattern in (("id", _ID_CUE), ("phone", _PHONE_CUE)):
+        for match in pattern.finditer(intro):
+            if found is None or match.start() >= found[0]:
+                found = (match.start(), kind)
+    if intro.rstrip().endswith("+"):
+        return "phone"
+    return None if found is None else found[1]
 
 
 def _digit_id_spans(t: str) -> list[tuple[int, int]]:
@@ -168,14 +189,19 @@ def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 
 def _labeled_pan_spans(t: str) -> list[tuple[int, int]]:
-    """A PAN broken into pieces, or spelled letter by letter, in the few words after the word PAN."""
+    """A split or spelled PAN in the few words before or after the word PAN."""
     found = []
     for label in _PAN_LABEL.finditer(t):
-        window = t[label.end():label.end() + 48]
+        after = t[label.end():label.end() + 64]
+        before_at = max(0, label.start() - 64)
+        before = t[before_at:label.start()]
         for pattern in (_PAN_SPLIT, _PAN_SPELLED):
-            match = pattern.search(window)
+            match = pattern.search(after)
             if match and match.start() <= 32:
                 found.append((label.end() + match.start(), label.end() + match.end()))
+            for earlier in pattern.finditer(before):
+                if len(before) - earlier.end() <= 32:  # "ABCDP 1234 F is my PAN"
+                    found.append((before_at + earlier.start(), before_at + earlier.end()))
     return found
 
 
@@ -250,31 +276,47 @@ def _as_digit(word: str) -> str | None:
     return word if word.isdigit() else None
 
 
-def _run(tokens: list[str], i: int) -> tuple[str, int, bool]:
-    digits, n, words, j = "", 0, False, i
+def _trim_space(digits: str, origins: list[int]) -> tuple[str, list[int]]:
+    trimmed = digits.rstrip()
+    return trimmed, origins[:len(trimmed)]
+
+
+def _run(tokens: list[str], i: int) -> tuple[str, int, bool, list[int]]:
+    """Digit text, token count, whether a digit word was used, and the token index of each output char."""
+    digits, origins, n, words, j = "", [], 0, False, i
     while j < len(tokens):
         word = _bare(tokens[j])
         if digits and tokens[j - 1][-1] in _PAUSE:
-            digits = digits.rstrip() + " "
+            digits, origins = _trim_space(digits, origins)
+            digits += " "
+            origins.append(j - 1)
         nxt = _bare(tokens[j + 1]) if j + 1 < len(tokens) else ""
         d_nxt = _as_digit(nxt)
         if word in _MULTI and d_nxt is not None:
-            digits += d_nxt * _MULTI[word]
+            count = _MULTI[word]
+            digits += d_nxt * count
+            origins.append(j)
+            origins.extend([j + 1] * (count - 1))
             n, words, j = n + 2, True, j + 2
         elif word in _ONES:
             digits += _ONES[word]
+            origins.append(j)
             n, words, j = n + 1, True, j + 1
         elif word.isdigit():
             digits += word
+            origins.extend([j] * len(word))
             n, j = n + 1, j + 1
         elif digits and d_nxt is not None and not any(c.isalnum() for c in word):
             # A pause between groups ("two three four - one two three") becomes a space: "234 123".
             # numerals() also tries the groups joined, for one Aadhaar the pauses split.
-            digits = digits.rstrip() + " "
+            digits, origins = _trim_space(digits, origins)
+            digits += " "
+            origins.append(j)
             n, j = n + 1, j + 1
         else:
             break
-    return digits.rstrip(), n, words
+    digits, origins = _trim_space(digits, origins)
+    return digits, n, words, origins
 
 
 def _left(text: str) -> int:
@@ -282,60 +324,82 @@ def _left(text: str) -> int:
     return sum(c.isdigit() for c in scrub(text).text)
 
 
-def _numeral_pieces(text: str) -> list[tuple[str, int, int]]:
-    """Collapsed digit-word runs as (text, start, end) in `text`. Other tokens stay as written."""
+def _core_span(start: int, token: str) -> tuple[int, int]:
+    """The word inside a token, without the punctuation stuck to it ("four." -> "four")."""
+    bare = token.strip(_PUNCT)
+    if not bare:
+        return start, start + len(token)
+    offset = token.find(bare)
+    return start + offset, start + offset + len(bare)
+
+
+def _char_spans(located: list[tuple[int, int, str]], digits: str, indexes: list[int]) -> list[tuple[int, int]]:
+    spans = []
+    for char, index in zip(digits, indexes):
+        start, end, token = located[index]
+        spans.append((start, end) if char == " " else _core_span(start, token))
+    return spans
+
+
+def _drop_spaces(text: str, spans: list[tuple[int, int]]) -> tuple[str, list[tuple[int, int]]]:
+    chars, kept = [], []
+    for char, span in zip(text, spans):
+        if char != " ":
+            chars.append(char)
+            kept.append(span)
+    return "".join(chars), kept
+
+
+def _numeral_pieces(text: str) -> list[tuple[str, list[tuple[int, int]]]]:
+    """Collapsed digit-word runs as (text, per-character source spans). Other tokens stay as written."""
     located = [(match.start(), match.end(), match.group()) for match in re.finditer(r"\S+", text)]
     if not located:
         return []
     tokens = [token for _, _, token in located]
-    pieces: list[tuple[str, int, int]] = []
+    pieces: list[tuple[str, list[tuple[int, int]]]] = []
     i = 0
     while i < len(tokens):
-        digits, n, words = _run(tokens, i)
+        digits, n, words, indexes = _run(tokens, i)
         # Only collapse when a digit *word* is in the run: numeral groups ("91 98765 43210") stay as the
         # owner wrote them, since regrouping them 4-4-4 would look like an Aadhaar.
         if words and n and sum(c.isdigit() for c in digits) >= MIN_DIGITS:
-            pieces.append((digits, located[i][0], located[i + n - 1][1]))
+            pieces.append((digits, _char_spans(located, digits, indexes)))
             i += n
         else:
-            pieces.append((tokens[i], located[i][0], located[i][1]))
+            start, end, token = located[i]
+            pieces.append((token, [(start + offset, start + offset + 1) for offset in range(len(token))]))
             i += 1
-    chosen = [list(piece) for piece in pieces]
+    chosen = [[part, spans] for part, spans in pieces]
     for k, part in enumerate(chosen):
         if " " not in part[0]:
             continue
         spaced = " ".join(item[0] for item in chosen)  # a run with pauses: keep the form scrub catches more of
-        part[0] = part[0].replace(" ", "")
+        part[0], part[1] = _drop_spaces(part[0], part[1])
         if _left(" ".join(item[0] for item in chosen)) >= _left(spaced):
-            part[0] = pieces[k][0]
-    return [(item[0], item[1], item[2]) for item in chosen]
+            part[0], part[1] = pieces[k]
+    return [(item[0], item[1]) for item in chosen]
 
 
 def numerals(text: str) -> str:
     """Spelled-out digit runs to numerals, so scrub can catch a spoken Aadhaar or VID."""
     if not text.split():
         return text
-    return " ".join(part for part, _, _ in _numeral_pieces(text))
+    return " ".join(part for part, _ in _numeral_pieces(text))
 
 
 def _numerals_mapped(text: str) -> tuple[str, list[tuple[int, int]]]:
-    """numerals(text), with each output character's span in `text`."""
+    """numerals(text), with each output character's own span in `text`."""
     if not text.split():
         return text, [(i, i + 1) for i in range(len(text))]
     pieces = _numeral_pieces(text)
     chars: list[str] = []
     origins: list[tuple[int, int]] = []
-    for n, (part, start, end) in enumerate(pieces):
-        if n:
+    for n, (part, part_at) in enumerate(pieces):
+        if n and origins and part_at:
             chars.append(" ")
-            origins.append((pieces[n - 1][2], start))
-        if part == text[start:end]:
-            for offset, char in enumerate(part):
-                chars.append(char)
-                origins.append((start + offset, start + offset + 1))
-        else:  # a collapsed word run: any hit inside it covers the whole run
-            chars.extend(part)
-            origins.extend([(start, end)] * len(part))
+            origins.append((origins[-1][1], part_at[0][0]))
+        chars.extend(part)
+        origins.extend(part_at)
     return "".join(chars), origins
 
 
