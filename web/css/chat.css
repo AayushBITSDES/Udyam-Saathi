@@ -78,7 +78,7 @@
   color: var(--mute);
 }
 
-/* Conversation rows: no chat bubbles. */
+/* Conversation rows: Saathi's replies are plain text; the owner's words sit in a blue-tint bubble. */
 .msg-row {
   display: flex;
   flex-direction: column;
@@ -115,6 +115,17 @@
 
 .msg-row.assistant .msg-text { font-size: 22px; }
 .msg-row.is-older .msg-text { font-size: 17px; color: #4B5260; }
+
+.msg-row.owner .msg-text {
+  max-width: 85%;
+  margin-top: 0;
+  padding: 10px 16px;
+  border-radius: 20px 20px 6px 20px;
+  background: var(--tint);
+  font-size: 19px;
+  text-align: left;
+}
+.msg-row.owner.is-older .msg-text { font-size: 16px; color: var(--ink); }
 
 .msg-row.assistant.is-streaming .msg-text::after {
   content: "▍";
@@ -154,7 +165,7 @@
 .sent-chip b { display: block; font-size: 17px; font-weight: 500; color: var(--ink); line-height: 1.25; }
 .sent-chip span { display: block; font-size: 14px; font-weight: 400; color: #4B5260; line-height: 1.4; margin-top: 2px; }
 
-/* C1 · Live listening block at bottom of transcript */
+/* C1 · Listening block at bottom of transcript (meter only, no live words) */
 .listen-live {
   margin-top: auto;
   padding-top: 20px;
@@ -165,19 +176,6 @@
 }
 
 .listen-live .who { align-self: flex-end; }
-
-.live-transcript {
-  margin: 6px 0 0;
-  font-size: 30px;
-  font-weight: 500;
-  line-height: 1.3;
-  text-align: right;
-  color: var(--ink);
-  min-height: 40px;
-  overflow-wrap: anywhere;
-}
-
-.live-transcript .fade { color: #A9AEB6; font-weight: 400; }
 
 .meter {
   display: flex;

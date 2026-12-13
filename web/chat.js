@@ -45,10 +45,6 @@
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row owner";
-    const who = document.createElement("span");
-    who.className = "who";
-    who.textContent = tr("youLabel");
-    row.appendChild(who);
     row.appendChild(contentNode);
     const root = transcriptEl();
     if (listenEl && listenEl.parentElement === root) {
@@ -134,7 +130,8 @@
     appendOwner(text || "");
   }
 
-  // C1 · Live listening block with large right-aligned transcript + thin blue meter.
+  // C1 · Listening block: "You", a blue meter and "Listening…". Partial words are never shown,
+  // because live speech-to-text is often wrong mid-sentence; the final transcript replaces this block.
   function ensureListening() {
     const root = transcriptEl();
     if (!root) return null;
@@ -147,7 +144,7 @@
         const op = (0.35 + (0.65 * i) / 34).toFixed(2);
         return `<i style="height:6px;opacity:${op}"></i>`;
       }).join("");
-      listenEl.innerHTML = `<span class="who"></span><p class="live-transcript"></p>` +
+      listenEl.innerHTML = `<span class="who"></span>` +
         `<div class="meter" aria-hidden="true">${bars}</div><p class="listen-caption"></p>`;
       meterBars = Array.from(listenEl.querySelectorAll(".meter i"));
     }
@@ -158,21 +155,9 @@
     return listenEl;
   }
 
-  function updateListening(finalText, interimText) {
-    const node = ensureListening();
-    if (!node) return;
-    const p = node.querySelector(".live-transcript");
-    p.textContent = "";
-    if (finalText) {
-      p.appendChild(document.createTextNode(finalText + (interimText ? " " : "")));
-    }
-    if (interimText) {
-      const span = document.createElement("span");
-      span.className = "fade";
-      span.textContent = interimText;
-      p.appendChild(span);
-    }
-    scroll();
+  // Callers pass the words heard so far; they are ignored on purpose (see ensureListening).
+  function updateListening() {
+    ensureListening();
   }
 
   function setMeterLevel(rms) {
@@ -192,14 +177,14 @@
     }
   }
 
-  // Hands-free partial transcripts update C1 live view instead of creating a premature bubble.
+  // Hands-free partial transcripts only keep the listening block up; their words are not shown.
   function partial(id, text, done) {
     if (id == null) return;
     if (done && !text) {
       hideListening();
       return;
     }
-    updateListening("", text || "");
+    updateListening();
   }
 
   function dropPlaceholder(id) {
@@ -259,11 +244,6 @@
     row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
-    const who = document.createElement("span");
-    who.className = "who acc";
-    who.innerHTML = `${U.icon("wave", 16)}<span></span>`;
-    who.querySelector("span").textContent = U.i18n.t("saathiName", lang);
-
     const body = document.createElement("p");
     body.className = "msg-text";
     body.textContent = text;
@@ -276,7 +256,6 @@
     replayBtn.querySelector("span").textContent = U.i18n.t("playAgain", lang);
     replayBtn.addEventListener("click", () => replay(row, lang));
 
-    row.appendChild(who);
     row.appendChild(body);
     row.appendChild(replayBtn);
     row.udyamBody = body;

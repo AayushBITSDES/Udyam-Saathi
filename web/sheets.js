@@ -251,8 +251,7 @@
         : U.tr("otpSentSub");
       el.secureSubtitle.hidden = false;
     } else if (meta.typeTwice) {
-      el.secureSubtitle.textContent = U.tr("typeTwiceSub");
-      el.secureSubtitle.hidden = false;
+      el.secureSubtitle.hidden = true;  // The two labelled fields explain themselves.
     } else if (kind === "pan") {
       el.secureSubtitle.textContent = U.tr("panHint");
       el.secureSubtitle.hidden = false;
@@ -484,7 +483,7 @@
         ? U.i18n.t("otpSentEnding", code).replace("{last4}", mob.slice(-4))
         : U.i18n.t("otpSentSub", code);
     } else if (meta.typeTwice) {
-      el.secureSubtitle.textContent = U.i18n.t("typeTwiceSub", code);
+      el.secureSubtitle.hidden = true;
     } else if (kind === "pan") {
       el.secureSubtitle.textContent = U.i18n.t("panHint", code);
     }

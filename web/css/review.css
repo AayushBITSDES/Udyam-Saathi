@@ -46,6 +46,18 @@
 .tr span { color: #4B5260; flex: none; }
 .tr b { font-weight: 500; margin-left: auto; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .tr.tap svg { color: #A9AEB6; flex: none; }
+/* Heard but not yet confirmed: muted value with an amber dot before it. */
+.tr.is-pending b { color: #6B7280; }
+.tr.is-pending b::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #D97706;
+  vertical-align: middle;
+}
 
 .tr.tot {
   border-top: 1px solid var(--line);

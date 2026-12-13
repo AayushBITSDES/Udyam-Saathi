@@ -32,13 +32,15 @@
      Step 3: About you & Enterprise (mobile, email, social_category, gender, divyang, business_name)
      Step 4: Address (address_*, pin, state, district; premises/block/road optional)
      Step 5: Bank & Work (investment, turnover, dates, bank_*, ifsc, activity, nic_code, workers_*; workers_other optional)
-     Step 6: Review (all 31 required fields confirmed; ready for the portal) */
+     Step 6: Review (all 31 required fields confirmed and no value still pending) */
   const STEPS = [
     { n: 1, key: "step1Label", required: ["aadhaar", "name"] },
     { n: 2, key: "step2Label", required: ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin"] },
     { n: 3, key: "step3Label", required: ["mobile", "email", "social_category", "gender", "divyang", "business_name"] },
-    { n: 4, key: "step4Label", required: ["address_flat", "address_village", "address_city", "pin", "state", "district"] },
-    { n: 5, key: "step5Label", required: ["investment", "turnover", "incorporation_date", "start_date", "bank_name", "ifsc", "bank_account", "activity", "nic_code", "workers_male", "workers_female"] },
+    { n: 4, key: "step4Label", required: ["address_flat", "address_village", "address_city", "pin", "state", "district"],
+      optional: ["address_premises", "address_block", "address_road"] },
+    { n: 5, key: "step5Label", required: ["investment", "turnover", "incorporation_date", "start_date", "bank_name", "ifsc", "bank_account", "activity", "nic_code", "workers_male", "workers_female"],
+      optional: ["workers_other"] },
     { n: 6, key: "step6Label", required: [] }
   ];
 
@@ -60,13 +62,16 @@
     for (let i = 0; i < 5; i += 1) {
       const step = STEPS[i];
       const missing = step.required.some((id) => state.fields[id]?.status !== "confirmed");
-      if (missing) return step;
+      // An optional value heard but not yet confirmed also holds its step: it is not portal-ready.
+      const unconfirmed = (step.optional || []).some((id) => state.fields[id]?.status === "pending");
+      if (missing || unconfirmed) return step;
     }
     return STEPS[5];
   }
 
+  // Ready only when every required field is confirmed and nothing heard is still unconfirmed.
   function isReadyForPortal() {
-    return currentStep().n === 6;
+    return currentStep().n === 6 && counts().pending === 0;
   }
 
   function stepForKind(kind) {

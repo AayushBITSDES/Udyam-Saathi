@@ -91,7 +91,7 @@
 
         const row = document.createElement("button");
         row.type = "button";
-        row.className = "tr tap";
+        row.className = f.status === "pending" ? "tr tap is-pending" : "tr tap";
         row.dataset.field = id;
         row.innerHTML = `<span></span><b></b>${U.icon("right", 18)}`;
         row.querySelector("span").textContent = label;

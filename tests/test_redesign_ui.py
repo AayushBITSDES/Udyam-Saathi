@@ -269,6 +269,43 @@ def test_empty_review_is_neutral_and_not_step6(server):
     assert errors == []
 
 
+def test_pending_optional_field_keeps_review_neutral_and_marked(server):
+    """All 31 required fields confirmed but one optional value still pending: not portal-ready."""
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              const required = window.Udyam.progress.STEPS.flatMap((s) => s.required);
+              required.forEach((id) => window.Udyam.ws.emit({ type: "field", name: id, status: "confirmed", display: "Sample" }));
+              window.Udyam.ws.emit({ type: "field", name: "address_premises", status: "pending", display: "Shop 4" });
+            }""")
+            await page.click("#step-bar")
+            title = await page.locator("#review-title").inner_text()
+            step_text = await page.locator("#review-step-label").inner_text()
+            pending_marked = await page.locator("#review-table .tr.is-pending[data-field='address_premises']").count()
+            ready = await page.evaluate("window.Udyam.progress.isReadyForPortal()")
+            return title, step_text, pending_marked, ready, page.errors
+
+    title, step_text, pending_marked, ready, errors = asyncio.run(run())
+    assert title == "Review your details" and ready is False
+    assert step_text.startswith("Step 4 of 6")
+    assert pending_marked == 1 and errors == []
+
+
+def test_listening_block_never_shows_partial_words(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.Udyam.chat.partial("live-1", "My I have a kitch", false);
+              window.Udyam.chat.updateListening("final words", "interim words");
+            }""")
+            text = await page.locator("#listen-live").inner_text()
+            return text, page.errors
+
+    text, errors = asyncio.run(run())
+    assert "kitch" not in text and "words" not in text and "Listening" in text
+    assert errors == []
+
+
 def test_language_switch_relabels_open_cards_choices_and_review_preserving_edit(server):
     async def run():
         async with phone(server) as page:

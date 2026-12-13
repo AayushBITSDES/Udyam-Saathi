@@ -88,7 +88,7 @@ TOOLS = [
              "owner agrees without changing any value, or verify fields already confirmed. Refuses pending "
              "fields when no matching card was the last message answered by the owner.",
              names=NAMES),
-    function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
+    function("fill_portal", "Fill the portal with confirmed fields or values in the secure box.",
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.

@@ -150,12 +150,6 @@
     card.dataset.lang = cardLang;
     card.setAttribute("aria-label", U.i18n.t("pleaseCheck", cardLang));
 
-    const who = document.createElement("span");
-    who.className = "who acc";
-    who.innerHTML = `${U.icon("wave", 16)}<span></span>`;
-    who.querySelector("span").textContent = U.i18n.t("saathiName", cardLang);
-    card.appendChild(who);
-
     const bodySlot = document.createElement("div");
     bodySlot.className = "rb-body-slot";
     bodySlot.style.width = "100%";
@@ -296,7 +290,6 @@
       cardLang = U.i18n.normalize(nextLang);
       card.dataset.lang = cardLang;
       card.setAttribute("aria-label", U.i18n.t("pleaseCheck", cardLang));
-      who.querySelector("span").textContent = U.i18n.t("saathiName", cardLang);
       if (editingItem) {
         const existing = bodySlot.querySelector(".inline-edit-input");
         const draft = existing ? existing.value : undefined;

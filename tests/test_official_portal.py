@@ -78,9 +78,9 @@ def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
     session = Session(official=True, on_screen={"nic_code", "email"})
     state = session.turn_state()
-    assert "official Udyam registration site" in state
+    assert "the owner ticks every declaration" in state
     assert "no box for email, nic_code" in state
-    assert "official" not in Session().turn_state()
+    assert "ticks every declaration" not in Session().turn_state()
 
 
 class StillPage:
