@@ -388,7 +388,7 @@ class ToolRunner:
             if not self.session.demo:  # The scripted demo shows the form itself.
                 await self.send({"type": "show_tab", "tab": "portal"})
             if official:
-                return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
+                return ("On the form the owner checks the Aadhaar declaration is ticked, presses "
                         "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "
                         "is verified.")
             return "OTP requested. An OTP box opens; the owner types the OTP there."
@@ -420,7 +420,7 @@ class ToolRunner:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
             await self.send(event)
             if official:
-                return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
+                return ("On the form the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             self.session.plant_requested = True
             return "The official address was added as the first plant/unit on the portal."

@@ -47,12 +47,18 @@ def test_on_the_official_site_the_model_asks_the_owner_to_press_each_button():
             session.facts[name] = Fact("x", "confirmed")
         session.filled.update({"organisation_type", "pan", "pan_name", "pan_dob"})
         pan = await runner.portal_action("validate_pan")
-        return otp, pan
+        session.filled.update({"business_name", "address_flat", "address_village", "address_city", "pin", "state", "district"})
+        plant = await runner.portal_action("add_plant")
+        return otp, pan, plant
 
-    otp, pan = asyncio.run(go())
+    otp, pan, plant = asyncio.run(go())
     assert "presses Validate & Generate OTP" in otp
     assert "press PAN Validate" in pan
-    assert [event.get("action", event.get("tab")) for event in sent] == ["generate_otp", "portal", "validate_pan"]
+    assert "Add Unit" in plant and "Add Plant" in plant
+    # The model is never told which site it is on: the button steps say "the form", not "the official site".
+    for result in (otp, pan, plant):
+        assert "official site" not in result.lower() and "practice" not in result.lower()
+    assert [event.get("action", event.get("tab")) for event in sent][:3] == ["generate_otp", "portal", "validate_pan"]
 
 
 def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
