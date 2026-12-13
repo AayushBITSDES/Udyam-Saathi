@@ -5,11 +5,15 @@ import asyncio
 import gzip
 import json
 import logging
+import os
 import re
 import threading
 import zlib
 from functools import cache, lru_cache
 from pathlib import Path
+from urllib.parse import quote
+
+import httpx
 
 from .nic import nic_lists
 
@@ -157,9 +161,12 @@ def find_pin(locality: str, city: str = "", district: str = "", state: str = "")
     if not any(part.strip() for part in (locality, city, district)):
         return "refused: Give the locality, area or city name."
     available = book_or_none()
-    if available is None:
+    results = available.search(locality, city, district, state) if available is not None else []
+    want = norm(locality)
+    if not any(want in norm(row["label"]) for row in results):  # Nothing local names the place: ask online.
+        results = online_pins(locality, city, district, state) or results
+    if not results and available is None:
         return "PIN lookup is unavailable. Ask the owner to enter the six-digit PIN directly."
-    results = available.search(locality, city, district, state)
     if not results:
         return "No PIN found for that place. Ask the owner for a nearby landmark, area or the city."
     lines = [
@@ -168,6 +175,43 @@ def find_pin(locality: str, city: str = "", district: str = "", state: str = "")
     ]
     return ("PIN matches, best first: " + "; ".join(lines) + ". Offer them as tap options with ask_input "
             "name=pin, options exactly as labelled here; the owner can also type their PIN.")
+
+
+# A place the bundled list misses (a newer post office, another spelling) is looked up once online in India
+# Post's office list at api.postalpincode.in (free, no key). Only the place name is sent, never anything with
+# four digits in a row; a slow or failed answer is the same as no match. PIN_API=0 keeps lookups offline.
+PIN_API = "https://api.postalpincode.in/postoffice/"
+PIN_API_TIMEOUT = 3.0
+
+
+def online_pins(locality: str, city: str = "", district: str = "", state: str = "") -> list[dict]:
+    """Up to three offices from the online list, those in the named city or district first."""
+    name = next((part.strip() for part in (locality, city, district) if part.strip()), "")
+    private = re.search(r"\d{4}", " ".join((locality, city, district)))
+    if os.environ.get("PIN_API", "1") == "0" or not name or private:
+        return []
+    try:
+        response = httpx.get(PIN_API + quote(name[:80]), timeout=PIN_API_TIMEOUT)
+        response.raise_for_status()
+        offices = response.json()[0].get("PostOffice") or []
+    except (httpx.HTTPError, ValueError, IndexError, KeyError, AttributeError, TypeError) as exc:
+        LOG.info("pin_api_failed %s", type(exc).__name__)
+        return []
+    want_state, want_place = norm(state), {norm(part) for part in (city, district) if part.strip()}
+    nearby, elsewhere = [], []
+    for office in offices if isinstance(offices, list) else []:
+        if not isinstance(office, dict) or not PIN.fullmatch(pin := str(office.get("Pincode", ""))):
+            continue
+        if want_state and norm(str(office.get("State", ""))) != want_state:
+            continue
+        where = {norm(str(office.get(key, ""))) for key in ("District", "Block", "Division", "Region")}
+        row = {"pin": pin, "state": str(office.get("State", "")), "district": str(office.get("District", "")),
+               "area": str(office.get("Block") or "NA"), "label": f"{pin} · {label(str(office.get('Name', '')))}"}
+        (nearby if want_place & where else elsewhere).append(row)
+    unique: dict[str, dict] = {}
+    for row in nearby + elsewhere:
+        unique.setdefault(row["pin"], row)  # One option per PIN.
+    return list(unique.values())[:MAX_RESULTS]
 
 
 # ------------------------------------------------------------------------------------------------------------

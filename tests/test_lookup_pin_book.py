@@ -155,3 +155,78 @@ def test_lifespan_survives_missing_pin_data(pin_file, monkeypatch):
             assert app.state.assistant is not None
 
     asyncio.run(main())  # a naive awaited build would raise here and stop startup
+
+
+# The online fallback: only when the bundled list finds nothing, only a place name is sent, and a failure is a miss.
+OFFICES = [
+    {"Name": "Jodhpur Laxmi Nagar", "Pincode": "342006", "District": "Jodhpur", "State": "Rajasthan", "Block": "NA"},
+    {"Name": "Laxmi Nagar (East Delhi)", "Pincode": "110092", "District": "East Delhi", "State": "Delhi",
+     "Block": "NA"},
+    {"Name": "Laxmi Nagar", "Pincode": "110092", "District": "East Delhi", "State": "Delhi", "Block": "NA"},
+    {"Name": "Bad", "Pincode": "0123", "District": "X", "State": "Delhi"},
+]
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.body
+
+
+@pytest.fixture
+def online(monkeypatch):
+    monkeypatch.setenv("PIN_API", "1")
+    sent: list[str] = []
+
+    def get(url, timeout):
+        sent.append(url)
+        assert timeout <= 3
+        return FakeResponse([{"Status": "Success", "PostOffice": OFFICES}])
+
+    monkeypatch.setattr(lookup.httpx, "get", get)
+    return sent
+
+
+def test_online_lookup_only_when_the_bundled_list_misses(online):
+    assert "421103 · Shahad" in find_pin("Shahad", "Kalyan")
+    assert online == []
+    result = find_pin("Zzyzx Nagar", "East Delhi")
+    assert online == ["https://api.postalpincode.in/postoffice/Zzyzx%20Nagar"]
+    options = result.removeprefix("PIN matches, best first: ").split(". Offer")[0].split("; ")
+    assert options == ["110092 · Laxmi Nagar (East Delhi, Delhi)",  # The named district first, one per PIN,
+                       "342006 · Jodhpur Laxmi Nagar (Jodhpur, Rajasthan)"]  # and the malformed PIN dropped.
+
+
+def test_online_lookup_keeps_to_the_named_state(online):
+    result = find_pin("Zzyzx Nagar", "", "", "Rajasthan")
+    assert "342006" in result and "110092" not in result
+
+
+def test_online_lookup_never_sends_digits_and_can_be_turned_off(online, monkeypatch):
+    assert "No PIN found" in find_pin("Zzyzx 1234 5678", "")
+    monkeypatch.setenv("PIN_API", "0")
+    assert "No PIN found" in find_pin("Zzyzx Nagar", "")
+    assert online == []
+
+
+@pytest.mark.parametrize("failure", [lookup.httpx.ConnectTimeout("slow"), ValueError("not json"), [], [{}], "x"])
+def test_online_failure_is_a_miss(monkeypatch, failure):
+    monkeypatch.setenv("PIN_API", "1")
+
+    def get(url, timeout):
+        if isinstance(failure, Exception):
+            raise failure
+        return FakeResponse(failure)
+
+    monkeypatch.setattr(lookup.httpx, "get", get)
+    assert "No PIN found" in find_pin("Zzyzx Nagar", "")
+
+
+def test_online_lookup_covers_missing_pin_data(pin_file, online):
+    assert asyncio.run(prewarm_pin_book()) is False
+    assert "110092 · Laxmi Nagar" in find_pin("Laxmi Nagar", "Delhi")

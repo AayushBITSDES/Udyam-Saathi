@@ -15,6 +15,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
+os.environ["PIN_API"] = "0"  # PIN lookups stay on the bundled list; tests that need the online one set it.
+
 from app.agent import Agent
 from app.main import app
 
