@@ -33,14 +33,20 @@ def hidden(kind: str) -> str:
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in the secure box]"
 
 
-def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
-    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
-    overlap, so a value written next to a similar one is found at every place it could be."""
-    keep = [
+def _compact(text: str, *, letters: bool = False, start: int = 0) -> list[tuple[int, str]]:
+    """The digits (and, for alphanumeric values, ASCII letters) of text with separators removed, each with its
+    index in the original text."""
+    return [
         (i, str(unicodedata.decimal(c)) if c.isdecimal() else c.upper())
         for i, c in enumerate(text)
         if i >= start and (c.isdecimal() or (letters and c.isascii() and c.isalpha()))
     ]
+
+
+def compact_find(text: str, pattern: str, *, letters: bool = False, start: int = 0):
+    """Find pattern in text with separators removed; yield (start, end) spans of the original text. Matches may
+    overlap, so a value written next to a similar one is found at every place it could be."""
+    keep = _compact(text, letters=letters, start=start)
     joined = "".join(c for _, c in keep)
     for match in re.finditer(f"(?=({pattern}))", joined):
         yield keep[match.start(1)][0], keep[match.end(1) - 1][0] + 1
@@ -102,20 +108,48 @@ _HINDI_VERB = (
     r"bolo|boliye|bol|baat|karo|kariye|kijiye|bataiye|batao|samjhao|samjhaiye|jawab|reply|please|chalega|chalo|"
     r"बोलो|बोलिए|बोलें|बात|करो|करिए|कीजिए|बताइए|बताओ|समझाइए|समझाओ|जवाब"
 )
+# A bare "Speak Hindi" / "Please speak Hindi" has no "in" or "to". Anchor it at a clause boundary with
+# only polite words before the verb, so a narrative "I speak Hindi at home" is not read as a request.
+_POLITE = (
+    r"(?:(?:please|plz|pls|kindly|kripya|कृपया|can you|could you|would you|will you|"
+    r"i want to|i'd like to|i would like to|let's|lets|just|ab|ji)\s+)*"
+)
+_LANG_ALONE = re.compile(rf"^\W*(?:in\s+)?(?:{_ANY_LANG})(?:\s+(?:me|mein|में))?\W*$", re.I)
 _SWITCH = (
     re.compile(rf"(?:{_SPEAK})\b[^.?!।]{{0,24}}?\b(?:in|to|into)\s+(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:please|plz|pls|only)\b", re.I),
     re.compile(rf"(?<!\w)(?:only|just)\s+(?:in\s+)?(?:{_ANY_LANG})(?!\w)", re.I),
     re.compile(rf"(?<!\w)(?:{_ANY_LANG})\s+(?:me|mein|mai|mei|में|मे)(?:\s+\S+){{0,2}}?\s*(?:{_HINDI_VERB})(?!\w)", re.I),
-    re.compile(rf"^\W*(?:in\s+)?(?:{_ANY_LANG})(?:\s+(?:me|mein|में))?\W*$", re.I),
+    re.compile(
+        rf"^\s*{_POLITE}(?:{_SPEAK})\b"
+        rf"(?:\s+(?:to\s+(?:me|us)|in|to|into|mein|में|मे))?\s*(?:{_ANY_LANG})(?!\w)",
+        re.I,
+    ),
 )
+
+# A language named inside a refusal ("don't speak in Hindi", "मत बोलो") is not a request for it. Look at the
+# language's own clause only, so a refused language on one side of a comma can't cancel a positive request on
+# the other ("Don't speak in Hindi, speak English").
+_NEGATION = re.compile(
+    r"(?<!\w)(?:don'?t|not|never|no|stop|avoid|won'?t|can'?t|cannot|mat|मत|नहीं|ना)(?!\w)",
+    re.I,
+)
+_CLAUSE_BREAK = re.compile(r"[.!?।,;\n]+|\b(?:and|but)\b", re.I)
 
 
 def explicit_switch(text: str) -> str | None:
-    """Return the language the owner explicitly asked for ("speak Hindi", "हिंदी में बोलो"), if any."""
-    for pattern in _SWITCH:
-        if match := pattern.search(text):
-            return next(code for code in _LANG_WORDS if match.group(code))
+    """Return the language the owner explicitly asked for ("Speak Hindi", "हिंदी में बोलो", "English
+    please"), if any. A refused language is skipped; a positive request for another language in the same
+    message still counts."""
+    # A language alone is a request only as a whole message, not in a list like "Hindi and English".
+    if match := _LANG_ALONE.fullmatch(text):
+        return match.lastgroup
+    for clause in _CLAUSE_BREAK.split(text.replace("’", "'")):
+        if _NEGATION.search(clause):
+            continue
+        for pattern in _SWITCH:
+            if match := pattern.search(clause):
+                return match.lastgroup
     return None
 
 
@@ -265,10 +299,10 @@ class ReadbackCard:
 
 
 OFFICIAL_NOTE = (
-    "\nPortal: the official Udyam registration site, not a practice form. The owner ticks every declaration and "
+    "\nPortal: the owner ticks every declaration and "
     "presses every button there (Validate & Generate OTP, PAN Validate, Add Unit, Add Activity, Submit): when "
     "portal_action names one, ask them to press it on the portal screen. The site picks the NIC code from its "
-    "own lists, so tell the owner which one to choose."
+    "own lists, so tell the owner which ones to choose (main activity first) and to press Add Activity for each."
 )
 
 
@@ -291,6 +325,9 @@ class Session:
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
     filled: set[str] = field(default_factory=set)
+    # NIC codes find_nic actually returned this session: save_field may confirm only one of these, so a code
+    # the model offers from memory cannot reach the portal. Per session only (a reset starts a new Session).
+    nic_suggested: set[str] = field(default_factory=set)
     # How many times each field was sent to the portal: a PAN approval holds only until its fields are refilled.
     fill_counts: dict[str, int] = field(default_factory=dict)
     demo: bool = False
@@ -301,6 +338,10 @@ class Session:
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
     reply: object | None = field(default=None, repr=False)
+    # Hands-free duplex (app/duplex.py): on while listening, the last reply that played audio, recent replies.
+    duplex: bool = False
+    last_spoken: object | None = field(default=None, repr=False)
+    spoken: dict = field(default_factory=dict, repr=False)
     # The input box or tap options under the last reply (fields.InputBox), until answered or replaced.
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
@@ -314,6 +355,9 @@ class Session:
     # The practice portal clears approval on every PAN fill, even for an unchanged value.
     pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
     pan_requests: deque[int] = field(default_factory=deque)
+    # Monotonic token of the last recorded fill per field, so a skipped browser job only rolls back its own write.
+    fill_tokens: dict[str, int] = field(default_factory=dict)
+    fill_seq: int = 0
     pan_validated: bool = False
     plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
@@ -332,6 +376,26 @@ class Session:
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
     demo_ctl: object | None = field(default=None, repr=False)
+    # TEST_SWITCHES: parts this conversation simulates as down ("model", "voice"). Kept across New conversation.
+    faults: set[str] = field(default_factory=set)
+    # The privacy receipt: counts only, never content. AI turns started, ID values hidden from the model
+    # (vault values masked in text bound for it, IDs taken out of photo text), and document photos read.
+    model_messages: int = 0
+    ids_hidden: int = 0
+    photos_read: int = 0
+
+    def receipt(self) -> dict:
+        """The `privacy_receipt` event: what this conversation sent to the AI and what it kept from it."""
+        return {
+            "type": "privacy_receipt", "model_messages": self.model_messages, "ids_hidden": self.ids_hidden,
+            # What the box holds now; a retired value is still masked (secrets()) but no longer in the box.
+            "vault": [kind for kind in VAULT_KINDS if kind in self.vault], "photos": self.photos_read,
+        }
+
+    def mask_for_model(self, text: str) -> str:
+        """mask_vault for text on its way to the model, counting each value it hides for the receipt."""
+        self.ids_hidden += len(self.vault_spans(text))
+        return self.mask_vault(text)
 
     def note_sent(self, tag: str) -> None:
         self.last_sent = tag
@@ -339,9 +403,14 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
-    def mark_filled(self, name: str, value: str | None = None) -> bool:
+    def next_fill_token(self) -> int:
+        self.fill_seq += 1
+        return self.fill_seq
+
+    def mark_filled(self, name: str, value: str | None = None, *, token: int | None = None) -> bool:
         """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
+        self.fill_tokens[name] = token if token is not None else self.next_fill_token()
         self.filled.add(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         if name in PAN_DETAILS:
@@ -357,6 +426,16 @@ class Session:
             self.clear_otp()
             return True
         return False
+
+    def unmark_fill(self, name: str, token: int) -> None:
+        """A queued browser fill was skipped before it started: undo its applied markers unless a newer fill
+        for the same field has already superseded it. Owner confirmation in facts/vault is never cleared."""
+        if self.fill_tokens.get(name) != token:
+            return
+        self.filled.discard(name)
+        self.pan_sent.pop(name, None)
+        if name in OTP_DETAILS:
+            self.otp_details.pop(name, None)
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
@@ -401,6 +480,7 @@ class Session:
             self.clear_otp()
         self.pan_sent.clear()
         self.pan_requests.clear()
+        self.fill_tokens.clear()
         self.pan_validated = self.plant_requested = False
         if reopened:
             self.reverify_otp = True
@@ -463,12 +543,35 @@ class Session:
                 spans.append((start, end, kind))
         return spans
 
-    def mask_prefix(self, text: str, hold: int | None = None) -> str:
-        """Masked text that is safe to show now. With secure values stored, the last `hold` characters
-        wait (a value may still be arriving), and the cut never falls inside a value."""
-        held = hold is not None and bool(self.secrets())
+    def _partial_start(self, text: str) -> int | None:
+        """Earliest index where a secure value could still be arriving at the tail of text: the longest tail
+        (separators ignored, as in compact_find) that is a proper prefix of a secure value, active or retired.
+        A value arriving with long separators between its characters starts far back in raw characters, however
+        few of its characters have arrived, so no fixed raw-character wait can hold it. None when no secure
+        value is arriving, so ordinary text is not held back."""
+        starts = []
+        for letters in (False, True):
+            values = [value.upper() for _, value in self.secrets() if (not value.isdecimal()) == letters]
+            if not values:
+                continue
+            keep = _compact(text, letters=letters)
+            joined = "".join(char for _, char in keep)
+            for value in values:
+                for size in range(min(len(value) - 1, len(joined)), 0, -1):
+                    if joined.endswith(value[:size]):
+                        starts.append(keep[-size][0])
+                        break
+        return min(starts, default=None)
+
+    def mask_prefix(self, text: str, streaming: bool = False) -> str:
+        """Masked text that is safe to show now. Whole text when final; while streaming, text waits only from
+        the earliest point where a secure value could still be arriving (see _partial_start), and the cut
+        never falls inside a value. The result only grows as text grows, so streamed deltas never retract."""
         spans = self.vault_spans(text)
-        end = max(0, len(text) - hold) if held else len(text)
+        end = len(text)
+        if streaming and self.secrets():
+            if (start := self._partial_start(text)) is not None:
+                end = start
         for start, stop, _ in spans:
             if start < end < stop:
                 end = start

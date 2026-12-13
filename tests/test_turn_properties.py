@@ -14,7 +14,7 @@ from app import main, speech
 from app.fields import apply_input
 from app.session import AadhaarLocked, Fact, Session
 from app.speech import Listener
-from app.tools import ToolRunner
+from app.tools import BRACKETED_NOTE, ToolRunner
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
 B64 = base64.b64encode(b"fake").decode()
@@ -406,9 +406,12 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
             elif kind == "ask_secure":
                 _, sk, heard = step
                 entered = sk in session.vault and sk not in session.vault_pending
+                owner_spoke = bool(BRACKETED_NOTE.sub(" ", heard).strip())
                 reply = await ToolRunner(session, send, heard=heard).run("ask_secure", {"kind": sk, "prompt": f"{sk}?"})
                 if sk == "aadhaar" and session.otp_verified:  # A verified Aadhaar changes only in a New conversation.
                     assert "New conversation" in reply and not events
+                elif entered and not owner_spoke:  # Non-owner bracketed notifications must not reopen entered fields.
+                    assert reply.startswith("refused:") and "already entered" in reply and not events
                 else:
                     assert not reply.startswith("refused:")
                     assert [e["type"] for e in events] == ["secure_box"]

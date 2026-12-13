@@ -365,7 +365,6 @@
     docPreset: null, // "passbook" when the IFSC buttons asked for the photo
     inputBox: null, // the input_box under the last reply, until answered or closed
     currentInput: null, // the input_box shown in the sheet
-    otpBox: null, // which form OTP the open OTP sheet is for: "aadhaar" or "final"
     demo: false, // the scripted Demo is running (no hands-free listening)
     recording: false,
     recStartAt: 0,
@@ -380,6 +379,9 @@
     connLabel: document.getElementById("conn-label"),
     langGrid: document.getElementById("lang-grid"),
     btnLangProceed: document.getElementById("btn-lang-proceed"),
+    btnLangProceedText: document.getElementById("btn-lang-proceed-text"),
+    btnLangPill: document.getElementById("btn-lang-pill"),
+    langPillCode: document.getElementById("lang-pill-code"),
     btnReset: document.getElementById("btn-reset"),
     btnLang: document.getElementById("btn-lang"),
     langLabel: document.getElementById("lang-label"),
@@ -395,39 +397,65 @@
     paneChat: document.getElementById("pane-chat"),
     panePortal: document.getElementById("pane-portal"),
     portalFrame: document.getElementById("portal-frame"),
-    progressCard: document.getElementById("progress-card"),
-    btnProgressToggle: document.getElementById("btn-progress-toggle"),
-    progressBody: document.getElementById("progress-body"),
-    progressCount: document.getElementById("progress-count"),
-    progressFill: document.getElementById("progress-fill"),
+    stepBar: document.getElementById("step-bar"),
+    stepSegs: document.getElementById("step-segs"),
+    stepLabel: document.getElementById("step-label"),
     transcript: document.getElementById("transcript"),
     welcomeCard: document.getElementById("welcome-card"),
     typingIndicator: document.getElementById("typing-indicator"),
     toastBar: document.getElementById("toast-bar"),
-    recBar: document.getElementById("rec-bar"),
-    recStatusText: document.getElementById("rec-status-text"),
-    recTimer: document.getElementById("rec-timer"),
+    dock: document.getElementById("dock"),
+    dockIdle: document.getElementById("dock-idle"),
     btnAudio: document.getElementById("btn-audio"),
-    audioSide: document.getElementById("audio-side"),
     btnVoiceBack: document.getElementById("btn-voice-back"),
     fileCamera: document.getElementById("file-camera"),
     textInput: document.getElementById("text-input"),
     btnSend: document.getElementById("btn-send"),
     btnMic: document.getElementById("btn-mic"),
+    btnReview: document.getElementById("btn-review"),
+    reviewSheet: document.getElementById("review-sheet"),
+    reviewTitle: document.getElementById("review-title"),
+    reviewSub: document.getElementById("review-sub"),
+    reviewStepSegs: document.getElementById("review-step-segs"),
+    reviewStepLabel: document.getElementById("review-step-label"),
+    reviewTable: document.getElementById("review-table"),
+    btnReviewBack: document.getElementById("btn-review-back"),
+    btnReviewPortal: document.getElementById("btn-review-portal"),
+    btnReviewWordmark: document.getElementById("btn-review-wordmark"),
+    btnReviewLang: document.getElementById("btn-review-lang"),
+    secureStepBar: document.getElementById("secure-step-bar"),
+    secureStepSegs: document.getElementById("secure-step-segs"),
+    secureStepLabel: document.getElementById("secure-step-label"),
     securePhoto: document.getElementById("secure-photo"),
     securePhotoSlot: document.getElementById("secure-photo-slot"),
     secureSheet: document.getElementById("secure-sheet"),
     secureTitle: document.getElementById("secure-title"),
+    secureSubtitle: document.getElementById("secure-subtitle"),
+    secureBoxes: document.getElementById("secure-boxes"),
+    secureField1Wrap: document.getElementById("secure-field-1-wrap"),
+    secureField2Wrap: document.getElementById("secure-field-2-wrap"),
+    secureLabel1: document.getElementById("secure-label-1"),
+    secureLabel2: document.getElementById("secure-label-2"),
     securePrompt: document.getElementById("secure-prompt"),
     secureForm: document.getElementById("secure-form"),
     secureInputBox: document.getElementById("secure-input-box"),
     secureInput: document.getElementById("secure-input"),
+    secureInputConfirm: document.getElementById("secure-input-confirm"),
+    btnSecureToggle: document.getElementById("btn-secure-toggle"),
+    secureMatchLine: document.getElementById("secure-match-line"),
+    otpAiNote: document.getElementById("otp-ai-note"),
+    secureAssure: document.getElementById("secure-assure"),
+    secureAssureTitle: document.getElementById("secure-assure-title"),
+    secureAssureBody: document.getElementById("secure-assure-body"),
+    secureDockText: document.getElementById("secure-dock-text"),
     securePrefix: document.getElementById("secure-prefix"),
     secureDivider: document.getElementById("secure-divider"),
     secureHint: document.getElementById("secure-hint"),
     secureError: document.getElementById("secure-error"),
     btnSecureCancel: document.getElementById("btn-secure-cancel"),
-    btnSecureSubmit: document.getElementById("btn-secure-submit")
+    btnSecureSubmit: document.getElementById("btn-secure-submit"),
+    btnSecureSubmitText: document.getElementById("btn-secure-submit-text"),
+    btnSecureSubmitIcon: document.getElementById("btn-secure-submit-icon")
   };
 
   // A string in the owner's current language (English when it has no translation).
@@ -460,7 +488,54 @@
     });
   }
 
+  // Full-screen sheets (Review, the secure or input box) are modal: everything else in the phone and the
+  // form beside it is inert, so Tab and screen readers stay in the sheet. They stack (a box can open over
+  // Review); the top visible one is live, and closing one returns focus to whatever opened it. A hidden
+  // sheet (Review stepping aside for the language picker) keeps its place and its opener.
+  // The chat and form panes also stay inert while no form destination is known (the destination lock).
+  const modals = [];  // { node, back, fallback }, oldest first
+
+  function topModal() {
+    for (let i = modals.length - 1; i >= 0; i -= 1) if (!modals[i].node.hidden) return modals[i].node;
+    return null;
+  }
+
+  function syncInert() {
+    const locked = !state.portalTarget;
+    const top = topModal();
+    Array.from(el.phone.children).forEach((child) => {
+      if (child === top) child.inert = false;
+      else if (child === el.paneChat) child.inert = locked || Boolean(top);
+      else child.inert = Boolean(top);
+    });
+    el.panePortal.inert = locked || Boolean(top);
+  }
+
+  // `fallback` gets focus on close when the opener is gone or hidden (a menu item, say).
+  function openModal(node, fallback) {
+    if (!modals.some((m) => m.node === node)) modals.push({ node, back: document.activeElement, fallback: fallback || null });
+    syncInert();
+  }
+
+  function visible(node) {
+    return Boolean(node && node.isConnected && node !== document.body && !node.closest("[inert]") && node.getClientRects().length);
+  }
+
+  function closeModal(node) {
+    const idx = modals.findIndex((m) => m.node === node);
+    if (idx < 0) return;
+    const [{ back, fallback }] = modals.splice(idx, 1);
+    syncInert();
+    // Back to the opener; if a sheet is still up (Review under a late box), stay inside that sheet.
+    const top = topModal();
+    const inTop = (n) => visible(n) && (!top || top.contains(n));
+    const target = [back, fallback].find(inTop) ||
+      (top && Array.from(top.querySelectorAll("button:not([disabled]), input:not([disabled]), [tabindex='0']")).find(visible));
+    if (target) target.focus({ preventScroll: true });
+  }
+
   window.Udyam = window.Udyam || {};
+  window.Udyam.modal = { open: openModal, close: closeModal, sync: syncInert };
   window.Udyam.state = state;
   window.Udyam.el = el;
   window.Udyam.tr = tr;

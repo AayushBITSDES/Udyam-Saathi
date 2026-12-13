@@ -16,8 +16,10 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 ## Features
 
 - **10 languages.** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil and Telugu. Replies follow how the owner speaks, including Hinglish, and switch when asked ("Hindi mein bolo").
-- **Hands-free voice.** The mic stays open and turns red while it listens, your words appear as you speak, a pause ends the turn, and talking over a reply stops it. Switch Hands-free off in the menu for press-to-talk. Replies stream and the voice starts after the first sentence.
-- **Taps instead of typing.** Short choices are buttons. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
+- **Full-duplex hands-free voice.** The mic stays open and turns red while it listens, your words appear as you speak, a pause ends the turn, and talking over a reply ducks or stops it while ignoring short backchannels ("haan", "hmm"). Replies stream raw PCM audio from Sarvam TTS (`app/duplex.py`), and history trims to what the owner actually heard. Switch Hands-free off in the menu for press-to-talk.
+- **Taps instead of typing.** Short choices are buttons; longer lists (such as all 11 Udyam organisation types) open as a scrollable list. Mobile, PIN, email and IFSC have checked input boxes; a PIN fills the state and district, and an IFSC fills the bank name.
+- **Official NIC-2008 search.** `find_nic` embeds the owner's everyday work description over the official NIC-2008 list (`app/nic.py`) and supports up to three activities per registration; only five-digit codes returned by `find_nic` in the current session can be saved.
+- **OTP sheet and full-form review.** OTPs open in the app's OTP sheet (with Resend OTP and refusal reasons in all 10 languages) without leaving the chat, and never reach the model. Once Submit unlocks, a **Review** sheet shows every filled detail in the owner's language and jumps straight to Submit.
 - **Confirmation before anything is filled.** Names, the address and numbers, which speech-to-text can mishear, are checked on a read-back card: three or four in a full form. A choice fills as soon as the owner gives it as a plain answer ("mahila", "it's proprietary", "I did not file"); a question or a mixed answer gets tap buttons, and a tap on an answer button or a checked box is its own confirmation. A plain yes on a check card can include a few words ("yeah, they look correct").
 - **Photos where they help.** Aadhaar, PAN and a bank passbook or cheque can be sent as a photo instead of typed: from the secure box, the IFSC question, or when the assistant offers one. ID numbers read from a photo stay out of the model and come back masked for the owner to check.
 - **A practice portal that follows the real form.** Same sections, wording and reveal order, clearly marked as practice and carrying no government branding.
@@ -25,16 +27,21 @@ The owner talks or types on a phone-sized screen. The assistant asks for what Ud
 
 ## Quick start
 
+Needs Python 3.12.
+
 ```bash
-docker compose up --build
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 3000
 ```
 
-Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed. Needs Docker Compose 2.24 or newer (`docker compose version`), which treats a missing `.env` as optional.
+Open http://localhost:3000 and press **Demo**. No `.env` file or keys are needed.
 
-For live conversations, copy `.env.example` to `.env`, set a key, and restart:
+For live conversations, copy `.env.example` to `.env`, set a key, and restart with `--env-file .env`:
 
 ```bash
 cp .env.example .env
+.venv/bin/uvicorn app.main:app --port 3000 --env-file .env
 ```
 
 | Capability | No keys | `OPENAI_API_KEY` | `SARVAM_API_KEY` | Both |
@@ -58,6 +65,8 @@ LLM_MODEL=glm5.3-flash      # or glm5.3, deepseekv4.1-flash-1017, deepseekv4.1-f
 LLM_REASONING=low           # GLM accepts low or high; DeepSeek also none and max
 ```
 
+**Failover.** With both keys, `LLM_FALLBACK=1` puts the other provider on standby. If the first model fails, or has not started its reply within `LLM_FAILOVER_S` seconds (default 15), the turn is answered by the other one with the same plain-text history and tool results. A failover happens only before the reply has said anything, so the owner never hears two answers. The model that failed is tried last for the next two minutes, so later turns do not wait for it again. The "What the AI sees" panel names the model that answered and the one it took over from, and shows how fast each reply came: first words, first audio, and speech-to-text for a recording. To show it live, set `TEST_SWITCHES=1`: the menu gets **Test: AI model down**, which fails the first model of each turn for that conversation only, so the backup answers and the panel says so. **Test: Sarvam voice down** shows the speech fallback: replies are read by the phone's own voice and the mic uses the browser's recognition. The backup uses its provider's default model (`LLM_FALLBACK_MODEL` overrides it); `LLM_MODEL`, `LLM_BASE_URL` and `LLM_MAX_OUTPUT_TOKENS` apply to the first model only.
+
 The app handles the differences: requests are stateless (`store: false`), tools are flat, reasoning effort is mapped to what each model accepts, output is capped at 4096 tokens by default (Token Factory sets no cap of its own), and GLM's nested stream events are paired by item ID. See the [Responses API guide](https://docs.sarvam.ai/api/token-factory/responses-api) and [model list](https://docs.sarvam.ai/api/getting-started/models).
 
 ## Privacy rules
@@ -68,6 +77,8 @@ Four rules are enforced in code and covered by tests:
 2. **Only confirmed values reach the portal.** The fill tool refuses anything still pending.
 3. **Only the owner presses Submit.** There is no submit tool, and in browser mode a scripted click on Submit, OK or Final Submit raises an error.
 4. **Nothing is stored.** Sessions live in memory for one WebSocket connection. There is no database (only the language choice stays in the browser), photos are dropped after reading, and logs hold event names and timings, never text or values. Sarvam and OpenAI apply their own retention policies, so use fake documents when testing.
+
+At the end (after Submit), and from the menu at any time, a **Privacy receipt** card shows what happened: how many times the AI was asked (your messages and the portal updates it is told about), how many times an ID was masked before reaching it, which IDs are in the secure box (which never sends them to the AI), and how many photos were read with no copy kept. It warns that what you type or say in the chat can be sent to the AI, asks for OTPs only on the portal form, and that the AI, speech and photo-reading services keep data under their own policies.
 
 The "What the AI sees" panel shows the owner's last message exactly as the model received it.
 
@@ -92,10 +103,12 @@ FastAPI app (one session per connection, in memory)
 | `app/fields.py` | Field rules, read-back confirmation, input boxes, document notes |
 | `app/session.py` | Session state, the vault and redaction, language detection |
 | `app/speech.py` | Streamed replies with per-sentence TTS; hands-free speech-to-text relay |
+| `app/duplex.py` | Full-duplex PCM streaming, barge-in ducking, backchannel filtering, heard-text history |
 | `app/sarvam.py` | Sarvam client and voice selection |
-| `app/lookup.py` | PIN, state and NIC lookups |
-| `app/browser_portal.py` | Browser mode: the portal in a server-side Chromium |
-| `web/` | Chat UI and practice portal, plain JavaScript with no build step |
+| `app/lookup.py` | PIN, district and state lookups (India Post list) |
+| `app/nic.py` | NIC-2008 embedding search, eligibility rules, and multi-activity validation |
+| `app/browser_portal.py`, `app/official_portal.py` | Browser mode: practice portal and official Udyam site adapter in server-side Chromium |
+| `web/` | Phone UI (Dhwani blue layout, OTP sheet, Review sheet) and practice portal, plain JS with no build step |
 
 `SPEC.md` is the full contract: fields, tools, WebSocket messages and the rules above. Domain knowledge lives in `app/skills/udyam.md` and the system prompt in `app/prompts/system.md`.
 
@@ -104,7 +117,8 @@ FastAPI app (one session per connection, in memory)
 By default the practice portal runs in an iframe on the phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server: fills are real keystrokes, the owner sees a live picture of the page and taps and types on it, and only those taps can submit.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build
+.venv/bin/pip install -r requirements-browser.txt && .venv/bin/playwright install --with-deps chromium
+PORTAL_MODE=browser .venv/bin/uvicorn app.main:app --port 3000
 ```
 
 It is built to be light on a phone connection:
@@ -115,11 +129,10 @@ It is built to be light on a phone connection:
 - The page can only reach its own server, and Chromium runs with background features off.
 - `PORTAL_MAX_SESSIONS` (default 4) caps pages per server; further sessions use the iframe.
 
-To show the form in its own window instead, for a demo on one screen, run outside Docker with `PORTAL_MODE=browser PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window. In a window at least 420px wide the app sits in an Android phone frame.
+To show the form in its own window instead, for a demo on one screen, add `PORTAL_WINDOW=1`. Chromium opens as a separate window and fills there as you talk; the phone keeps to the chat, and you press Submit in that window. In a window at least 420px wide the app sits in an Android phone frame.
 
 ```bash
-pip install -r requirements-browser.txt && playwright install chromium
-PORTAL_MODE=browser PORTAL_WINDOW=1 uvicorn app.main:app --port 3000 --env-file .env
+PORTAL_MODE=browser PORTAL_WINDOW=1 .venv/bin/uvicorn app.main:app --port 3000 --env-file .env
 ```
 
 A full Demo sends about 17 frames, roughly 650 KB. The pacing approach follows [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser).
@@ -147,17 +160,33 @@ Each WebSocket connection carries its own session and nothing is written to disk
 - **Access.** With keys set, anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share the link as `https://your-host/?code=...`; the server logs a warning at startup when keys are set without one. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per connection) cap use, and a rate limit at your proxy (for example Cloudflare) adds a per-visitor cap.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
-- **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page, and its image is about 1.4 GB.
+- **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page.
 - **Health check.** `GET /api/config` returns 200 without calling a model.
 
 A reference setup for a pilot:
 
-1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Docker; a `t3a.large` for browser mode.
-2. `docker compose up -d`, with `.env` filled from AWS Secrets Manager or Parameter Store.
-3. A Cloudflare Tunnel for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
-4. To update, pull and run `docker compose up -d --build` at a quiet hour; sessions in progress end when the container restarts.
+1. One `t3a.medium` (2 vCPU, 4 GB) in `ap-south-1` with Python 3.12; a `t3a.large` for browser mode.
+2. As a `udyam` user, clone the repo to `/opt/udyam-saathi` and install it there: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. For browser mode, install `requirements-browser.txt` instead, run `sudo .venv/bin/playwright install-deps chromium` once, then `.venv/bin/playwright install chromium` as `udyam` so the browser lands in that user's cache. Fill `/opt/udyam-saathi/.env` from AWS Secrets Manager or Parameter Store.
+3. Run it under systemd, for example `/etc/systemd/system/udyam-saathi.service`:
 
-Container platforms with WebSocket support, such as Cloud Run, ECS Fargate or Azure Container Apps, also work for iframe mode. Set the request timeout to the platform maximum.
+   ```ini
+   [Unit]
+   Description=Udyam Saathi
+   After=network-online.target
+
+   [Service]
+   User=udyam
+   WorkingDirectory=/opt/udyam-saathi
+   ExecStart=/opt/udyam-saathi/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 3000 --env-file /opt/udyam-saathi/.env
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then `sudo systemctl enable --now udyam-saathi`.
+4. A Cloudflare Tunnel to `localhost:3000` for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
+5. To update, `git pull`, reinstall the requirements and `sudo systemctl restart udyam-saathi` at a quiet hour; sessions in progress end when the process restarts.
 
 ## Using this code in your product
 
@@ -189,14 +218,14 @@ python -m venv .venv
 .venv/bin/pytest -q
 ```
 
-For browser mode without Docker, also run `pip install -r requirements-browser.txt && playwright install chromium` and start with `PORTAL_MODE=browser`. The real-browser tests run when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one). CI installs both and sets `REQUIRE_BROWSER=1`, so a browser test that skips fails the build.
+For browser mode, also run `.venv/bin/pip install -r requirements-browser.txt && .venv/bin/playwright install --with-deps chromium` and start with `PORTAL_MODE=browser`. The real-browser tests run when Playwright and a Chromium are available (`PORTAL_CHROMIUM` can point to one). CI installs both and sets `REQUIRE_BROWSER=1`, so a browser test that skips fails the build.
 
 Source files aim for 400 to 500 lines, grouped by responsibility.
 
 ## Limits
 
 - The portal is a practice copy. Nothing here files a real registration, and the project is not affiliated with the Ministry of MSME. All identities shown are fictional.
-- The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills one NIC activity and one unit; the owner can add more.
+- The practice portal has one DIC per district and no GSTIN or EM-II/UAM number boxes. The assistant fills up to three NIC activities and one unit; the owner can add more.
 - The official sample form ends at the first Submit; the final OTP step here is modelled.
 - Browser mode needs a steady connection, and phone autocorrect may not reach the page.
 

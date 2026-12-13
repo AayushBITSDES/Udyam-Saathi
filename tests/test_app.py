@@ -30,35 +30,45 @@ from tests.conftest import (
 # ------------------------------------------------------------------------------------------------------------
 # Keyless Demo, including live read-back taps, and WebSocket message IDs.
 
-def test_socket_warms_the_prompt_without_delaying_the_owner_turn(ws_client, monkeypatch):
-    started, cancelled = Event(), Event()
+def test_opening_a_socket_makes_no_synthetic_model_request(ws_client, monkeypatch):
     requests = []
     sdk = AsyncOpenAI(api_key="test")
     agent = Agent(sdk, stream=False)
 
     async def create(**request):
         requests.append(request)
-        if request["input"] == [{"role": "user", "content": "hi"}]:
-            started.set()
-            try:
-                await asyncio.Event().wait()
-            finally:
-                cancelled.set()
         return say("Hello. What work do you do?")
 
     monkeypatch.setattr(sdk.responses, "create", create)
+
+    async def fake_demo(session, send, **kwargs):
+        await send({"type": "demo_state", "state": "running"})
+
+    monkeypatch.setattr(main, "run_demo", fake_demo)
     try:
+        # A real AsyncOpenAI, so the removed warmup's isinstance guard would not have hidden a synthetic request.
         with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
             assert socket.receive_json()["type"] == "hello"
-            assert started.wait(2)
+            assert requests == []
             events = send_turn(socket, "user_text", text="Good morning")
             assert any(event["type"] == "assistant" for event in events)
-            assert not cancelled.is_set()
-        assert cancelled.wait(2)
-        warm, turn = requests
-        assert warm["max_output_tokens"] == 16 and warm["store"] is False
-        for key in ("model", "reasoning", "instructions", "tools", "parallel_tool_calls"):
-            assert warm[key] == turn[key]
+        assert len(requests) == 1
+        assert requests[0]["input"][-1] == {"role": "user", "content": "Good morning"}
+        assert requests[0]["input"] != [{"role": "user", "content": "hi"}]
+
+        # A Demo-only visitor makes no model request either.
+        with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            socket.send_json({"type": "demo"})
+            assert socket.receive_json() == {"type": "demo_state", "state": "running"}
+        assert len(requests) == 1
+
+        # No-key replies still work (and point at Demo).
+        with ws_client(Agent(None)) as client, client.websocket_connect("/ws") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            events = send_turn(socket, "user_text", text="Hello")
+            reply = next(event for event in events if event["type"] == "assistant")
+            assert "Demo" in reply["text"]
     finally:
         asyncio.run(sdk.close())
 
@@ -114,11 +124,16 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
         socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
         socket.send_json({"type": "portal_event", "event": "submitted"})
         socket.send_json({"type": "user_text", "text": "Hello", "id": "demo-message"})
-        after = socket.receive_json()
-        while after["type"] == "demo_state":  # The script says it has finished.
-            assert after["state"] == "done"
-            after = socket.receive_json()
+        tail = []
+        while (after := socket.receive_json())["type"] != "transcript":
+            tail.append(after)
         assert after == {"type": "transcript", "text": "Hello", "id": "demo-message"}
+        assert all(e["state"] == "done" for e in tail if e["type"] == "demo_state")  # The script has finished.
+        # Submit brings the privacy receipt: the Demo's IDs stayed in the vault, and no key means no AI.
+        assert [e for e in tail if e["type"] != "demo_state"] == [{
+            "type": "privacy_receipt", "model_messages": 0, "ids_hidden": 0,
+            "vault": ["aadhaar", "pan", "bank_account"], "photos": 0,
+        }]
         assert socket.receive_json()["type"] == "assistant"
 
     confirmed, filled, taps, cards = set(), set(), set(), set()
@@ -476,7 +491,7 @@ def test_photos_are_offered_in_the_flow_not_from_a_menu():
     page = (web / "index.html").read_text()
     assert "btn-upload-doc" not in page and "doc-sheet" not in page
     assert 'id="secure-photo"' in page
-    sheets = (web / "sheets.js").read_text()
+    sheets = (web / "sheets.js").read_text() + (web / "choices.js").read_text()
     assert "el.securePhoto.hidden = !photo;" in sheets and "state.config.sarvam && PHOTO_OF[kind]" in sheets
     assert "U.docs.captureCard(box.name)" in sheets
     assert 'box.kind === "photo"' in sheets and 'bank_account: "passbook"' in sheets

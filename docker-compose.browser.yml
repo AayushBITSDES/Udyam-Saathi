@@ -1,8 +1,0 @@
-# docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build
-services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile.browser
-    environment:
-      PORTAL_MODE: browser

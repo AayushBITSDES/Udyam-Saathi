@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from tests.test_browser_portal_chromium import PAN_FIELDS, REST
+
 # getUserMedia that waits for the test to grant it, like a permission prompt left open.
 SLOW_MIC = """
 window.__grant = null;
@@ -87,6 +89,30 @@ def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(serv
     assert errors == []
 
 
+def test_config_arrival_turns_hands_free_on_and_the_first_tap_opens_the_mic(server):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            # The path app.js takes when config arrives: state is filled, then live's hook runs. The tap on
+            # the language screen came first and must not have used up the first-tap listener.
+            await page.evaluate("""() => {
+              Object.assign(Udyam.state.config, { live: true, llm: true });
+              Udyam.live.configured();
+            }""")
+            wanted = await page.evaluate("Udyam.live.isWanted()")
+            before_tap = sent_types(page)
+            # Browsers open the mic only after a tap, so the first tap anywhere starts listening.
+            await page.mouse.click(195, 400)
+            await page.evaluate("window.__grant()")
+            await asyncio.sleep(0.4)
+            return wanted, before_tap, sent_types(page), page.errors
+
+    wanted, before_tap, sent, errors = asyncio.run(run())
+    assert wanted
+    assert "live_start" not in before_tap
+    assert "live_start" in sent
+    assert errors == []
+
+
 def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     async def run():
         async with phone(server) as page:
@@ -102,6 +128,74 @@ def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     assert held == "portal" and after == "chat" and mic
 
 
+def test_iframe_otp_sheets_keep_both_codes_off_the_wire_and_only_the_owner_submits(server):
+    async def run():
+        async with phone(server) as page:
+            await page.emulate_media(reduced_motion="reduce")
+            emit = "(msg) => Udyam.ws.emit(msg)"
+            for name, value in [("aadhaar", "234567890124"), ("name", "Sunita Devi")]:
+                await page.evaluate(emit, {"type": "portal_fill", "name": name, "value": value,
+                                           "revision": f"r-{name}"})
+            await page.evaluate(emit, {"type": "portal_action", "action": "generate_otp"})
+            await page.wait_for_selector("#secure-sheet", state="visible")
+            assert await page.get_attribute("#tab-chat", "aria-selected") == "true"
+            await page.evaluate('Udyam.portal.sendIframeOtp("aadhaar", 0, "111111")')
+            await page.wait_for_selector("#toast-bar:visible")
+            form = next(frame for frame in page.frames if "/portal/" in frame.url)
+            assert not await form.evaluate("otpVerified")
+            await page.fill("#secure-input", "482913")
+            await page.click("#btn-secure-submit")
+            await form.wait_for_function("otpVerified")
+            assert await page.is_hidden("#secure-sheet")
+            assert await form.input_value("#otp") == ""
+
+            for name, value in PAN_FIELDS + REST:
+                await page.evaluate(emit, {"type": "portal_fill", "name": name, "value": value})
+            await page.evaluate(emit, {"type": "portal_action", "action": "validate_pan"})
+            await page.evaluate(emit, {"type": "portal_action", "action": "add_plant"})
+            await form.wait_for_function('!document.getElementById("btn-submit").disabled')
+            async def confirm_final():
+                await page.click("#tab-portal")  # Reviewing and initiating Submit are the owner's actions.
+                await form.click("#btn-submit")
+                await form.click("#confirm-ok")
+                await form.wait_for_function('document.getElementById("confirm-text").textContent.includes("final OTP")')
+                assert await form.is_hidden("#final-otp-box")
+                await form.click("#confirm-ok")
+                await page.wait_for_selector("#secure-sheet", state="visible")
+                assert await page.get_attribute("#tab-chat", "aria-selected") == "true"
+
+            await confirm_final()
+            old_ticket = await form.evaluate("otpChallenge.ticket")
+            await page.fill("#secure-input", "907153")
+            await page.evaluate('document.getElementById("secure-form").requestSubmit()')
+            await page.evaluate('document.getElementById("btn-secure-submit").click()')
+            assert await page.is_visible("#secure-sheet")
+            assert not await form.evaluate("submitting || certIssued")
+
+            await page.evaluate(emit, {"type": "portal_fill", "name": "business_name", "value": "New Enterprise"})
+            await page.wait_for_selector("#secure-sheet", state="hidden")
+            assert await form.is_hidden("#final-otp-box")
+            assert "The form changed" in await page.text_content("#toast-bar")
+            assert not await form.evaluate("certIssued")
+
+            await confirm_final()
+            await page.evaluate('(ticket) => Udyam.portal.sendIframeOtp("final", ticket, "811991")', old_ticket)
+            await page.wait_for_function('document.getElementById("toast-bar").textContent.includes("did not reach")')
+            assert not await form.evaluate("submitting || certIssued")
+            await page.fill("#secure-input", "907153")
+            await page.press("#secure-input", "Enter")
+            await form.wait_for_function("certIssued")
+            assert "NEW ENTERPRISE" in await form.locator("#certificate").inner_text()
+            assert await form.input_value("#final-otp") == ""
+            assert await page.is_hidden("#secure-sheet")
+            assert not any(any(code in payload for code in ("482913", "907153", "811991"))
+                           for payload in page.sent if isinstance(payload, str))
+            assert any('"event":"otp_verified"' in payload for payload in page.sent if isinstance(payload, str))
+            assert page.errors == []
+
+    asyncio.run(run())
+
+
 def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
     async def run():
         async with phone(server) as page:
@@ -110,22 +204,24 @@ def test_browser_mode_otp_is_typed_in_the_app_and_goes_only_to_the_form(server):
               window.Udyam.ws.send = (msg) => { window.__sent.push(msg); return true; };
               window.Udyam.state.portalMode = "browser";
             }""")
-            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'aadhaar' })")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'aadhaar', ticket: 't-1' })")
             opened = await page.is_visible("#secure-sheet")
+            boxes = page.locator("#secure-boxes .box-digit")
+            box_count = await boxes.count()
             await page.fill("#secure-input", "12345")
-            await page.click("#btn-secure-submit")
-            short = await page.is_visible("#secure-error")
-            await page.fill("#secure-input", "654321")
+            short_disabled = await page.is_disabled("#btn-secure-submit")
+            await boxes.nth(5).fill("6")
+            enabled_after_six = not await page.is_disabled("#btn-secure-submit")
             await page.click("#btn-secure-submit")
             closed = await page.is_hidden("#secure-sheet")
-            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'final' })")
+            await page.evaluate("window.Udyam.portal.relay({ type: 'otp_sent', box: 'final', ticket: 't-2' })")
             await page.evaluate("window.Udyam.portal.relay({ type: 'submitted', urn: 'U', enterprise: 'E' })")
             closed_on_submit = await page.is_hidden("#secure-sheet")
-            return opened, short, closed, closed_on_submit, await page.evaluate("window.__sent")
+            return opened, box_count, short_disabled, enabled_after_six, closed, closed_on_submit, await page.evaluate("window.__sent")
 
-    opened, short, closed, closed_on_submit, sent = asyncio.run(run())
-    assert opened and short and closed and closed_on_submit
-    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "value": "654321"} in sent
+    opened, box_count, short_disabled, enabled_after_six, closed, closed_on_submit, sent = asyncio.run(run())
+    assert opened and box_count == 6 and short_disabled and enabled_after_six and closed and closed_on_submit
+    assert {"type": "portal_input", "kind": "otp", "box": "aadhaar", "ticket": "t-1", "value": "123456"} in sent
     assert not any(msg.get("type") == "secure_value" for msg in sent)  # Never the AI's secure path.
 
 
@@ -305,6 +401,9 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
             await frame.locator("#f-aadhaar").blur()
             await frame.locator("#f-name").fill("Sunita Devi")
             await frame.locator("#btn-generate-otp").click()
+            await page.wait_for_selector("#secure-sheet", state="visible")
+            await page.evaluate("Udyam.secure.closeSecureSheet()")  # Exercise the form's manual fallback.
+            await page.click("#tab-portal")
             await frame.locator("#otp-box").wait_for(state="visible")
             hint_text = await frame.locator("#otp-box .note").inner_text()
             await frame.locator("#otp").fill("12345")
@@ -491,3 +590,97 @@ def test_a_refused_demo_request_leaves_the_phone_out_of_demo_mode(server):
     before, refused, started, errors = asyncio.run(run())
     assert not before and not refused  # Nothing changes until the server says the Demo runs.
     assert started and errors == []
+
+
+def test_live_player_excludes_stream_stalls_and_retires_finished_replies(server):
+    # Deterministic Web Audio clock so we can queue 1 s, stall 2 s, queue 1 s, and cut 100 ms in.
+    FAKE_AUDIO = """
+    window.__audioTime = 0;
+    window.__sources = [];
+    window.AudioContext = window.webkitAudioContext = function () {
+      const ctx = {
+        get currentTime() { return window.__audioTime; },
+        state: "running",
+        destination: {},
+        resume: () => Promise.resolve(),
+        createGain: () => ({ connect: () => {}, gain: { setTargetAtTime: () => {} } }),
+        createBuffer: (ch, len, rate) => ({
+          duration: len / rate,
+          copyToChannel: () => {}
+        }),
+        createBufferSource: () => {
+          const src = {
+            buffer: null,
+            onended: null,
+            connect: () => {},
+            start: () => {},
+            stop: () => {}
+          };
+          window.__sources.push(src);
+          return src;
+        }
+      };
+      return ctx;
+    };
+    """
+
+    async def run():
+        async with phone(server, FAKE_AUDIO) as page:
+            await page.evaluate("""() => {
+              window.__sent = [];
+              window.Udyam.state.ws.send = (raw) => { window.__sent.push(JSON.parse(raw)); };
+              const pcm1s = btoa(String.fromCharCode(...new Uint8Array(24000 * 2)));
+              // Finished reply: must retire after done + onended so stop() never reports it later.
+              Udyam.livePlayer.push("old-ack", 0, pcm1s, 24000);
+              Udyam.livePlayer.done("old-ack");
+              window.__sources.shift().onended();
+
+              // Active reply: 1 s at t=0.05..1.05, then a 2 s stall until t=3.05, then 1 s at t=3.10..4.10.
+              Udyam.livePlayer.push("r1", 0, pcm1s, 24000);
+              window.__audioTime = 3.05;
+              Udyam.livePlayer.push("r1", 1, pcm1s, 24000);
+              // Interrupt 100 ms into the second buffer (3.10 + 0.10 = 3.20).
+              window.__audioTime = 3.20;
+              Udyam.livePlayer.clear("r1");
+              Udyam.livePlayer.stop();
+            }""")
+            return await page.evaluate("window.__sent"), page.errors
+
+    sent, errors = asyncio.run(run())
+    played = [m for m in sent if m.get("type") == "live_played"]
+    assert played == [{"type": "live_played", "id": "r1", "ms": 1100}]
+    assert errors == []
+
+
+def test_portal_adds_every_activity_in_a_nic_fill_main_first_ahead_of_owner_rows(server):
+    async def run():
+        playwright = pytest.importorskip("playwright.async_api")
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await browser.new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            await page.goto(server.rstrip("/") + "/portal/")
+            post = "(value) => window.postMessage({ type: 'fill', name: 'nic_code', value }, location.origin)"
+            rows = "() => document.querySelectorAll('#nic-list tr').length"
+            # The owner adds one by hand first (its step is not shown yet, so not with a real click).
+            await page.wait_for_function("() => Object.keys(nicLists().codes).length > 0")
+            await page.evaluate("() => { pickNic('47110', ''); addNicRow('owner'); }")
+            await page.evaluate(post, "95120 | 47414")
+            await page.wait_for_function(f"() => ({rows})() === 3", timeout=15000)
+            both = await page.eval_on_selector_all("#nic-list tr", "rows => rows.map(r => r.textContent)")
+            main = await page.get_attribute("#f-nic_code", "data-raw")
+            await page.evaluate(post, "56210")  # A new fill replaces the activities filled before.
+            await page.wait_for_function(
+                f"() => ({rows})() === 2 && document.querySelector('#f-nic_code').dataset.raw.startsWith('56210')",
+                timeout=15000)
+            await browser.close()
+            return both, main, errors
+
+    both, main, errors = asyncio.run(run())
+    assert "95120" in both[0] and "47414" in both[1] and "47110" in both[2]
+    assert main.startswith("95120")
+    assert errors == []

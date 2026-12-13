@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .duplex import PCM_RATE, Floor, capable, duplex_enabled, heard_text, pcm_chunks, silence_ms, trim_history
 from .sarvam import TTS_MAX_CHARS, TTS_MIME, sarvam_lang
 from .session import Send, Session, assistant_event, reply_lang, script_lang
 
@@ -24,8 +25,6 @@ from .session import Send, Session, assistant_event, reply_lang, script_lang
 
 LOG = logging.getLogger(__name__)
 MIN_SENTENCE = 20
-# Held back while a secure value is in the vault, so a value split across deltas is masked whole.
-MASK_WINDOW = 64
 TTS_PARALLEL = 3
 ABBREVIATIONS = frozenset(
     "mr mrs ms dr no nos rs smt shri sh st rd vs etc approx ltd pvt co opp nr e.g i.e eg ie a.m p.m am pm".split()
@@ -77,7 +76,9 @@ def speakable(sentence: str, limit: int = TTS_MAX_CHARS) -> list[str]:
 
 
 class Voice:
-    """Per-turn speech output. Creates the turn's Reply and keeps timings (never content)."""
+    """Per-turn speech output. Creates the turn's Reply and keeps timings (never content): milliseconds from the
+    start of the turn to its first words on screen and its first audio, and how long speech-to-text took for a
+    recording."""
 
     def __init__(self, send: Send, session: Session, sarvam, *, live: bool):
         self.send = send
@@ -85,10 +86,17 @@ class Voice:
         self.sarvam = sarvam
         self.live = live
         self.speak = live and sarvam is not None
+        # Hands-free duplex (app/duplex.py): stream raw PCM as Sarvam makes it, not one clip per sentence.
+        self.duplex = self.speak and getattr(session, "duplex", False) and capable(sarvam)
         self.limit = asyncio.Semaphore(TTS_PARALLEL)
         self.started_at = time.monotonic()
         self.replies: list["Reply"] = []
         self.on_start = None  # Set by the agent: cancels a stale card before the first word.
+        # Which model answered ({provider, model}), and the one it took over from ({from, reason}) if any.
+        self.route: dict | None = None
+        self.failover: dict | None = None
+        self.times: dict[str, int] = {}  # The first time each mark was reached, in ms since the turn started.
+        self.stt_ms: int | None = None
 
     @property
     def used(self) -> bool:
@@ -97,6 +105,9 @@ class Voice:
     def reply(self) -> "Reply":
         reply = Reply(self)
         self.replies.append(reply)
+        # Registered now, before any word is spoken: a barge-in during the model call, its tool
+        # rounds, or a delayed reply can still cancel this reply (see Agent._run).
+        self.session.reply = reply
         return reply
 
     async def say(self, text: str, lang: str) -> None:
@@ -118,9 +129,25 @@ class Voice:
         for reply in self.replies:
             await reply.abort()
 
+    def stats(self) -> dict | None:
+        """The `ai_stats` event for the "What the AI sees" panel: who answered and how fast. Never content."""
+        if self.route is None:
+            return None
+        event = {"type": "ai_stats", **self.route}
+        if self.failover is not None:
+            event["failover"] = self.failover
+        for name in ("first_words", "first_audio"):
+            if name in self.times:
+                event[f"{name}_ms"] = self.times[name]
+        if self.stt_ms is not None:
+            event["stt_ms"] = self.stt_ms
+        return event
+
     def mark(self, name: str) -> None:
+        ms = int((time.monotonic() - self.started_at) * 1000)
+        self.times.setdefault(name, ms)
         if timing_on():
-            LOG.info("timing %s_ms=%d", name, (time.monotonic() - self.started_at) * 1000)
+            LOG.info("timing %s_ms=%d", name, ms)
 
 
 class Reply:
@@ -131,11 +158,41 @@ class Reply:
         self.shown = ""
         self.pending = ""
         self.lang: str | None = None
-        self.started = self.finished = self.cancelled = False
+        self.started = self.finished = False
+        self.interrupted = asyncio.Event()
         self.queue: asyncio.Queue | None = None
         self.sender: asyncio.Task | None = None
         self.tasks: list[asyncio.Task] = []
+        self.jobs: list = []  # Queued model PortalJobs for this reply; skipped immediately on cancel if not started.
         self.chunks = 0
+        self.duplex = voice.duplex
+        self.spoken: list[tuple[str, int]] = []  # (sentence, ms of audio) as sent, for what the owner heard.
+        self.audio_ms = 0
+        self.play_start: float | None = None
+        self.cleared_at: float | None = None
+        self.heard_ms: int | None = None
+        self.unconfirmed = False
+        self.history_entry: dict | None = None
+        self.played_event: asyncio.Event = asyncio.Event()
+
+    @property
+    def play_until(self) -> float:
+        """When the browser runs out of this reply's audio, assuming it plays as it arrives (duplex only)."""
+        return 0.0 if self.play_start is None else self.play_start + self.audio_ms / 1000
+
+    def mark_cleared(self) -> None:
+        if self.cleared_at is None:
+            self.cleared_at = time.monotonic()
+
+    def history_text(self, text: str) -> str:
+        """What history keeps: the words heard, once the browser reported how much played."""
+        if self.heard_ms == 0 or self.unconfirmed:
+            return ""
+        if self.heard_ms is None:
+            return text
+        if not self.spoken:
+            return ""
+        return heard_text(self.spoken, self.heard_ms)
 
     @property
     def session(self) -> Session:
@@ -168,11 +225,14 @@ class Reply:
         await self._release(final=False)
 
     async def _release(self, *, final: bool) -> None:
-        text = self.session.mask_prefix(self.raw, None if final else MASK_WINDOW)
+        # mask_prefix(streaming=True) only grows as raw grows, so slicing by the shown length is safe.
+        text = self.session.mask_prefix(self.raw, streaming=not final)
         new = text[len(self.shown):]
         if new:
             self.shown = text
             await self.voice.send({"type": "assistant_delta", "id": self.id, "text": new})
+            if new.strip():  # The owner sees words now (masking can hold them back until the end).
+                self.voice.mark("first_words")
         if (new or final) and self.queue is not None and not self.cancelled:
             self.pending += new
             sentences, self.pending = split_sentences(self.pending, final=final)
@@ -184,13 +244,37 @@ class Reply:
         if code and self.lang is None:
             self.lang = code
         lang = code or self.lang or reply_lang(sentence, self.session.lang)
+        if self.duplex:
+            chunks: asyncio.Queue = asyncio.Queue()
+            task = asyncio.create_task(self._tts_pcm(sentence, lang, chunks))
+            # Always emit the end-of-sentence sentinel even if cancel() hits before the task runs.
+            task.add_done_callback(lambda _task, q=chunks: q.put_nowait(None))
+            self.tasks.append(task)
+            self.queue.put_nowait((sentence, chunks, task))
+            return
         task = asyncio.create_task(self._tts(sentence, lang))
         self.tasks.append(task)
         self.queue.put_nowait(task)
 
+    async def _tts_pcm(self, sentence: str, lang: str, chunks: asyncio.Queue) -> bool:
+        try:
+            async with self.voice.limit:
+                if self.cancelled or "voice" in self.session.faults:
+                    return False
+                async for chunk in pcm_chunks(self.voice.sarvam, sentence, lang):
+                    if self.cancelled:
+                        return False
+                    chunks.put_nowait(chunk)
+            return not self.cancelled
+        except (httpx.HTTPError, ValueError):
+            LOG.info("tts_failed")
+        except Exception as exc:  # A broken sentence must never stall the reply or the socket.
+            LOG.error("tts_crashed %s", type(exc).__name__)
+        return False
+
     async def _tts(self, sentence: str, lang: str) -> bytes | None:
         async with self.voice.limit:
-            if self.cancelled:
+            if self.cancelled or "voice" in self.session.faults:  # Switched off: the phone's own voice reads it.
                 return None
             try:
                 return await self.voice.sarvam.tts(sentence, lang, self.session.audio)
@@ -200,7 +284,41 @@ class Reply:
                 LOG.error("tts_crashed %s", type(exc).__name__)
             return None
 
+    async def _send_pcm(self) -> None:
+        try:
+            while (item := await self.queue.get()) is not None:
+                sentence, chunks, task = item
+                before = self.audio_ms
+                sent_all = True
+                while (chunk := await chunks.get()) is not None:
+                    if self.cancelled:
+                        sent_all = False
+                        continue
+                    if self.chunks == 0:
+                        self.voice.mark("first_audio")
+                        self.play_start = time.monotonic()
+                        self.session.last_spoken = self
+                        self.session.spoken[self.id] = self
+                        for old in list(self.session.spoken)[:-6]:
+                            del self.session.spoken[old]
+                    await self.voice.send({
+                        "type": "live_out_audio", "id": self.id, "seq": self.chunks, "rate": PCM_RATE,
+                        "b64": base64.b64encode(chunk).decode("ascii"),
+                    })
+                    self.chunks += 1
+                    self.audio_ms += len(chunk) * 1000 // (PCM_RATE * 2)
+                sent_ms = self.audio_ms - before
+                synthesized = task.done() and not task.cancelled() and task.exception() is None and task.result() is True
+                if sent_ms > 0:
+                    text = sentence if (sent_all and not self.cancelled and synthesized) else ""
+                    self.spoken.append((text, sent_ms))
+        finally:
+            await self.voice.send({"type": "live_out_done", "id": self.id})
+
     async def _send_audio(self) -> None:
+        if self.duplex:
+            await self._send_pcm()
+            return
         try:
             while (task := await self.queue.get()) is not None:
                 await asyncio.wait({task})
@@ -221,22 +339,35 @@ class Reply:
         await self.start()
         if not self.finished:
             self.finished = True
-            await self._release(final=True)
+            # An interrupted stream can end inside a secure number. Keep only what was safe to show;
+            # never flush its unresolved suffix into the bubble or the next turn's history.
+            if not self.cancelled:
+                await self._release(final=True)
             text = self.shown.strip()
             self.lang = self.lang or reply_lang(text, self.session.lang)
             event = assistant_event(text, self.lang, reply_id=self.id)
             if self.queue is not None:
-                event["audio"] = "stream"
+                event["audio"] = "live" if self.duplex else "stream"
                 self.queue.put_nowait(None)
             await self.voice.send(event)
             self.voice.mark("final_text")
         return self.shown.strip(), self.lang
 
+    @property
+    def cancelled(self) -> bool:
+        return self.interrupted.is_set()
+
+    def track_job(self, job) -> None:
+        self.jobs.append(job)
+
     def cancel(self) -> None:
         """The owner spoke or pressed the mic: stop the text stream and any audio not yet sent."""
         if self.cancelled:
             return
-        self.cancelled = True
+        self.interrupted.set()
+        for job in self.jobs:
+            if job.queued and not job.started:
+                job.skip()
         for task in self.tasks:
             task.cancel()
 
@@ -359,6 +490,7 @@ class Listener:
         self.starting = False
         self.saw_speech = False  # True once vad.speech_start fires after the previous final transcript.
         self.last_final: tuple[str, float, str | None, int] = ("", 0.0, None, -1)  # (key, time, card, history_len)
+        self.floor: Floor | None = None  # Set while hands-free runs in duplex mode (app/duplex.py).
 
     @property
     def on(self) -> bool:
@@ -372,13 +504,20 @@ class Listener:
             return
         connect = getattr(self.sarvam, "realtime", None)
         reason = "demo" if self.session.demo else "off" if connect is None or not live_enabled() else ""
+        if not reason and "voice" in self.session.faults:
+            reason = "unavailable"  # The voice test switch: press-to-talk uses the browser's own speech.
         if reason:
             await self.send({"type": "live_state", "on": False, "reason": reason})
             return
         self.starting = True
         try:
             params = realtime_params(self.session.lang_lock, self.session.keyterms())
+            duplex = duplex_enabled() and capable(self.sarvam)
+            if duplex:
+                params["silence_duration_ms"] = silence_ms()
             self.conn = await asyncio.wait_for(connect(params), 12)
+            self.session.duplex = duplex
+            self.floor = Floor(self) if duplex else None
         except Exception as exc:  # Any failure falls back to press-to-talk; log the type only.
             LOG.info("live_failed %s", type(exc).__name__)
             await self.send({"type": "live_state", "on": False, "reason": "unavailable"})
@@ -432,6 +571,9 @@ class Listener:
             await asyncio.shield(close_connection(conn))
         if self.utterance is not None:
             await self._drop()
+        if self.floor is not None:
+            await self.floor.stop()
+        self.floor, self.session.duplex = None, False
         self.saw_speech = False
         self.last_final = ("", 0.0, None, -1)
         if conn is not None and notify:
@@ -461,10 +603,14 @@ class Listener:
         if kind == "vad.speech_start":
             self.card, self.heard_from = self.frame_card, True
             self.saw_speech = True
+            if self.floor is not None:
+                await self.floor.speech_start()
             if timing_on():
                 LOG.info("timing live_vad event=speech_start")
             await self.send({"type": "live_speech", "on": True})
         elif kind == "vad.speech_end":
+            if self.floor is not None:
+                await self.floor.speech_end()
             if timing_on():
                 LOG.info("timing live_vad event=speech_end")
             await self.send({"type": "live_speech", "on": False})
@@ -476,8 +622,11 @@ class Listener:
                 self.utterance = f"live-{secrets.token_hex(4)}"
                 if not self.heard_from:
                     self.card, self.heard_from = self.frame_card, True
-            # The owner is talking: stop the reply still being spoken (barge-in).
-            if self.session.reply is not None:
+            # The owner is talking: stop the reply still being spoken (barge-in). In duplex mode a
+            # backchannel only lowers the volume (app/duplex.py).
+            if self.floor is not None:
+                await self.floor.partial(text)
+            elif self.session.reply is not None:
                 self.session.reply.cancel()
             await self.send({"type": "live_partial", "id": self.utterance, "text": text})
         elif kind == "transcript.final":
@@ -489,6 +638,8 @@ class Listener:
             self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
             if not text:
+                if self.floor is not None:
+                    await self.floor.dismiss(utterance, "")
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
             # Drop a duplicate final from the same utterance: either no new vad.speech_start arrived,
@@ -508,12 +659,35 @@ class Listener:
                 )
             self.last_final = (key, now, card, turns)
             if repeat:
+                if self.floor is not None:
+                    await self.floor.dismiss(utterance, "")
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
-            if self.session.reply is not None:
-                self.session.reply.cancel()
             language = event.get("language")
-            await self.submit({
-                "type": "live_text", "id": utterance, "text": text, "card": card,
-                "language_code": language if isinstance(language, str) else "",
-            })
+            language = language if isinstance(language, str) else ""
+            if self.floor is not None:
+                if not await self.floor.final(text, card, language, utterance):
+                    if self.floor.hold is None:  # A backchannel: no turn, drop its bubble.
+                        await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
+                    return
+                text, card = self.floor.text_out, self.floor.card_out
+            elif self.session.reply is not None:
+                self.session.reply.cancel()
+            await self.submit_live(utterance, text, card, language)
+
+    async def submit_live(self, utterance: str, text: str, card: str | None, language: str) -> None:
+        if self.floor is not None:
+            await self.floor.wait_played()
+        if self.floor is not None:
+            self.floor.submitted(text)
+        await self.submit({"type": "live_text", "id": utterance, "text": text, "card": card, "language_code": language})
+
+    def played(self, reply_id, ms) -> None:
+        """The browser cut a reply after `ms` of audio: history keeps only the words heard."""
+        reply = self.session.spoken.get(reply_id) if isinstance(reply_id, str) else None
+        if reply is None or not isinstance(ms, (int, float)) or ms < 0:
+            return
+        reply.heard_ms = int(ms)
+        reply.unconfirmed = False
+        reply.played_event.set()
+        trim_history(reply)

@@ -339,8 +339,7 @@ def test_the_mic_tells_the_owner_about_demo_and_short_recordings():
 
 
 def test_the_chat_has_no_otp_entry_path():
-    """Both OTPs go only into the portal's own boxes: the app's OTP sheet sends them as portal_input, never as
-    a secure_value (vault) or chat, and the vault has no OTP kind."""
+    """The OTP sheet routes codes only to the iframe or browser portal, never to the vault or chat."""
     for name in ("sheets.js", "chat.js", "base.js", "index.html"):
         text = (WEB / name).read_text()
         assert "secure-otp" not in text and "secureOtp" not in text and "[OTP ✓]" not in text, name
@@ -348,7 +347,13 @@ def test_the_chat_has_no_otp_entry_path():
     sheet = sheet[:sheet.index("/* Checked input boxes")]
     kinds = re.findall(r"^    (\w+): \{$", sheet, flags=re.M)
     assert kinds == ["aadhaar", "pan", "bank_account", "otp"]
-    assert 'kind === "otp"\n      ? U.ws.send({ type: "portal_input", kind: "otp"' in sheet
+    assert 'kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value"' in sheet
+    otp_send = sheet.split("function sendOtp(value) {", 1)[1].split("\n  }", 1)[0]
+    assert 'if (mode === "iframe") return U.portal.sendIframeOtp(box, ticket, value);' in otp_send
+    assert 'const msg = { type: "portal_input", kind: "otp", box, value };' in otp_send
+    assert 'if (ticket !== undefined) msg.ticket = ticket;' in otp_send
+    assert 'return U.ws.send(msg);' in otp_send
+    assert "secure_value" not in otp_send and "user_text" not in otp_send
     assert "otp" not in VAULT_KINDS
 
 

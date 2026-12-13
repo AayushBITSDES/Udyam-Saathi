@@ -13,13 +13,14 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from .agent import Agent, env, llm_config
-from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
+from .agent import Agent, env, fallback_config, llm_config, switches_enabled
+from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
-from .lookup import portal_data
+from .lookup import portal_data, prewarm_pin_book
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
 from .session import AadhaarLocked, Send, Session
+from .duplex import duplex_enabled
 from .speech import Listener, live_enabled
 from .demo import prewarm, run_demo
 from .turns import BadMessage, handle, message_id, with_message_id
@@ -31,11 +32,12 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
-    "portal_ready", "portal_reopen",
-    "demo_resume", "demo_spoken", "demo_audio",
+    "portal_ready", "portal_reopen", "live_played",
+    "demo_resume", "demo_spoken", "demo_audio", "test_switch", "privacy_receipt",
 }
+TEST_PARTS = ("model", "voice")
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
-LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel"}
+LIVE_EVENTS = {"live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "live_played"}
 # The owner talking, tapping an answer, or pressing the mic (interrupt) cuts off the reply being spoken.
 BARGE_IN = {"user_text", "audio", "interrupt", "input_value"}
 # The scripted Demo's controls: handled as they arrive, never queued behind an answer to someone who cut in.
@@ -64,23 +66,37 @@ async def lifespan(app: FastAPI):
     uvicorn_log.addFilter(is_server_event)
     try:
         async with AsyncExitStack() as stack:
-            llm = speech = None
+            llm = speech = fallback = None
             settings = llm_config()
             if settings.ready:
                 llm = await stack.enter_async_context(
                     AsyncOpenAI(api_key=settings.api_key, base_url=settings.base_url, timeout=45),
                 )
+            if (backup := fallback_config(settings)) is not None:  # LLM_FALLBACK=1: the other provider stands by.
+                fallback = (await stack.enter_async_context(
+                    AsyncOpenAI(api_key=backup.api_key, base_url=backup.base_url, timeout=45),
+                ), backup)
             if sarvam_key := env("SARVAM_API_KEY"):
                 http = await stack.enter_async_context(httpx.AsyncClient(timeout=30))
                 speech = SarvamClient(sarvam_key, http)
                 if demo_enabled():  # The Demo's lines in Sarvam's voice, made once so they play with no wait.
                     warming = asyncio.create_task(prewarm(speech))
                     stack.callback(warming.cancel)
-            app.state.assistant = Agent(llm, config=settings)
+            app.state.assistant = Agent(llm, config=settings, fallback=fallback)
+            if search := app.state.assistant.nic_search:
+                nic_warming = asyncio.create_task(search.warm())
+
+                async def stop_nic_warming() -> None:  # Before the client closes: stopped and awaited.
+                    nic_warming.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await nic_warming
+
+                stack.push_async_callback(stop_nic_warming)
             app.state.sarvam = speech
             app.state.browser = BrowserHost()
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
+            await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
             if (llm or speech) and not env("ACCESS_CODE"):
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
@@ -108,10 +124,12 @@ def access_ok(code: object) -> bool:
 def config() -> dict:
     sarvam = bool(env("SARVAM_API_KEY"))
     settings = llm_config()
+    backup = fallback_config(settings)
     return {
         "llm": settings.ready, "provider": settings.provider, "sarvam": sarvam, "live": sarvam and live_enabled(),
-        "model": settings.model, "portal": portal_mode(), "official": official_configured(),
-        "demo": demo_enabled(),
+        "model": settings.model, "fallback": backup.provider if backup else "", "portal": portal_mode(),
+        "official": official_configured(), "demo": demo_enabled(), "switches": switches_enabled(),
+        "live_engine": "sarvam", "live_duplex": sarvam and live_enabled() and duplex_enabled(),
     }
 
 
@@ -123,7 +141,7 @@ def portal_lists() -> JSONResponse:
 
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
-    reopen_portal,
+    reopen_portal, reset_portal,
 ):
     demo_task: asyncio.Task | None = None
 
@@ -156,6 +174,7 @@ async def run_messages(
                     if session.otp_verified:
                         raise AadhaarLocked()
                     session.demo = True
+                    reset_portal()
                     demo_task = asyncio.create_task(run_demo_task(turn_send))
                 elif reopen:
                     await reopen_portal()
@@ -166,9 +185,12 @@ async def run_messages(
             except OpenAIError:
                 LOG.info("ai_failed")
                 await turn_send({"type": "error", "message": "The AI couldn't reply. Please try again."})
-            except (httpx.HTTPError, TimeoutError, ValueError, OSError):
-                LOG.info("sarvam_failed")
-                await turn_send({"type": "error", "message": "Sarvam couldn't process that. Please try again."})
+            except (httpx.HTTPError, TimeoutError, ValueError, OSError) as exc:
+                # Speech and photo failures are named at their own boundary in turns.py. Whatever reaches
+                # here came from some other step (a lookup, the form, a malformed reply): name no
+                # component for it. The exception type only, never its text.
+                LOG.info("turn_failed %s", type(exc).__name__)
+                await turn_send({"type": "error", "message": "That didn't go through. Please try again."})
             except WebSocketDisconnect:
                 raise
             except Exception as exc:  # Anything unexpected ends this turn, never the socket's worker.
@@ -221,6 +243,8 @@ async def serve(socket: WebSocket):
             if portal["driver"] is not None:
                 portal["driver"].enqueue(event)
             elif portal["pending"] is not None:
+                if isinstance(event, PortalJob):
+                    event.queued = True
                 portal["pending"].append(event)
         await socket.send_json(event)
 
@@ -229,7 +253,6 @@ async def serve(socket: WebSocket):
 
     await send({"type": "hello", "config": config()})
     agent = socket.app.state.assistant
-    warm_task = asyncio.create_task(agent.warm()) if agent.client is not None else None
 
     def placed(name: str, ok: bool) -> None:  # The official form took this field, or the owner fills it there.
         if ok:
@@ -322,6 +345,8 @@ async def serve(socket: WebSocket):
                     for event in pending:
                         if event.get("type") != "portal_fill":
                             driver.enqueue(event)
+            if isinstance(driver, PortalDriver) and not isinstance(driver, OfficialDriver):
+                await driver.announce_submit_state()  # For the review sheet: is the form's Submit unlocked?
 
     portal_task = asyncio.create_task(start_portal()) if portal["pending"] is not None else None
     reopen_task: asyncio.Task | None = None
@@ -337,6 +362,13 @@ async def serve(socket: WebSocket):
 
     usage = {"turns": 0}
 
+    def reset_portal() -> None:
+        """Both Demo and New conversation start with a fresh browser form."""
+        if portal["pending"] is not None:
+            portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
+        if portal["driver"] is not None:
+            portal["driver"].enqueue({"type": "portal_reset"})
+
     def worker(wait_for: asyncio.Task | None = None):
         queue: asyncio.Queue = asyncio.Queue(maxsize=8)
 
@@ -344,7 +376,8 @@ async def serve(socket: WebSocket):
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
                 with suppress(Exception):
                     await asyncio.shield(wait_for)
-            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal)
+            await run_messages(queue, session, send, agent, socket.app.state.sarvam, usage, reopen_portal,
+                               reset_portal)
 
         return queue, asyncio.create_task(run())
 
@@ -389,7 +422,9 @@ async def serve(socket: WebSocket):
                     continue
             if not destination_ready and event == "live_audio":
                 continue  # Not even to speech-to-text: nothing heard while locked becomes a turn.
-            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset", *LIVE_EVENTS):
+            if not destination_ready and event not in (
+                "set_lang", "demo", "portal_reopen", "reset", "test_switch", "privacy_receipt", *LIVE_EVENTS
+            ):
                 await with_message_id(send, message_id(message))({"type": "error", "message": LOCKED})
                 continue
             if event in BARGE_IN and session.reply is not None:
@@ -408,6 +443,23 @@ async def serve(socket: WebSocket):
                 continue
             if event == "interrupt":
                 continue
+            if event == "test_switch":  # Handled as it arrives: the next turn already runs with it.
+                part = message.get("part")
+                if not switches_enabled() or part not in TEST_PARTS or not isinstance(message.get("on"), bool):
+                    await send({"type": "error", "message": "Test switches are off on this server."})
+                    continue
+                if message["on"]:
+                    session.faults.add(part)
+                else:
+                    session.faults.discard(part)
+                # The phone hears the switch first, so it notes hands-free was on (to restore it) before listening stops.
+                await send({"type": "test_switches", **{name: name in session.faults for name in TEST_PARTS}})
+                if part == "voice" and message["on"] and listener.on:
+                    await listener.stop()
+                continue
+            if event == "privacy_receipt":  # The menu's receipt: counts only, answered as it arrives.
+                await send(session.receipt())
+                continue
             if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
                 if portal["driver"] is not None:
                     with suppress(Exception):
@@ -420,6 +472,8 @@ async def serve(socket: WebSocket):
                     await listener.start()
                 elif event == "live_stop":
                     await listener.stop()
+                elif event == "live_played":
+                    listener.played(message.get("id"), message.get("ms"))
                 elif event == "secure_open":
                     session.secure_open = True
                 else:  # The owner closed the secure box without entering a value.
@@ -433,17 +487,14 @@ async def serve(socket: WebSocket):
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos, audio=audio, official=session.official)
+                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)
                 if reopen_wanted:  # The old queue held that reopen, and the destination stays locked for it.
                     queue.put_nowait({"type": "portal_reopen"})
                 listener = listener_for(session)
-                if portal["pending"] is not None:  # Fills waiting for the browser portal belong to the old session.
-                    portal["pending"].clear()
-                if portal["driver"] is not None:
-                    portal["driver"].enqueue({"type": "portal_reset"})
+                reset_portal()
             else:
                 try:
                     queue.put_nowait(message)
@@ -463,10 +514,6 @@ async def serve(socket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        if warm_task is not None:
-            warm_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await warm_task
         with suppress(Exception):
             await listener.stop(notify=False)
         if portal_task is not None:

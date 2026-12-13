@@ -68,16 +68,22 @@ def post_js(ms: int) -> str:
 
 POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
-RELAYED = frozenset({"otp_sent", "otp_cleared", "otp_verified", "pan_validated", "submitted"})
+RELAYED = frozenset({
+    "otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "otp_unplaced", "final_otp_cleared",
+    "pan_validated", "submit_state", "submitted",
+})
 TYPE_DELAY_MS = 35
 KEYS = {
     "Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
     "ArrowDown": 40, "Delete": 46,
 }
 MAX_TEXT = 64
-# The owner types an OTP in the app; it goes into the form's own box and the owner's Send presses that box's
-# button. Never through the model, and never on the driver's own initiative (see click()).
-OTP_BOXES = {"aadhaar": ("#otp", "#btn-validate-otp"), "final": ("#final-otp", "#btn-final-submit")}
+# The owner types an OTP in the app; the practice page's atomic `placeOtp` checks the active challenge ticket
+# before submitting (or posts `otp_unplaced` on a stale/inactive challenge). Never through the model, and never
+# on the driver's own initiative (see click()).
+OTP_BOXES = frozenset({"aadhaar", "final"})
+# The owner's Resend OTP from the app's OTP sheet: the box's own button, pressed only while that box is open.
+RESEND_BUTTONS = {"aadhaar": "#btn-resend-otp", "final": "#btn-resend-final-otp"}
 VIEW_W, VIEW_H = (320, 1280), (480, 2000)
 # Headless screencast frames come out at CSS-pixel size whatever the device scale, so render at 1x.
 # Quality 45 keeps the portal's small print legible at about 35 KB a frame.
@@ -87,7 +93,7 @@ EVERY_NTH = 3  # Chromium encodes at most every third compositor frame (about 20
 ACK_TIMEOUT = 5.0  # A lost ack never freezes the picture: resend after this long.
 FRAME_HEADER = struct.Struct(">III")  # width, height, scroll y; then the JPEG bytes.
 LAUNCH_ARGS = (
-    "--disable-dev-shm-usage",  # Docker's /dev/shm is 64 MB; Chromium crashes on big pages without this.
+    "--disable-dev-shm-usage",  # A small /dev/shm (64 MB in containers) crashes Chromium on big pages.
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-default-apps",
     "--disable-component-update", "--no-first-run", "--mute-audio", "--disable-gpu",
 )
@@ -101,7 +107,7 @@ def portal_mode() -> str:
 
 
 def portal_window() -> bool:
-    """PORTAL_WINDOW=1 with browser mode, run outside Docker: Chromium opens as its own window on the server's
+    """PORTAL_WINDOW=1 with browser mode: Chromium opens as its own window on the server's
     screen and fills the form there for everyone to watch. The phone keeps to the chat and gets no frames."""
     return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
@@ -210,6 +216,33 @@ class FramePump:
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None
+
+
+class PortalJob(dict):
+    """Only model tool jobs carry a stop flag. Never serialize it or retain the reply/audio."""
+
+    def __init__(self, event: dict, interrupted: asyncio.Event, on_skip: Callable[[], None] | None = None):
+        super().__init__(event)
+        self.interrupted = interrupted
+        self.on_skip = on_skip
+        self.queued = False
+        self.started = False
+        self.skipped = False
+
+    def start(self) -> bool:
+        """Mark the job started unless its reply was already interrupted; run on_skip if skipped."""
+        if self.interrupted.is_set():
+            self.skip()
+            return False
+        self.started = True
+        return True
+
+    def skip(self) -> None:
+        if self.started or self.skipped:
+            return
+        self.skipped = True
+        if self.on_skip is not None:
+            self.on_skip()
 
 
 class PortalDriver:
@@ -342,6 +375,14 @@ class PortalDriver:
         driver_ref.append(driver)
         return driver
 
+    async def announce_submit_state(self) -> None:
+        """The page reported whether Submit is unlocked while it loaded, before the phone knew it was in browser
+        mode, so the review sheet never heard it. Once portal_mode is out: report it again."""
+        try:
+            await self.page.evaluate("() => { submitReady = null; updateSubmit(); }")
+        except Exception:  # noqa: BLE001 (a closed page has nothing to report)
+            LOG.debug("Could not re-announce the Submit state", exc_info=True)
+
     # Portal → app: the page's events go to the browser, which handles them as it does the iframe's.
     async def relay(self, data: dict) -> None:
         if data.get("type") in RELAYED:
@@ -402,6 +443,11 @@ class PortalDriver:
         if self.closed or self._page_closed():
             self._schedule_close()
             return
+        if isinstance(event, PortalJob):
+            event.queued = True
+            if event.interrupted.is_set():
+                event.skip()
+                return
         if event.get("type") == "portal_reset":
             # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
             while not self.jobs.empty():
@@ -411,10 +457,16 @@ class PortalDriver:
                 self.current.cancel()
         self.jobs.put_nowait(event)
 
+    async def _start_job(self, event: dict) -> None:
+        # Reject through the driver's normal failure path. Once started, finish the field intact.
+        if isinstance(event, PortalJob) and not event.start():
+            raise ValueError("Interrupted portal job")
+        await self.apply(event)
+
     async def _work(self) -> None:
         while True:
             event = await self.jobs.get()
-            self.current = asyncio.create_task(self.apply(event))
+            self.current = asyncio.create_task(self._start_job(event))
             try:
                 await self.current
             except asyncio.CancelledError:
@@ -524,10 +576,16 @@ class PortalDriver:
         elif kind == "text" and isinstance(message.get("text"), str):
             await self.cdp.send("Input.insertText", {"text": message["text"][:MAX_TEXT]})
         elif kind == "otp" and message.get("box") in OTP_BOXES and re.fullmatch(r"\d{6}", str(message.get("value"))):
-            box, button = OTP_BOXES[message["box"]]
-            await self.page.fill(box, "", timeout=5000)
-            await self.page.type(box, message["value"], delay=TYPE_DELAY_MS, timeout=5000)
-            await self.page.click(button, timeout=5000)
+            ticket = message.get("ticket")
+            await self.page.evaluate(
+                "m => enqueue(() => placeOtp(m))",
+                {"box": message["box"], "ticket": ticket if isinstance(ticket, str) else None, "value": str(message["value"])},
+            )
+        elif kind == "otp_resend" and message.get("box") in RESEND_BUTTONS:
+            button = RESEND_BUTTONS[message["box"]]
+            # Only while that box is open and not already resending: a second tap never waits on the socket.
+            if await self.page.is_visible(button) and await self.page.is_enabled(button):
+                await self.page.click(button, timeout=1000)
         elif kind == "key" and message.get("key") in KEYS:
             key, code = message["key"], KEYS[message["key"]]
             for event in ("rawKeyDown", "keyUp"):
@@ -535,6 +593,10 @@ class PortalDriver:
                 if key == "Enter" and event == "rawKeyDown":
                     params["text"] = "\r"
                 await self.cdp.send("Input.dispatchKeyEvent", params)
+        elif kind == "show_submit":  # The review sheet's "Looks right": Submit scrolls into view; nothing is pressed.
+            await self.post({"type": "show_submit"})
+            if self.casting:
+                await self._snapshot()
         elif kind == "resize" and not portal_window():
             width, height = int(num("w", *VIEW_W)), int(num("h", *VIEW_H))
             if (width, height) != self.size:

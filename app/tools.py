@@ -1,8 +1,10 @@
 """The model's form tools (the scripted Demo in demo.py drives the same runner with fictional data).
 Vault contents leave this module only in portal_fill events."""
 
+import json
 import re
 import secrets
+from asyncio import to_thread
 from datetime import datetime
 
 from .fields import (
@@ -20,7 +22,8 @@ from .fields import (
     confirm_card,
     send_fill,
 )
-from .lookup import NicError, find_nic, find_pin
+from .lookup import find_pin
+from .nic import SEPARATOR, NicError, Search, find_nic
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -71,15 +74,18 @@ def same_name(value: str, aadhaar: Fact | None) -> bool:
     return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
-    function("ask_secure", "Open the secure box and ask the owner to enter the value there. "
-             "Reopen an already entered value only when the owner asks to change it.",
+    function("ask_secure", "Open the secure box ONLY for the 12-digit Aadhaar number (aadhaar), 10-character PAN "
+             "number (pan), or bank account number (bank_account) — never for names, dates of birth, or any other "
+             "field. Reopen an already entered value only when the owner asks to change that number.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
              "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
              "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
-             "Use digits for counts and amounts, DD/MM/YYYY for dates, and a code from find_nic for nic_code.",
+             "Use digits for counts and amounts, DD/MM/YYYY for dates, and for nic_code only codes find_nic "
+             "returned in this conversation (a code from memory is refused): the main activity first, then up to "
+             f"two more for other work the owner does, separated by '{SEPARATOR}'.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
@@ -88,7 +94,7 @@ TOOLS = [
              "owner agrees without changing any value, or verify fields already confirmed. Refuses pending "
              "fields when no matching card was the last message answered by the owner.",
              names=NAMES),
-    function("fill_portal", "Fill the mock portal with confirmed fields or values in the secure box.",
+    function("fill_portal", "Fill the portal with confirmed fields or values in the secure box.",
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.
@@ -97,12 +103,14 @@ TOOLS = [
              "add_plant adds the official address as the first plant/unit.",
              action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
-             "ask about the selected field. For a question about another field, do not call this tool. "
+             "ask about the selected field. Only call this tool when asking for one of these exact form fields — "
+             "never for a general follow-up question, another field, or a number (PIN, mobile, email, IFSC) the owner "
+             "already gave in their message (use save_field and read_back instead). "
              "mobile, email, pin: a checked input box. ifsc: passbook photo or typed IFSC. A choice field: "
-             "reply buttons (up to 3) or a list (more); options [] means all of them. pin with options: PIN "
-             "choices from find_pin, labelled exactly as find_pin gave them. A submit or tap is the owner's "
-             "confirmation: the value is saved and filled, no card. Reopen an already confirmed field only "
-             "when the owner asks to change it.",
+             "always pass options [] to show all official choices (buttons up to 3, or a scrollable list for more). "
+             "pin with options: PIN choices from find_pin, labelled exactly as find_pin gave them. A submit or tap "
+             "is the owner's confirmation: the value is saved and filled, no card. Reopen an already confirmed field "
+             "only when the owner asks to change it.",
              name={**STRING, "enum": list(INPUT_NAMES)}, prompt=STRING, options={"type": "array", "items": STRING}),
     function("ask_photo", "Show a photo button under your reply for one document: aadhaar, pan, or passbook "
              "(a bank passbook or cheque). Offer it when a photo is easier than typing: they have the card or "
@@ -111,9 +119,18 @@ TOOLS = [
              "birth, address or IFSC to save and read back. Only these three documents.",
              document={**STRING, "enum": list(PHOTO_DOCUMENTS)}, prompt=STRING),
     function("find_pin", "Find up to three PIN codes from the India Post list for a locality the owner names. "
-             "Use empty strings for parts you don't know.",
+             "Write each part in English letters as India Post spells it (Jaipur, not जयपुर; Lucknow, not "
+             "लखनऊ). Use empty strings for parts you don't know. If nothing matches, try once more with "
+             "another common spelling (Laxmi or Lakshmi) or just the city and district.",
              locality=STRING, city=STRING, district=STRING, state=STRING),
-    function("find_nic", "Find up to five NIC codes matching a business activity.", query=STRING),
+    function("find_nic", "Find NIC codes for the owner's work. query is a short English description of what "
+             "they actually do, keeping the specific product or trade and whether they make it, sell it or do it as a "
+             "service: \"makes cricket bats\", \"sells vegetables from a handcart\", \"repairs mobile phones and "
+             "sells phones\", never the owner's own sentence. It returns up to ten codes nearest in meaning first, "
+             "each with its official title and everyday names; pick the one that fits. If it returns divisions "
+             "instead, call again with a division's two digits for its classes, then a class's four digits for its "
+             "codes. Divisions and classes are not codes.",
+             query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
              investment=INTEGER, turnover=INTEGER),
 ]
@@ -134,8 +151,10 @@ class ToolRunner:
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
         allow_portal: bool = True,
+        nic_search: Search | None = None,
     ):
         self.session = session
+        self.nic_search = nic_search
         self.send = send
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
         self.defer_readback = defer_readback
@@ -151,7 +170,7 @@ class ToolRunner:
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
-            "portal_action": self.portal_action, "find_nic": find_nic, "classify": classify,
+            "portal_action": self.portal_action, "find_nic": self.find_nic, "classify": classify,
             "ask_input": self.ask_input, "ask_photo": self.ask_photo, "find_pin": pin_lookup,
         }
         if tool not in handlers:
@@ -163,6 +182,18 @@ class ToolRunner:
         except TypeError:
             return "refused: Invalid tool arguments."
 
+    async def find_nic(self, query: str) -> str:
+        """The model's NIC lookup: record the five-digit codes actually returned (structured, never scraped from
+        model text) on this session, so save_field can accept them in this or a later turn."""
+        if isinstance(query, str) and self.session.mask_vault(query) != query:
+            raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
+        result = await find_nic(query, self.nic_search)
+        for item in json.loads(result):
+            code = item.get("code", "")
+            if len(code) == 5 and code.isdigit():
+                self.session.nic_suggested.add(code)
+        return result
+
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
@@ -170,6 +201,12 @@ class ToolRunner:
             raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
         if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
+        already = kind in self.session.vault and kind not in self.session.vault_pending
+        if already and not self.heard.strip():
+            raise Refused(
+                f"{LABELS[kind]} is already entered in the secure box. "
+                "Ask for the next field in chat — never use ask_secure for names or other regular fields."
+            )
         if self.answering_card is not None:
             self.answering_card = None
             await cancel_card(self.session, self.send)
@@ -181,7 +218,6 @@ class ToolRunner:
             self.pending_secure = event
         else:
             await self.send(event)
-        already = kind in self.session.vault and kind not in self.session.vault_pending
         note = f" ({LABELS[kind]} is already entered; ask again only if the owner wants to change it.)" if already else ""
         return f"Secure button ready under your reply. Ask only for this value, then wait for the owner.{note}"
 
@@ -196,6 +232,13 @@ class ToolRunner:
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
+        # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
+        # only a code find_nic returned this session may take that path. Refuse before anything is stored or
+        # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
+        if name == "nic_code":
+            codes = [part.strip().split()[0] for part in value.split(SEPARATOR)]
+            if any(code not in self.session.nic_suggested for code in codes):
+                raise Refused("Call find_nic for this activity first and save a code from its matches.")
         self.pending_card = None
         self.answering_card = None
         await cancel_card(self.session, self.send)
@@ -203,7 +246,8 @@ class ToolRunner:
         if name == "nic_code":
             await confirm(self.session, self.send, name, value)
             return (f"{name} = {value} saved, confirmed and filled on the portal. "
-                    "Tell the owner in plain words what category you picked; no card needed.")
+                    "Tell the owner in plain words what you registered their work as (use the everyday names, "
+                    "in their language, never the official title); no card needed.")
         if name in NO_CARD and not self.heard.strip():
             fact = Fact(value, "pending")
             self.session.facts[name] = fact
@@ -232,12 +276,17 @@ class ToolRunner:
             raise Refused("Wait for the pan_validated event before asking the next question.")
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        fact = self.session.facts.get(name)
+        already = fact is not None and fact.status == "confirmed"
+        if already and not self.heard.strip():
+            raise Refused(
+                f"{name} is already confirmed ({fact.value}). "
+                "Ask for the next missing field — never reopen a confirmed field unless the owner asked to change it."
+            )
         box = build_box(self.session, name, prompt, options)
         await self.offer(box)
         shown = ", ".join(label for _, label in box.options)
         what = f"Tap options shown: {shown}." if shown else f"The {box.kind} box opens under your reply."
-        fact = self.session.facts.get(name)
-        already = fact is not None and fact.status == "confirmed"
         note = f" ({name} is already confirmed; ask again only if the owner wants to change it.)" if already else ""
         return f"{what} Ask for {name} in this reply, then wait. The owner can also say or type the answer.{note}"
 
@@ -385,10 +434,10 @@ class ToolRunner:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
             await self.send(event)
             self.session.otp_requested = True
-            if not self.session.demo:  # The scripted demo shows the form itself.
+            if official and not self.session.demo:  # Only the official site needs the owner to request it.
                 await self.send({"type": "show_tab", "tab": "portal"})
             if official:
-                return ("On the official site the owner checks the Aadhaar declaration is ticked, presses "
+                return ("On the form the owner checks the Aadhaar declaration is ticked, presses "
                         "Validate & Generate OTP, then types the OTP there. Ask them to; the portal says when it "
                         "is verified.")
             return "OTP requested. An OTP box opens; the owner types the OTP there."
@@ -420,7 +469,7 @@ class ToolRunner:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
             await self.send(event)
             if official:
-                return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
+                return ("On the form the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             self.session.plant_requested = True
             return "The official address was added as the first plant/unit on the portal."
@@ -431,7 +480,7 @@ class ToolRunner:
 
 
 async def pin_lookup(locality: str, city: str, district: str, state: str) -> str:
-    return find_pin(locality, city, district, state)
+    return await to_thread(find_pin, locality, city, district, state)
 
 
 SECTIONS = {

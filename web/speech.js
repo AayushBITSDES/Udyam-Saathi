@@ -201,6 +201,7 @@
 
   function stop() {
     if (window.Udyam && window.Udyam.audioQueue) window.Udyam.audioQueue.stop();
+    if (window.Udyam && window.Udyam.livePlayer) window.Udyam.livePlayer.stop();
     state.token += 1;
     state.queue.length = 0;
     state.busy = false;

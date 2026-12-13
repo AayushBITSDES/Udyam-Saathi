@@ -32,11 +32,15 @@
       llm: cfg.llm !== false,
       sarvam: cfg.sarvam !== false,
       live: cfg.live === true,
-      model: cfg.model || ""
+      live_duplex: cfg.live_duplex === true,
+      model: cfg.model || "",
+      fallback: cfg.fallback || "",
+      switches: cfg.switches === true
     };
     el.llmBanner.hidden = state.config.llm;
     // The official site is connected: Demo's made-up details must not be typed into it, so there is no Demo.
     [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.hidden = cfg.official === true || cfg.demo === false; });
+    if (U.switches) U.switches.render(); // Shown or hidden only: what is switched off belongs to the socket.
     if (U.live) U.live.configured();
   }
 
@@ -62,7 +66,7 @@
 
   function setDestination(target, statusKey, hostname) {
     state.portalTarget = target;
-    el.paneChat.inert = el.panePortal.inert = !target;
+    U.modal.sync();  // Chat and form stay inert until the destination is known.
     const notice = document.getElementById("portal-destination");
     notice.hidden = !statusKey && target !== "official";
     if (statusKey) {
@@ -123,7 +127,6 @@
     ws.addEventListener("open", () => {
       if (state.ws !== ws) return;
       state.wsConnected = true;
-      state.reconnectAttempt = 0;
       setConnStatus("open");
       wsSend({ type: "set_lang", lang: state.lang });
       if (state.hasConnectedOnce) restartedSession();
@@ -186,9 +189,17 @@
     wsSend({ type: "demo" });
   }
 
+  // The server's error text in the owner's language: the err* key whose English matches it, else the text as sent.
+  function errorText(message) {
+    if (!message) return U.tr("errGeneric");
+    const en = U.strings.en;
+    const key = Object.keys(en).find((k) => k.startsWith("err") && en[k] === message);
+    return key ? U.tr(key) : message;
+  }
+
   function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
-      U.showToast("Not connected yet — retrying... / कनेक्शन हो रहा है...");
+      U.showToast(U.tr("toastOffline"));
       return false;
     }
     state.ws.send(JSON.stringify(payload));
@@ -200,8 +211,12 @@
 
     switch (msg.type) {
       case "hello":
+        // Transport open is not acceptance: the server may still turn the socket away (4429 busy) after
+        // accepting it, so only its hello proves this session landed and the backoff can start over.
+        state.reconnectAttempt = 0;
         setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
         if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
+        if (U.switches) U.switches.newSession(); // A new server session starts with nothing switched off.
         if (msg.config) applyConfig(msg.config);
         if (state.portalTarget) U.live.resume();
         // Demo works from the server's first hello on (hidden instead when the official site is connected).
@@ -233,7 +248,9 @@
         }
         // A Demo line: tell the server when it has been spoken, so the script keeps pace with the voice.
         const ack = msg.ack === true && msg.id ? () => wsSend({ type: "demo_spoken", id: msg.id }) : null;
-        if (msg.audio === "stream") {
+        if (msg.audio === "live") {
+          // Duplex: the words arrive as live_out_audio (web/liveplayer.js); nothing to speak here.
+        } else if (msg.audio === "stream") {
           finals.set(msg.id, { text, lang });
         } else if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
@@ -244,7 +261,9 @@
       }
 
       case "demo_state": {
-        if (!state.demo) {  // The server started the Demo: mic off before the script speaks.
+        if (!state.demo) {  // The server accepted the Demo: leave the old chat and form behind, then start clean.
+          U.session.clearSessionState();
+          U.session.clearTranscript();
           U.live.pauseForDemo();
           el.llmBanner.hidden = true;
         }
@@ -254,8 +273,23 @@
         break;
       }
 
+      case "live_out_audio":
+        if (state.audioEnabled) U.livePlayer.push(msg.id, msg.seq, msg.b64, msg.rate);
+        break;
+
+      case "live_out_clear":
+        U.livePlayer.clear(msg.id);
+        break;
+
+      case "live_out_duck":
+        U.livePlayer.duck(Boolean(msg.on));
+        break;
+
+      case "live_out_done":
+        U.livePlayer.done(msg.id);
+        break;
+
       case "audio_chunk":
-        U.messages.addBubbleAudio(msg.id, msg.b64);
         if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
         break;
 
@@ -323,8 +357,21 @@
         U.aiView.setText(msg.text || "");
         break;
 
+      case "ai_stats":
+        U.aiView.setStats(msg);
+        break;
+
+      case "test_switches":
+        U.switches.onState(msg);
+        break;
+
+      case "privacy_receipt":
+        U.receipt.show(msg);
+        break;
+
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
+        U.review.update();  // Offers the review sheet once every required field is confirmed.
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
         if (msg.status === "confirmed") {
           U.secure.markOfferedAnswered(msg.name);
@@ -344,7 +391,7 @@
       case "portal_action":
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
-        // The owner types the OTP on the portal; chat comes back in front once it is verified.
+        // The secure OTP sheet opens once the form has actually requested the code.
         if (msg.action === "generate_otp") state.awaitingOtp = true;
         U.portal.postToPortal({ type: "action", action: msg.action, demo });
         U.portal.markPortalUpdated();
@@ -353,14 +400,17 @@
       case "portal_mode":
         if (msg.target === "official" && !msg.hostname) {
           setDestination(null, "connConnecting");
+          U.review.portalAvailable("official", false);
           break;
         }
         U.portalView.setMode(msg.mode, msg.target, msg.window === true, msg.hostname);
         showPortalClosed(false);
+        if (U.otpRetry) U.otpRetry.clear();
         // Sent again when the official page comes back to its host after leaving it, or on a reopened page:
         // acknowledge it again.
         const first = state.portalTarget === null;
         const target = msg.target === "official" ? "official" : "practice";
+        U.review.portalAvailable(target, true);
         setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
         wsSend({ type: "portal_ready", target, hostname: msg.hostname });
         if (first) {
@@ -372,8 +422,10 @@
       case "portal_closed":
         state.awaitingOtp = false;
         U.secure.closeOtpSheet();
+        if (U.otpRetry) U.otpRetry.clear();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
         showPortalClosed(true);
+        U.review.portalAvailable(state.portalTarget, false);
         break;
 
       case "portal_relay":
@@ -395,7 +447,7 @@
         U.el.transcript.querySelectorAll(".msg-row.is-streaming").forEach((row) => row.classList.remove("is-streaming"));
         U.docs.failedReading(msg.id);
         window.Udyam.chat.dropPlaceholder(msg.id);
-        U.messages.appendErrorBubble(msg.message || "Something went wrong");
+        U.messages.appendErrorBubble(errorText(msg.message));
         break;
 
       default:
@@ -411,7 +463,7 @@
       demoPlaying = false;
       return;
     }
-    const on = U.audioQueue.isSpeaking() || window.Udyam.speech.isBusy();
+    const on = U.audioQueue.isSpeaking() || U.livePlayer.isSpeaking() || window.Udyam.speech.isBusy();
     if (on !== demoPlaying) {
       demoPlaying = on;
       wsSend({ type: "demo_audio", playing: on });
@@ -437,13 +489,20 @@
     el.textInput.value = "";
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
+    if (U.review) U.review.close();
     U.choices.reset();
     U.docs.cancelPending();
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
+    if (U.review && U.review.reset) U.review.reset();
+    if (el.stepBar) el.stepBar.hidden = true;
+    if (U.live && U.live.setHintOverride) U.live.setHintOverride("");
     state.awaitingOtp = false;
+    state.otpVerified = false;
     state.talkLang = null;
+    state.demo = false;  // A fresh session is never in Demo mode: no stale flag, no ▶ Continue, mic back to normal.
+    document.getElementById("btn-demo-continue").hidden = true;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
     el.portalBadge.hidden = true;
@@ -469,8 +528,6 @@
     U.ws.send({ type: "reset" });
     // The server starts a fresh session; keep the language picked on the start screen.
     U.ws.send({ type: "set_lang", lang: state.lang });
-    state.demo = false;
-    document.getElementById("btn-demo-continue").hidden = true;
     U.live.configured();
     U.live.resume();
     U.portal.switchTab("chat");
@@ -481,11 +538,7 @@
       U.picker.open(state.lang);
     });
 
-    el.btnDemo.addEventListener("click", () => {
-      window.Udyam.speech.stop();
-      window.Udyam.chat.discard();
-      U.ws.startDemo();
-    });
+    el.btnDemo.addEventListener("click", U.ws.startDemo);
 
     el.btnReset.addEventListener("click", handleReset);
 
@@ -496,6 +549,7 @@
     document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
       event.currentTarget.hidden = true;
       U.audioQueue.unlock();
+      if (U.livePlayer) U.livePlayer.unlock();
       U.ws.send({ type: "demo_resume" });
     });
 
@@ -505,11 +559,18 @@
     el.tabChat.addEventListener("click", () => U.portal.switchTab("chat"));
     el.tabPortal.addEventListener("click", () => U.portal.switchTab("portal"));
 
-    el.btnProgressToggle.addEventListener("click", () => {
-      const expanded = el.btnProgressToggle.getAttribute("aria-expanded") === "true";
-      el.btnProgressToggle.setAttribute("aria-expanded", String(!expanded));
-      el.progressBody.hidden = expanded;
-    });
+    if (el.stepBar) el.stepBar.addEventListener("click", () => U.review && U.review.open());
+    if (el.btnReviewBack) el.btnReviewBack.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewWordmark) el.btnReviewWordmark.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewPortal) {
+      el.btnReviewPortal.addEventListener("click", () => {
+        if (U.review && U.review.goToSubmit) U.review.goToSubmit();
+        else {
+          if (U.review) U.review.close();
+          U.portal.switchTab("portal");
+        }
+      });
+    }
 
     el.btnMic.addEventListener("click", () => {
       U.ui.setMode("voice");
@@ -529,7 +590,10 @@
 
 
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
+    el.btnSecureSubmit.addEventListener("click", U.secure.handleOtpClick);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);
+    if (el.secureInputConfirm) el.secureInputConfirm.addEventListener("input", U.secure.onSecureConfirmInput);
+    if (el.btnSecureToggle) el.btnSecureToggle.addEventListener("click", U.secure.toggleReveal);
     el.btnSecureCancel.addEventListener("click", U.secure.closeSecureSheet);
     el.secureSheet.addEventListener("click", (e) => {
       if (e.target === el.secureSheet) U.secure.closeSecureSheet();
@@ -540,6 +604,7 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
+        else if (U.review && U.review.isOpen()) U.review.close();
       }
     });
 

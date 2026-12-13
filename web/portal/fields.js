@@ -177,12 +177,19 @@ function readyToSubmit() {
   return missingItems().length === 0;
 }
 
+let submitReady = null; // What the chat page last heard: it offers the review sheet only once Submit unlocks.
+
 function updateSubmit() {
+  checkFinalReview(finalReview);
   const missing = missingItems();
   $("btn-submit").disabled = missing.length > 0;
   const note = $("submit-missing");
   note.hidden = missing.length === 0 || stage < 2;
   note.textContent = missing.length ? "Still needed: " + missing.join(", ") : "";
+  if (submitReady !== (missing.length === 0)) {
+    submitReady = missing.length === 0;
+    post({ type: "submit_state", ready: submitReady });
+  }
 }
 
 // Picks the option whose value or text matches (any case). With add, a missing value becomes an option.
@@ -369,14 +376,14 @@ function onScreen(el) {
   return !el.closest("[hidden]");
 }
 
-async function typeValue(el, text, token) {
+async function typeValue(el, text, token, stop) {
   el.value = "";
   if (reduced() || !text || !onScreen(el)) {
     el.value = text;
     return;
   }
   for (let i = 0; i < text.length; i++) {
-    if (token !== epoch) return;
+    if (token !== epoch || (stop && stop())) return;
     el.value += text.charAt(i);
     await pause(25);
   }
@@ -438,6 +445,31 @@ const CONFIRMS = [
   "Do you want to get the final OTP?"
 ];
 let confirmAnswer = null;
+let finalReview = null;
+
+// Read the submitted data, not transient controls such as the OTP, search box, or draft plant.
+function submissionState() {
+  return JSON.stringify([
+    Object.keys(FIELD).map(raw), plants, nicRows,
+    $("p-dic").value, parseAmount($("p-inv-exclusion").value) || 0, parseAmount($("p-export-turnover").value) || 0,
+    $("consent").checked, $("pan-consent").checked, $("decl-child").checked, $("decl").checked,
+    ...Array.from(document.querySelectorAll('input[name^="p_"]:checked'))
+      .filter(function (radio) { return radio.name !== "p_nic_activity"; })
+      .map(function (radio) { return [radio.name, radio.value]; })
+  ]);
+}
+
+function checkFinalReview(review) {
+  if (!review || review !== finalReview) return false;
+  if (readyToSubmit() && review.snapshot === submissionState()) return true;
+  finalReview = null;
+  answerConfirm(false);
+  $("final-otp-box").hidden = true;
+  $("final-otp").value = "";
+  $("btn-final-submit").disabled = true;
+  post({ type: "final_otp_cleared" });
+  return false;
+}
 
 function askConfirm(text) {
   return new Promise(function (resolve) {
@@ -456,13 +488,18 @@ function answerConfirm(yes) {
 }
 
 async function confirmThenSubmit() {
-  if (confirmAnswer || !readyToSubmit()) return;
-  const token = epoch;
+  if (confirmAnswer || submitting || certIssued || !readyToSubmit()) return;
+  $("final-otp-box").hidden = true;
+  $("final-otp").value = "";
+  const review = finalReview = { snapshot: submissionState() };
   for (const text of CONFIRMS) {
     const yes = await askConfirm(text);
-    if (!yes || token !== epoch || !readyToSubmit()) return;
+    if (!yes || !checkFinalReview(review)) {
+      if (finalReview === review) finalReview = null;
+      return;
+    }
   }
-  openFinalOtp();
+  openFinalOtp(review);
 }
 
 function bindConfirm() {

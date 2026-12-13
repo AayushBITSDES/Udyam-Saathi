@@ -1,12 +1,16 @@
 """One client message in, the events for one turn out: message checks, the owner's turns and the Demo's."""
 
 import base64
+import time
 
+import httpx
+
+from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
-from .session import LABELS, Send, Session, assistant_event
+from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
 from .tools import ToolRunner
 
@@ -81,7 +85,31 @@ def media(message: dict) -> tuple[bytes, str]:
         raise BadMessage("The upload could not be read.") from None
 
 
+async def transcribe(client: SarvamClient, session: Session, audio: bytes, mime: str) -> tuple[str, str]:
+    """Keep authored errors, but never expose a raw provider or transport error."""
+    try:
+        return await client.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+    except sarvam.SarvamError:
+        raise
+    except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+        raise BadMessage(
+            "That voice message couldn't be transcribed. Please try again, or type your message."
+        ) from None
+
+
+async def read_photo(client: SarvamClient, image: bytes, mime: str, kind: str) -> dict:
+    try:
+        return await client.ocr(image, mime, kind)
+    except sarvam.SarvamError:
+        raise
+    except (httpx.HTTPError, TimeoutError, ValueError, OSError):
+        raise BadMessage(
+            "That photo couldn't be read. Try another photo or use the secure box for private numbers."
+        ) from None
+
+
 DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
+VOICE_SWITCHED_OFF = "Sarvam voice is switched off for the test. Type, or turn the switch off."
 
 
 async def demo_message(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
@@ -107,6 +135,8 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         session.secure_open = False
         if control is not None:
             control.wait_secure = False
+        if kind not in VAULT_KINDS:
+            raise BadMessage("Choose Aadhaar, PAN or bank account.")
         on_portal = kind in session.filled
         try:
             await send(session.store_vault(kind, value))
@@ -123,7 +153,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             if not ai or sarvam is None:
                 raise BadMessage(DEMO_DEAF)
             audio, mime = media(message)
-            text, language_code = await sarvam.stt(audio, mime, session.lang_lock, keyterms=session.keyterms())
+            text, language_code = await transcribe(sarvam, session, audio, mime)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -175,8 +205,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 session.clear_otp()
             return
         if message.get("event") == "submitted":
-            # The iframe sends the certificate details directly to the chat page.
+            # The iframe sends the certificate details directly to the chat page; the receipt follows them.
             await cancel_card(session, send)
+            await send(session.receipt())
             return
     if session.demo:
         await demo_message(session, send, agent, sarvam, message)
@@ -184,9 +215,12 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     if event in ("audio", "document") and sarvam is None:
         await send({"type": "error", "message": "Sarvam key not set"})
         return
+    if event == "audio" and "voice" in session.faults:
+        raise BadMessage(VOICE_SWITCHED_OFF)
 
     owner_text = event in ("user_text", "audio", "live_text")
     language_code = ""
+    stt_ms: int | None = None
     await send({"type": "thinking", "on": True})
     try:
         if event == "user_text":
@@ -196,9 +230,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             language_code = str(message.get("language_code") or "")
         elif event == "audio":
             audio, mime = media(message)
-            text, language_code = await sarvam.stt(
-                audio, mime, session.lang_lock, keyterms=session.keyterms(),
-            )
+            heard_at = time.monotonic()
+            text, language_code = await transcribe(sarvam, session, audio, mime)
+            stt_ms = int((time.monotonic() - heard_at) * 1000)
             del audio
             if not text.strip():
                 raise BadMessage("No speech was detected. Try recording again.")
@@ -207,6 +241,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             value = required_text(message, "value")
             message.pop("value")
             session.secure_open = False
+            if kind not in VAULT_KINDS:
+                raise BadMessage("Choose Aadhaar, PAN or bank account.")
             await cancel_card(session, send)
             try:
                 await send(session.store_vault(kind, value))
@@ -225,8 +261,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
                 await send({"type": "input_closed", "id": session.input_box.id})
                 session.input_box = None
-            fields = await sarvam.ocr(image, mime, kind)
+            fields = await read_photo(sarvam, image, mime, kind)
             del image
+            session.photos_read += 1
             await send({"type": "document_read"})  # Tagged with this upload's id: the photo was read.
             text = await document_note(session, send, kind, fields)
             del fields
@@ -269,6 +306,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             raise BadMessage("Unrecognized message type.")
 
         voice = Voice(send, session, sarvam, live=agent.client is not None)
+        voice.stt_ms = stt_ms
         try:
             reply, lang = await agent.turn(
                 session, send, text, owner_text=owner_text, language_code=language_code,
@@ -278,6 +316,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                 await voice.say(reply, lang)
                 session.note_sent("assistant")
             await voice.drain()
+            if (stats := voice.stats()) is not None:
+                await send(stats)
         except BaseException:  # A model error, Reset or a disconnect: nothing of this reply may keep running.
             await voice.abort()
             raise

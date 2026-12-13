@@ -1,7 +1,7 @@
-/* Owner input outside the chat: the secure sheet, checked input boxes, and tap answers. */
+/* Owner input outside the chat: S1 type-twice secure entry, S3 6-box OTP & 10-box PAN, checked input boxes, and tap answers. */
 
-/* Full-screen secure entry sheet (05-secure-number.png). Aadhaar, PAN and bank account go to the server's
-   vault. In browser mode the OTPs are typed here too: they go straight to the form, never to the AI. */
+/* Full-screen Secure Entry sheet (S1 & S3) and checked input boxes (mobile, PIN, email, IFSC).
+   Aadhaar, PAN and bank account go to the server's vault; OTPs go straight to the form, never to the vault or the AI. */
 (function () {
   "use strict";
 
@@ -9,69 +9,328 @@
   const state = U.state;
   const el = U.el;
 
-  // Titles, hints and errors are the i18n keys `${i18n}Title`, `${i18n}Hint` and `${i18n}Err`.
+  let otpChallenge = null;
+
   const SECURE_META = {
     aadhaar: {
-      i18n: "aadhaar", placeholder: "2345 6789 1234", inputMode: "numeric", maxLength: 12,
-      uppercase: false, long: false, regex: /^\d{12}$/
+      i18n: "aadhaar", fieldLabelKey: "aadhaarFieldLabel", placeholder: "2345 6789 1234",
+      inputMode: "numeric", maxLength: 12, uppercase: false, long: false,
+      typeTwice: true, boxCount: 0, submitKey: "sendSecurely", submitIcon: "arrow",
+      regex: /^\d{12}$/
     },
     pan: {
-      i18n: "pan", placeholder: "ABCDE1234F", inputMode: "text", maxLength: 10,
-      uppercase: true, long: false, regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/
+      i18n: "pan", fieldLabelKey: "panFieldLabel", placeholder: "ABCDE1234F",
+      inputMode: "text", maxLength: 10, uppercase: true, long: false,
+      typeTwice: false, boxCount: 0, submitKey: "sendSecurely", submitIcon: "arrow",
+      regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/
     },
     bank_account: {
-      i18n: "bank", placeholder: "123456789012", inputMode: "numeric", maxLength: 18,
-      uppercase: false, long: true, regex: /^\d{9,18}$/
+      i18n: "bank", fieldLabelKey: "bankFieldLabel", placeholder: "123456789012",
+      inputMode: "numeric", maxLength: 18, uppercase: false, long: true,
+      typeTwice: true, boxCount: 0, submitKey: "sendSecurely", submitIcon: "arrow",
+      regex: /^\d{9,18}$/
     },
     otp: {
-      i18n: "otp", placeholder: "123456", inputMode: "numeric", maxLength: 6,
-      uppercase: false, long: false, regex: /^\d{6}$/
+      i18n: "otp", fieldLabelKey: "otpTitle", placeholder: "123456",
+      inputMode: "numeric", maxLength: 6, uppercase: false, long: false,
+      typeTwice: false, boxCount: 6, submitKey: "verifyBtn", submitIcon: "check",
+      regex: /^\d{6}$/
     }
   };
+
+  const PHOTO_OF = { aadhaar: "aadhaar", pan: "pan", bank_account: "passbook" };
+  let boxInputs = [];
+  let revealed = false;
+
+  function cleanVal(raw, kind) {
+    const meta = SECURE_META[kind];
+    if (!meta) return raw;
+    // Digits in any Indian script (a pasted ૧૨૩૪૫૬) count as 0–9 before anything is stripped (digits.js).
+    const text = asciiDigits(String(raw || ""));
+    if (kind === "pan") return text.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, meta.maxLength);
+    return text.replace(/\D/g, "").slice(0, meta.maxLength);
+  }
+
+  function setSubmitAppearance(key, iconName, lang) {
+    const code = lang || state.lang;
+    if (el.btnSecureSubmitText) el.btnSecureSubmitText.textContent = U.i18n.t(key, code);
+    if (el.btnSecureSubmitIcon) el.btnSecureSubmitIcon.innerHTML = U.icon(iconName || "arrow", 20);
+  }
+
+  // The practice form sends no SMS and takes any 6 digits; the real one sends a code to the owner's phone.
+  // Which phone depends on the step, so the copy doesn't guess a number.
+  function otpSubtitle(lang) {
+    return U.i18n.t(state.portalTarget === "practice" ? "otpPracticeSub" : "otpSentSub", lang || state.lang);
+  }
+
+  function boxAriaLabel(kind, idx, count, lang) {
+    const code = lang || state.lang;
+    const tpl = U.i18n.t("otpBoxAria", code);
+    return tpl.replace("{i}", String(idx + 1)).replace("{n}", String(count));
+  }
+
+  function setReveal(on, lang) {
+    revealed = Boolean(on);
+    const t = revealed ? "text" : "password";
+    el.secureInput.type = t;
+    if (el.secureInputConfirm) el.secureInputConfirm.type = t;
+    if (el.btnSecureToggle) el.btnSecureToggle.textContent = U.i18n.t(revealed ? "hideLabel" : "showLabel", lang || state.lang);
+  }
+
+  function syncBoxesFromInput() {
+    if (!boxInputs.length) return;
+    const val = el.secureInput.value || "";
+    boxInputs.forEach((box, idx) => {
+      const ch = val[idx] || "";
+      box.value = ch;
+      box._prevVal = ch;
+    });
+  }
+
+  function syncInputFromBoxes() {
+    if (!boxInputs.length) return;
+    const kind = state.currentSecureKind;
+    el.secureInput.value = cleanVal(boxInputs.map((b) => b.value).join(""), kind);
+  }
+
+  function buildBoxGrid(kind, count) {
+    boxInputs = [];
+    el.secureBoxes.innerHTML = "";
+    el.secureBoxes.hidden = false;
+    el.secureField1Wrap.classList.add("is-sr");
+    el.secureInput.tabIndex = -1;
+    el.secureInput.setAttribute("aria-hidden", "true");
+
+    // Only the OTP uses boxes: one digit each.
+    const cleanBoxChar = (ch) => (/\d/.test(ch) ? ch : "");
+
+    const fillFrom = (startIdx, rawText) => {
+      const cleaned = cleanVal(rawText, kind);
+      let cursor = startIdx;
+      for (let i = 0; i < cleaned.length && cursor < count; i += 1) {
+        const ch = cleanBoxChar(cleaned[i]);
+        if (ch) {
+          boxInputs[cursor].value = ch;
+          boxInputs[cursor]._prevVal = ch;
+          cursor += 1;
+        }
+      }
+      syncInputFromBoxes();
+      updateSecureValidity();
+      const target = Math.min(cursor, count - 1);
+      boxInputs[target].focus();
+    };
+
+    for (let i = 0; i < count; i += 1) {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "box-digit";
+      inp.maxLength = count;
+      inp.autocomplete = i === 0 && kind === "otp" ? "one-time-code" : "off";
+      inp.spellcheck = false;
+      inp.inputMode = "numeric";
+      inp.setAttribute("pattern", "[0-9]*");
+      inp.setAttribute("aria-label", boxAriaLabel(kind, i, count));
+      inp._prevVal = "";
+
+      inp.addEventListener("input", (e) => {
+        el.secureError.hidden = true;
+        const val = inp.value || "";
+        const prev = inp._prevVal || "";
+        const isMulti = (e && e.inputType === "insertFromPaste")
+          || (e && typeof e.data === "string" && e.data.length > 1)
+          || val.length > 2
+          || (val.length === 2 && !prev);
+        if (isMulti) {
+          inp.value = "";
+          inp._prevVal = "";
+          fillFrom(i, val);
+          return;
+        }
+        let rawChar = val;
+        if (val.length === 2 && prev.length === 1) {
+          if (e && typeof e.data === "string" && e.data.length === 1) rawChar = e.data;
+          else rawChar = val.startsWith(prev) ? val.slice(1) : val[0];
+        }
+        const ch = cleanBoxChar(rawChar);
+        if (!ch && rawChar) {
+          inp.value = prev;
+          return;
+        }
+        inp.value = ch;
+        inp._prevVal = ch;
+        syncInputFromBoxes();
+        updateSecureValidity();
+        if (ch && i < count - 1) boxInputs[i + 1].focus();
+      });
+
+      inp.addEventListener("paste", (e) => {
+        const txt = (e.clipboardData && e.clipboardData.getData("text")) || "";
+        if (!txt) return;
+        e.preventDefault();
+        const cleaned = cleanVal(txt, kind);
+        fillFrom(cleaned.length >= count ? 0 : i, cleaned);
+      });
+
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace") {
+          if (!inp.value && i > 0) {
+            e.preventDefault();
+            boxInputs[i - 1].value = "";
+            boxInputs[i - 1]._prevVal = "";
+            syncInputFromBoxes();
+            updateSecureValidity();
+            boxInputs[i - 1].focus();
+          } else if (inp.value) {
+            setTimeout(() => {
+              inp._prevVal = inp.value || "";
+              syncInputFromBoxes();
+              updateSecureValidity();
+            }, 0);
+          }
+        } else if (e.key === "ArrowLeft" && i > 0) {
+          e.preventDefault();
+          boxInputs[i - 1].focus();
+        } else if (e.key === "ArrowRight" && i < count - 1) {
+          e.preventDefault();
+          boxInputs[i + 1].focus();
+        }
+      });
+
+      boxInputs.push(inp);
+      el.secureBoxes.appendChild(inp);
+    }
+  }
+
+  function updateSecureValidity() {
+    const kind = state.currentSecureKind;
+    const meta = SECURE_META[kind];
+    if (!meta) return;
+    const v1 = cleanVal(el.secureInput.value, kind);
+    if (meta.typeTwice) {
+      const v2 = cleanVal(el.secureInputConfirm.value, kind);
+      if (!v2) {
+        el.secureMatchLine.hidden = true;
+      } else if (v1 === v2 && meta.regex.test(v1)) {
+        el.secureMatchLine.hidden = false;
+        el.secureMatchLine.classList.remove("is-err");
+        el.secureMatchLine.innerHTML = `${U.icon("check", 16)}<span></span>`;
+        el.secureMatchLine.querySelector("span").textContent = U.tr("numbersMatch");
+      } else if (v1.startsWith(v2)) {
+        el.secureMatchLine.hidden = false;
+        el.secureMatchLine.classList.remove("is-err");
+        el.secureMatchLine.innerHTML = `${U.icon("check", 16)}<span></span>`;
+        el.secureMatchLine.querySelector("span").textContent = U.tr("firstDigitsMatch").replace("{n}", String(v2.length));
+      } else {
+        el.secureMatchLine.hidden = false;
+        el.secureMatchLine.classList.add("is-err");
+        el.secureMatchLine.textContent = U.tr("numbersMismatch");
+      }
+      el.btnSecureSubmit.disabled = !(meta.regex.test(v1) && v1 === v2);
+    } else {
+      el.secureMatchLine.hidden = true;
+      const waiting = kind === "otp" && U.otpRetry && U.otpRetry.isWaiting && U.otpRetry.isWaiting();
+      el.btnSecureSubmit.disabled = waiting || !meta.regex.test(v1);
+    }
+  }
 
   function openSecureSheet(kind, promptText) {
     const meta = SECURE_META[kind];
     if (!meta) return;
 
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
+    if (U.review && U.review.isOpen()) U.review.close();
     U.recorder.cancelRecording();
     state.currentSecureKind = kind;
+    boxInputs = [];
+    el.secureBoxes.hidden = true;
+    el.secureBoxes.innerHTML = "";
+    el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
+
     el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
-    el.secureHint.textContent = U.tr(`${meta.i18n}Hint`);
-    el.btnSecureSubmit.textContent = U.tr("secureSend");
+    if (kind === "otp") {
+      el.secureSubtitle.textContent = otpSubtitle(state.lang);
+      el.secureSubtitle.hidden = false;
+    } else if (meta.typeTwice) {
+      el.secureSubtitle.hidden = true;  // The two labelled fields explain themselves.
+    } else if (kind === "pan") {
+      el.secureSubtitle.textContent = U.tr("panHint");
+      el.secureSubtitle.hidden = false;
+    } else {
+      el.secureSubtitle.hidden = true;
+    }
+
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(kind));
+      el.secureStepBar.hidden = false;
+    }
+
+    el.secureLabel1.textContent = U.tr(meta.fieldLabelKey);
+    el.secureLabel1.hidden = meta.boxCount > 0;
+    el.secureField2Wrap.hidden = !meta.typeTwice;
+    el.secureMatchLine.hidden = true;
+    el.otpAiNote.hidden = kind !== "otp";
+    el.secureAssure.hidden = kind === "otp";
+    el.secureAssureTitle.textContent = U.tr("secureAssureTitle");
+    el.secureAssureBody.textContent = U.tr("secureAssureBody");
+    el.secureDockText.textContent = U.tr("secureDockNote");
+    setSubmitAppearance(meta.submitKey, meta.submitIcon);
+
     el.secureInputBox.hidden = false;
     el.securePrefix.hidden = true;
     el.secureDivider.hidden = true;
+    el.btnSecureToggle.hidden = !meta.typeTwice;
+    setReveal(!meta.typeTwice);
 
     el.securePrompt.textContent = promptText || "";
+    el.securePrompt.hidden = !promptText;
+    el.secureHint.hidden = true;
+
     el.secureInput.value = "";
+    el.secureInputConfirm.value = "";
     el.secureInput.placeholder = meta.placeholder;
-    // No maxlength: it would cut a pasted "2345 6789 1234" before the spaces are stripped. onSecureInput trims.
+    el.secureInputConfirm.placeholder = meta.placeholder;
     el.secureInput.removeAttribute("maxlength");
     el.secureInput.inputMode = meta.inputMode;
+    el.secureInputConfirm.inputMode = meta.inputMode;
     el.secureInput.classList.toggle("uppercase", meta.uppercase);
     el.secureInput.classList.toggle("is-long", Boolean(meta.long));
+    el.secureInputConfirm.classList.toggle("is-long", Boolean(meta.long));
     if (meta.inputMode === "numeric") {
       el.secureInput.setAttribute("pattern", "[0-9]*");
+      el.secureInputConfirm.setAttribute("pattern", "[0-9]*");
     } else {
       el.secureInput.removeAttribute("pattern");
+      el.secureInputConfirm.removeAttribute("pattern");
+    }
+
+    if (meta.boxCount > 0) {
+      buildBoxGrid(kind, meta.boxCount);
     }
 
     el.secureError.hidden = true;
     el.secureError.textContent = "";
+    if (U.otpRetry) U.otpRetry.onOpen(kind);
     const photo = Boolean(state.config.sarvam && PHOTO_OF[kind]);
     el.securePhoto.hidden = !photo;
     if (photo) U.docs.mountCapture(el.securePhotoSlot, PHOTO_OF[kind]);
+    el.btnSecureSubmit.disabled = true;
     el.secureSheet.hidden = false;
-    // Pause server-side hands-free STT only while the secure box is actually open on screen.
+    U.modal.open(el.secureSheet);
+
     if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: "secure_open" }));
     }
-    setTimeout(() => el.secureInput.focus(), 50);
+    setTimeout(() => {
+      if (el.secureSheet.hidden) return;
+      if (el.secureSheet.contains(document.activeElement) && document.activeElement !== document.body) return;
+      if (boxInputs.length) boxInputs[0].focus();
+      else el.secureInput.focus();
+    }, 50);
   }
 
-  // Inline buttons under the assistant's reply so the full-screen box never hijacks the chat
-  // while the owner still has a question; tapping opens the secure box (and pauses the mic).
   function markOfferedAnswered(kind) {
     if (!el.transcript) return;
     el.transcript.querySelectorAll(`.secure-offer-row[data-secure-kind="${CSS.escape(String(kind))}"]`).forEach((row) => {
@@ -95,7 +354,8 @@
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "choice-btn choice-open";
-    openBtn.textContent = `🔒 ${U.tr(`${meta.i18n}Title`)}`;
+    openBtn.innerHTML = `${U.icon("lock", 16)}<span></span>`;
+    openBtn.querySelector("span").textContent = U.tr(`${meta.i18n}Title`);
     openBtn.addEventListener("click", () => openSecureSheet(kind, promptText));
     wrap.appendChild(openBtn);
 
@@ -104,7 +364,8 @@
       const photoBtn = document.createElement("button");
       photoBtn.type = "button";
       photoBtn.className = "choice-btn";
-      photoBtn.textContent = `📷 ${U.tr(`${photoKind}Photo`)}`;
+      photoBtn.innerHTML = `${U.icon("camera", 16)}<span></span>`;
+      photoBtn.querySelector("span").textContent = U.tr(`${photoKind}Photo`);
       photoBtn.addEventListener("click", () => U.docs.pickFor(photoKind));
       wrap.appendChild(photoBtn);
     }
@@ -114,21 +375,26 @@
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
-  // The document that holds each secure number. The photo is read on the server; the number in it goes
-  // straight to the vault and comes back as a masked card for the owner to check.
-  const PHOTO_OF = { aadhaar: "aadhaar", pan: "pan", bank_account: "passbook" };
-
   function closeSecureSheet() {
-    // Tell the server the box is gone, so hands-free listening can resume.
-    if (state.currentSecureKind && state.ws &&
-        state.ws.readyState === WebSocket.OPEN) {
+    if (state.currentSecureKind && state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: "secure_cancel" }));
     }
     el.secureSheet.hidden = true;
+    U.modal.close(el.secureSheet);
     el.secureInput.value = "";
+    el.secureInputConfirm.value = "";
+    el.secureBoxes.innerHTML = "";
+    el.secureBoxes.hidden = true;
+    el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
+    boxInputs = [];
     el.secureError.hidden = true;
     el.secureError.textContent = "";
+    if (U.otpRetry) U.otpRetry.onClose();
     state.currentSecureKind = null;
+    state.otpBox = null;
+    otpChallenge = null;
     if (state.currentInput && U.inputSheet) U.inputSheet.restore();
   }
 
@@ -142,28 +408,37 @@
     const meta = SECURE_META[kind];
     if (!meta) return;
 
-    let val = el.secureInput.value.replace(/\s+/g, "");
-    if (meta.uppercase) {
-      val = val.toUpperCase();
-    }
+    let val = cleanVal(el.secureInput.value, kind);
+    if (meta.uppercase) val = val.toUpperCase();
 
     if (!meta.regex.test(val)) {
       el.secureError.textContent = U.tr(`${meta.i18n}Err`);
       el.secureError.hidden = false;
-      el.secureInput.focus();
+      (boxInputs[0] || el.secureInput).focus();
+      return;
+    }
+    if (meta.typeTwice && val !== cleanVal(el.secureInputConfirm.value, kind)) {
+      el.secureError.textContent = U.tr("numbersMismatch");
+      el.secureError.hidden = false;
+      el.secureInputConfirm.focus();
       return;
     }
 
-    // Never log secure values. The OTP goes to the form's own box, never to the AI.
-    const sent = kind === "otp"
-      ? U.ws.send({ type: "portal_input", kind: "otp", box: state.otpBox || "aadhaar", value: val })
-      : U.ws.send({ type: "secure_value", kind, value: val });
+    // requestSubmit() can produce a trusted submit event. OTP requires the owner's Send button
+    // activation instead (including the browser's implicit click when the owner presses Enter).
+    if (kind === "otp" && (e.type !== "click" || !e.isTrusted)) return;
+    const sent = kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value", kind, value: val });
     val = "";
     el.secureInput.value = "";
+    el.secureInputConfirm.value = "";
     if (sent) {
       markOfferedAnswered(kind);
       closeSecureSheet();
     }
+  }
+
+  function handleOtpClick(e) {
+    if (state.currentSecureKind === "otp") handleSecureSubmit(e);
   }
 
   function onSecureInput() {
@@ -171,30 +446,106 @@
       U.inputSheet.onInput();
       return;
     }
-    const max = (SECURE_META[state.currentSecureKind] || {}).maxLength || 18;
-    if (state.currentSecureKind === "pan") {
-      el.secureInput.value = el.secureInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, max);
-    } else {
-      el.secureInput.value = el.secureInput.value.replace(/\D/g, "").slice(0, max);
-    }
+    const kind = state.currentSecureKind;
+    el.secureInput.value = cleanVal(el.secureInput.value, kind);
+    if (boxInputs.length) syncBoxesFromInput();
     el.secureError.hidden = true;
+    updateSecureValidity();
   }
 
-  // Browser mode: the form sent an OTP, so the owner types it here instead of in the form window.
-  function openOtpSheet(box) {
-    state.otpBox = box === "final" ? "final" : "aadhaar";
+  function onSecureConfirmInput() {
+    const kind = state.currentSecureKind;
+    el.secureInputConfirm.value = cleanVal(el.secureInputConfirm.value, kind);
+    el.secureError.hidden = true;
+    updateSecureValidity();
+  }
+
+  function toggleReveal() {
+    setReveal(!revealed);
+  }
+
+  function sendOtp(value) {
+    if (!otpChallenge || otpChallenge.mode !== state.portalMode) return false;
+    const { box, ticket, mode } = otpChallenge;
+    if (mode === "iframe") return U.portal.sendIframeOtp(box, ticket, value);
+    const msg = { type: "portal_input", kind: "otp", box, value };
+    if (ticket !== undefined) msg.ticket = ticket;
+    return U.ws.send(msg);
+  }
+
+  function clearBoxes() {
+    el.secureInput.value = "";
+    syncBoxesFromInput();
+    updateSecureValidity();
+  }
+
+  function bindOtpChallenge(box, ticket) {
+    const kind = box === "final" ? "final" : "aadhaar";
+    state.otpBox = kind;
+    otpChallenge = { box: kind, ticket: ticket !== undefined ? ticket : state.otpTicket, mode: state.portalMode };
+  }
+
+  function openOtpSheet(box, ticket) {
+    const kind = box === "final" ? "final" : "aadhaar";
+    state.otpBox = kind;
     openSecureSheet("otp", "");
+    bindOtpChallenge(box, ticket);
   }
 
-  function closeOtpSheet() {
-    if (state.currentSecureKind === "otp") closeSecureSheet();
+  function closeOtpSheet(box) {
+    if (state.currentSecureKind === "otp" && (!box || otpChallenge?.box === box)) closeSecureSheet();
   }
 
-  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
+  function relabelOpen(lang) {
+    const code = lang || state.lang;
+    if (el.transcript) {
+      el.transcript.querySelectorAll(".secure-offer-row:not(.is-answered)").forEach((row) => {
+        const kind = row.dataset.secureKind;
+        const meta = SECURE_META[kind];
+        if (!meta) return;
+        const openBtn = row.querySelector(".choice-open span");
+        if (openBtn) openBtn.textContent = U.i18n.t(`${meta.i18n}Title`, code);
+        const photoBtn = row.querySelector(".choice-btn:not(.choice-open) span");
+        const photoKind = PHOTO_OF[kind];
+        if (photoBtn && photoKind) photoBtn.textContent = U.i18n.t(`${photoKind}Photo`, code);
+      });
+    }
+    const kind = state.currentSecureKind;
+    const meta = SECURE_META[kind];
+    if (!meta || !el.secureSheet || el.secureSheet.hidden) return;
+    el.secureTitle.textContent = U.i18n.t(`${meta.i18n}Title`, code);
+    if (kind === "otp") {
+      el.secureSubtitle.textContent = otpSubtitle(code);
+    } else if (meta.typeTwice) {
+      el.secureSubtitle.hidden = true;
+    } else if (kind === "pan") {
+      el.secureSubtitle.textContent = U.i18n.t("panHint", code);
+    }
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(kind), code);
+    }
+    el.secureLabel1.textContent = U.i18n.t(meta.fieldLabelKey, code);
+    el.secureAssureTitle.textContent = U.i18n.t("secureAssureTitle", code);
+    el.secureAssureBody.textContent = U.i18n.t("secureAssureBody", code);
+    el.secureDockText.textContent = U.i18n.t("secureDockNote", code);
+    setSubmitAppearance(meta.submitKey, meta.submitIcon, code);
+    if (el.btnSecureToggle) el.btnSecureToggle.textContent = U.i18n.t(revealed ? "hideLabel" : "showLabel", code);
+    if (boxInputs.length) {
+      boxInputs.forEach((inp, idx) => inp.setAttribute("aria-label", boxAriaLabel(kind, idx, boxInputs.length, code)));
+    }
+    if (!el.secureError.hidden) el.secureError.textContent = U.i18n.t(`${meta.i18n}Err`, code);
+    updateSecureValidity();
+  }
+
+  U.secure = {
+    offer, markOfferedAnswered, openSecureSheet, closeSecureSheet,
+    handleSecureSubmit, handleOtpClick, onSecureInput, onSecureConfirmInput, toggleReveal,
+    openOtpSheet, closeOtpSheet, bindOtpChallenge, clearBoxes, updateValidity: updateSecureValidity,
+    setSubmitAppearance, relabelOpen
+  };
 })();
 
-/* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.
-   Unlike the secure box, these values go to the AI as normal chat; the trust line says so. */
+/* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the sheet layout. */
 (function () {
   "use strict";
 
@@ -202,7 +553,6 @@
   const state = U.state;
   const el = U.el;
 
-  // Pasted "+91 98765 43210" or "098765 43210" becomes 9876543210.
   function mobileDigits(value) {
     let digits = value.replace(/\D/g, "");
     if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
@@ -232,22 +582,44 @@
     state.currentInput = box;
     el.secureSheet.classList.add("is-open-input");
     el.securePhoto.hidden = true;
+    el.secureBoxes.hidden = true;
+    el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
+    el.secureField2Wrap.hidden = true;
+    el.secureMatchLine.hidden = true;
+    el.otpAiNote.hidden = true;
+    el.btnSecureToggle.hidden = true;
+    el.secureLabel1.hidden = true;
+    // The hidden label still names the field for screen readers: never leave the last sheet's name on it.
+    el.secureLabel1.textContent = U.tr(`${m.key}Title`);
+
     el.secureTitle.textContent = U.tr(`${m.key}Title`);
-    el.secureHint.textContent = U.tr(`${m.key}Hint`);
+    el.secureSubtitle.textContent = U.tr(`${m.key}Hint`);
+    el.secureSubtitle.hidden = false;
     el.securePrompt.textContent = box.prompt || "";
-    el.btnSecureSubmit.textContent = U.tr("send");
-    el.btnSecureSubmit.classList.remove("is-outline");
+    el.securePrompt.hidden = !box.prompt;
+    el.secureHint.hidden = true;
+
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(m.key));
+      el.secureStepBar.hidden = false;
+    }
+
+    U.secure.setSubmitAppearance("send", "arrow");
     el.secureInputBox.hidden = false;
     el.securePrefix.textContent = m.prefix || "";
     el.securePrefix.hidden = !m.prefix;
     el.secureDivider.hidden = !m.prefix;
-    const trust = document.getElementById("secure-trust-text");
-    if (trust) trust.textContent = U.tr("inputTrust");
+    el.secureAssure.hidden = false;
+    el.secureAssureTitle.textContent = U.tr("inputTrust");
+    el.secureAssureBody.textContent = "";
+    el.secureDockText.textContent = U.tr("inputTrust");
 
     const input = el.secureInput;
     input.value = "";
     input.placeholder = m.placeholder;
-    input.removeAttribute("maxlength"); // Each kind's clean() trims, after removing spaces and +91.
+    input.removeAttribute("maxlength");
     input.inputMode = m.mode;
     input.type = m.mode === "email" ? "email" : "text";
     input.classList.toggle("uppercase", Boolean(m.upper));
@@ -258,17 +630,19 @@
     el.secureError.hidden = !error;
     el.btnSecureSubmit.disabled = true;
     el.secureSheet.hidden = false;
+    U.modal.open(el.secureSheet);
     setTimeout(() => input.focus(), 50);
   }
 
-  // Called by closeSecureSheet: puts the secure layout back the way the secure box expects it.
   function restore() {
     state.currentInput = null;
     el.secureSheet.classList.remove("is-open-input");
     el.secureInput.type = "text";
     el.btnSecureSubmit.disabled = false;
-    const trust = document.getElementById("secure-trust-text");
-    if (trust) trust.textContent = U.tr("secureTrust");
+    el.secureLabel1.hidden = false;
+    el.secureAssureTitle.textContent = U.tr("secureAssureTitle");
+    el.secureAssureBody.textContent = U.tr("secureAssureBody");
+    el.secureDockText.textContent = U.tr("secureDockNote");
   }
 
   function onInput() {
@@ -276,7 +650,6 @@
     if (!m) return;
     el.secureInput.value = m.clean(el.secureInput.value);
     el.secureError.hidden = true;
-    // The Send button wakes up only once the value has the right shape (mobile: 10 digits from 6 to 9).
     el.btnSecureSubmit.disabled = !m.ok(el.secureInput.value);
   }
 
@@ -299,7 +672,6 @@
     }
   }
 
-  // The server refused the value (input_error): show the kind's message in the sheet again.
   function refused(box) {
     const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
     if (m) open(box, U.tr(`${m.key}Err`));
@@ -309,235 +681,20 @@
     return Boolean(state.currentInput && state.currentInput.id === id && !el.secureSheet.hidden);
   }
 
-  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, kinds: KINDS };
-})();
-
-/* Answers under the assistant's question (input_box): WhatsApp-style reply buttons for up to three
-   options, an inline vertical list card for four or more (with a filter box for long lists), IFSC as
-   passbook photo or typed, a document photo button, and a chip that reopens the mobile/PIN/email box.
-   A tap is the owner's answer and confirmation. */
-(function () {
-  "use strict";
-
-  const U = window.Udyam;
-  const state = U.state;
-  const el = U.el;
-  const MAX_BUTTONS = 3;
-  const FILTER_AFTER = 12;
-  const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
-  const FILTER_TEXT = {
-    en: "Type to filter…",
-    hi: "खोजने के लिए लिखें…",
-    gu: "શોધવા માટે લખો…",
-    bn: "খুঁজতে লিখুন…",
-    mr: "शोधण्यासाठी लिहा…",
-    pa: "ਲੱਭਣ ਲਈ ਲਿਖੋ…",
-    kn: "ಹುಡುಕಲು ಟೈಪ್ ಮಾಡಿ…",
-    te: "వెతకడానికి టైప్ చేయండి…",
-    ta: "தேட தட்டச்சு செய்யவும்…",
-    ml: "തിരയാൻ ടൈപ്പ് ചെയ്യുക…"
-  };
-  const NO_MATCH_TEXT = {
-    en: "No matching options",
-    hi: "कोई विकल्प नहीं मिला",
-    gu: "કોઈ વિકલ્પ મળ્યો નથી",
-    bn: "কোনো বিকল্প মেলেনি",
-    mr: "कोणताही पर्याय सापडला नाही",
-    pa: "ਕੋਈ ਵਿਕਲਪ ਨਹੀਂ ਮਿਲਿਆ",
-    kn: "ಯಾವುದೇ ಆಯ್ಕೆ ಕಂಡುಬಂದಿಲ್ಲ",
-    te: "సరిపోయే ఎంపిక లేదు",
-    ta: "பொருந்தும் விருப்பம் இல்லை",
-    ml: "പൊരുത്തപ്പെടുന്ന ഓപ്ഷനുകളൊന്നുമില്ല"
-  };
-
-  function localStr(table, lang) {
-    const code = U.i18n ? U.i18n.normalize(lang || state.lang) : "en";
-    return table[code] || table.en;
-  }
-
-  // Buttons speak the reply's language, like the read-back card; the value sent stays the form's English.
-  function optionLabel(option, lang) {
-    const key = option.label === option.value ? OPTION_KEYS[option.value] : null;
-    return key ? U.i18n.t(key, lang || state.lang) : option.label;
-  }
-
-  function widget(id) {
-    return el.transcript ? el.transcript.querySelector(`.choice-row[data-box="${CSS.escape(String(id))}"]`) : null;
-  }
-
-  function button(text, className, onClick) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = className;
-    btn.textContent = text;
-    btn.addEventListener("click", onClick);
-    return btn;
-  }
-
-  function buildChoiceList(box, options, wrap) {
-    wrap.classList.add("is-list");
-    const card = document.createElement("div");
-    card.className = "choice-card";
-
-    const items = [];
-    let emptyNote = null;
-
-    if (options.length > FILTER_AFTER) {
-      const filterWrap = document.createElement("div");
-      filterWrap.className = "choice-filter-wrap";
-      const search = document.createElement("input");
-      search.type = "search";
-      search.className = "choice-filter";
-      search.autocomplete = "off";
-      search.spellcheck = false;
-      const placeholder = localStr(FILTER_TEXT, box.lang);
-      search.placeholder = placeholder;
-      search.setAttribute("aria-label", placeholder);
-      filterWrap.appendChild(search);
-      card.appendChild(filterWrap);
-
-      emptyNote = document.createElement("p");
-      emptyNote.className = "choice-empty";
-      emptyNote.textContent = localStr(NO_MATCH_TEXT, box.lang);
-      emptyNote.hidden = true;
-
-      search.addEventListener("input", () => {
-        const q = search.value.trim().toLowerCase();
-        let visible = 0;
-        items.forEach(({ btn, label, value }) => {
-          const match = !q || label.toLowerCase().includes(q) || value.toLowerCase().includes(q);
-          btn.hidden = !match;
-          if (match) visible += 1;
-        });
-        emptyNote.hidden = visible > 0;
-      });
+  function relabelOpen(lang) {
+    const m = meta();
+    if (!m || !el.secureSheet || el.secureSheet.hidden) return;
+    const code = lang || state.lang;
+    el.secureTitle.textContent = U.i18n.t(`${m.key}Title`, code);
+    el.secureSubtitle.textContent = U.i18n.t(`${m.key}Hint`, code);
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(m.key), code);
     }
-
-    const stack = document.createElement("div");
-    stack.className = "choice-stack";
-    options.forEach((option) => {
-      const label = optionLabel(option, box.lang);
-      const btn = button(label, "choice-btn choice-item", () => answer(box, option.value, btn));
-      btn.dataset.value = option.value;
-      items.push({ btn, label, value: String(option.value || "") });
-      stack.appendChild(btn);
-    });
-    card.appendChild(stack);
-    if (emptyNote) card.appendChild(emptyNote);
-    wrap.appendChild(card);
+    U.secure.setSubmitAppearance("send", "arrow", code);
+    el.secureAssureTitle.textContent = U.i18n.t("inputTrust", code);
+    el.secureDockText.textContent = U.i18n.t("inputTrust", code);
+    if (!el.secureError.hidden) el.secureError.textContent = U.i18n.t(`${m.key}Err`, code);
   }
 
-  function show(box) {
-    if (!box || !box.id || !el.transcript) return;
-    closeAll();
-    state.inputBox = box;
-    const row = document.createElement("div");
-    row.className = "msg-row assistant choice-row";
-    row.dataset.box = box.id;
-    const wrap = document.createElement("div");
-    wrap.className = "choice-wrap";
-    wrap.setAttribute("role", "group");
-    wrap.setAttribute("aria-label", box.prompt || "");
-    const options = Array.isArray(box.options) ? box.options : [];
-
-    if (box.kind === "choice" && options.length <= MAX_BUTTONS) {
-      options.forEach((option) => {
-        const btn = button(optionLabel(option, box.lang), "choice-btn", () => answer(box, option.value, btn));
-        btn.dataset.value = option.value;
-        wrap.appendChild(btn);
-      });
-    } else if (box.kind === "choice") {
-      buildChoiceList(box, options, wrap);
-    } else if (box.kind === "photo") {
-      // The model asked for a photo of one document (ask_photo); the server reads it.
-      row.classList.add("has-capture");
-      wrap.appendChild(U.docs.captureCard(box.name));
-    } else if (box.kind === "ifsc") {
-      wrap.appendChild(button(`📷 ${U.tr("passbookPhoto")}`, "choice-btn", () => U.docs.pickFor("passbook")));
-      wrap.appendChild(button(`⌨ ${U.tr("typeIfsc")}`, "choice-btn", () => U.inputSheet.open(box)));
-    } else {
-      wrap.appendChild(button(`⌨ ${U.tr(`${box.kind}Title`) || U.tr("typeIt")}`, "choice-btn choice-open",
-        () => U.inputSheet.open(box)));
-    }
-    row.appendChild(wrap);
-    el.transcript.appendChild(row);
-    const prev = row.previousElementSibling;
-    if (box.kind === "choice" && options.length > MAX_BUTTONS && prev &&
-        row.offsetHeight + prev.offsetHeight > el.transcript.clientHeight - 24) {
-      el.transcript.scrollTop = Math.max(0, prev.offsetTop - el.transcript.offsetTop - 12);
-    } else {
-      el.transcript.scrollTop = el.transcript.scrollHeight;
-    }
-  }
-
-  function answer(box, value, btn) {
-    if (!state.inputBox || state.inputBox.id !== box.id) return;
-    U.speech.stop();
-    U.audioQueue.unlock();
-    if (!U.ws.send({ type: "input_value", box: box.id, value })) return;
-    answered(box.id, value);
-    if (btn) btn.classList.add("is-chosen");
-  }
-
-  // Lock the widget once an answer is on its way; the server echoes it as the owner's bubble.
-  function answered(id, value) {
-    const row = widget(id);
-    if (row) {
-      row.classList.add("is-answered");
-      row.querySelectorAll("button, input").forEach((node) => {
-        node.disabled = true;
-        if (node.tagName === "BUTTON" && value != null && node.dataset.value === value) {
-          node.classList.add("is-chosen");
-        }
-      });
-    }
-  }
-
-  function close(id) {
-    const row = widget(id);
-    if (row && !row.classList.contains("is-answered")) {
-      row.classList.add("is-closed");
-      row.querySelectorAll("button, input").forEach((node) => { node.disabled = true; });
-    }
-    if (U.inputSheet.isOpenFor(id)) U.secure.closeSecureSheet();
-    if (state.inputBox && state.inputBox.id === id) state.inputBox = null;
-  }
-
-  function closeAll() {
-    if (state.inputBox) close(state.inputBox.id);
-  }
-
-  // input_error: unlock the widget so the owner can try again.
-  function refused(id) {
-    const box = state.inputBox;
-    const row = widget(id);
-    if (!box || box.id !== id) return;
-    if (row) {
-      row.classList.remove("is-answered");
-      row.querySelectorAll("button, input").forEach((node) => {
-        node.disabled = false;
-        node.classList.remove("is-chosen");
-      });
-    }
-    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box);
-  }
-
-  // Demo mode: show the scripted tap; the server saves the answer itself.
-  function demoTap(id, value) {
-    const row = widget(id);
-    const btn = row && Array.from(row.querySelectorAll(".choice-btn")).find((b) => b.dataset.value === value);
-    if (btn) btn.classList.add("is-pressed");
-    setTimeout(() => {
-      if (btn) btn.classList.remove("is-pressed");
-      answered(id, value);
-      if (state.inputBox && state.inputBox.id === id) state.inputBox = null;
-    }, 180);
-  }
-
-  function reset() {
-    closeAll();
-    state.inputBox = null;
-  }
-
-  U.choices = { show, close, closeAll, answered, refused, demoTap, reset };
+  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, relabelOpen, kinds: KINDS };
 })();

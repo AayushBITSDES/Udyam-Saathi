@@ -34,6 +34,7 @@
   function toggleMic() {
     window.Udyam.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (state.recording) {
       stopRecording();
     } else {
@@ -46,20 +47,16 @@
     el.btnMic.setAttribute("aria-pressed", String(active));
     el.btnMic.dataset.i18nAria = active ? "stopMic" : "startMic";
     el.btnMic.setAttribute("aria-label", U.tr(el.btnMic.dataset.i18nAria));
-    el.recBar.hidden = !active;
     el.btnMic.closest(".dock").classList.toggle("is-recording", active);
 
     if (active) {
-      el.recStatusText.textContent = statusText || U.tr("listening");
-      state.recStartAt = Date.now();
-      el.recTimer.textContent = "0:00";
-      state.recTimerId = setInterval(() => {
-        const secs = Math.floor((Date.now() - state.recStartAt) / 1000);
-        const mins = Math.floor(secs / 60);
-        const rem = String(secs % 60).padStart(2, "0");
-        el.recTimer.textContent = `${mins}:${rem}`;
-      }, 250);
+      if (el.dockIdle) el.dockIdle.textContent = U.tr("recordingHint");
+      U.chat.ensureListening();
+      if (statusText) U.chat.updateListening("", "");
     } else {
+      U.chat.hideListening();
+      if (U.live && U.live.render) U.live.render();
+      else if (el.dockIdle) el.dockIdle.textContent = U.tr("pressMic");
       if (state.recTimerId) {
         clearInterval(state.recTimerId);
         state.recTimerId = null;
@@ -75,6 +72,7 @@
   function interruptReply() {
     window.Udyam.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     if (state.ws && state.ws.readyState === WebSocket.OPEN) U.ws.send({ type: "interrupt" });
   }
 
@@ -88,7 +86,7 @@
     interruptReply();  // In the Demo this also pauses the script; the recording is then answered by the AI.
     const tok = newRecording();
     current = tok;
-    if (state.config.sarvam) {
+    if (state.config.sarvam && !state.voiceDown) {  // The voice test switch: the browser's own recognition.
       await startMediaRecorder(tok);
     } else {
       startWebSpeech(tok);
@@ -111,7 +109,7 @@
 
   async function startMediaRecorder(tok) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-      U.showToast("Microphone recording not supported in this browser — please type below.");
+      U.showToast(U.tr("toastMicUnsupported"));
       return;
     }
 
@@ -120,7 +118,7 @@
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (_) {
       if (tok.epoch !== captureEpoch || current !== tok) return;
-      U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+      U.showToast(U.tr("toastMicDenied"));
       return;
     }
     if (tok.epoch !== captureEpoch || current !== tok) {
@@ -135,7 +133,7 @@
       recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
     } catch (_) {
       releaseMedia(tok);
-      U.showToast("Unable to start microphone recorder.");
+      U.showToast(U.tr("toastMicFailed"));
       return;
     }
 
@@ -166,7 +164,7 @@
         U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card: spokenCard(tok) });
       } catch (_) {
         if (tok.epoch !== captureEpoch) return;
-        U.showToast("Could not process audio recording.");
+        U.showToast(U.tr("toastAudioFailed"));
       }
     });
 
@@ -206,6 +204,7 @@
           sumSq += centered * centered;
         }
         const rms = Math.sqrt(sumSq / data.length);
+        U.chat.setMeterLevel(rms);
         if (rms > 0.02) {
           lastSoundAt = Date.now();
         } else if (Date.now() - lastSoundAt >= 6000) {
@@ -242,7 +241,7 @@
   function startWebSpeech(tok) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      U.showToast("Voice recognition not supported here — please type below.");
+      U.showToast(U.tr("toastVoiceUnsupported"));
       return;
     }
 
@@ -276,7 +275,7 @@
       }
       tok.finalText = finalStr.trim();
       tok.interimText = interimStr.trim();
-      if (current === tok) el.recStatusText.textContent = "…";
+      if (current === tok) U.chat.updateListening(tok.finalText, tok.interimText);
     });
 
     rec.addEventListener("error", (e) => {
@@ -284,9 +283,9 @@
       if (silenceTimer) clearTimeout(silenceTimer);
       if (current === tok) {
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+          U.showToast(U.tr("toastMicDenied"));
         } else if (e.error !== "aborted" && e.error !== "no-speech") {
-          U.showToast("Voice recognition error — please try again or type.");
+          U.showToast(U.tr("toastVoiceError"));
         }
       }
       finalizeWebSpeech(tok);
@@ -308,7 +307,7 @@
     } catch (_) {
       tok.rec = null;
       setRecordingUI(false);
-      U.showToast("Could not start voice recognition.");
+      U.showToast(U.tr("toastVoiceFailed"));
     }
   }
 

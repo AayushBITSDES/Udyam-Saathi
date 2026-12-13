@@ -8,6 +8,11 @@
   const state = U.state;
   const el = U.el;
   const STALE = new Error("stale");
+  // Drop mic frames while more than this is already queued unsent on the socket. A 100 ms frame is
+  // 3200 bytes of PCM, about 4.3 KB as base64 JSON, so 32 KiB is roughly 0.75 s of audio: brief stalls
+  // are absorbed, but on a slow link stale speech is skipped instead of piling up without bound and
+  // arriving seconds late. Only live_audio is gated; control messages are still sent.
+  const LIVE_AUDIO_HIGH_WATER = 32 * 1024;
   const live = {
     wanted: false, // the toggle
     running: false, // the server has a speech-to-text socket open
@@ -15,7 +20,8 @@
     stream: null, ctx: null, node: null, source: null,
     retried: false,
     gen: 0, // bumped by every start and stop, so a mic that opens late knows it is no longer wanted
-    touched: false // the owner used the toggle, so the default no longer applies
+    touched: false, // the owner used the toggle, so the default no longer applies
+    hintOverride: ""
   };
 
   function supported() {
@@ -24,11 +30,13 @@
   }
 
   function available() {
-    return Boolean(state.portalTarget && state.config.live && state.config.llm && supported());
+    return Boolean(state.portalTarget && state.config.live && state.config.llm && !state.voiceDown && supported());
   }
 
+  // The owner is working in the form: its tab is open, or (side by side) focus is anywhere in the form pane,
+  // such as the iframe or browser mode's key catcher. Checked on every audio frame.
   function portalFocused() {
-    return state.activeTab === "portal" || document.activeElement === el.portalFrame;
+    return state.activeTab === "portal" || el.panePortal.contains(document.activeElement);
   }
 
   // Why audio may not go out right now, or "" when it may.
@@ -95,6 +103,9 @@
     setLevel(why ? 0 : data.level);
     render();
     if (why || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    // Congested socket: skip this frame rather than queue it. Nothing is held back and no flag latches,
+    // so the next 100 ms frame after the socket drains goes out on its own.
+    if ((state.ws.bufferedAmount || 0) > LIVE_AUDIO_HIGH_WATER) return;
     // The read-back card on screen as this audio was heard, so a spoken yes confirms that card.
     const card = U.readback && U.readback.activeId ? U.readback.activeId() : null;
     state.ws.send(JSON.stringify({ type: "live_audio", b64: toBase64(data.pcm), card }));
@@ -103,6 +114,7 @@
   function setLevel(level) {
     const scaled = Math.min(1, level * 6);
     el.btnMic.style.setProperty("--level", scaled.toFixed(2));
+    if (live.running && live.wanted && !live.muted) U.chat.setMeterLevel(level);
   }
 
   async function start() {
@@ -161,6 +173,7 @@
   function toggleMute() {
     U.speech.stop();
     U.audioQueue.unlock();
+    if (U.livePlayer) U.livePlayer.unlock();
     live.muted = !live.muted;
     if (live.ctx && live.ctx.state === "suspended") live.ctx.resume().catch(() => {});
     render();
@@ -173,8 +186,14 @@
 
   // A partial transcript: the owner is talking, so the reply stops here too.
   function onPartial(msg) {
-    if (msg.text) U.speech.stop();
+    // Duplex mode: the server decides between a backchannel and a real interruption (live_out_clear).
+    if (msg.text && !state.config.live_duplex) U.speech.stop();
     if (U.chat.partial) U.chat.partial(msg.id, msg.text || "", Boolean(msg.done));
+  }
+
+  function setHintOverride(text) {
+    live.hintOverride = text || "";
+    render();
   }
 
   function render() {
@@ -187,13 +206,13 @@
       el.btnLive.setAttribute("aria-checked", String(live.wanted));
       el.btnLive.classList.toggle("is-on", live.wanted);
     }
-    if (!el.dockIdle) return;
+    if (!el.dockIdle || state.recording) return;
     const why = blocked();
-    if (!active) el.dockIdle.textContent = U.tr("pressMic");
+    if (!active) el.dockIdle.textContent = live.hintOverride || U.tr("pressMic");
     else if (live.muted) el.dockIdle.textContent = U.tr("livePaused");
     else if (why === "private") el.dockIdle.textContent = U.tr("livePrivate");
     else if (el.btnMic.classList.contains("is-hearing")) el.dockIdle.textContent = U.tr("liveHearing");
-    else el.dockIdle.textContent = U.tr("liveListening");
+    else el.dockIdle.textContent = live.hintOverride || U.tr("liveListening");
   }
 
   // After reset or a reconnect the server has a new session: ask for listening again.
@@ -220,17 +239,23 @@
     el.dockIdle = document.getElementById("dock-idle");
     if (el.btnLive) el.btnLive.addEventListener("click", () => setWanted(!live.wanted));
     document.addEventListener("visibilitychange", render);
+    // Kept until it opens the mic: a tap before config arrives (the language screen) must not use it up.
     const firstTap = () => {
-      document.removeEventListener("pointerdown", firstTap, true);
-      if (live.wanted && !live.stream && available() && !state.demo) start();
+      if (live.touched || state.demo) document.removeEventListener("pointerdown", firstTap, true);
+      else if (live.wanted && !live.stream && available()) {
+        document.removeEventListener("pointerdown", firstTap, true);
+        start();
+      }
     };
     document.addEventListener("pointerdown", firstTap, true);
     // The reply being played shows moving bars, so the owner knows they can talk over it.
-    U.audioQueue.onSpeaking((on) => {
+    const markSpeaking = (on) => {
       el.transcript.querySelectorAll(".msg-row.assistant.is-speaking").forEach((row) => row.classList.remove("is-speaking"));
       const rows = el.transcript.querySelectorAll(".msg-row.assistant[data-reply-id]");
       if (on && rows.length) rows[rows.length - 1].classList.add("is-speaking");
-    });
+    };
+    U.audioQueue.onSpeaking(markSpeaking);
+    U.livePlayer.onSpeaking(markSpeaking);
     render();
   }
 
@@ -246,6 +271,8 @@
 
   U.live = {
     init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
-    isOn: () => live.wanted && live.running
+    setHintOverride, formFocused: portalFocused,
+    isOn: () => live.wanted && live.running,
+    isWanted: () => live.wanted // read-only, for the UI test
   };
 })();

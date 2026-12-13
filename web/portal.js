@@ -8,8 +8,24 @@
   const state = U.state;
   const el = U.el;
 
+  // From this width the form sits beside the phone (base.css), so both are on screen at once.
+  const SIDE_BY_SIDE = window.matchMedia("(min-width: 1080px)");
+
+  function pulsePortal() {
+    el.panePortal.classList.add("highlight-pulse");
+    setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
+  }
+
   function switchTab(tab) {
     if (state.portalWindow) tab = "chat"; // The form is in its own window beside the phone.
+    // Side by side, "Form" only points at the form: the chat stays the active tab, so hands-free keeps
+    // listening and nothing is left without a way back (there is no Back button at this width).
+    if (tab === "portal" && SIDE_BY_SIDE.matches) {
+      tab = "chat";
+      el.portalBadge.hidden = true;
+      if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
+      pulsePortal();
+    }
     state.activeTab = tab === "portal" ? "portal" : "chat";
     const isChat = state.activeTab === "chat";
 
@@ -22,16 +38,28 @@
     el.panePortal.classList.toggle("active", !isChat);
 
     if (!isChat) {
+      if (U.review && U.review.isOpen()) U.review.close();
       U.recorder.cancelRecording();
       if (U.portalView && U.portalView.isOn()) requestAnimationFrame(U.portalView.resize);
       el.portalBadge.hidden = true;
-      el.panePortal.classList.add("highlight-pulse");
-      setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
+      pulsePortal();
+    } else if (document.activeElement === el.portalFrame) {
+      // Typing in the form (say, the OTP) pauses hands-free listening. Back on the chat, take focus
+      // out of the form so listening resumes instead of staying on "Mic paused".
+      el.portalFrame.blur();
     }
+    if (U.live) U.live.render();
   }
 
+  // Widening the window while the form tab is open: go back to the chat, which now has the form beside it.
+  SIDE_BY_SIDE.addEventListener("change", (e) => {
+    if (!e.matches) return;
+    el.portalBadge.hidden = true;  // The form is on screen now.
+    if (state.activeTab === "portal") switchTab("chat");
+  });
+
   function markPortalUpdated() {
-    if (state.activeTab !== "portal") {
+    if (state.activeTab !== "portal" && !SIDE_BY_SIDE.matches) {
       el.portalBadge.hidden = false;
     }
     el.panePortal.classList.add("highlight-pulse");
@@ -51,6 +79,22 @@
       return;
     }
     el.portalFrame.contentWindow.postMessage(message, getTargetOrigin());
+  }
+
+  function sendIframeOtp(box, ticket, value) {
+    // Never queue a code for a frame that has not loaded or has moved away from the practice form.
+    if (state.portalMode !== "iframe" || !state.portalReady || !frameIsPortal()) {
+      U.showToast(U.tr("otpUnplaced"), 6000);
+      return false;
+    }
+    el.portalFrame.contentWindow.postMessage({ type: "otp", box, ticket, value }, window.location.origin);
+    return true;
+  }
+
+  function sendIframeResend(box) {
+    if (state.portalMode !== "iframe" || !state.portalReady || !frameIsPortal()) return false;
+    el.portalFrame.contentWindow.postMessage({ type: "otp_resend", box }, window.location.origin);
+    return true;
   }
 
   function flushPortalQueue() {
@@ -121,15 +165,29 @@
   // The portal's events, from the iframe or (browser mode) relayed by the server from its page.
   function handlePortalData(data) {
     if (!data || typeof data !== "object") return;
+    if (U.otpRetry) U.otpRetry.update(data);  // The note above the form: a refused code, or a new one sent.
 
     if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
+      state.otpTicket = data.ticket;
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
-      if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
+      if (data.box === "final" || !state.demo) {
+        if (state.portalMode === "iframe" && !(data.resent && state.activeTab === "portal")) switchTab("chat");
+        if (state.portalMode !== "iframe" || state.activeTab !== "portal") U.secure.openOtpSheet(data.box, data.ticket);
+      }
+      if (U.otpRetry && data.resent === true) U.otpRetry.resent(data);
+    } else if (data.type === "otp_rejected") {  // Which box refused a code and why; never the code, never the AI.
+      if (U.otpRetry) U.otpRetry.rejected(data);
     } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
+      state.awaitingOtp = false;
+      state.otpTicket = null;
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
-    } else if (data.type === "otp_unplaced") {  // Official site: the code from the sheet did not reach the form.
+    } else if (data.type === "final_otp_cleared") {
+      state.otpTicket = null;
+      U.secure.closeOtpSheet("final");
+      U.showToast(U.tr("finalOtpCleared"), 6000);
+    } else if (data.type === "otp_unplaced") {  // The code from the sheet did not reach an active form box.
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
@@ -150,8 +208,11 @@
       if (data.kind === "confirm") ok = window.confirm(text);
       else window.alert(text);
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
+    } else if (data.type === "submit_state") {  // Whether the practice form's Submit button is unlocked.
+      if (U.review) U.review.portalState(data.ready === true);
     } else if (data.type === "submitted") {
       U.secure.closeOtpSheet();
+      if (U.review) U.review.close();
       if (certShown) return;
       certShown = true;
       U.messages.showSubmitted(data);
@@ -160,7 +221,8 @@
     }
   }
 
-  U.portal = { switchTab, markPortalUpdated, postToPortal, resetPortal, bindFrame, onPortalMessage, relay: handlePortalData };
+  U.portal = { switchTab, markPortalUpdated, postToPortal, sendIframeOtp, sendIframeResend, resetPortal, bindFrame,
+    onPortalMessage, relay: handlePortalData };
   bindFrame();
 })();
 
@@ -197,7 +259,11 @@
     view.img.draggable = false;
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.setAttribute("aria-label", "Type into the portal");
+    view.keys.dataset.i18nAria = "portalKeysAria"; // applyLang re-labels it when the language changes.
+    view.keys.setAttribute("aria-label", U.tr("portalKeysAria"));
+    // Tab and Escape go to the form; Shift+Tab is the keyboard way back to the chat (and the mic).
+    view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");
+    view.keys.setAttribute("aria-description", "Shift+Tab returns to the chat.");
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
@@ -244,6 +310,15 @@
       view.keys.value = "";
     });
     view.keys.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && e.shiftKey) {
+        // Leave the form: hands-free listening pauses while focus is here, so this must always work.
+        e.preventDefault();
+        U.portal.switchTab("chat");
+        // Whichever way the owner is talking: the mic, or the text box in Type mode (the mic is hidden then).
+        const typing = el.textInput && el.textInput.closest(".dock[data-mode='text']");
+        (typing ? el.textInput : el.btnMic).focus({ preventScroll: true });
+        return;
+      }
       if (!KEYS.has(e.key)) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });

@@ -60,6 +60,7 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             except Exception as exc:
                 pytest.skip(f"No Chromium: {type(exc).__name__}")
             driver = await PortalDriver.open(browser, server, send, send_bytes=send_bytes)
+            await driver.announce_submit_state()  # As the server does once the phone is in browser mode.
             await driver.start_screencast()
             page = driver.page
             # The page can reach its own server only.
@@ -73,8 +74,9 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             for bad in ({"box": "aadhaar", "value": "12345"}, {"box": "submit", "value": "123456"}):
                 await driver.owner_input({"kind": "otp", **bad})  # Ignored: not 6 digits, or not an OTP box.
             assert await page.input_value("#otp") == ""
-            # Typed in the app's OTP sheet: the server types it into the form and presses Validate.
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            # Typed in the app's OTP sheet: the page's atomic placeOtp checks the active ticket and submits.
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
@@ -90,6 +92,13 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
                 with pytest.raises(PermissionError):
                     await driver.click(selector)
             assert await page.is_hidden("#confirm")
+            # The review sheet's "Looks right": Submit scrolls into view and is marked; nothing is pressed.
+            await page.evaluate("window.scrollTo(0, 0)")
+            await driver.owner_input({"kind": "show_submit"})
+            assert await page.evaluate("document.getElementById('btn-submit').classList.contains('is-pointed')")
+            box = await page.locator("#btn-submit").bounding_box()
+            assert 0 <= box["y"] and box["y"] + box["height"] <= 860
+            assert await page.is_hidden("#confirm") and await page.is_hidden("#final-otp-box")
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
@@ -97,7 +106,8 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             assert await page.is_hidden("#final-otp-box")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "final", "value": "907153"})
+            final_ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "final", "ticket": final_ticket, "value": "907153"})
             await page.wait_for_selector("#certificate:not([hidden])", timeout=10000)
             for _ in range(20):  # The phone acks each frame it draws.
                 await driver.owner_input({"kind": "ack"})
@@ -107,8 +117,13 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
         return sent, frames
 
     sent, frames = asyncio.run(run())
-    relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"]
+    relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"
+               and event["data"]["type"] != "submit_state"]
     assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    # The page tells the phone when Submit unlocks, so the review sheet never points at a disabled button.
+    states = [event["data"]["ready"] for event in sent if event["type"] == "portal_relay"
+              and event["data"]["type"] == "submit_state"]
+    assert states[0] is False and states[-1] is True
     boxes = [event["data"].get("box") for event in sent if event["type"] == "portal_relay"
              and event["data"]["type"] == "otp_sent"]
     assert boxes == ["aadhaar", "final"]
@@ -147,7 +162,8 @@ def test_real_chromium_applies_a_pan_correction_before_validating_again(live_ser
             await driver.fill("name", "Sunita Devi")
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
@@ -279,7 +295,8 @@ def test_real_chromium_closed_page_notifies_and_reopen_refills_without_otp(live_
         async def verify_first_page():
             page = drivers[0].page
             await page.wait_for_selector("#otp-box:not([hidden])", timeout=10000)
-            await drivers[0].owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await drivers[0].owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])", timeout=10000)
             return await page.input_value("#f-name")
 

@@ -1,15 +1,18 @@
 """The form: field registry, choices and format validators matching SPEC.md; read-back cards and their
 confirmation; the smart input boxes (+91 mobile, PIN, email, IFSC, tap options); and document photos."""
 
+import asyncio
 import json
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from .lookup import PIN, STATES, NicError, book, check_nic
+from .lookup import PIN, STATES, book, pin_place
+from .nic import NicError, check_nic
 from .sarvam import IFSC_CODE, shield_ids
 from .session import LABELS, OTP_CLEARED_NOTE, PAN_DETAILS, VAULT_KINDS, Fact, Send, Session, ascii_digits, masked
 
@@ -231,12 +234,11 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
     pairs: list[tuple[str, str]] = []
     if name in CHOICES:
         allowed = CHOICES[name]
-        for option in options or allowed:
-            match = next((choice for choice in allowed if choice.casefold() == option.strip().casefold()), None)
-            if match is None:
+        for option in options:
+            if not any(choice.casefold() == option.strip().casefold() for choice in allowed):
                 raise Refused(f"Options for {name} must come from: {', '.join(allowed)}.")
-            if match not in (value for value, _ in pairs):
-                pairs.append((match, match))
+        # Always offer every official portal choice so the owner is never shown a truncated subset.
+        pairs = [(choice, choice) for choice in allowed]
         kind = "choice"
     elif name == "pin" and options:
         for option in options:
@@ -300,6 +302,14 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
     return values
 
 
+class _FillEvent(dict):
+    """A portal_fill payload carrying a skip hook as an attribute only, never a serialized key."""
+
+    def __init__(self, event: dict, on_skip: Callable[[], None]):
+        super().__init__(event)
+        self.on_skip = on_skip
+
+
 async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
     """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
     owner moves to the other kind of form stops here. Returns whether the form has the value."""
@@ -309,8 +319,18 @@ async def send_fill(session: Session, send: Send, name: str, value: str, notes: 
             and session.pan_sent.get(name) == value):
         session.filled.add(name)
         return True
-    await send(session.portal_fill(name, value))
-    if session.mark_filled(name, value) and notes is not None:
+    token = session.next_fill_token()
+    skipped = False
+
+    def on_skip() -> None:
+        nonlocal skipped
+        skipped = True
+        session.unmark_fill(name, token)
+
+    await send(_FillEvent(session.portal_fill(name, value), on_skip))
+    if skipped:
+        return False
+    if session.mark_filled(name, value, token=token) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)
     return True
 
@@ -323,9 +343,12 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
 
 async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
     """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
-    place = book().place(pin)
-    if not place:
+    source = session.facts.get("pin")
+    place = await asyncio.to_thread(pin_place, pin)
+    if session.facts.get("pin") is not source:  # Cleared or corrected during the lookup.
         return []
+    if not place:
+        return ["[No location resolved from the PIN. Ask for any missing state and district.]"]
     known = {name: session.facts.get(name) for name in ("state", "district")}
     clashes = [
         f"[PIN {pin} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"
@@ -400,13 +423,16 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
         if isinstance(raw := fields.get(name), str) and (value := photo_field(name, raw)):
             details[name] = value
     candidates: dict[str, set[str]] = {"aadhaar": set(), "pan": set()}
+    found: list[tuple[str, str]] = []
+    accounts: list[str] = []
     bank_accounts = (session.vault.get("bank_account"), fields.get("bank_account"))
     if isinstance(address := fields.get("address"), str) and address.strip():
-        safe_address, found = shield_ids(address.strip())
+        safe_address, found, accounts = shield_ids(address.strip())
         if safe_address is None:
             note.append("[address from photo withheld — ask the owner]")
         else:
             details["address"] = safe_address
+        session.ids_hidden += len(found) + len(accounts)  # Taken out of the address before the model sees it.
         for id_kind, secret in found:
             if id_kind in candidates and secret not in bank_accounts:
                 candidates[id_kind].add(secret)
@@ -425,6 +451,9 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
             pending[id_kind] = None
             continue
         await send(field)
+        stored = session.vault.get(id_kind, value)
+        if stored not in accounts and not any(secret in (value, stored) for _, secret in found):
+            session.ids_hidden += 1  # Read into the vault, never put in the note.
         if id_kind == "aadhaar" and session.otp_verified:
             note.append("[Aadhaar is already verified.]")
             continue

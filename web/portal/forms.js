@@ -156,9 +156,12 @@
     '<div id="final-otp-box" class="otp-panel" hidden>' +
     '<label class="l" for="final-otp">Enter One Time Password (OTP) Code</label>' +
     '<input id="final-otp" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false" placeholder="OTP code">' +
-    '<p class="note">Final OTP sent to your mobile. Practice form: any 6 digits work.</p>' +
-    '<p class="err" id="final-otp-error" hidden></p>' +
-    '<button type="button" class="btn" id="btn-final-submit">Final Submit</button></div>' +
+    '<p class="note">Final OTP sent to your mobile. Practice form: any 6 digits work, except 000000, which is taken ' +
+    "as a wrong OTP. An OTP expires after 10 minutes.</p>" +
+    '<p class="ok" id="final-otp-resent" role="status" hidden>A new OTP has been sent to your mobile.</p>' +
+    '<p class="err" id="final-otp-error" role="alert" hidden></p>' +
+    '<button type="button" class="btn" id="btn-final-submit">Final Submit</button>' +
+    '<button type="button" class="btn ghost" id="btn-resend-final-otp">Resend OTP</button></div>' +
     "</section>";
 
   const confirmBox = '<div class="modal" id="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">' +
