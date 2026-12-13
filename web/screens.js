@@ -13,7 +13,7 @@
   function pickFor(kind) {
     state.docPreset = null;
     if (!state.config.sarvam) {
-      U.showToast("Sarvam key not set: document photo reading is unavailable / Sarvam कुंजी सेट नहीं है");
+      U.showToast(U.tr("toastPhotoOff"));
       return;
     }
     state.docPreset = kind;
@@ -254,7 +254,11 @@
     if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
     if (U.aiView) U.aiView.render();
     if (U.live) U.live.render();
-    if (U.progress) U.progress.updateProgressSummary();
+    if (U.progress) {
+      U.progress.refreshValues();
+      U.progress.updateProgressSummary();
+    }
+    if (U.readback) U.readback.relabel(key);
   }
 
   function bind() {

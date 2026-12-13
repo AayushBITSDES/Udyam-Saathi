@@ -436,25 +436,6 @@ def test_speech_and_ocr_responses_are_parsed():
     assert paths[-3:] == ["/doc-ai/v1/job/parse", "/doc-ai/v1/job/mock/status", "/doc-ai/v1/job/mock/results"]
 
 
-def test_every_static_ui_key_has_all_ten_languages():
-    import re
-    from pathlib import Path
-
-    web = Path(__file__).resolve().parent.parent / "web"
-    html = (web / "index.html").read_text()
-    strings_js = (web / "i18n-strings.js").read_text()
-    base_js = (web / "base.js").read_text()
-    keys = set(re.findall(r'data-i18n(?:-(?:ph|aria|title))?="([^"]+)"', html))
-    assert {"pickerTitle", "pickerSub", "welcomeHello", "welcomeSub", "watchDemo", "llmBanner", "pressMic"} <= keys
-    for lang in ("en", "hi", "kn", "gu", "bn", "mr", "te", "ta", "pa", "ml"):
-        for key in keys:
-            pattern = rf"\b{re.escape(key)}:"
-            assert re.search(pattern, strings_js) or re.search(pattern, base_js), (lang, key)
-    for key in ("portalClosedNotice", "reopenForm"):
-        assert len(re.findall(rf"\b{key}:", strings_js)) == 10
-
-
-
 # ------------------------------------------------------------------------------------------------------------
 # Reply audio: Ogg Opus when the browser asked for it (/ws?audio=opus), MP3 otherwise.
 

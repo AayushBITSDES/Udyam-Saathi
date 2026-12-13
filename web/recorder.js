@@ -111,7 +111,7 @@
 
   async function startMediaRecorder(tok) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-      U.showToast("Microphone recording not supported in this browser — please type below.");
+      U.showToast(U.tr("toastMicUnsupported"));
       return;
     }
 
@@ -120,7 +120,7 @@
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (_) {
       if (tok.epoch !== captureEpoch || current !== tok) return;
-      U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+      U.showToast(U.tr("toastMicDenied"));
       return;
     }
     if (tok.epoch !== captureEpoch || current !== tok) {
@@ -135,7 +135,7 @@
       recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
     } catch (_) {
       releaseMedia(tok);
-      U.showToast("Unable to start microphone recorder.");
+      U.showToast(U.tr("toastMicFailed"));
       return;
     }
 
@@ -166,7 +166,7 @@
         U.ws.send({ type: "audio", b64, mime: actualMime, id: U.ws.nextId(), card: spokenCard(tok) });
       } catch (_) {
         if (tok.epoch !== captureEpoch) return;
-        U.showToast("Could not process audio recording.");
+        U.showToast(U.tr("toastAudioFailed"));
       }
     });
 
@@ -242,7 +242,7 @@
   function startWebSpeech(tok) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      U.showToast("Voice recognition not supported here — please type below.");
+      U.showToast(U.tr("toastVoiceUnsupported"));
       return;
     }
 
@@ -284,9 +284,9 @@
       if (silenceTimer) clearTimeout(silenceTimer);
       if (current === tok) {
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          U.showToast("Microphone permission denied / माइक की अनुमति नहीं मिली");
+          U.showToast(U.tr("toastMicDenied"));
         } else if (e.error !== "aborted" && e.error !== "no-speech") {
-          U.showToast("Voice recognition error — please try again or type.");
+          U.showToast(U.tr("toastVoiceError"));
         }
       }
       finalizeWebSpeech(tok);
@@ -308,7 +308,7 @@
     } catch (_) {
       tok.rec = null;
       setRecordingUI(false);
-      U.showToast("Could not start voice recognition.");
+      U.showToast(U.tr("toastVoiceFailed"));
     }
   }
 
