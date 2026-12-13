@@ -77,7 +77,9 @@ def speakable(sentence: str, limit: int = TTS_MAX_CHARS) -> list[str]:
 
 
 class Voice:
-    """Per-turn speech output. Creates the turn's Reply and keeps timings (never content)."""
+    """Per-turn speech output. Creates the turn's Reply and keeps timings (never content): milliseconds from the
+    start of the turn to its first words on screen and its first audio, and how long speech-to-text took for a
+    recording."""
 
     def __init__(self, send: Send, session: Session, sarvam, *, live: bool):
         self.send = send
@@ -92,6 +94,8 @@ class Voice:
         # Which model answered ({provider, model}), and the one it took over from ({from, reason}) if any.
         self.route: dict | None = None
         self.failover: dict | None = None
+        self.times: dict[str, int] = {}  # The first time each mark was reached, in ms since the turn started.
+        self.stt_ms: int | None = None
 
     @property
     def used(self) -> bool:
@@ -122,17 +126,24 @@ class Voice:
             await reply.abort()
 
     def stats(self) -> dict | None:
-        """The `ai_stats` event for the "What the AI sees" panel: who answered. Never content."""
+        """The `ai_stats` event for the "What the AI sees" panel: who answered and how fast. Never content."""
         if self.route is None:
             return None
         event = {"type": "ai_stats", **self.route}
         if self.failover is not None:
             event["failover"] = self.failover
+        for name in ("first_words", "first_audio"):
+            if name in self.times:
+                event[f"{name}_ms"] = self.times[name]
+        if self.stt_ms is not None:
+            event["stt_ms"] = self.stt_ms
         return event
 
     def mark(self, name: str) -> None:
+        ms = int((time.monotonic() - self.started_at) * 1000)
+        self.times.setdefault(name, ms)
         if timing_on():
-            LOG.info("timing %s_ms=%d", name, (time.monotonic() - self.started_at) * 1000)
+            LOG.info("timing %s_ms=%d", name, ms)
 
 
 class Reply:
@@ -185,6 +196,8 @@ class Reply:
         if new:
             self.shown = text
             await self.voice.send({"type": "assistant_delta", "id": self.id, "text": new})
+            if new.strip():  # The owner sees words now (masking can hold them back until the end).
+                self.voice.mark("first_words")
         if (new or final) and self.queue is not None and not self.cancelled:
             self.pending += new
             sentences, self.pending = split_sentences(self.pending, final=final)
