@@ -359,3 +359,39 @@ def _run_stalled_first_sentence_receipt(ws_client, *, ms: int):
     history = responses.calls[1]["input"]
     said = [m["content"] for m in history if m.get("role") == "assistant"]
     assert said == []
+
+
+@pytest.mark.parametrize("ms,expected", [
+    (1000, []),
+    (1500, ["दूसरा वाक्य …"]),
+])
+def test_failed_first_sentence_still_counts_its_audio_duration(ws_client, ms, expected):
+    import httpx
+
+    class FirstFailsSpeech(DuplexSpeech):
+        def __init__(self, script):
+            super().__init__(script, seconds=1.0)
+            self.calls = 0
+
+        async def tts_pcm(self, text, lang):
+            self.calls += 1
+            yield b"\1\0" * 24000  # 1,000 ms at 24 kHz
+            if self.calls == 1:
+                raise httpx.ConnectError("mid-sentence failure")
+
+    speech = FirstFailsSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji")],
+    })
+    agent, responses = make_agent(
+        say("पहला वाक्य अधूरा रह गया। दूसरा वाक्य दो तीन चार।"),
+        say("तीसरा जवाब।"),
+    )
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        first = run_reply_then(socket)
+        reply_id = next(e for e in first if e["type"] == "live_out_audio")["id"]
+        socket.send_json({"type": "live_played", "id": reply_id, "ms": ms})
+        socket.send_json({"type": "user_text", "text": "aage"})
+        until(socket, lambda e: e["type"] == "assistant" and e["text"] == "तीसरा जवाब।")
+    history = responses.calls[1]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said == expected

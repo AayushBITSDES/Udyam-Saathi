@@ -278,9 +278,11 @@ class Reply:
                     })
                     self.chunks += 1
                     self.audio_ms += len(chunk) * 1000 // (PCM_RATE * 2)
+                sent_ms = self.audio_ms - before
                 synthesized = task.done() and not task.cancelled() and task.exception() is None and task.result() is True
-                if sent_all and not self.cancelled and self.audio_ms > before and synthesized:
-                    self.spoken.append((sentence, self.audio_ms - before))
+                if sent_ms > 0:
+                    text = sentence if (sent_all and not self.cancelled and synthesized) else ""
+                    self.spoken.append((text, sent_ms))
         finally:
             await self.voice.send({"type": "live_out_done", "id": self.id})
 

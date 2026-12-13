@@ -130,12 +130,14 @@ def heard_text(spoken: list[tuple[str, int]], heard_ms: int) -> str:
         if left <= 0:
             break
         if left >= ms:
-            out.append(sentence)
+            if sentence:
+                out.append(sentence)
             left -= ms
             continue
-        parts = sentence.split()
-        keep = max(1, int(len(parts) * left / max(ms, 1)))
-        out.append(" ".join(parts[:keep]) + " …")
+        if sentence:
+            parts = sentence.split()
+            keep = max(1, int(len(parts) * left / max(ms, 1)))
+            out.append(" ".join(parts[:keep]) + " …")
         break
     return " ".join(out).strip()
 
