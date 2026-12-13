@@ -295,7 +295,7 @@ class Agent:
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        voice: Voice | None = None, note: str = "",
+        voice: Voice | None = None, note: str = "", organisation_answered: bool = False,
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
@@ -333,6 +333,7 @@ class Agent:
         heard = safe_text if owner_text else ""
         return await self._run(
             session, send, safe_text, card_note, voice, heard=heard, answering_card=answering_card,
+            organisation_answered=organisation_answered,
         )
 
     def _request(self, inputs: list, config: LLMConfig | None = None) -> dict:
@@ -480,9 +481,10 @@ class Agent:
 
     async def _run(
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
-        *, heard: str, answering_card: str | None = None,
+        *, heard: str, answering_card: str | None = None, organisation_answered: bool = False,
     ) -> tuple[str, str]:
         reply = voice.reply()
+        previous_org = session.facts.get("organisation_type")
 
         async def send_tool(event: dict) -> None:
             # Only model tools use this sender. Owner actions and reopens can dispatch independently
@@ -602,6 +604,16 @@ class Agent:
                 await runner.send_input(runner.pending_input)
             elif runner.pending_secure is not None:
                 await send(runner.pending_secure)
+            else:
+                # The model may have requested PAN alongside the picker on the previous
+                # turn. Offer it once after a tap or spoken answer, never over another UI.
+                org = session.facts.get("organisation_type")
+                if (
+                    org and org.status == "confirmed" and (organisation_answered or org != previous_org)
+                    and session.otp_verified and "pan" not in session.vault
+                    and not session.secure_open and not session.demo
+                ):
+                    await send({"type": "secure_box", "kind": "pan", "prompt": ""})
             return text, lang
 
         if reply.cancelled:

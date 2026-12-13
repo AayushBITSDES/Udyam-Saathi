@@ -181,7 +181,7 @@ OTP is not a field. When the practice form requests a code, the owner types it (
 
 | tool | args | effect |
 |---|---|---|
-| `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner |
+| `ask_secure` | kind: aadhaar\|pan\|bank_account, prompt | sends `secure_box`; the result tells the model to wait for the owner. If the model omits it after a new organisation answer with Aadhaar OTP verified, offer the missing PAN button under the completed reply unless another card or box takes precedence. This never opens the sheet or enters a value. |
 | `save_field` | name, value | validates the format and stores it as pending; vault kinds are refused. A `mobile` is stored as its 10 digits, starting 6 to 9: "+91", "(+91)", "91 " or "0 " in front comes off, but a 91 or 0 run into the number ("919876543210") is refused, since it could be an Aadhaar or bank account. choices and `state`, `district`, `bank_name` are stored as confirmed and filled (no card) |
 | `read_back` | names[] | sends ONE "Please check" / "कृपया जाँचें" card for the pending fields with a Correct button and a server-side snapshot of the values, titled by its sections (owner, business, address, money). Refused in the same turn as `ask_input` |
 | `ask_photo` | document: aadhaar\|pan\|passbook, prompt | after the reply, sends `input_box` with kind `photo`: one photo button for that document (passbook covers a cheque). For when a photo is easier than typing. Refused without a Sarvam key, with a card waiting, or with a secure value in the prompt |

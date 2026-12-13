@@ -79,6 +79,7 @@ TOOLS = [
              "field. Reopen an already entered value only when the owner asks to change that number.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
+             "For name use only the owner's stated or documented Aadhaar name, never a location or business. "
              "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
@@ -197,8 +198,13 @@ class ToolRunner:
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
-        if self.pending_card is not None or self.pending_input is not None:
-            raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
+        if self.pending_input is not None:
+            raise Refused(
+                f"Only {self.pending_input.name} is on screen. Ask only that question now. "
+                f"No secure button was shown. Call ask_secure for {kind} after the owner answers."
+            )
+        if self.pending_card is not None:
+            raise Refused("Wait for the owner to answer the card before opening a secure box.")
         if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
         already = kind in self.session.vault and kind not in self.session.vault_pending
