@@ -175,7 +175,8 @@ def test_real_chromium_wants_a_new_otp_after_an_aadhaar_correction(live_server, 
 
         async def verify():
             await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])")
 
         async with playwright.async_playwright() as p:
@@ -271,7 +272,8 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
             # 4. A new OTP for the current details verifies them under the latest revision.
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])")
             for _ in range(50):
                 if relayed("otp_verified"):
@@ -317,7 +319,8 @@ def test_real_chromium_presses_generate_otp_only_after_a_queued_correction(live_
             await asyncio.sleep(1.0)  # Long enough for a late correction to have cancelled it.
             still_open = await page.is_visible("#otp-box")
             raw = await page.evaluate("document.getElementById('f-aadhaar').dataset.raw")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])")
             await driver.close()
             await browser.close()

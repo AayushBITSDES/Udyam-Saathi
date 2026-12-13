@@ -193,8 +193,10 @@
   function sendOtp(value) {
     if (!otpChallenge || otpChallenge.mode !== state.portalMode) return false;
     const { box, ticket, mode } = otpChallenge;
-    return mode === "iframe" ? U.portal.sendIframeOtp(box, ticket, value)
-      : U.ws.send({ type: "portal_input", kind: "otp", box, value });
+    if (mode === "iframe") return U.portal.sendIframeOtp(box, ticket, value);
+    const msg = { type: "portal_input", kind: "otp", box, value };
+    if (ticket !== undefined) msg.ticket = ticket;
+    return U.ws.send(msg);
   }
 
   function openOtpSheet(box, ticket) {

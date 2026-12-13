@@ -433,3 +433,105 @@ def test_barge_in_while_stalled_primary_is_closing_never_starts_backup():
 
     text, closed, backup_calls = asyncio.run(go())
     assert text == "" and closed == 1 and backup_calls == []
+
+
+def test_parent_cancel_while_draining_stop_on_timeout_never_starts_backup():
+    """Reset/disconnect (`turn.cancel()`) firing while `_attempt` drains its cancelled `stop` waiter after
+    a primary timeout must NOT be swallowed: the turn raises CancelledError, closes primary, and never
+    starts the backup."""
+
+    class CancelParentOnStopCancel(asyncio.Event):
+        def __init__(self):
+            super().__init__()
+            self.parent: asyncio.Task | None = None
+
+        async def wait(self):
+            try:
+                return await super().wait()
+            except asyncio.CancelledError:
+                if self.parent is not None:
+                    self.parent.cancel()
+                raise
+
+    async def go():
+        from app.session import Session
+        from app.speech import Voice
+
+        primary, backup = SlowClose(), Hung()
+        agent = pair(primary, backup, after=0.03)
+        session = Session()
+
+        async def send(_event):
+            pass
+
+        voice = Voice(send, session, None, live=True)
+        orig_reply = voice.reply
+        stop_event = CancelParentOnStopCancel()
+
+        def hooked_reply():
+            reply = orig_reply()
+            reply.interrupted = stop_event
+            return reply
+
+        voice.reply = hooked_reply
+        turn = asyncio.create_task(agent.turn(session, send, "namaste", owner_text=True, voice=voice))
+        stop_event.parent = turn
+        await primary.closing.wait()  # Timeout fired -> stop cancelled -> turn.cancel() ran -> primary closing.
+        primary.gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        return primary.closed, backup.calls
+
+    closed, backup_calls = asyncio.run(go())
+    assert closed == 1 and backup_calls == []
+
+
+def test_parent_cancel_while_draining_stop_after_task_done_propagates():
+    """Reset/disconnect (`turn.cancel()`) firing while `_attempt` drains its cancelled `stop` waiter right
+    after `task` completes must NOT be swallowed into returning a reply or running tools."""
+
+    class CancelParentOnStopCancel(asyncio.Event):
+        def __init__(self):
+            super().__init__()
+            self.parent: asyncio.Task | None = None
+
+        async def wait(self):
+            try:
+                return await super().wait()
+            except asyncio.CancelledError:
+                if self.parent is not None:
+                    self.parent.cancel()
+                raise
+
+    async def go():
+        from app.session import Session
+        from app.speech import Voice
+
+        primary = FakeResponses(say("Should not be spoken after Reset"))
+        backup = FakeResponses(say("Backup"))
+        agent = pair(primary, backup, after=1.0)
+        session = Session()
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        voice = Voice(send, session, None, live=True)
+        orig_reply = voice.reply
+        stop_event = CancelParentOnStopCancel()
+
+        def hooked_reply():
+            reply = orig_reply()
+            reply.interrupted = stop_event
+            return reply
+
+        voice.reply = hooked_reply
+        turn = asyncio.create_task(agent.turn(session, send, "namaste", owner_text=True, voice=voice))
+        stop_event.parent = turn
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        return sent, backup.calls
+
+    sent, backup_calls = asyncio.run(go())
+    assert backup_calls == []
+    assert not any(e.get("type") == "assistant" for e in sent)

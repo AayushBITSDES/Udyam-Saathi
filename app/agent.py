@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import time
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -388,21 +387,23 @@ class Agent:
             if not done and reply.raw.rstrip() != before:
                 # Words are already out: do not fail over, only wait for completion or a barge-in.
                 done, _ = await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
-        except asyncio.CancelledError:  # The turn was cancelled (Reset, a disconnect): close the stream first.
+        except asyncio.CancelledError:  # The turn was cancelled (Reset, a disconnect): close both children first.
             stop.cancel()
             task.cancel()
-            await join(task)
+            await join(task, stop)
             raise
         if task in done:
             stop.cancel()
-            with suppress(asyncio.CancelledError):
-                await stop
+            try:
+                await join(stop)
+            except asyncio.CancelledError:
+                if not task.cancelled():
+                    task.exception()  # Turn was cancelled: do not leave a finished child's exception unretrieved.
+                raise
             return await task
         stop.cancel()
-        with suppress(asyncio.CancelledError):
-            await stop
         task.cancel()
-        await join(task)  # Raises CancelledError if the turn was cancelled meanwhile: no backup then.
+        await join(task, stop)  # Preserves parent CancelledError if the turn is cancelled while draining.
         if reply.cancelled:
             return None
         raise Stalled("The model did not start answering in time.")
@@ -616,17 +617,20 @@ class Agent:
         return replay, output
 
 
-async def join(task: asyncio.Task, limit: float = CLOSE_WAIT_S) -> None:
-    """Wait (up to `limit`) for a cancelled round to close its stream, uninterrupted. If the turn is cancelled
-    meanwhile, that cancellation is kept and raised once the round has finished."""
+async def join(*tasks: asyncio.Task, limit: float = CLOSE_WAIT_S) -> None:
+    """Wait (up to `limit`) for cancelled child tasks to close cleanly, uninterrupted. A child's own cancellation
+    never raises here (`asyncio.wait` returns it as done); if the parent task is cancelled meanwhile, that
+    cancellation is kept and raised once the children finish or `limit` expires."""
+    pending = {task for task in tasks if not task.done()}
     cancelled, end = False, time.monotonic() + limit
-    while not task.done() and (left := end - time.monotonic()) > 0:
+    while pending and (left := end - time.monotonic()) > 0:
         try:
-            await asyncio.wait({task}, timeout=left)
+            _, pending = await asyncio.wait(pending, timeout=left)
         except asyncio.CancelledError:
             cancelled = True
-    if task.done() and not task.cancelled():
-        task.exception()  # Retrieved: the round was given up on, so its error is not reported.
+    for task in tasks:
+        if task.done() and not task.cancelled():
+            task.exception()  # Retrieved: the abandoned child's error is not reported.
     if cancelled:
         raise asyncio.CancelledError
 

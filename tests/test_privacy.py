@@ -349,8 +349,10 @@ def test_the_chat_has_no_otp_entry_path():
     assert kinds == ["aadhaar", "pan", "bank_account", "otp"]
     assert 'kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value"' in sheet
     otp_send = sheet.split("function sendOtp(value) {", 1)[1].split("\n  }", 1)[0]
-    assert 'mode === "iframe" ? U.portal.sendIframeOtp(box, ticket, value)' in otp_send
-    assert 'U.ws.send({ type: "portal_input", kind: "otp", box, value })' in otp_send
+    assert 'if (mode === "iframe") return U.portal.sendIframeOtp(box, ticket, value);' in otp_send
+    assert 'const msg = { type: "portal_input", kind: "otp", box, value };' in otp_send
+    assert 'if (ticket !== undefined) msg.ticket = ticket;' in otp_send
+    assert 'return U.ws.send(msg);' in otp_send
     assert "secure_value" not in otp_send and "user_text" not in otp_send
     assert "otp" not in VAULT_KINDS
 

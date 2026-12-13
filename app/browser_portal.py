@@ -69,7 +69,7 @@ def post_js(ms: int) -> str:
 POST = post_js(POST_TIMEOUT_MS)
 IDLE_WAIT_MS = 15000
 RELAYED = frozenset({
-    "otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "final_otp_cleared",
+    "otp_sent", "otp_cleared", "otp_verified", "otp_rejected", "otp_unplaced", "final_otp_cleared",
     "pan_validated", "submit_state", "submitted",
 })
 TYPE_DELAY_MS = 35
@@ -78,9 +78,10 @@ KEYS = {
     "ArrowDown": 40, "Delete": 46,
 }
 MAX_TEXT = 64
-# The owner types an OTP in the app; it goes into the form's own box and the owner's Send presses that box's
-# button. Never through the model, and never on the driver's own initiative (see click()).
-OTP_BOXES = {"aadhaar": ("#otp", "#btn-validate-otp"), "final": ("#final-otp", "#btn-final-submit")}
+# The owner types an OTP in the app; the practice page's atomic `placeOtp` checks the active challenge ticket
+# before submitting (or posts `otp_unplaced` on a stale/inactive challenge). Never through the model, and never
+# on the driver's own initiative (see click()).
+OTP_BOXES = frozenset({"aadhaar", "final"})
 # The owner's Resend OTP from the app's OTP sheet: the box's own button, pressed only while that box is open.
 RESEND_BUTTONS = {"aadhaar": "#btn-resend-otp", "final": "#btn-resend-final-otp"}
 VIEW_W, VIEW_H = (320, 1280), (480, 2000)
@@ -575,10 +576,11 @@ class PortalDriver:
         elif kind == "text" and isinstance(message.get("text"), str):
             await self.cdp.send("Input.insertText", {"text": message["text"][:MAX_TEXT]})
         elif kind == "otp" and message.get("box") in OTP_BOXES and re.fullmatch(r"\d{6}", str(message.get("value"))):
-            box, button = OTP_BOXES[message["box"]]
-            await self.page.fill(box, "", timeout=5000)
-            await self.page.type(box, message["value"], delay=TYPE_DELAY_MS, timeout=5000)
-            await self.page.click(button, timeout=5000)
+            ticket = message.get("ticket")
+            await self.page.evaluate(
+                "m => enqueue(() => placeOtp(m))",
+                {"box": message["box"], "ticket": ticket if isinstance(ticket, str) else None, "value": str(message["value"])},
+            )
         elif kind == "otp_resend" and message.get("box") in RESEND_BUTTONS:
             button = RESEND_BUTTONS[message["box"]]
             # Only while that box is open and not already resending: a second tap never waits on the socket.

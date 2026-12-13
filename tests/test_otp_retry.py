@@ -88,11 +88,12 @@ def test_the_aadhaar_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_ve
             page = driver.page
             await start_aadhaar_otp(driver)
             note = await page.inner_text("#otp-box .note")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": WRONG})
+            ticket = relayed(sent)[-1]["ticket"]
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": WRONG})
             await until(lambda: len(rejections(sent)) == 1)
             wrong = await page.inner_text("#otp-error")
             await page.clock.fast_forward("10:01")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": RIGHT})
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": RIGHT})
             await until(lambda: len(rejections(sent)) == 2)
             expired = await page.inner_text("#otp-error")
             verified_early = await page.is_visible("#aadhaar-ok")
@@ -101,7 +102,8 @@ def test_the_aadhaar_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_ve
             await until(lambda: relayed(sent)[-1].get("resent") is True)
             resent = (await page.input_value("#otp"), await page.is_visible("#otp-error"),
                       await page.inner_text("#otp-resent"))
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": RIGHT})
+            fresh = relayed(sent)[-1]["ticket"]
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": fresh, "value": RIGHT})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])")
             await until(lambda: relayed(sent)[-1]["type"] == "otp_verified")
             await driver.close()
@@ -162,7 +164,7 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
             driver = await open_form(browser, server, send)
             page = driver.page
             await start_aadhaar_otp(driver)
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": RIGHT})
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": relayed(sent)[-1]["ticket"], "value": RIGHT})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
@@ -179,11 +181,12 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
             note = await page.inner_text("#final-otp-box .note")
-            await driver.owner_input({"kind": "otp", "box": "final", "value": WRONG})
+            final_ticket = relayed(sent)[-1]["ticket"]
+            await driver.owner_input({"kind": "otp", "box": "final", "ticket": final_ticket, "value": WRONG})
             await until(lambda: len(rejections(sent)) == 1)
             wrong = await page.inner_text("#final-otp-error")
             await page.clock.fast_forward("10:01")
-            await driver.owner_input({"kind": "otp", "box": "final", "value": RIGHT})
+            await driver.owner_input({"kind": "otp", "box": "final", "ticket": final_ticket, "value": RIGHT})
             await until(lambda: len(rejections(sent)) == 2)
             expired = await page.inner_text("#final-otp-error")
             issued_early = await page.is_visible("#certificate")
@@ -191,7 +194,8 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
             await driver.owner_input({"kind": "otp_resend", "box": "final"})
             await until(lambda: relayed(sent)[-1].get("resent") is True)
             resent = await page.inner_text("#final-otp-resent")
-            await driver.owner_input({"kind": "otp", "box": "final", "value": RIGHT})
+            fresh_final = relayed(sent)[-1]["ticket"]
+            await driver.owner_input({"kind": "otp", "box": "final", "ticket": fresh_final, "value": RIGHT})
             await page.wait_for_selector("#certificate:not([hidden])")
             await until(lambda: relayed(sent)[-1]["type"] == "submitted")
             await driver.close()
