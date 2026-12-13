@@ -233,7 +233,7 @@ def _prior_history(session: Session) -> list[dict]:
         if len(kept) >= MAX_PRIOR_PAIRS:
             break
         if item["role"] == "assistant":
-            answer = item["content"]
+            answer = item["content"] if item.get("content") else None
         elif item["role"] == "user" and answer is not None:
             user_text = session.mask_vault(item["content"])
             reply_text = session.mask_vault(answer)
@@ -475,7 +475,9 @@ class Agent:
                 return "", session.lang
             text, lang = await reply.finish()
             if text:
-                session.history.extend([user, {"role": "assistant", "content": text}])
+                entry = {"role": "assistant", "content": reply.history_text(text)}
+                reply.history_entry = entry
+                session.history.extend([user, entry])
             return text, lang
 
         pinned: Backend | None = None
@@ -538,9 +540,13 @@ class Agent:
             text, lang = await reply.finish()
             if reply.cancelled:  # Cut in while finishing: no card, box or secure box follows.
                 if text:
-                    session.history.extend([user, {"role": "assistant", "content": text}])
+                    entry = {"role": "assistant", "content": reply.history_text(text)}
+                    reply.history_entry = entry
+                    session.history.extend([user, entry])
                 return text, lang
-            session.history.extend([user, {"role": "assistant", "content": text}])
+            entry = {"role": "assistant", "content": reply.history_text(text)}
+            reply.history_entry = entry
+            session.history.extend([user, entry])
             session.note_sent("assistant")
             card = runner.pending_card
             if card is not None and card.unchanged(session):

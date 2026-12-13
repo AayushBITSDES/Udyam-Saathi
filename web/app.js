@@ -32,6 +32,7 @@
       llm: cfg.llm !== false,
       sarvam: cfg.sarvam !== false,
       live: cfg.live === true,
+      live_duplex: cfg.live_duplex === true,
       model: cfg.model || "",
       fallback: cfg.fallback || "",
       switches: cfg.switches === true
@@ -247,7 +248,9 @@
         }
         // A Demo line: tell the server when it has been spoken, so the script keeps pace with the voice.
         const ack = msg.ack === true && msg.id ? () => wsSend({ type: "demo_spoken", id: msg.id }) : null;
-        if (msg.audio === "stream") {
+        if (msg.audio === "live") {
+          // Duplex: the words arrive as live_out_audio (web/liveplayer.js); nothing to speak here.
+        } else if (msg.audio === "stream") {
           finals.set(msg.id, { text, lang });
         } else if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
@@ -269,6 +272,22 @@
         if (btn) btn.hidden = !(state.demo && (msg.state === "paused" || msg.state === "waiting"));
         break;
       }
+
+      case "live_out_audio":
+        if (state.audioEnabled) U.livePlayer.push(msg.id, msg.seq, msg.b64, msg.rate);
+        break;
+
+      case "live_out_clear":
+        U.livePlayer.clear(msg.id);
+        break;
+
+      case "live_out_duck":
+        U.livePlayer.duck(Boolean(msg.on));
+        break;
+
+      case "live_out_done":
+        U.livePlayer.done(msg.id);
+        break;
 
       case "audio_chunk":
         U.messages.addBubbleAudio(msg.id, msg.b64);
@@ -445,7 +464,7 @@
       demoPlaying = false;
       return;
     }
-    const on = U.audioQueue.isSpeaking() || window.Udyam.speech.isBusy();
+    const on = U.audioQueue.isSpeaking() || U.livePlayer.isSpeaking() || window.Udyam.speech.isBusy();
     if (on !== demoPlaying) {
       demoPlaying = on;
       wsSend({ type: "demo_audio", playing: on });
@@ -527,6 +546,7 @@
     document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
       event.currentTarget.hidden = true;
       U.audioQueue.unlock();
+      if (U.livePlayer) U.livePlayer.unlock();
       U.ws.send({ type: "demo_resume" });
     });
 
