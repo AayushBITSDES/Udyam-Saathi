@@ -349,7 +349,7 @@ class SarvamClient:
         body = response.json()
         return body.get("transcript") or "", body.get("language_code") or ""
 
-    def tts_payload(self, text: str, lang: str, model: str | None = None) -> dict:
+    def tts_payload(self, text: str, lang: str, model: str | None = None, codec: str = "mp3") -> dict:
         code = normalize_lang(lang)
         model, speaker = voice_for(code, model or self.tts_model)
         return {
@@ -357,7 +357,7 @@ class SarvamClient:
             "language_code": SARVAM_LANGS[code],
             "speaker": speaker,
             "model": model,
-            "output_audio_codec": "mp3",
+            "output_audio_codec": codec,  # duplex asks for linear16 (raw PCM)
             # Reads "10-digit", dates and rupee amounts the way people say them.
             "enable_preprocessing": True,
         }

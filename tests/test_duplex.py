@@ -1,5 +1,8 @@
 """Sarvam duplex hands-free mode (app/duplex.py): streamed PCM, backchannels, barge-in, heard-only history."""
 
+import asyncio
+import json
+
 import pytest
 
 from app.duplex import heard_text, is_backchannel, looks_unfinished
@@ -162,3 +165,25 @@ def test_a_slow_answer_gets_a_short_acknowledgement_first(ws_client, monkeypatch
     audio_ids = [e["id"] for e in events if e["type"] == "live_out_audio"]
     assert audio_ids[0].startswith("ack-") and not audio_ids[-1].startswith("ack-")
     assert speech.spoken[0] in {text for options in duplex.ACKS.values() for text in options}
+
+
+def test_pcm_chunks_streams_linear16_from_the_real_sarvam_client():
+    import httpx
+
+    from app.duplex import PCM_RATE, pcm_chunks
+    from app.sarvam import SarvamClient
+
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, content=b"\x01\x02\x03\x04\x05")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            return [chunk async for chunk in pcm_chunks(SarvamClient("fixture-key", http), "नमस्ते", "hi")]
+
+    chunks = asyncio.run(run())
+    assert sent[0]["output_audio_codec"] == "linear16"
+    assert sent[0]["speech_sample_rate"] == PCM_RATE
+    assert b"".join(chunks) == b"\x01\x02\x03\x04"  # whole 16-bit samples only
