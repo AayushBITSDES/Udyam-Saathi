@@ -18,7 +18,7 @@
   color: var(--blue);
   font: inherit;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 550;
   line-height: 1.2;
   cursor: pointer;
   display: inline-flex;
@@ -128,7 +128,7 @@
   margin: 0;
   color: var(--mute);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -182,8 +182,8 @@
 }
 
 .doc-capture-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.doc-capture-text strong { color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.2; }
-.doc-capture-text small { color: #4B5260; font-size: 13px; font-weight: 400; line-height: 1.35; }
+.doc-capture-text strong { color: var(--ink); font-size: 16px; font-weight: 650; line-height: 1.2; }
+.doc-capture-text small { color: #4B5260; font-size: 13px; font-weight: 450; line-height: 1.35; }
 
 .doc-capture-cam {
   width: 44px;
@@ -209,7 +209,7 @@
   background: var(--tint);
   color: var(--ink);
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 550;
   margin-top: 6px;
 }
 
@@ -246,7 +246,7 @@
   color: var(--blue);
   font: inherit;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
 }

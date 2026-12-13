@@ -18,7 +18,7 @@
   padding: 22px 26px 110px;
 }
 
-.review-title { margin: 0; font-size: 30px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+.review-title { margin: 0; font-size: 30px; font-weight: 650; line-height: 1.2; color: var(--ink); }
 
 .tbl {
   margin-top: 18px;
@@ -34,7 +34,7 @@
   gap: 10px;
   padding: 11px 0;
   font-size: 18px;
-  font-weight: 400;
+  font-weight: 450;
   border: 0;
   border-bottom: 1px solid rgba(213, 218, 227, 0.55);
   background: transparent;
@@ -44,7 +44,7 @@
 
 .tr:last-child { border-bottom: 0; }
 .tr span { color: #4B5260; flex: none; }
-.tr b { font-weight: 500; margin-left: auto; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
+.tr b { font-weight: 550; margin-left: auto; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .tr.tap svg { color: #A9AEB6; flex: none; }
 /* Heard but not yet confirmed: muted value with an amber dot before it. */
 .tr.is-pending b { color: #6B7280; }
@@ -65,7 +65,7 @@
   margin-top: 4px;
   padding-top: 12px;
 }
-.tr.tot b { font-size: 20px; font-weight: 600; }
+.tr.tot b { font-size: 20px; font-weight: 650; }
 
 .review-edit-row {
   padding: 12px 0;
@@ -90,8 +90,8 @@
 }
 
 .perk svg { flex: none; margin-top: 2px; }
-.perk b { display: block; font-size: 17px; font-weight: 500; color: var(--ink); }
-.perk span { display: block; font-size: 15px; font-weight: 400; line-height: 1.45; color: #4B5260; margin-top: 2px; }
+.perk b { display: block; font-size: 17px; font-weight: 550; color: var(--ink); }
+.perk span { display: block; font-size: 15px; font-weight: 450; line-height: 1.45; color: #4B5260; margin-top: 2px; }
 
 .review-flt {
   position: absolute;
@@ -120,6 +120,6 @@
   align-items: center;
   gap: 10px;
   font-size: 19px;
-  font-weight: 500;
+  font-weight: 550;
   box-shadow: 0 6px 18px rgba(0, 102, 236, 0.35);
 }
