@@ -163,6 +163,7 @@ class Reply:
         self.queue: asyncio.Queue | None = None
         self.sender: asyncio.Task | None = None
         self.tasks: list[asyncio.Task] = []
+        self.jobs: list = []  # Queued model PortalJobs for this reply; skipped immediately on cancel if not started.
         self.chunks = 0
         self.duplex = voice.duplex
         self.spoken: list[tuple[str, int]] = []  # (sentence, ms of audio) as sent, for what the owner heard.
@@ -356,11 +357,17 @@ class Reply:
     def cancelled(self) -> bool:
         return self.interrupted.is_set()
 
+    def track_job(self, job) -> None:
+        self.jobs.append(job)
+
     def cancel(self) -> None:
         """The owner spoke or pressed the mic: stop the text stream and any audio not yet sent."""
         if self.cancelled:
             return
         self.interrupted.set()
+        for job in self.jobs:
+            if job.queued and not job.started:
+                job.skip()
         for task in self.tasks:
             task.cancel()
 

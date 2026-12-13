@@ -368,3 +368,68 @@ def test_a_turn_stays_on_the_model_that_answered_its_first_round(ws_client):
     reasoning = [item for item in backup.calls[1]["input"] if item.get("type") == "reasoning"]
     assert [item["encrypted_content"] for item in reasoning] == ["sarvam-only"]  # Back to its own provider.
     assert stats(events)[0]["provider"] == "sarvam"
+
+
+def test_barge_in_during_silent_primary_stops_without_starting_backup_and_next_turn_runs(ws_client):
+    """Barge-in (`interrupt`) while primary is silent cancels primary immediately, never invokes the
+    backup, does not cool down primary, and lets the next owner turn run without waiting."""
+
+    class FirstHangsThenAnswers:
+        def __init__(self):
+            self.calls, self.cancelled = [], 0
+
+        async def create(self, **kwargs):
+            self.calls.append(kwargs)
+            if len(self.calls) == 1:
+                try:
+                    await asyncio.sleep(3600)
+                except asyncio.CancelledError:
+                    self.cancelled += 1
+                    raise
+            return FakeStream(stream_events(say("Ji, Sunita ji.")))
+
+    primary = FirstHangsThenAnswers()
+    backup = Hung()
+    agent = pair(primary, backup, after=0.3)
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "namaste"})
+        while socket.receive_json()["type"] != "ai_view":
+            pass
+        socket.send_json({"type": "interrupt"})
+        first = []
+        while (event := socket.receive_json()) != {"type": "thinking", "on": False}:
+            first.append(event)
+        second = send_turn(socket, "user_text", text="mera naam Sunita hai")
+    assert primary.cancelled == 1
+    assert backup.calls == []  # No backup request for the interrupted turn.
+    assert agent.backends[0].down_until == 0.0  # Interruption is not a provider outage.
+    assert "assistant" not in [e["type"] for e in first] and stats(first) == []
+    assert next(e for e in second if e["type"] == "assistant")["text"] == "Ji, Sunita ji."
+    assert stats(second) == [{"type": "ai_stats", "provider": "openai", "model": "gpt-6-luna"}]
+
+
+def test_barge_in_while_stalled_primary_is_closing_never_starts_backup():
+    """If the owner barges in while a timed-out primary stream is still closing, failover is suppressed."""
+
+    async def go():
+        from app.session import Session
+        from app.speech import Voice
+
+        primary, backup = SlowClose(), FakeResponses(say("Backup reply"))
+        agent = pair(primary, backup, after=0.05)
+        session = Session()
+
+        async def send(_event):
+            pass
+
+        voice = Voice(send, session, None, live=True)
+        task = asyncio.create_task(agent.turn(session, send, "namaste", owner_text=True, voice=voice))
+        await primary.closing.wait()  # Deadline elapsed; stream is mid-close.
+        session.reply.cancel()  # Owner barges in before close finishes.
+        primary.gate.set()
+        text, _ = await task
+        return text, primary.closed, backup.calls
+
+    text, closed, backup_calls = asyncio.run(go())
+    assert text == "" and closed == 1 and backup_calls == []

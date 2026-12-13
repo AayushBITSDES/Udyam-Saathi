@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -301,6 +302,14 @@ def confirmed_values(session: Session) -> list[tuple[str, str]]:
     return values
 
 
+class _FillEvent(dict):
+    """A portal_fill payload carrying a skip hook as an attribute only, never a serialized key."""
+
+    def __init__(self, event: dict, on_skip: Callable[[], None]):
+        super().__init__(event)
+        self.on_skip = on_skip
+
+
 async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
     """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
     owner moves to the other kind of form stops here. Returns whether the form has the value."""
@@ -310,8 +319,18 @@ async def send_fill(session: Session, send: Send, name: str, value: str, notes: 
             and session.pan_sent.get(name) == value):
         session.filled.add(name)
         return True
-    await send(session.portal_fill(name, value))
-    if session.mark_filled(name, value) and notes is not None:
+    token = session.next_fill_token()
+    skipped = False
+
+    def on_skip() -> None:
+        nonlocal skipped
+        skipped = True
+        session.unmark_fill(name, token)
+
+    await send(_FillEvent(session.portal_fill(name, value), on_skip))
+    if skipped:
+        return False
+    if session.mark_filled(name, value, token=token) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)
     return True
 

@@ -236,3 +236,110 @@ def test_browser_driver_skips_queued_jobs_of_a_cancelled_reply_but_finishes_the_
     assert ("type_done", "#f-name", "Sunita Devi") in log  # The running field finished whole.
     assert not any("Sunita Catering" in str(entry) for entry in log)  # The queued one was skipped.
     assert ("type_done", "#f-address_city", "Pune") in log  # Unrelated jobs are untouched.
+
+
+def test_skipped_queued_pan_fill_keeps_confirmation_allows_retry_and_stale_skip_cannot_clear_newer_fill():
+    """Voice-confirming a pending PAN correction from a photo, cutting in before its queued browser job
+    starts, then retrying: owner confirmation stays intact, the dropped job does not block the retry, the
+    retry writes the PAN to the browser, and draining the older skipped job cannot clear the newer fill."""
+
+    class BlockedPanPage(FakePage):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+            self.posts = []
+
+        async def type(self, selector, text, **kwargs):
+            if selector == "#f-name":
+                self.started.set()
+                await self.release.wait()
+            self.log.append(("type_done", selector, text))
+
+        async def evaluate(self, script, arg=None):
+            if isinstance(arg, dict) and arg.get("type") == "fill":
+                self.posts.append(arg)
+            return await super().evaluate(script, arg)
+
+    async def go():
+        page = BlockedPanPage()
+        driver = driver_for(page)
+        session = Session()
+        session.mark_filled("pan", "OLDPA1111A")  # Previously applied PAN before correction.
+        session.store_vault("pan", "NEWPA2222B", confirmed=False)  # Pending PAN from photo.
+        events = []
+
+        async def send(event):
+            events.append(event)
+            if event.get("type") in ("portal_fill", "portal_action"):
+                driver.enqueue(event)
+
+        # Hold the driver worker busy on an unrelated fill so the PAN fill stays queued.
+        driver.enqueue({"type": "portal_fill", "name": "name", "value": "Sunita Devi"})
+        await asyncio.wait_for(page.started.wait(), timeout=2.0)
+
+        # Round 1: read_back opens the card for the pending PAN.
+        agent = Agent(SimpleNamespace(responses=FakeResponses(
+            calls(function_call("read_back", names=["pan"])),
+            say("Kya yeh PAN sahi hai?"),
+        )), stream=True)
+        await agent.turn(session, send, "photo bhej diya", owner_text=True, voice=Voice(send, session, None, live=True))
+        card_id = session.readback_card.id
+
+        # Round 2: owner voice-confirms the card; confirm_fields confirms PAN and queues the fill.
+        # Cut in right after the tool finishes (while the PAN job is still queued behind #f-name).
+        class CutAfterConfirm:
+            def __init__(self):
+                self.step = 0
+
+            async def create(self, **kwargs):
+                self.step += 1
+                if self.step == 1:
+                    return FakeStream(stream_events(calls(function_call("confirm_fields", names=["pan"]))))
+                session.reply.cancel()  # Cut in before the queued browser job starts.
+                return FakeStream(stream_events(say("PAN bhar diya.")))
+
+        agent.client = SimpleNamespace(responses=CutAfterConfirm())
+        await agent.turn(
+            session, send, "haan sahi hai", owner_text=True, card_id=card_id,
+            voice=Voice(send, session, None, live=True),
+        )
+        # Confirmation stays, but the skipped queued job must not count as applied.
+        confirmed_after_cut = ("pan" in session.vault and "pan" not in session.vault_pending)
+        filled_after_cut = "pan" in session.filled
+        pan_sent_after_cut = session.pan_sent.get("pan")
+
+        # Round 3: retry fill_portal(["pan"]) WHILE the old skipped job is still sitting in driver.jobs!
+        agent.client = SimpleNamespace(responses=FakeResponses(
+            calls(function_call("fill_portal", names=["pan"])),
+            say("PAN bhar diya."),
+        ))
+        await agent.turn(session, send, "PAN bhar do", owner_text=True, voice=Voice(send, session, None, live=True))
+
+        # Now release #f-name so the driver drains BOTH the older skipped job and the newer retry job.
+        page.release.set()
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+
+        # Also prove directly that an older skipped job whose on_skip runs AFTER a newer fill cannot clear it.
+        stale_flag = asyncio.Event()
+        stale_token = session.fill_tokens["pan"] - 1
+        stale_job = PortalJob(
+            {"type": "portal_fill", "name": "pan", "value": "NEWPA2222B"},
+            stale_flag,
+            on_skip=lambda: session.unmark_fill("pan", stale_token),
+        )
+        stale_flag.set()
+        driver.enqueue(stale_job)
+        await asyncio.wait_for(driver.jobs.join(), timeout=2.0)
+        await driver.close()
+        typed_pans = [entry[2] for entry in page.log if entry[0] == "type_done" and entry[1] == "#f-pan"]
+        return (confirmed_after_cut, filled_after_cut, pan_sent_after_cut,
+                "pan" in session.filled, session.pan_sent.get("pan"), typed_pans)
+
+    confirmed_after_cut, filled_after_cut, pan_sent_after_cut, filled_final, pan_sent_final, typed_pans = asyncio.run(go())
+    assert confirmed_after_cut is True
+    assert filled_after_cut is False
+    assert pan_sent_after_cut != "NEWPA2222B"
+    assert filled_final is True
+    assert pan_sent_final == "NEWPA2222B"
+    assert typed_pans == ["NEWPA2222B"]  # Written once, by the retry only (the skipped job never ran).

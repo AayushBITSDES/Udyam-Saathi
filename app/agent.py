@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -340,19 +341,24 @@ class Agent:
         backend that answered its first round (`pinned`), so the reasoning items in its input are always that
         provider's own. Until this round's reply has said something, a backend that fails or stalls gives way to
         the next, which gets the same plain-text history and tool results, with the reasoning dropped. Once words
-        are out, an error ends the turn as before."""
+        are out, an error ends the turn as before. A barge-in (`reply.interrupted`) stops the current request
+        without failing over."""
         order = self._order()
         if pinned is not None:
             order = [pinned, *(backend for backend in order if backend is not pinned)]
         before = reply.raw.rstrip()
         switched_off = pinned is None and "model" in voice.session.faults
         for index, backend in enumerate(order):
+            if reply.cancelled:
+                return None, pinned
             last = index == len(order) - 1
             try:
                 if switched_off and index == 0:
                     raise SwitchedOff("The AI model is switched off for the test.")
                 response = await self._attempt(backend, inputs, reply, before, None if last else self.failover_after)
             except OpenAIError as exc:
+                if reply.cancelled:
+                    return None, pinned
                 if last or reply.raw.rstrip() != before:
                     raise
                 reason = "switch" if isinstance(exc, SwitchedOff) else "stall" if isinstance(exc, Stalled) else "error"
@@ -363,25 +369,42 @@ class Agent:
                 voice.failover = {"from": backend.config.provider, "reason": reason}
                 inputs[:] = [item for item in inputs if item.get("type") != "reasoning"]
                 continue
+            if response is None or reply.cancelled:
+                return None, pinned
             voice.route = {"provider": backend.config.provider, "model": backend.config.model}
             return response, backend
         raise OpenAIError("No model is configured.")
 
     async def _attempt(self, backend: Backend, inputs: list, reply: Reply, before: str, deadline: float | None):
-        """One round on one backend. With a deadline, a backend that has said nothing by then is cut off."""
-        if deadline is None:
-            return await self._create(inputs, reply, backend)
+        """One round on one backend. Observes `reply.interrupted` so a barge-in stops a silent or slow request
+        immediately without failing over; with a deadline, a silent backend that has not been interrupted is
+        cut off and raises Stalled."""
+        if reply.cancelled:
+            return None
         task = asyncio.create_task(self._create(inputs, reply, backend))
+        stop = asyncio.create_task(reply.interrupted.wait())
         try:
-            done, _ = await asyncio.wait({task}, timeout=deadline)
+            done, _ = await asyncio.wait({task, stop}, timeout=deadline, return_when=asyncio.FIRST_COMPLETED)
+            if not done and reply.raw.rstrip() != before:
+                # Words are already out: do not fail over, only wait for completion or a barge-in.
+                done, _ = await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:  # The turn was cancelled (Reset, a disconnect): close the stream first.
+            stop.cancel()
             task.cancel()
             await join(task)
             raise
-        if done or reply.raw.rstrip() != before:
-            return await task  # Cancelling the turn here cancels the stream too, and waits for it.
+        if task in done:
+            stop.cancel()
+            with suppress(asyncio.CancelledError):
+                await stop
+            return await task
+        stop.cancel()
+        with suppress(asyncio.CancelledError):
+            await stop
         task.cancel()
         await join(task)  # Raises CancelledError if the turn was cancelled meanwhile: no backup then.
+        if reply.cancelled:
+            return None
         raise Stalled("The model did not start answering in time.")
 
     async def _create(self, inputs: list, reply: Reply, backend: Backend | None = None):
@@ -447,7 +470,8 @@ class Agent:
             if event.get("type") in ("portal_fill", "portal_action"):
                 if reply.cancelled:
                     raise Refused("The owner interrupted this reply.")
-                event = PortalJob(event, reply.interrupted)
+                event = PortalJob(event, reply.interrupted, on_skip=getattr(event, "on_skip", None))
+                reply.track_job(event)
             await send(event)
 
         runner = ToolRunner(

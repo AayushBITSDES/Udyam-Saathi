@@ -352,6 +352,9 @@ class Session:
     # The practice portal clears approval on every PAN fill, even for an unchanged value.
     pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
     pan_requests: deque[int] = field(default_factory=deque)
+    # Monotonic token of the last recorded fill per field, so a skipped browser job only rolls back its own write.
+    fill_tokens: dict[str, int] = field(default_factory=dict)
+    fill_seq: int = 0
     pan_validated: bool = False
     plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
@@ -397,9 +400,14 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
-    def mark_filled(self, name: str, value: str | None = None) -> bool:
+    def next_fill_token(self) -> int:
+        self.fill_seq += 1
+        return self.fill_seq
+
+    def mark_filled(self, name: str, value: str | None = None, *, token: int | None = None) -> bool:
         """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
+        self.fill_tokens[name] = token if token is not None else self.next_fill_token()
         self.filled.add(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         if name in PAN_DETAILS:
@@ -415,6 +423,16 @@ class Session:
             self.clear_otp()
             return True
         return False
+
+    def unmark_fill(self, name: str, token: int) -> None:
+        """A queued browser fill was skipped before it started: undo its applied markers unless a newer fill
+        for the same field has already superseded it. Owner confirmation in facts/vault is never cleared."""
+        if self.fill_tokens.get(name) != token:
+            return
+        self.filled.discard(name)
+        self.pan_sent.pop(name, None)
+        if name in OTP_DETAILS:
+            self.otp_details.pop(name, None)
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
@@ -459,6 +477,7 @@ class Session:
             self.clear_otp()
         self.pan_sent.clear()
         self.pan_requests.clear()
+        self.fill_tokens.clear()
         self.pan_validated = self.plant_requested = False
         if reopened:
             self.reverify_otp = True

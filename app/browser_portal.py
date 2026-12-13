@@ -220,9 +220,28 @@ class FramePump:
 class PortalJob(dict):
     """Only model tool jobs carry a stop flag. Never serialize it or retain the reply/audio."""
 
-    def __init__(self, event: dict, interrupted: asyncio.Event):
+    def __init__(self, event: dict, interrupted: asyncio.Event, on_skip: Callable[[], None] | None = None):
         super().__init__(event)
         self.interrupted = interrupted
+        self.on_skip = on_skip
+        self.queued = False
+        self.started = False
+        self.skipped = False
+
+    def start(self) -> bool:
+        """Mark the job started unless its reply was already interrupted; run on_skip if skipped."""
+        if self.interrupted.is_set():
+            self.skip()
+            return False
+        self.started = True
+        return True
+
+    def skip(self) -> None:
+        if self.started or self.skipped:
+            return
+        self.skipped = True
+        if self.on_skip is not None:
+            self.on_skip()
 
 
 class PortalDriver:
@@ -423,6 +442,11 @@ class PortalDriver:
         if self.closed or self._page_closed():
             self._schedule_close()
             return
+        if isinstance(event, PortalJob):
+            event.queued = True
+            if event.interrupted.is_set():
+                event.skip()
+                return
         if event.get("type") == "portal_reset":
             # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
             while not self.jobs.empty():
@@ -434,7 +458,7 @@ class PortalDriver:
 
     async def _start_job(self, event: dict) -> None:
         # Reject through the driver's normal failure path. Once started, finish the field intact.
-        if isinstance(event, PortalJob) and event.interrupted.is_set():
+        if isinstance(event, PortalJob) and not event.start():
             raise ValueError("Interrupted portal job")
         await self.apply(event)
 

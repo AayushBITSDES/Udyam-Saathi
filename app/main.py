@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
-from .browser_portal import BrowserHost, PortalDriver, open_driver, portal_mode, portal_window
+from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .lookup import portal_data, prewarm_pin_book
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
@@ -234,6 +234,8 @@ async def serve(socket: WebSocket):
             if portal["driver"] is not None:
                 portal["driver"].enqueue(event)
             elif portal["pending"] is not None:
+                if isinstance(event, PortalJob):
+                    event.queued = True
                 portal["pending"].append(event)
         await socket.send_json(event)
 
