@@ -61,16 +61,21 @@ NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and values
 # looked up from reference data (state, district, bank_name, nic_code), do not need a read-back card.
+# A name is saved only from the owner's own words or a photo read this turn, never guessed from earlier chat.
+OWNER_NAMES = frozenset({"name", "pan_name", "business_name"})
 NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name", "nic_code"})
 # The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
 PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
+
+
+def plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text).split()).casefold()
 
 
 def same_name(value: str, aadhaar: Fact | None) -> bool:
     """The PAN name matches the confirmed Aadhaar name, ignoring case, spaces and dots: no card needed."""
     if aadhaar is None or aadhaar.status != "confirmed":
         return False
-    plain = lambda text: " ".join(re.sub(r"[^\w\s]", " ", text).split()).casefold()  # noqa: E731
     return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
@@ -79,6 +84,7 @@ TOOLS = [
              "field. Reopen an already entered value only when the owner asks to change that number.",
              kind={**STRING, "enum": list(VAULT_KINDS)}, prompt=STRING),
     function("save_field", "Save a regular field as pending, then read it back for approval. "
+             "For name use only the owner's stated or documented Aadhaar name, never a location or business. "
              "Save a rupee amount or worker count only when the owner answered the question for this exact field — "
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
@@ -197,8 +203,13 @@ class ToolRunner:
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
             raise Refused("Provide a secure field kind and a prompt.")
-        if self.pending_card is not None or self.pending_input is not None:
-            raise Refused("Wait for the owner to answer the card or box before opening a secure box.")
+        if self.pending_input is not None:
+            raise Refused(
+                f"Only {self.pending_input.name} is on screen. Ask only that question now. "
+                f"No secure button was shown. Call ask_secure for {kind} after the owner answers."
+            )
+        if self.pending_card is not None:
+            raise Refused("Wait for the owner to answer the card before opening a secure box.")
         if kind == "aadhaar" and self.session.otp_verified and not self.session.demo:
             raise Refused(str(AadhaarLocked()))
         already = kind in self.session.vault and kind not in self.session.vault_pending
@@ -235,6 +246,11 @@ class ToolRunner:
         # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
         # only a code find_nic returned this session may take that path. Refuse before anything is stored or
         # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
+        photo = self.session.photo_names.get(name, "")
+        if name in OWNER_NAMES and not self.heard.strip() and not (photo and plain(value) == plain(photo)) and not (
+            name == "pan_name" and same_name(value, self.session.facts.get("name"))
+        ):
+            raise Refused(f"The owner has not given {name} this turn. Ask them for it in chat and wait for their answer.")
         if name == "nic_code":
             codes = [part.strip().split()[0] for part in value.split(SEPARATOR)]
             if any(code not in self.session.nic_suggested for code in codes):
@@ -276,6 +292,10 @@ class ToolRunner:
             raise Refused("Wait for the pan_validated event before asking the next question.")
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        aadhaar_name = self.session.facts.get("name")
+        if ("aadhaar" in self.session.vault and not self.session.demo
+                and (aadhaar_name is None or aadhaar_name.status != "confirmed")):
+            raise Refused("Step 1 is not done: ask for their full name as printed on Aadhaar in chat, with no box.")
         fact = self.session.facts.get(name)
         already = fact is not None and fact.status == "confirmed"
         if already and not self.heard.strip():

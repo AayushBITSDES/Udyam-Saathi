@@ -265,7 +265,7 @@ def test_a_reopen_waits_for_a_confirmation_under_way(ws_client, monkeypatch):
               function_call("read_back", names=["name", "aadhaar"])),
         say("Please check."), say("Okay."), say("Next."),
     )
-    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124", "name": "Sunita Devi"})) as client, \
             client.websocket_connect("/ws") as socket:
         socket.receive_json()
         mode = socket.receive_json()
@@ -305,7 +305,7 @@ def test_a_reset_waits_for_a_form_still_opening(ws_client, monkeypatch):
               function_call("read_back", names=["name", "aadhaar"])),
         say("Please check."),
     )
-    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124"})) as client, \
+    with ws_client(agent, ScriptedSpeech(fields={"aadhaar": "234567890124", "name": "Sunita Devi"})) as client, \
             client.websocket_connect("/ws") as socket:
         socket.receive_json()
         mode = socket.receive_json()

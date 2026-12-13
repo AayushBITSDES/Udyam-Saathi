@@ -8,7 +8,7 @@ import httpx
 from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
-from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .fields import InputBox, Refused, apply_input, cancel_card, confirm_card, document_note
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
@@ -191,6 +191,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
 
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
+    session.photo_names = {}  # Only a photo read in this very turn can supply a name on a silent turn.
     if event == "set_lang":
         session.lang = session.selected_lang = normalize_lang(message.get("lang"))
         session.lang_lock = None
@@ -269,7 +270,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             del fields
         elif event == "input_value":
             box = session.input_box
-            if box is None or message.get("box") != box.id:
+            if not isinstance(box, InputBox) or message.get("box") != box.id:
                 if stale := message_id({"id": message.get("box")}):
                     await send({"type": "input_closed", "id": stale})
                 raise BadMessage("That question has closed. Answer in the chat instead.")

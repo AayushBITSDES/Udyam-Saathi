@@ -378,7 +378,8 @@ def test_pan_name_needs_a_card_only_when_it_differs_from_the_confirmed_aadhaar_n
         session = Session()
         if aadhaar:
             session.facts["name"] = Fact(aadhaar, status)
-        result = await ToolRunner(session, send).run("save_field", {"name": "pan_name", "value": pan_name})
+        runner = ToolRunner(session, send, heard=f"PAN par {pan_name} likha hai")  # The owner said it.
+        result = await runner.run("save_field", {"name": "pan_name", "value": pan_name})
         filled = [event for event in events if event["type"] == "portal_fill"]
         assert session.facts["pan_name"].status == ("pending" if card else "confirmed")
         assert bool(filled) is not card

@@ -176,6 +176,16 @@ NO_REPLY = {
 }
 
 
+def pan_due(session: Session) -> bool:
+    """PAN is the next step and was never offered: Aadhaar verified, organisation confirmed, no PAN yet."""
+    org = session.facts.get("organisation_type")
+    return (
+        org is not None and org.status == "confirmed" and session.otp_verified and "pan" not in session.vault
+        and not session.pan_offered and not session.secure_open and session.input_box is None
+        and session.readback_card is None and not session.demo
+    )
+
+
 def instructions() -> str:
     system_path = ROOT / "prompts" / "system.md"
     skill_path = ROOT / "skills" / "udyam.md"
@@ -601,7 +611,14 @@ class Agent:
             elif runner.pending_input is not None:
                 await runner.send_input(runner.pending_input)
             elif runner.pending_secure is not None:
+                if runner.pending_secure.get("kind") == "pan":
+                    session.pan_offered = True
                 await send(runner.pending_secure)
+            elif pan_due(session):
+                # The model may forget PAN, or ask for it beside a picker that wins the screen. Offer the
+                # button once when PAN is next and nothing else is showing: another widget only postpones it.
+                session.pan_offered = True
+                await send({"type": "secure_box", "kind": "pan", "prompt": ""})
             return text, lang
 
         if reply.cancelled:
