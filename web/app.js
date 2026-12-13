@@ -331,6 +331,10 @@
         U.aiView.setText(msg.text || "");
         break;
 
+      case "ai_stats":
+        U.aiView.setStats(msg);
+        break;
+
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         U.review.update();  // Offers the review sheet once every required field is confirmed.
