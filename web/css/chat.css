@@ -1,4 +1,4 @@
-/* Conversation (no bubbles), listening live meter (C1), read-back (C2), inline edit (C3), and cards. */
+/* Conversation (Saathi as plain text, the owner in blue bubbles), listening meter (C1), read-back (C2), inline edit (C3), and cards. */
 
 .transcript {
   flex: 1;
@@ -11,6 +11,9 @@
   flex-direction: column;
   scroll-behavior: smooth;
   background: var(--ground);
+  /* Older lines fade out under the step bar instead of being cut mid-line. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
 }
 
 .transcript::-webkit-scrollbar { display: none; }
@@ -78,12 +81,12 @@
   color: var(--mute);
 }
 
-/* Conversation rows: Saathi's replies are plain text; the owner's words sit in a blue-tint bubble. */
+/* Conversation rows: Saathi's replies are plain text; the owner's words sit in a solid blue bubble. */
 .msg-row {
   display: flex;
   flex-direction: column;
   width: 100%;
-  margin-bottom: 18px;
+  margin-bottom: 22px;
   animation: fade-up 0.2s ease both;
 }
 
@@ -104,28 +107,33 @@
 
 .msg-text {
   display: block;
-  margin-top: 6px;
+  margin: 0;  /* A <p>: no default 1em bottom margin, the row sets the rhythm. */
   font-size: 21px;
   font-weight: 450;
-  line-height: 1.4;
+  line-height: 1.38;
   color: var(--ink);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.msg-row.assistant .msg-text { font-size: 22px; }
-.msg-row.is-older .msg-text { font-size: 17px; color: #4B5260; }
+.msg-row.assistant .msg-text { font-size: 22px; line-height: 1.36; }
+.msg-row.is-older .msg-text { font-size: 17px; line-height: 1.5; color: #4B5260; }
 
 .msg-row.owner .msg-text {
-  max-width: 85%;
-  margin-top: 0;
-  padding: 10px 16px;
-  border-radius: 20px 20px 6px 20px;
-  background: var(--tint);
-  font-size: 19px;
+  max-width: 82%;
+  padding: 11px 16px 12px;
+  border-radius: 22px 22px 6px 22px;
+  background: var(--blue);
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1.42;
   text-align: left;
+  box-shadow: 0 1px 2px rgba(0, 102, 236, 0.18);
 }
-.msg-row.owner.is-older .msg-text { font-size: 16px; color: var(--ink); }
+.msg-row.owner.is-older .msg-text { font-size: 16px; line-height: 1.45; color: #ffffff; }
+
+/* Indian scripts carry marks above and below the line: give them room. */
+html:not([lang="en"]) .msg-row .msg-text { line-height: 1.55; }
 
 .msg-row.assistant.is-streaming .msg-text::after {
   content: "▍";
