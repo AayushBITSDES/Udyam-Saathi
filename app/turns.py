@@ -9,6 +9,7 @@ from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
 from .fields import Refused, apply_input, cancel_card, confirm_card, document_note
+from .idmask import mask_ids
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
 from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
@@ -166,7 +167,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             finally:
                 await send({"type": "thinking", "on": False})
             return
-        await send({"type": "transcript", "text": session.mask_vault(text)})
+        await send({"type": "transcript", "text": mask_ids(session.mask_vault(text))})
         if control is not None and not control.done:
             await control.pause()  # No AI to answer: the presenter talks, then taps ▶.
         else:

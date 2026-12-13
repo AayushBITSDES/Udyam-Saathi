@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import httpx
 
 from .duplex import PCM_RATE, Floor, capable, duplex_enabled, heard_text, pcm_chunks, silence_ms, trim_history
+from .idmask import mask_ids
 from .sarvam import TTS_MAX_CHARS, TTS_MIME, sarvam_lang
 from .session import Send, Session, assistant_event, reply_lang, script_lang
 
@@ -615,7 +616,7 @@ class Listener:
                 LOG.info("timing live_vad event=speech_end")
             await self.send({"type": "live_speech", "on": False})
         elif kind == "transcript.partial":
-            text = self.session.mask_vault(str(event.get("text") or "")).strip()
+            text = mask_ids(self.session.mask_vault(str(event.get("text") or ""))).strip()
             if not text:
                 return
             if self.utterance is None:

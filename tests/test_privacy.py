@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from app import main
 from app.sarvam import _verhoeff, extract_fields
-from app.session import VAULT_KINDS
+from app.session import VAULT_KINDS, hidden
 from tests.conftest import (
     ScriptedSpeech,
     calls,
@@ -31,7 +31,7 @@ PHOTO = base64.b64encode(b"fake photo").decode()
 
 def test_typed_and_spoken_chat_reaches_model_unchanged(ws_client):
     chat = "Mera mobile 9876543210 hai, PIN 421301, started 15/03/2024."
-    spoken = "VID 2345-6789-0123-4508 and mobile 9876543210."
+    spoken = "Mobile plus nine one nine eight seven six five four three two one zero, IFSC SBIN0001234."
     agent, responses = make_agent(say("Got it."), say("सुना."))
     with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -40,6 +40,22 @@ def test_typed_and_spoken_chat_reaches_model_unchanged(ws_client):
     assert {"type": "transcript", "text": chat} in typed
     assert {"type": "transcript", "text": spoken} in audio
     assert [request["input"][-1]["content"] for request in responses.calls] == [chat, spoken]
+
+
+def test_ids_typed_or_spoken_in_chat_never_reach_the_model(ws_client):
+    chat = "Mera PAN abcdp1234f aur aadhaar 2345 6789 0124 hai."
+    spoken = "VID 2345-6789-0123-4508, aadhaar दो तीन चार पाँच छह सात आठ नौ शून्य एक दो चार."
+    agent, responses = make_agent(say("Got it."), say("सुना."))
+    with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        typed = send_turn(socket, "user_text", text=chat)
+        audio = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm")
+    aadhaar, pan = hidden("aadhaar"), hidden("pan")
+    assert {"type": "transcript", "text": f"Mera PAN {pan} aur aadhaar {aadhaar} hai."} in typed
+    assert {"type": "transcript", "text": f"VID {aadhaar}, aadhaar {aadhaar}"} in audio  # digit words take their "."
+    sent = json.dumps(responses.calls, ensure_ascii=False).lower()
+    for secret in ("abcdp1234f", "2345 6789 0124", "2345-6789-0123-4508", "दो तीन चार"):
+        assert secret not in sent, secret
 
 
 # ------------------------------------------------------------------------------------------------------------
