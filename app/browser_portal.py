@@ -436,7 +436,10 @@ class PortalDriver:
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
-            await self.action(str(event.get("action", "")), event.get("demo") is True)
+            if event.get("action") == "review_form":
+                await self.review_form(event.get("request"))
+            else:
+                await self.action(str(event.get("action", "")), event.get("demo") is True)
         elif kind == "portal_reset":
             await self.post({"type": "reset"})
 
@@ -487,7 +490,7 @@ class PortalDriver:
             await self.page.press(selector, "Tab")
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
 
-    async def review_form(self) -> None:
+    async def review_form(self, request: str | None = None) -> None:
         """Masked section screenshots for the chat (practice portal only).
 
         Sent straight to the phone as ``review_images`` through the session's send: never to the
@@ -497,7 +500,7 @@ class PortalDriver:
         """
         generation = self._review_generation
         shot = await capture_review(self.page, lambda: self._review_generation != generation or self.closed)
-        await self.send({"type": "review_images", "generation": generation, **shot})
+        await self.send({"type": "review_images", "generation": generation, "request": request, **shot})
 
     async def action(self, action: str, demo: bool) -> None:
         if action == "review_form":

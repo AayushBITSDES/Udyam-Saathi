@@ -3,12 +3,14 @@ no retry of unchanged mismatched details, one safe retry for a temporary failure
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
 from app.fields import cancel_card
 from app.session import Fact, Session
 from app.tools import ToolRunner
+from app.turns import handle
 from tests.conftest import make_agent, say, send_turn
 
 
@@ -134,6 +136,48 @@ def test_unknown_failure_is_a_clarification_and_success_clears_recovery():
         assert session.pan_recovery == {}
         assert not (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
 
+    run(go())
+
+
+@pytest.mark.parametrize("code", ["name_mismatch", "temporary"])
+@pytest.mark.parametrize("later", ["other", "no_consent", None])
+def test_generic_failure_cannot_clear_recovery(code, later):
+    async def go():
+        session = pan_session()
+        agent = AsyncMock()
+        agent.turn.return_value = ("Please check the form.", "en")
+        send = AsyncMock()
+        event = {"type": "portal_event", "event": "pan_validated", "ok": False}
+        await handle(session, send, agent, None, {**event, "code": code})
+        if code == "temporary":
+            session.pan_retry_sent()
+        budget = dict(session.pan_recovery)
+        await handle(session, send, agent, None, {**event, "code": later})
+        assert session.pan_recovery == budget
+        runner, events = runner_for(session)
+        assert (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
+        assert not events
+    run(go())
+
+
+@pytest.mark.parametrize("event", [
+    {"event": "pan_validated", "ok": False, "code": "name_mismatch"},
+    {"event": "form_issue", "code": "pan_name"},
+])
+def test_old_official_pan_notice_does_not_reject_the_current_details(event):
+    async def go():
+        session = pan_session()
+        session.official = True
+        runner, _ = runner_for(session)
+        assert not (await runner.run("portal_action", {"action": "validate_pan"})).startswith("refused:")
+        session.facts["pan_name"] = Fact("SUNITA DEVI", "confirmed")
+        session.mark_filled("pan_name", "SUNITA DEVI")
+        agent = AsyncMock()
+        agent.turn.return_value = ("Please check the form.", "en")
+        await handle(session, AsyncMock(), agent, None, {"type": "portal_event", **event})
+        assert not session.pan_recovery
+        assert agent.turn.await_args.kwargs["clarify_only"]
+        assert "retry portal_action" not in agent.turn.await_args.args[2]
     run(go())
 
 

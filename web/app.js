@@ -346,7 +346,8 @@
       case "portal_action":
         if (msg.action === "review_form") {
           // Both browser drivers answer with review_images. Never forward a review request as a form action.
-          if (state.portalMode !== "browser" && U.review) U.review.manual("manual");
+          if (state.portalMode === "browser") U.review?.begin(msg.request);
+          else U.review?.manual("manual");
           break;
         }
         if (U.review) U.review.invalidate();

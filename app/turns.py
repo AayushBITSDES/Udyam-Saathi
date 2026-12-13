@@ -293,17 +293,23 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                         "Do not retry submission or claim success.]")
             elif portal_event == "pan_validated":
                 text = pan_validated_note(message)
-                if not session.validate_pan(message["ok"]):
+                if session.official and not message["ok"]:
+                    # A site notice has no revision token. It cannot reject the current values or settle a request.
+                    text = f"[{ISSUES['pan_check']}]"
+                    clarify_only = True
+                elif not session.validate_pan(message["ok"]):
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
+                elif message["ok"]:
+                    session.pan_validation_succeeded()
                 else:
                     code = message.get("code")
-                    clarify_only = not message["ok"] and (
-                        not isinstance(code, str) or code not in PAN_FAILURES or code == "other"
-                    )
-                    if not message["ok"] and isinstance(code, str) and code in PAN_RECOVERABLE:
+                    code = code if isinstance(code, str) and code in PAN_FAILURES else "other"
+                    clarify_only = code == "other"
+                    if code in PAN_RECOVERABLE:
                         session.pan_validation_failed(code)
-                    else:
-                        session.pan_validation_succeeded()
+                    elif code == "other" and not session.pan_recovery:
+                        session.pan_validation_failed("other")
+                    # A generic rejection cannot clear a known mismatch or restore the retry budget.
             else:
                 if not session.verify_otp(message.get("revision")):
                     if session.official:

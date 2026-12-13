@@ -103,7 +103,7 @@ FastAPI app (one session per connection, in memory)
 
 For a recovery walkthrough use **Demo** (practice only). The fictional PAN `DEMOX0042Z` checks the name Sunita Kumari Devi and date 12/08/1986, not whether this is the first attempt. Try a different spelling and correct it by voice in a live practice conversation. These are fictional checks, not a government lookup.
 
-At final review Saathi reads a short summary aloud. Browser mode adds zoomable screenshots in chat (masked practice sections, or selected non-secret fields on the official form). If images are unavailable, review the form directly. The owner still handles submission and OTPs.
+At final review Saathi reads a short summary aloud. Browser mode adds zoomable masked practice screenshots in chat. For the official portal it shows a separate preview of selected non-secret values read from the form, without capturing the site itself. If images are unavailable, review the form directly. The owner still handles submission and OTPs.
 
 By default the practice portal runs in an iframe on the phone. With `PORTAL_MODE=browser` it runs in a Chromium on the server: fills are real keystrokes, the owner sees a live picture of the page and taps and types on it, and only those taps can submit.
 

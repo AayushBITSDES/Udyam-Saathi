@@ -73,7 +73,7 @@ async def until(check, timeout=5.0):
     raise AssertionError("timed out")
 
 
-def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_owner(official_form):
+def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_owner(official_form, monkeypatch):
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -156,10 +156,26 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             assert not any(name in ("organisation_type", "business_name") and not ok for name, ok in report)
             assert not await page.is_checked(P + "chkDecaration")  # Declarations are the owner's.
 
-            # Review the actual tagged fields, not a full page containing identifiers.
-            await driver.action("review_form", False)
+            # No official-site pixels may be captured, including overlays that overlap verified fields.
+            captures = []
+            original = playwright.Locator.screenshot
+
+            async def screenshot(locator, **kwargs):
+                captures.append(locator.page)
+                return await original(locator, **kwargs)
+
+            monkeypatch.setattr(playwright.Locator, "screenshot", screenshot)
+            await page.evaluate("""() => {
+                const overlay = document.createElement('div');
+                overlay.style = 'position: fixed; inset: 0; visibility: visible !important; background: red; '
+                    + 'pointer-events: none; z-index: 99999;';
+                overlay.textContent = 'Fictional sensitive notice';
+                document.body.append(overlay);
+            }""")
+            await driver.apply({"type": "portal_action", "action": "review_form", "request": "review-1"})
             review = sent[-1]
-            assert review["type"] == "review_images" and review["ok"]
+            assert review["type"] == "review_images" and review["ok"] and review["request"] == "review-1"
+            assert captures and all(p.context is not page.context for p in captures)
             assert {s["id"] for s in review["sections"]} == {"business_name", "investment", "ifsc"}
             assert all(s["image"].startswith("/9j/") for s in review["sections"])
             assert await value(P + "txtPan") == "ABCDE1234F"

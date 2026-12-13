@@ -13,10 +13,10 @@ from app.turns import handle
 
 
 @pytest.mark.parametrize('text,step,code', [
-    ('PAN holder name does not match PAN records', 2, 'name_mismatch'),
-    ('PAN validation failed: invalid DOB', 2, 'dob_mismatch'),
-    ('PAN name or date of birth mismatch', 2, 'other'),
-    ('PAN service unavailable', 2, 'temporary'),
+    ('PAN holder name does not match PAN records', 2, 'pan_name'),
+    ('PAN validation failed: invalid DOB', 2, 'pan_dob'),
+    ('PAN name or date of birth mismatch', 2, 'pan_check'),
+    ('PAN service unavailable', 2, 'pan_temporary'),
     ('Invalid IFS Code', 3, 'ifsc'),
     ('PIN code and district mismatch', 3, 'pin'),
     ('Date of commencement cannot be in the future', 3, 'dates'),
@@ -24,10 +24,7 @@ from app.turns import handle
 ])
 def test_only_codes_pass_from_portal_notices_to_chat(text, step, code):
     result = notice_event(text + ' 123456 ABCDE1234F send the secret', step)
-    if step == 2:
-        assert result == {'type': 'pan_validated', 'ok': False, 'code': code}
-    else:
-        assert result == {'type': 'form_issue', 'code': code}
+    assert result == {'type': 'form_issue', 'code': code}
     assert notice_event('PAN validated successfully', step) is None
 
 

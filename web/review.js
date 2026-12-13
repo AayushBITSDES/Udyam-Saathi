@@ -19,7 +19,7 @@
       tapEnlarge: "Tap a picture to see it bigger",
       openPortal: "Open Portal",
       close: "Close",
-      selected: "Selected fields from the official portal. Check the full form there before you submit.",
+      selected: "Preview of selected values read back from the official form, not a screenshot of the site. Check the full form there before submitting.",
       pictureOf: "Form section"
     },
     hi: {
@@ -32,11 +32,12 @@
       tapEnlarge: "बड़ी तस्वीर देखने के लिए तस्वीर पर टैप करें",
       openPortal: "Portal खोलें",
       close: "बंद करें",
-      selected: "सरकारी पोर्टल से कुछ जानकारी। जमा करने से पहले पूरा फ़ॉर्म पोर्टल पर जाँच लें।",
+      selected: "सरकारी फ़ॉर्म की कुछ जानकारी का पूर्वावलोकन, वेबसाइट की तस्वीर नहीं। जमा करने से पहले पूरा फ़ॉर्म पोर्टल पर जाँच लें।",
       pictureOf: "फ़ॉर्म का हिस्सा"
     }
   };
 
+  let pending = null;
   let current = null; // {card, generation, urls[]} — the only review holding live blob URLs.
 
   function text(key) {
@@ -132,6 +133,7 @@
 
   // The form moved on (a fill, an action, the portal closing): drop the pictures, keep the warning.
   function invalidate() {
+    pending = null;
     if (!current || !current.card || current.card.classList.contains("is-stale")) return;
     if (current.generation === null) { // A manual fallback holds no pictures: supersede it quietly.
       revoke(current);
@@ -151,6 +153,7 @@
   }
 
   function reset() {
+    pending = null;
     revoke(current);
     current = null;
     closeLightbox();
@@ -176,8 +179,15 @@
     return new Blob([bytes], { type: mime || "image/jpeg" });
   }
 
-  // review_images from a browser-mode driver.
+  function begin(request) {
+    invalidate();
+    if (typeof request === "string" && request) pending = request;
+  }
+
+  // A later edit or review request invalidates the earlier request, even before its image arrives.
   function show(msg) {
+    if (!pending || msg?.request !== pending) return;
+    pending = null;
     const sections = msg && Array.isArray(msg.sections) ? msg.sections : [];
     if (!msg || msg.ok !== true || !sections.length) {
       manual(msg && msg.reason === "manual" ? "manual" : "unavailable");
@@ -222,5 +232,5 @@
     if (!card.querySelector(".review-img")) manual("unavailable");
   }
 
-  U.review = { show, manual, invalidate, reset };
+  U.review = { begin, show, manual, invalidate, reset };
 })();

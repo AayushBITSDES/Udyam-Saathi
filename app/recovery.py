@@ -15,6 +15,10 @@ ISSUES = {
     "dates": "The portal flagged a business date. Check incorporation and commencement dates with the owner.",
     "temporary": "The portal reported a service problem. Check the result on screen. Never repeat a submission.",
     "other": "The portal reported an error. Ask which field is highlighted, not for any ID or OTP. Do not guess.",
+    "pan_check": "An official PAN validation notice is visible. Ask the owner what the form shows now.",
+    "pan_name": "An official PAN notice mentioned a name. Ask whether the current PAN holder name matches the card.",
+    "pan_dob": "An official PAN notice mentioned a date. Ask whether the current date matches the PAN card.",
+    "pan_temporary": "The official portal reported a PAN service problem. Ask the owner to check the current result.",
 }
 
 
@@ -28,12 +32,14 @@ def notice_event(text: str, step: int) -> dict | None:
     if step == 2 and (re.search(r"\bpan\b", text) or temporary):
         name = bool(re.search(r"\bname\b", text))
         dob = bool(re.search(r"\bdob\b|date of birth|birth date", text))
-        code = "other"
+        # Inline notices and alerts do not identify which version the owner validated.
+        # They can prompt a question, but must not settle a validation or reject the current values.
+        code = "pan_check"
         if temporary:
-            code = "temporary"
+            code = "pan_temporary"
         elif name != dob:
-            code = "name_mismatch" if name else "dob_mismatch"
-        return {"type": "pan_validated", "ok": False, "code": code}
+            code = "pan_name" if name else "pan_dob"
+        return {"type": "form_issue", "code": code}
     if step != 3:
         return None
     code = "other"

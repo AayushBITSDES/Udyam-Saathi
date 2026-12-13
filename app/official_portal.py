@@ -413,7 +413,10 @@ class OfficialDriver(PortalDriver):
         if kind == "portal_fill":
             await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
         elif kind == "portal_action":
-            await self.action(str(event.get("action", "")), False)
+            if event.get("action") == "review_form":
+                await self.review_form(event.get("request"))
+            else:
+                await self.action(str(event.get("action", "")), False)
         elif kind == "portal_reset":
             self.step, self.held, self.latest = 1, {}, {}
             self.challenge_revision = None
@@ -526,10 +529,14 @@ class OfficialDriver(PortalDriver):
         await self.settle()
         return True
 
+    async def review_form(self, request: str | None = None) -> None:
+        result = await official_review(self, typed)
+        await self.send({"type": "review_images", "request": request, **result})
+
     async def action(self, action: str, demo: bool) -> None:
         """Never a click: the owner presses it. The button is brought into view for them."""
         if action == "review_form":
-            await self.send(await official_review(self, typed))
+            await self.review_form()
         elif words := BUTTONS.get(action):
             with suppress(Exception):
                 await self.page.evaluate(SCROLL_JS, words)

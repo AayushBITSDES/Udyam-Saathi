@@ -217,6 +217,17 @@ async def serve(socket: WebSocket):
     async def send(event: dict) -> None:
         if event["type"] == "error":
             session.note_sent("error")
+        if event["type"] == "portal_action" and event.get("action") == "review_form":
+            request = secrets.token_hex(16)
+            event = {**event, "request": request}
+            # The phone needs the request ID before any answer can reach it.
+            await socket.send_json(event)
+            if (driver := portal["driver"]) is not None:
+                driver.enqueue(event)
+            else:
+                await socket.send_json({"type": "review_images", "request": request,
+                                        "ok": False, "reason": "manual", "sections": []})
+            return
         if event["type"] in PORTAL_JOBS:
             if portal["driver"] is not None:
                 portal["driver"].enqueue(event)

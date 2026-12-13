@@ -158,8 +158,8 @@ def test_review_fails_closed_when_masking_cannot_be_verified():
 
     sent, page = run(go())
     review = [e for e in sent if e["type"] == "review_images"][0]
-    assert review == {"type": "review_images", "generation": review["generation"], "ok": False,
-                      "reason": "masked", "sections": []}
+    assert review == {"type": "review_images", "generation": review["generation"], "request": None,
+                      "ok": False, "reason": "masked", "sections": []}
     assert page.shots == []  # A missing control means the template cannot be trusted.
 
 
@@ -237,7 +237,7 @@ def test_review_wire_shape_is_only_sections_the_phone_can_hold_ephemerally():
 
     review = [e for e in run(go()) if e["type"] == "review_images"][0]
     # No field names beyond section titles, no values: the model and storage never see this event.
-    assert set(review) == {"type", "generation", "ok", "reason", "sections"}
+    assert set(review) == {"type", "generation", "request", "ok", "reason", "sections"}
     assert all(set(s) == {"id", "title", "mime", "image"} for s in review["sections"])
 
 
@@ -318,9 +318,18 @@ def test_review_card_enlarges_on_mobile_and_goes_stale_on_change(live_server, mo
             if await page.locator("#btn-lang-proceed").is_visible():
                 await page.click("#btn-lang-proceed")
             emit = "(msg) => window.Udyam.ws.emit(msg)"
-            await page.evaluate(emit, {"type": "review_images", "ok": True, "generation": 3, "reason": "",
-                                        "sections": [{"id": "pan", "title": "PAN Verification",
-                                                      "mime": "image/gif", "image": tiny_gif}]})
+            await page.evaluate("window.Udyam.state.portalMode = 'browser'")
+            image = {"type": "review_images", "ok": True, "generation": 3, "reason": "", "request": "old",
+                     "sections": [{"id": "pan", "title": "PAN Verification", "mime": "image/gif", "image": tiny_gif}]}
+            action = {"type": "portal_action", "action": "review_form", "request": "old"}
+            await page.evaluate(emit, action)
+            await page.evaluate("window.Udyam.review.invalidate()")  # A direct edit before the review arrives.
+            await page.evaluate(emit, image)
+            assert await page.locator(".review-img").count() == 0
+            await page.evaluate(emit, {**action, "request": "new"})
+            await page.evaluate(emit, image)
+            assert await page.locator(".review-img").count() == 0
+            await page.evaluate(emit, {**image, "request": "new"})
             card = page.locator(".review-card")
             shown = await card.is_visible() and await page.locator(".review-img").count() == 1
             await page.click(".review-thumb")
