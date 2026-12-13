@@ -13,7 +13,7 @@ from app.agent import instructions
 from app.fields import Refused, clean_field
 from app.lookup import book, find_pin
 from app.session import VAULT_KINDS, Fact, normalize_secret
-from app.tools import NO_CARD, same_name
+from app.tools import NO_CARD, OWNER_NAMES, same_name
 from tests.conftest import (
     ScriptedSpeech,
     calls,
@@ -463,9 +463,12 @@ class _ConfirmedOracle:
                         val = None
                     if val is None or self.confirmed.get(name) == val:
                         continue
+                    aadhaar = Fact(self.confirmed["name"], "confirmed") if "name" in self.confirmed else None
+                    # No photo here shows a name, so only the owner's own words can supply one.
+                    if name in OWNER_NAMES and not owner_turn and not (name == "pan_name" and same_name(val, aadhaar)):
+                        continue
                     pending_card = answering = None
                     self.drop_card()
-                    aadhaar = Fact(self.confirmed["name"], "confirmed") if "name" in self.confirmed else None
                     if name == "nic_code" or (name in NO_CARD and owner_turn) or (name == "pan_name" and same_name(val, aadhaar)):
                         self._confirm(name, val, fills)
                     else:

@@ -413,7 +413,9 @@ def test_pan_validation_requires_confirmed_filled_fields(ws_client):
         say("Did you file ITR for 2024–25?"),
         say("Please tick PAN consent."),
     )
-    with ws_client(agent, ScriptedSpeech(fields={"pan": PAN})) as client, client.websocket_connect("/ws") as socket:
+    # A name is saved only from what the owner said or a photo showed this turn: this PAN photo shows it.
+    speech = ScriptedSpeech(fields={"pan": PAN, "name": "SUNITA DEVI"})
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         empty = send_turn(socket, "user_text", text="Validate PAN")
         photo = base64.b64encode(b"fake photo").decode()

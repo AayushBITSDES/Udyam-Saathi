@@ -176,6 +176,16 @@ NO_REPLY = {
 }
 
 
+def pan_due(session: Session) -> bool:
+    """PAN is the next step and was never offered: Aadhaar verified, organisation confirmed, no PAN yet."""
+    org = session.facts.get("organisation_type")
+    return (
+        org is not None and org.status == "confirmed" and session.otp_verified and "pan" not in session.vault
+        and not session.pan_offered and not session.secure_open and session.input_box is None
+        and session.readback_card is None and not session.demo
+    )
+
+
 def instructions() -> str:
     system_path = ROOT / "prompts" / "system.md"
     skill_path = ROOT / "skills" / "udyam.md"
@@ -295,7 +305,7 @@ class Agent:
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        voice: Voice | None = None, note: str = "", organisation_answered: bool = False,
+        voice: Voice | None = None, note: str = "",
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
@@ -333,7 +343,6 @@ class Agent:
         heard = safe_text if owner_text else ""
         return await self._run(
             session, send, safe_text, card_note, voice, heard=heard, answering_card=answering_card,
-            organisation_answered=organisation_answered,
         )
 
     def _request(self, inputs: list, config: LLMConfig | None = None) -> dict:
@@ -481,10 +490,9 @@ class Agent:
 
     async def _run(
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
-        *, heard: str, answering_card: str | None = None, organisation_answered: bool = False,
+        *, heard: str, answering_card: str | None = None,
     ) -> tuple[str, str]:
         reply = voice.reply()
-        previous_org = session.facts.get("organisation_type")
 
         async def send_tool(event: dict) -> None:
             # Only model tools use this sender. Owner actions and reopens can dispatch independently
@@ -497,7 +505,7 @@ class Agent:
             await send(event)
 
         runner = ToolRunner(
-            session, send_tool, defer_readback=True, heard=heard, answering_card=answering_card,
+            session, send_tool, defer_readback=True, heard=heard, said=safe_text, answering_card=answering_card,
             allow_portal=not session.demo, nic_search=self.nic_search,
         )
 
@@ -603,17 +611,14 @@ class Agent:
             elif runner.pending_input is not None:
                 await runner.send_input(runner.pending_input)
             elif runner.pending_secure is not None:
+                if runner.pending_secure.get("kind") == "pan":
+                    session.pan_offered = True
                 await send(runner.pending_secure)
-            else:
-                # The model may have requested PAN alongside the picker on the previous
-                # turn. Offer it once after a tap or spoken answer, never over another UI.
-                org = session.facts.get("organisation_type")
-                if (
-                    org and org.status == "confirmed" and (organisation_answered or org != previous_org)
-                    and session.otp_verified and "pan" not in session.vault
-                    and not session.secure_open and not session.demo
-                ):
-                    await send({"type": "secure_box", "kind": "pan", "prompt": ""})
+            elif pan_due(session):
+                # The model may forget PAN, or ask for it beside a picker that wins the screen. Offer the
+                # button once when PAN is next and nothing else is showing: another widget only postpones it.
+                session.pan_offered = True
+                await send({"type": "secure_box", "kind": "pan", "prompt": ""})
             return text, lang
 
         if reply.cancelled:

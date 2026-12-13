@@ -61,16 +61,21 @@ NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and values
 # looked up from reference data (state, district, bank_name, nic_code), do not need a read-back card.
+# A name is saved only from the owner's own words or a photo read this turn, never guessed from earlier chat.
+OWNER_NAMES = frozenset({"name", "pan_name", "business_name"})
 NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name", "nic_code"})
 # The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
 PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
+
+
+def plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text).split()).casefold()
 
 
 def same_name(value: str, aadhaar: Fact | None) -> bool:
     """The PAN name matches the confirmed Aadhaar name, ignoring case, spaces and dots: no card needed."""
     if aadhaar is None or aadhaar.status != "confirmed":
         return False
-    plain = lambda text: " ".join(re.sub(r"[^\w\s]", " ", text).split()).casefold()  # noqa: E731
     return plain(value) == plain(aadhaar.value)
 
 TOOLS = [
@@ -150,7 +155,7 @@ def check_names(names: list[str]) -> list[str]:
 class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
-        defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
+        defer_readback: bool = False, heard: str = "", said: str = "", answering_card: str | None = None,
         allow_portal: bool = True,
         nic_search: Search | None = None,
     ):
@@ -158,6 +163,7 @@ class ToolRunner:
         self.nic_search = nic_search
         self.send = send
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
+        self.said = said  # Everything this turn brought in, photo readings included: a name must come from it.
         self.defer_readback = defer_readback
         self.answering_card = answering_card
         self.pending_card: ReadbackCard | None = None
@@ -241,6 +247,10 @@ class ToolRunner:
         # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
         # only a code find_nic returned this session may take that path. Refuse before anything is stored or
         # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
+        if name in OWNER_NAMES and not self.heard.strip() and plain(value) not in plain(self.said) and not (
+            name == "pan_name" and same_name(value, self.session.facts.get("name"))
+        ):
+            raise Refused(f"The owner has not given {name} this turn. Ask them for it in chat and wait for their answer.")
         if name == "nic_code":
             codes = [part.strip().split()[0] for part in value.split(SEPARATOR)]
             if any(code not in self.session.nic_suggested for code in codes):
@@ -282,6 +292,10 @@ class ToolRunner:
             raise Refused("Wait for the pan_validated event before asking the next question.")
         if self.pending_card is not None:
             raise Refused("A card is waiting for the owner this turn. Ask the next question after they confirm it.")
+        aadhaar_name = self.session.facts.get("name")
+        if ("aadhaar" in self.session.vault and not self.session.demo
+                and (aadhaar_name is None or aadhaar_name.status != "confirmed")):
+            raise Refused("Step 1 is not done: ask for their full name as printed on Aadhaar in chat, with no box.")
         fact = self.session.facts.get(name)
         already = fact is not None and fact.status == "confirmed"
         if already and not self.heard.strip():

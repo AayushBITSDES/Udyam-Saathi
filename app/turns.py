@@ -219,7 +219,6 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         raise BadMessage(VOICE_SWITCHED_OFF)
 
     owner_text = event in ("user_text", "audio", "live_text")
-    organisation_answered = False
     language_code = ""
     stt_ms: int | None = None
     await send({"type": "thinking", "on": True})
@@ -279,7 +278,6 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             except Refused as exc:
                 await send({"type": "input_error", "id": box.id, "message": str(exc)})
                 return
-            organisation_answered = box.name == "organisation_type"
             await send({"type": "transcript", "text": shown, "input": box.name})
         elif event == "readback_yes":
             card_id = required_text(message, "card")
@@ -287,7 +285,6 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
-            organisation_answered = "organisation_type" in confirmed
             lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
             text = "\n".join(lines)
         elif event == "portal_event":
@@ -314,7 +311,6 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             reply, lang = await agent.turn(
                 session, send, text, owner_text=owner_text, language_code=language_code,
                 card_id=message.get("card") if owner_text else None, voice=voice,
-                organisation_answered=organisation_answered,
             )
             if not voice.used:
                 await voice.say(reply, lang)

@@ -385,6 +385,10 @@ def test_confirmed_fields_and_verified_otp_ignore_repeats(steps):
                 _, name, heard, submit_new = step
                 already = session.facts.get(name)
                 reply = await ToolRunner(session, send, heard=heard).run("ask_input", {"name": name, "prompt": f"{name}?", "options": []})
+                aadhaar_name = session.facts.get("name")
+                if "aadhaar" in session.vault and (aadhaar_name is None or aadhaar_name.status != "confirmed"):
+                    assert reply.startswith("refused: Step 1")  # The Aadhaar name comes before any other box.
+                    continue
                 assert not reply.startswith("refused:")
                 assert _of(events, "input_box")
                 if already is not None and already.status == "confirmed":

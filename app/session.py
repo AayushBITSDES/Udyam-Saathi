@@ -346,6 +346,8 @@ class Session:
     input_box: object | None = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
+    # The PAN button was shown once (by the model or the server), so the server never offers it again.
+    pan_offered: bool = False
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
     # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
