@@ -5,7 +5,7 @@ import logging
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -119,6 +119,48 @@ def config() -> dict:
 def portal_lists() -> JSONResponse:
     """Districts per state and NIC titles for the practice portal's dropdowns (public reference data)."""
     return JSONResponse(portal_data(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+MANIFEST_ICONS = (
+    ("assets/app/icon-192.png", "192x192", "any"),
+    ("assets/app/icon-512.png", "512x512", "any"),
+    ("assets/app/icon-maskable-192.png", "192x192", "maskable"),
+    ("assets/app/icon-maskable-512.png", "512x512", "maskable"),
+)
+
+
+def web_manifest(code: object = None) -> dict:
+    """The web app manifest. It is a route, not a file, because an installed app opens its start_url: with
+    ACCESS_CODE set, the shared link's code has to travel into the installed app or /ws refuses it."""
+    start_url = "/"
+    if env("ACCESS_CODE") and access_ok(code):
+        start_url = "/?code=" + quote(code, safe="")
+    return {
+        "id": "/",
+        "name": "Udyam Saathi",
+        "short_name": "Udyam Saathi",
+        "description": "Prepare your Udyam registration by voice, in your language. You check every detail and "
+                       "press Submit yourself.",
+        "start_url": start_url,
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#f1f5f9",
+        "theme_color": "#f9f9f9",
+        "icons": [
+            {"src": src, "sizes": sizes, "type": "image/png", "purpose": purpose}
+            for src, sizes, purpose in MANIFEST_ICONS
+        ],
+    }
+
+
+@app.get("/manifest.webmanifest")
+def manifest(code: str | None = None) -> JSONResponse:
+    return JSONResponse(
+        web_manifest(code),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 async def run_messages(

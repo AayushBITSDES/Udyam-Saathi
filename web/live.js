@@ -1,5 +1,6 @@
-/* Hands-free mode: the mic stays open, audio streams to the server as 16 kHz PCM (live_audio), the
-   server's speech detection decides when a turn ends, and talking over a reply stops it.
+/* Hands-free mode: press-to-talk is the default; the Hands-free switch in the menu turns listening on,
+   keeps the mic open, streams audio to the server as 16 kHz PCM (live_audio), and lets the server's speech
+   detection decide when a turn ends; talking over a reply stops it.
    Upload pauses while the secure box is open, the portal is in front, or the tab is hidden. */
 (function () {
   "use strict";
@@ -14,8 +15,7 @@
     muted: false, // the owner tapped the mic to pause
     stream: null, ctx: null, node: null, source: null,
     retried: false,
-    gen: 0, // bumped by every start and stop, so a mic that opens late knows it is no longer wanted
-    touched: false // the owner used the toggle, so the default no longer applies
+    gen: 0 // bumped by every start and stop, so a mic that opens late knows it is no longer wanted
   };
 
   function supported() {
@@ -132,7 +132,6 @@
   }
 
   function setWanted(on) {
-    live.touched = true;
     if (on) start();
     else stop();
   }
@@ -207,11 +206,9 @@
     render();
   }
 
-  // On by default when both keys are set (config arrives after boot): the owner just talks and sees their
-  // words appear as they speak. The mic itself opens on the first tap anywhere, because browsers allow
-  // audio and mic only after one. The Hands-free switch in the menu turns it off (press-to-talk).
+  // Config arrives after boot, and again when a portal target or a session appears: only show the switch
+  // when it is available. Press-to-talk is the default; the Hands-free switch in the menu turns listening on.
   function configured() {
-    if (available() && !live.touched && !state.demo) live.wanted = true;
     render();
   }
 
@@ -220,11 +217,6 @@
     el.dockIdle = document.getElementById("dock-idle");
     if (el.btnLive) el.btnLive.addEventListener("click", () => setWanted(!live.wanted));
     document.addEventListener("visibilitychange", render);
-    const firstTap = () => {
-      document.removeEventListener("pointerdown", firstTap, true);
-      if (live.wanted && !live.stream && available() && !state.demo) start();
-    };
-    document.addEventListener("pointerdown", firstTap, true);
     // The reply being played shows moving bars, so the owner knows they can talk over it.
     U.audioQueue.onSpeaking((on) => {
       el.transcript.querySelectorAll(".msg-row.assistant.is-speaking").forEach((row) => row.classList.remove("is-speaking"));
@@ -246,6 +238,7 @@
 
   U.live = {
     init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
+    isWanted: () => live.wanted, // read-only, for the UI test
     isOn: () => live.wanted && live.running
   };
 })();
