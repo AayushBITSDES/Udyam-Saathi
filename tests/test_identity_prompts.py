@@ -169,6 +169,8 @@ def test_name_is_not_guessed_on_a_turn_the_owner_did_not_speak():
 ])
 def test_name_is_saved_from_the_owner_or_a_photo(text, owner):
     session = Session()
+    if not owner:
+        session.photo_names = {"name": "Aayush Khare"}  # What document_note records from the photo reader.
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Aayush Khare"),
               function_call("read_back", names=["name"])),
@@ -212,3 +214,39 @@ def test_no_picker_while_the_aadhaar_name_is_missing():
 
     asyncio.run(agent.turn(session, send, "[Owner typed Aadhaar number in the secure box ✓]"))
     assert not any(e["type"] == "input_box" for e in events)
+
+
+@pytest.mark.parametrize("text,photo,value", [
+    ("[Owner typed Aadhaar number in the secure box ✓]", {}, "Owner"),  # A word from the notification.
+    ("[Owner uploaded a aadhaar photo.]\naddress: Station Road, Kalyan", {}, "Kalyan"),  # A place on the card.
+    ("[Owner uploaded a aadhaar photo.]\nname: Sunita Devi", {"name": "Sunita Devi"}, "Sunita"),  # Cut short.
+    ("[Owner uploaded a pan photo.]\nname: Sunita Devi", {"pan_name": "Sunita Devi"}, "Sunita Devi"),  # PAN's field.
+])
+def test_a_silent_turn_saves_only_the_exact_name_a_photo_read(text, photo, value):
+    session = Session()
+    session.photo_names = photo
+    agent, _ = make_agent(
+        calls(function_call("save_field", name="name", value=value), function_call("read_back", names=["name"])),
+        say("Name?"),
+    )
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    asyncio.run(agent.turn(session, send, text))
+    assert "name" not in session.facts
+    assert not any(e["type"] == "readback" for e in events)
+
+
+def test_a_dropped_pan_can_be_offered_again():
+    from app.agent import pan_due
+    from app.session import Fact
+    session = Session()
+    session.otp_verified = True
+    session.facts["organisation_type"] = Fact("Proprietary", "confirmed")
+    session.pan_offered = True
+    assert not pan_due(session)
+    session.store_vault("pan", "ABCDP1234F", confirmed=False)
+    session.retire("pan")  # A later photo found no PAN, so the staged one is dropped.
+    assert pan_due(session)

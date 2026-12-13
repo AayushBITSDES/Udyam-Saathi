@@ -155,7 +155,7 @@ def check_names(names: list[str]) -> list[str]:
 class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
-        defer_readback: bool = False, heard: str = "", said: str = "", answering_card: str | None = None,
+        defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
         allow_portal: bool = True,
         nic_search: Search | None = None,
     ):
@@ -163,7 +163,6 @@ class ToolRunner:
         self.nic_search = nic_search
         self.send = send
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
-        self.said = said  # Everything this turn brought in, photo readings included: a name must come from it.
         self.defer_readback = defer_readback
         self.answering_card = answering_card
         self.pending_card: ReadbackCard | None = None
@@ -247,7 +246,8 @@ class ToolRunner:
         # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
         # only a code find_nic returned this session may take that path. Refuse before anything is stored or
         # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
-        if name in OWNER_NAMES and not self.heard.strip() and plain(value) not in plain(self.said) and not (
+        photo = self.session.photo_names.get(name, "")
+        if name in OWNER_NAMES and not self.heard.strip() and not (photo and plain(value) == plain(photo)) and not (
             name == "pan_name" and same_name(value, self.session.facts.get("name"))
         ):
             raise Refused(f"The owner has not given {name} this turn. Ask them for it in chat and wait for their answer.")

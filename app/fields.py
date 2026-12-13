@@ -394,6 +394,7 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
 # Turn OCR fields from a document photo into a safe note for the model.
 
 DOC_VAULT_KIND = {"aadhaar": "aadhaar", "pan": "pan", "passbook": "bank_account"}
+PHOTO_NAME_FIELD = {"aadhaar": "name", "pan": "pan_name"}  # The form field a name on this document fills.
 
 
 def photo_field(name: str, value: str) -> str | None:
@@ -464,5 +465,7 @@ async def document_note(session: Session, send: Send, kind: str, fields: dict) -
         if vault_kind in session.vault_pending:  # An earlier photo's value is dropped, not silently reused.
             session.retire(vault_kind)
         note.append(f"[No {LABELS[vault_kind]} found in the photo. Ask the owner to type it in the secure box.]")
+    if name_field := PHOTO_NAME_FIELD.get(kind):
+        session.photo_names = {name_field: details["name"]} if "name" in details else {}
     note.extend(f"{name}: {session.mask_vault(value)}" for name, value in details.items())
     return "\n".join(note)

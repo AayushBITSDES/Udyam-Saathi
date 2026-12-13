@@ -505,7 +505,7 @@ class Agent:
             await send(event)
 
         runner = ToolRunner(
-            session, send_tool, defer_readback=True, heard=heard, said=safe_text, answering_card=answering_card,
+            session, send_tool, defer_readback=True, heard=heard, answering_card=answering_card,
             allow_portal=not session.demo, nic_search=self.nic_search,
         )
 

@@ -348,6 +348,8 @@ class Session:
     secure_open: bool = False
     # The PAN button was shown once (by the model or the server), so the server never offers it again.
     pan_offered: bool = False
+    # The name a photo read this turn showed, by the field it belongs to: a silent turn can save only that name.
+    photo_names: dict[str, str] = field(default_factory=dict, repr=False)
     # The portal verified the Aadhaar OTP, so it is never requested again while the Aadhaar details stay.
     otp_verified: bool = False
     # An OTP was requested for the Aadhaar details on the portal and is not verified yet.
@@ -522,6 +524,8 @@ class Session:
     def retire(self, kind: str) -> None:
         """Take a value out of the vault but keep masking it."""
         self.vault_pending.discard(kind)
+        if kind == "pan":
+            self.pan_offered = False  # A dropped PAN is owed again, so its button can be offered again.
         if (old := self.vault.pop(kind, None)) and (kind, old) not in self.retired:
             self.retired.append((kind, old))
 

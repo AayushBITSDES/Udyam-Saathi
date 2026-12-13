@@ -191,6 +191,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
 
 async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
     event = message["type"]
+    session.photo_names = {}  # Only a photo read in this very turn can supply a name on a silent turn.
     if event == "set_lang":
         session.lang = session.selected_lang = normalize_lang(message.get("lang"))
         session.lang_lock = None
