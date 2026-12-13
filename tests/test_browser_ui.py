@@ -87,6 +87,30 @@ def test_turning_hands_free_off_while_the_mic_prompt_is_open_sends_no_audio(serv
     assert errors == []
 
 
+def test_config_arrival_turns_hands_free_on_and_the_first_tap_opens_the_mic(server):
+    async def run():
+        async with phone(server, SLOW_MIC) as page:
+            # The path app.js takes when config arrives: state is filled, then live's hook runs. The tap on
+            # the language screen came first and must not have used up the first-tap listener.
+            await page.evaluate("""() => {
+              Object.assign(Udyam.state.config, { live: true, llm: true });
+              Udyam.live.configured();
+            }""")
+            wanted = await page.evaluate("Udyam.live.isWanted()")
+            before_tap = sent_types(page)
+            # Browsers open the mic only after a tap, so the first tap anywhere starts listening.
+            await page.mouse.click(195, 400)
+            await page.evaluate("window.__grant()")
+            await asyncio.sleep(0.4)
+            return wanted, before_tap, sent_types(page), page.errors
+
+    wanted, before_tap, sent, errors = asyncio.run(run())
+    assert wanted
+    assert "live_start" not in before_tap
+    assert "live_start" in sent
+    assert errors == []
+
+
 def test_after_a_live_otp_is_verified_the_chat_and_mic_come_back(server):
     async def run():
         async with phone(server) as page:
