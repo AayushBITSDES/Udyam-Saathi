@@ -28,8 +28,10 @@
     return Boolean(state.portalTarget && state.config.live && state.config.llm && supported());
   }
 
+  // The owner is working in the form: its tab is open, or (side by side) focus is anywhere in the form pane,
+  // such as the iframe or browser mode's key catcher. Checked on every audio frame.
   function portalFocused() {
-    return state.activeTab === "portal" || document.activeElement === el.portalFrame;
+    return state.activeTab === "portal" || el.panePortal.contains(document.activeElement);
   }
 
   // Why audio may not go out right now, or "" when it may.
@@ -253,7 +255,7 @@
 
   U.live = {
     init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
-    setHintOverride,
+    setHintOverride, formFocused: portalFocused,
     isOn: () => live.wanted && live.running
   };
 })();

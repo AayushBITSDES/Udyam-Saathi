@@ -489,35 +489,47 @@
     });
   }
 
-  // One full-screen sheet (Review or the secure box) at a time is modal: everything else in the phone and
-  // the form beside it is inert, so Tab and screen readers stay in the sheet. Closing puts focus back.
+  // Full-screen sheets (Review, the secure or input box) are modal: everything else in the phone and the
+  // form beside it is inert, so Tab and screen readers stay in the sheet. They stack (a box can open over
+  // Review); the top visible one is live, and closing one returns focus to whatever opened it. A hidden
+  // sheet (Review stepping aside for the language picker) keeps its place and its opener.
   // The chat and form panes also stay inert while no form destination is known (the destination lock).
-  let modal = null;
-  let modalReturn = null;
+  const modals = [];  // { node, back, fallback }, oldest first
+
+  function topModal() {
+    for (let i = modals.length - 1; i >= 0; i -= 1) if (!modals[i].node.hidden) return modals[i].node;
+    return null;
+  }
 
   function syncInert() {
     const locked = !state.portalTarget;
+    const top = topModal();
     Array.from(el.phone.children).forEach((child) => {
-      if (child === modal) child.inert = false;
-      else if (child === el.paneChat) child.inert = locked || Boolean(modal);
-      else child.inert = Boolean(modal);
+      if (child === top) child.inert = false;
+      else if (child === el.paneChat) child.inert = locked || Boolean(top);
+      else child.inert = Boolean(top);
     });
-    el.panePortal.inert = locked || Boolean(modal);
+    el.panePortal.inert = locked || Boolean(top);
   }
 
-  function openModal(node) {
-    if (modal !== node) modalReturn = document.activeElement;
-    modal = node;
+  // `fallback` gets focus on close when the opener is gone or hidden (a menu item, say).
+  function openModal(node, fallback) {
+    if (!modals.some((m) => m.node === node)) modals.push({ node, back: document.activeElement, fallback: fallback || null });
     syncInert();
+  }
+
+  function visible(node) {
+    return Boolean(node && node.isConnected && node !== document.body && !node.closest("[inert]") && node.getClientRects().length);
   }
 
   function closeModal(node) {
-    if (modal !== node) return;
-    modal = null;
+    const idx = modals.findIndex((m) => m.node === node);
+    if (idx < 0) return;
+    const [{ back, fallback }] = modals.splice(idx, 1);
     syncInert();
-    const back = modalReturn;
-    modalReturn = null;
-    if (back && back.isConnected && back !== document.body && !back.closest("[inert]")) back.focus({ preventScroll: true });
+    if (topModal()) return;  // Another sheet is still up: focus stays in it.
+    const target = visible(back) ? back : (visible(fallback) ? fallback : null);
+    if (target) target.focus({ preventScroll: true });
   }
 
   window.Udyam = window.Udyam || {};

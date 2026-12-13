@@ -405,6 +405,52 @@ def test_form_button_side_by_side_keeps_the_chat_active(server):
     assert tab == "chat" and chat_visible is True and errors == []
 
 
+def test_side_by_side_typing_in_the_form_pauses_listening_until_focus_leaves(server):
+    async def run():
+        async with phone(server) as page:
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.frame_locator("#portal-frame").locator("input:visible").first.click()
+            in_iframe = await page.evaluate("window.Udyam.live.formFocused()")
+            # Browser mode types through a focusable catcher inside the form pane, not the iframe.
+            await page.evaluate("""() => {
+              const keys = document.createElement("div");
+              keys.className = "portal-keys"; keys.tabIndex = 0;
+              document.getElementById("pane-portal").appendChild(keys);
+              keys.focus();
+            }""")
+            in_keys = await page.evaluate("window.Udyam.live.formFocused()")
+            await page.focus("#btn-type")
+            after = await page.evaluate("window.Udyam.live.formFocused()")
+            return in_iframe, in_keys, after, page.errors
+
+    in_iframe, in_keys, after, errors = asyncio.run(run())
+    assert in_iframe is True and in_keys is True and after is False and errors == []
+
+
+def test_box_over_review_keeps_review_modal_and_focus_returns_to_menu(server):
+    async def run():
+        async with phone(server) as page:
+            await page.click("#btn-menu")
+            await page.click("#btn-review")
+            # A late input box (say a PIN retry) opens over Review, then is dismissed.
+            await page.evaluate("""() => window.Udyam.inputSheet.open(
+              { id: 'p1', kind: 'pin', name: 'pin', prompt: 'PIN?', options: [], lang: 'en' })""")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            review_up = await page.is_visible("#review-sheet")
+            review_live = await page.evaluate("!document.getElementById('review-sheet').inert")
+            chat_inert = await page.evaluate("document.getElementById('pane-chat').inert")
+            # Language picker over Review and back, then close: focus lands on the menu button, not body.
+            await page.click("#btn-review-lang")
+            await page.click("#btn-lang-proceed")
+            await page.click("#btn-review-wordmark")
+            focused = await page.evaluate("document.activeElement.id")
+            return review_up, review_live, chat_inert, focused, page.errors
+
+    review_up, review_live, chat_inert, focused, errors = asyncio.run(run())
+    assert review_up is True and review_live is True and chat_inert is True
+    assert focused == "btn-menu" and errors == []
+
+
 def test_listening_block_never_shows_partial_words(server):
     async def run():
         async with phone(server) as page:

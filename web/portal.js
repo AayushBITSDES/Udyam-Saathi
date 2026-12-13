@@ -53,7 +53,9 @@
 
   // Widening the window while the form tab is open: go back to the chat, which now has the form beside it.
   SIDE_BY_SIDE.addEventListener("change", (e) => {
-    if (e.matches && state.activeTab === "portal") switchTab("chat");
+    if (!e.matches) return;
+    el.portalBadge.hidden = true;  // The form is on screen now.
+    if (state.activeTab === "portal") switchTab("chat");
   });
 
   function markPortalUpdated() {

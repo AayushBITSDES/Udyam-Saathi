@@ -128,7 +128,7 @@
     U.recorder.cancelRecording();
     render();
     el.reviewSheet.hidden = false;
-    U.modal.open(el.reviewSheet);
+    U.modal.open(el.reviewSheet, document.getElementById("btn-menu"));
   }
 
   function close() {
@@ -144,14 +144,14 @@
     if (!isOpen()) return;
     suspended = true;
     el.reviewSheet.hidden = true;
-    U.modal.close(el.reviewSheet);
+    U.modal.sync();  // Still open underneath (same opener); the picker is live meanwhile.
   }
 
   function resume() {
     if (!suspended) return;
     suspended = false;
     el.reviewSheet.hidden = false;
-    U.modal.open(el.reviewSheet);
+    U.modal.sync();
     render();
   }
 
