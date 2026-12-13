@@ -83,6 +83,7 @@ def media(message: dict) -> tuple[bytes, str]:
 
 
 DEMO_DEAF = "Demo mode plays a script and does not listen. Tap New conversation to talk."
+VOICE_SWITCHED_OFF = "Sarvam voice is switched off for the test. Type, or turn the switch off."
 
 
 async def demo_message(session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, message: dict):
@@ -185,6 +186,8 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     if event in ("audio", "document") and sarvam is None:
         await send({"type": "error", "message": "Sarvam key not set"})
         return
+    if event == "audio" and "voice" in session.faults:
+        raise BadMessage(VOICE_SWITCHED_OFF)
 
     owner_text = event in ("user_text", "audio", "live_text")
     language_code = ""

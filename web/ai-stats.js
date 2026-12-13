@@ -106,7 +106,8 @@
     const over = stats.failover;
     if (over && over.from) {
       values.from = name(over.from);
-      out.push(fill(over.reason === "stall" ? "aiTookOverStall" : "aiTookOverError", values));
+      const key = { stall: "aiTookOverStall", switch: "aiTookOverSwitch" }[over.reason] || "aiTookOverError";
+      out.push(fill(key, values));
     }
     const speed = times();
     if (speed) out.push(speed);

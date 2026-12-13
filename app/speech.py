@@ -215,7 +215,7 @@ class Reply:
 
     async def _tts(self, sentence: str, lang: str) -> bytes | None:
         async with self.voice.limit:
-            if self.cancelled:
+            if self.cancelled or "voice" in self.session.faults:  # Switched off: the phone's own voice reads it.
                 return None
             try:
                 return await self.voice.sarvam.tts(sentence, lang, self.session.audio)
@@ -397,6 +397,8 @@ class Listener:
             return
         connect = getattr(self.sarvam, "realtime", None)
         reason = "demo" if self.session.demo else "off" if connect is None or not live_enabled() else ""
+        if not reason and "voice" in self.session.faults:
+            reason = "unavailable"  # The voice test switch: press-to-talk uses the browser's own speech.
         if reason:
             await self.send({"type": "live_state", "on": False, "reason": reason})
             return

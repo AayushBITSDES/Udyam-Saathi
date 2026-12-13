@@ -24,7 +24,7 @@
   }
 
   function available() {
-    return Boolean(state.portalTarget && state.config.live && state.config.llm && supported());
+    return Boolean(state.portalTarget && state.config.live && state.config.llm && !state.voiceDown && supported());
   }
 
   function portalFocused() {
@@ -246,6 +246,6 @@
 
   U.live = {
     init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
-    isOn: () => live.wanted && live.running
+    isOn: () => live.wanted && live.running, isWanted: () => live.wanted
   };
 })();
