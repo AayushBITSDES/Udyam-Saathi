@@ -129,7 +129,7 @@ These ids are used everywhere: tools, WS messages, portal DOM `id="f-<id>"`. The
 | 2 PAN | pan | 4.1 PAN | **vault** |
 | 2 PAN | pan_name | 4.1.1 Name of PAN Holder | text |
 | 2 PAN | pan_dob | 4.1.2 DOB or DOI as per PAN | date DD/MM/YYYY |
-| 2 PAN | itr_filed | 4.2 Have you filed the ITR for Previous Year(PY) (2024-25) | choice (radios): Yes, No |
+| 2 PAN | itr_filed | 4.2 Have you filed the ITR for Previous Year(PY) (last financial year that ended, e.g. 2025-26 in Dec 2026) | choice (radios): Yes, No |
 | 2 PAN | gstin | 4.3 Do you have GSTIN ? | choice (radios): Yes, No, Exempted |
 | 2 PAN | investment | 5(A) Written down value of plant & machinery (₹) | int |
 | 2 PAN | turnover | 6(A) Total turnover (₹) | int |

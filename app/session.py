@@ -7,6 +7,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -256,6 +257,16 @@ KEYTERM_FIELDS = (
     "address_block", "address_city", "district", "bank_name",
 )
 
+
+
+def form_year(today: date | None = None) -> dict[str, str]:
+    """The financial year the form asks about: the last one that ended (1 April to 31 March) before today."""
+    today = today or date.today()
+    start = today.year - 1 if today.month >= 4 else today.year - 2
+    return {
+        "py": f"{start}–{str(start + 1)[2:]}", "portal_py": f"{start}-{str(start + 1)[2:]}",
+        "start": str(start), "end": f"31 March {start + 1}", "today": f"{today.day} {today:%B %Y}",
+    }
 
 @dataclass(frozen=True)
 class Fact:
@@ -590,6 +601,7 @@ class Session:
         return "".join(out)
 
     def turn_state(self) -> str:
+        year = form_year()
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())
         vault = ", ".join(
             f"[{LABELS[kind]} ✓{', pending the owner check' if kind in self.vault_pending else ''}]"
@@ -614,6 +626,8 @@ class Session:
             f"Fields already sent to the form: {', '.join(sorted(self.filled)) or 'none'}.\n"
             f"Secure fields entered: {vault or 'none'}.\n"
             f"{language}\n"
+            f"Today is {year['today']}. The form's previous financial year is {year['py']} "
+            f"(1 April {year['start']} to {year['end']}).\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
             + (OFFICIAL_NOTE if self.official else "")
             + reverify_note

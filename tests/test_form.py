@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from app import official_portal
 from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book
 from app.nic import find_nic, nic_rule, nic_titles
-from app.session import VAULT_KINDS, Fact, Session
+from app.session import VAULT_KINDS, Fact, Session, form_year
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
 from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
 
@@ -268,8 +269,8 @@ def test_short_choices_are_radios_with_the_same_values(name):
 def test_labels_and_placeholders_follow_the_real_form():
     for text in (
         "1. Aadhaar Number", "Your Aadhaar No", "2. Name of Entrepreneur", "Name as per Aadhaar", "4.1 PAN",
-        "ENTER PAN NUMBER", "4.2 Have you filed the ITR for Previous Year(PY) (2024-25)", "4.3 Do you have GSTIN ?",
-        "Ref. OM dated 06/08/2020", "as on 31st March of the Previous Year 2024-25", "Example:- 200000.00",
+        "ENTER PAN NUMBER", "4.2 Have you filed the ITR for Previous Year(PY) (<span data-py>", "4.3 Do you have GSTIN ?",
+        "Ref. OM dated 06/08/2020", "as on 31st March of the Previous Year <span data-py>", "Example:- 200000.00",
         "EXAMPLE:- SBIN0001624", "Choose State/UT", "Choose District", "Choose DIC", "Search NIC Code",
         "Choose 2 Digit NIC Code", "Add Activity", "Plant/Unit Name", "Add Unit", "Choose Unit Name", "Add Plant",
         "Submit &amp; Get Final OTP",
@@ -482,3 +483,21 @@ def test_pin_never_overwrites_confirmed_conflicting_state_or_district(pin, state
                     assert loc not in fills
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize(("today", "py", "end"), [
+    (date(2026, 12, 13), "2025–26", "31 March 2026"),
+    (date(2026, 3, 31), "2024–25", "31 March 2025"),  # The year 2025–26 has not ended yet.
+    (date(2026, 4, 1), "2025–26", "31 March 2026"),
+])
+def test_the_form_year_is_the_last_financial_year_that_ended(today, py, end):
+    year = form_year(today)
+    assert (year["py"], year["end"], year["portal_py"]) == (py, end, py.replace("–", "-"))
+
+
+def test_the_model_is_told_today_and_the_form_year():
+    from app.agent import instructions
+    year = form_year()
+    assert "{PY" not in instructions() and year["py"] in instructions()
+    assert f"Today is {year['today']}" in Session().turn_state()
+    assert MARKUP.count("<span data-py>") == 5 and "2024-25" not in MARKUP

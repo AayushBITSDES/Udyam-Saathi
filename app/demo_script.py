@@ -13,7 +13,7 @@ from datetime import datetime
 
 from .fields import AMOUNTS, DATES, FIELDS, apply_input, build_box, confirm_card
 from .sarvam import voice_for
-from .session import LABELS, VAULT_KINDS, assistant_event
+from .session import LABELS, VAULT_KINDS, assistant_event, form_year
 from .tools import classify
 
 LOG = logging.getLogger("uvicorn.error")
@@ -361,7 +361,7 @@ class ScriptSteps:
             self.pan_details,
             lambda: self.card(tap=True),
             lambda: self.action("validate_pan"),
-            lambda: self.tap("itr_filed", "2024–25 का ITR भरा था?", "No"),
+            lambda: self.tap("itr_filed", f"{form_year()['py']} का ITR भरा था?", "No"),
             lambda: self.tap("gstin", "GST नंबर है?", "No"),
             lambda: self.tap("gender", "Gender बता दीजिए।", "Female"),
             lambda: self.ask([
@@ -377,9 +377,9 @@ class ScriptSteps:
             lambda: self.action("add_plant"),
             self.english,
             lambda: self.ask([
-                Ask("investment", "50000", {"en": "the value of your machines and equipment on 31 March 2025"},
+                Ask("investment", "50000", {"en": f"the value of your machines and equipment on {form_year()['end']}"},
                     {"en": "₹50,000 of equipment"}),
-                Ask("turnover", "300000", {"en": "your total sales in 2024–25"}, {"en": "₹3,00,000 in sales"}),
+                Ask("turnover", "300000", {"en": f"your total sales in {form_year()['py']}"}, {"en": "₹3,00,000 in sales"}),
             ], {"en": "What was {}?"}),
             self.category,
             self.dates,

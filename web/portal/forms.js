@@ -389,3 +389,11 @@ function bindPlaces() {
   });
   loadLists();
 }
+
+// The form asks about the last financial year that ended (1 April to 31 March), worked out from today.
+(function () {
+  const now = new Date();
+  const start = now.getFullYear() - (now.getMonth() >= 3 ? 1 : 2);
+  const year = start + "-" + String(start + 1).slice(2);
+  document.querySelectorAll("[data-py]").forEach(function (el) { el.textContent = year; });
+})();
