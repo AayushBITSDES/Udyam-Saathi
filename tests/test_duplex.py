@@ -288,6 +288,7 @@ def test_late_playback_receipt_for_reply_b_does_not_delete_identical_reply_a(ws_
     import time
     import app.duplex as duplex
 
+    monkeypatch.setenv("LIVE_DUPLEX_ACK", "0")
     monkeypatch.setattr(duplex, "PLAYED_WAIT_S", 0.02)
     identical = "उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"
 
@@ -325,15 +326,16 @@ def test_late_playback_receipt_for_reply_b_does_not_delete_identical_reply_a(ws_
     assert said == [identical, "तीसरा जवाब।"]
 
 
-def test_zero_ms_receipt_while_first_sentence_still_streaming_omits_reply(ws_client):
-    _run_stalled_first_sentence_receipt(ws_client, ms=0)
+def test_zero_ms_receipt_while_first_sentence_still_streaming_omits_reply(ws_client, monkeypatch):
+    _run_stalled_first_sentence_receipt(ws_client, monkeypatch, ms=0)
 
 
-def test_positive_receipt_while_first_sentence_still_streaming_omits_incomplete_sentence(ws_client):
-    _run_stalled_first_sentence_receipt(ws_client, ms=200)
+def test_positive_receipt_while_first_sentence_still_streaming_omits_incomplete_sentence(ws_client, monkeypatch):
+    _run_stalled_first_sentence_receipt(ws_client, monkeypatch, ms=200)
 
 
-def _run_stalled_first_sentence_receipt(ws_client, *, ms: int):
+def _run_stalled_first_sentence_receipt(ws_client, monkeypatch, *, ms: int):
+    monkeypatch.setenv("LIVE_DUPLEX_ACK", "0")
     gate = asyncio.Event()
 
     class StallingSpeech(DuplexSpeech):
@@ -365,18 +367,18 @@ def _run_stalled_first_sentence_receipt(ws_client, *, ms: int):
     (1000, []),
     (1500, ["दूसरा वाक्य …"]),
 ])
-def test_failed_first_sentence_still_counts_its_audio_duration(ws_client, ms, expected):
+def test_failed_first_sentence_still_counts_its_audio_duration(ws_client, monkeypatch, ms, expected):
     import httpx
+
+    monkeypatch.setenv("LIVE_DUPLEX_ACK", "0")
 
     class FirstFailsSpeech(DuplexSpeech):
         def __init__(self, script):
             super().__init__(script, seconds=1.0)
-            self.calls = 0
 
         async def tts_pcm(self, text, lang):
-            self.calls += 1
             yield b"\1\0" * 24000  # 1,000 ms at 24 kHz
-            if self.calls == 1:
+            if "पहला वाक्य" in text:
                 raise httpx.ConnectError("mid-sentence failure")
 
     speech = FirstFailsSpeech({
