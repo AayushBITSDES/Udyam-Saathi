@@ -61,6 +61,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   live.js          hands-free mic stream          screens.js  document photos, menu, language picker
   i18n-review.js   review sheet strings           review.js   review sheet: the whole form in the owner's language
   switches.js      TEST_SWITCHES: the menu's "AI model down" / "Sarvam voice down" switches
+  receipt.js       the privacy receipt card and the menu's "Privacy receipt"
   app.js           socket, server message dispatch, startup
   css/             base.css, chat.css, sheets.css, controls.css
   portal/          practice Udyam portal, loaded in an iframe: index.html, portal.css, forms.js (markup, field
@@ -217,6 +218,7 @@ Query: `code` (see `ACCESS_CODE`) and `audio=opus`, sent when the browser decode
 - A final transcript becomes an owner turn exactly like a typed one (language hints from Sarvam's detected language), with its `transcript` echoing the utterance id. The first partial transcript cuts off the reply being spoken (barge-in). Neither audio nor transcripts are logged.
 - `{"type":"interrupt"}` → the owner pressed the mic: stop the current reply now (see barge-in below). Not queued.
 - `{"type":"test_switch","part":"model"|"voice","on":bool}` → `TEST_SWITCHES=1` only (otherwise, or with another part or a non-boolean `on`, an `error`). Handled as it arrives. Answered with `test_switches`. See **Test switches** below.
+- `{"type":"privacy_receipt"}` → the menu's "Privacy receipt": answered with `privacy_receipt`, as it arrives (allowed while the destination is locked)
 - `{"type":"demo"}` → start the scripted demo
 - `{"type":"demo_spoken","id":str}` → the browser finished speaking that Demo line (see `ack` below). Handled as it arrives.
 - `{"type":"demo_audio","playing":bool}` → while the Demo runs, whether reply audio is playing. Handled as it arrives.
@@ -266,6 +268,7 @@ Every `lang` below is one of the 10 language codes (`hi`, `en`, `kn`, `gu`, `bn`
 - **Binary message** (browser mode only): one screencast frame of the portal page. A 12-byte header of three big-endian uint32 (width and height in CSS pixels, scroll y), then a JPEG. Frames start only after `portal_mode`; the next one comes only after the browser sends `ack` for this one.
 - `{"type":"portal_relay","data":{...}}`: browser mode, an event from the server-side portal (`otp_sent`, `otp_cleared`, `otp_verified`, `otp_rejected`, `pan_validated`, `submit_state`, `submitted`, the same shapes as the iframe's below; the page's `submit_state` is sent again once `portal_mode` is out, since the phone ignores relays before it). The browser handles it exactly as an iframe message, including sending `portal_event` back.
 - `{"type":"test_switches","model":bool,"voice":bool}`: what this conversation now simulates as down
+- `{"type":"privacy_receipt","model_messages":int,"ids_hidden":int,"vault":["aadhaar"|"pan"|"bank_account"],"photos":int}`: after `submitted` (following the certificate) and on request. The chat shows it as a "Privacy receipt" card. `model_messages` counts AI turns started: one per turn (an owner message, secure entry, photo or card answer, or a portal event the model is told about, such as PAN validated) once its first request to the model starts, even if that request then fails; tool follow-ups in the same turn add nothing, and there are none without a key. The card calls it "Times the AI was asked". `ids_hidden` counts secure values masked in text on its way to the model (owner messages, notes, tool arguments and results), plus IDs and account-like numbers taken out of photo text or read from a photo into the vault (a value found both ways counts once). Text sent again as history is not counted again. `vault` lists the kinds in the secure box now (typed there or read from a photo); a value a later photo dropped is no longer listed, though it stays masked. It says what the box holds, not that a value never reached the model: the server cannot tell whether the owner also typed or said it in the chat, so the card says the box never sends its values to the AI and that the chat can be sent to it, and asks for IDs only in the box. `photos` counts document photos read; the app keeps no copy. The card also asks for OTPs only on the portal form, not in the chat, and that the app keeps nothing from the conversation once it ends while the AI, speech and photo-reading services keep data under their own policies (rule 4), and the owner's own photos stay on their device. Counts and kinds only, never a value. New conversation starts from zero.
 - `{"type":"thinking","on":bool}`
 - `{"type":"error","message":str,"id"?:str}` (echoes `id` when caused by a client message with `id`)
 

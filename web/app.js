@@ -343,6 +343,10 @@
         U.switches.onState(msg);
         break;
 
+      case "privacy_receipt":
+        U.receipt.show(msg);
+        break;
+
       case "field":
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         U.review.update();  // Offers the review sheet once every required field is confirmed.

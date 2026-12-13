@@ -114,11 +114,16 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
         socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
         socket.send_json({"type": "portal_event", "event": "submitted"})
         socket.send_json({"type": "user_text", "text": "Hello", "id": "demo-message"})
-        after = socket.receive_json()
-        while after["type"] == "demo_state":  # The script says it has finished.
-            assert after["state"] == "done"
-            after = socket.receive_json()
+        tail = []
+        while (after := socket.receive_json())["type"] != "transcript":
+            tail.append(after)
         assert after == {"type": "transcript", "text": "Hello", "id": "demo-message"}
+        assert all(e["state"] == "done" for e in tail if e["type"] == "demo_state")  # The script has finished.
+        # Submit brings the privacy receipt: the Demo's IDs stayed in the vault, and no key means no AI.
+        assert [e for e in tail if e["type"] != "demo_state"] == [{
+            "type": "privacy_receipt", "model_messages": 0, "ids_hidden": 0,
+            "vault": ["aadhaar", "pan", "bank_account"], "photos": 0,
+        }]
         assert socket.receive_json()["type"] == "assistant"
 
     confirmed, filled, taps, cards = set(), set(), set(), set()

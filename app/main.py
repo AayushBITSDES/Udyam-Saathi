@@ -32,7 +32,7 @@ CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
     "portal_ready", "portal_reopen",
-    "demo_resume", "demo_spoken", "demo_audio", "test_switch",
+    "demo_resume", "demo_spoken", "demo_audio", "test_switch", "privacy_receipt",
 }
 TEST_PARTS = ("model", "voice")
 # Hands-free audio and its controls are handled as they arrive, never queued behind a turn.
@@ -397,7 +397,9 @@ async def serve(socket: WebSocket):
                     continue
             if not destination_ready and event == "live_audio":
                 continue  # Not even to speech-to-text: nothing heard while locked becomes a turn.
-            if not destination_ready and event not in ("set_lang", "demo", "portal_reopen", "reset", "test_switch", *LIVE_EVENTS):
+            if not destination_ready and event not in (
+                "set_lang", "demo", "portal_reopen", "reset", "test_switch", "privacy_receipt", *LIVE_EVENTS
+            ):
                 await with_message_id(send, message_id(message))({"type": "error", "message": LOCKED})
                 continue
             if event in BARGE_IN and session.reply is not None:
@@ -429,6 +431,9 @@ async def serve(socket: WebSocket):
                 await send({"type": "test_switches", **{name: name in session.faults for name in TEST_PARTS}})
                 if part == "voice" and message["on"] and listener.on:
                     await listener.stop()
+                continue
+            if event == "privacy_receipt":  # The menu's receipt: counts only, answered as it arrives.
+                await send(session.receipt())
                 continue
             if event == "portal_input":  # The owner's own tap or key on the browser portal's picture.
                 if portal["driver"] is not None:
