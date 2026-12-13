@@ -24,6 +24,7 @@ from .lookup import NicError, find_nic, find_pin
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
+    PAN_DETAILS,
     VAULT_KINDS,
     AadhaarLocked,
     Fact,
@@ -425,13 +426,13 @@ class ToolRunner:
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"Confirm {name} before validating PAN.")
-            missing = [
-                name for name in ("organisation_type", "pan", "pan_name", "pan_dob")
-                if name not in self.session.filled
-            ]
+            missing = [name for name in PAN_DETAILS if name not in self.session.filled]
             if missing:
                 raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
+            revision = self.session.pan_revision()
             await self.send(event)
+            if not official and not self.session.demo:
+                self.session.pan_requests.append(revision)
             self.pan_validation_requested = True
             self.pending_input = None
             if official:
@@ -446,6 +447,7 @@ class ToolRunner:
             if official:
                 return ("On the official site the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
+            self.session.plant_requested = True
             return "The official address was added as the first plant/unit on the portal."
         if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
             await self.send({"type": "show_tab", "tab": "portal"})

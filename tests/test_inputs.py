@@ -498,6 +498,7 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
         socket = stack.enter_context(client.websocket_connect("/ws"))
         socket.receive_json()
 
+        last_pan = {}
         for step in steps:
             kind, events, expected_fills, new_snap = step[0], [], [], None
             responses.replies.clear()
@@ -527,6 +528,8 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                     oracle.drop_card()
                     oracle.pending.pop(vk, None)
                     oracle.confirmed[vk] = normalize_secret(vk, val)
+                    if vk == "bank_account":
+                        expected_fills.append((vk, oracle.confirmed[vk]))
                     msg = {"kind": vk, "value": val}
                 if card_ref != "omit":
                     msg["card"] = oracle.resolve(card_ref)
@@ -536,7 +539,8 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                     # This generator sends an unbound result. It cannot start a turn or change an open card.
                     assert all(event["type"] == "thinking" for event in events)
                 else:
-                    expected_fills, new_snap = oracle.run_turn(kind in ("owner", "audio"), card_ref, rounds)
+                    tool_fills, new_snap = oracle.run_turn(kind in ("owner", "audio"), card_ref, rounds)
+                    expected_fills.extend(tool_fills)
                 assert len(rounds) < 12 or not of(events, "readback")
             elif kind == "tap":
                 responses.replies.append(say("OK."))
@@ -552,7 +556,15 @@ def test_only_confirmed_values_reach_the_portal(ws_client, steps):
                 oracle.pending[step[1]] = step[2]
 
             actual_fills = [(e["name"], e["value"]) for e in of(events, "portal_fill")]
-            assert actual_fills == expected_fills
+            # Replaying a PAN fill would revoke approval. Only changed PAN details are sent.
+            sent = []
+            for name, value in expected_fills:
+                if name in ("organisation_type", "pan", "pan_name", "pan_dob"):
+                    if last_pan.get(name) == value:
+                        continue
+                    last_pan[name] = value
+                sent.append((name, value))
+            assert actual_fills == sent
             if new_snap is not None:
                 card, = of(events, "readback")
                 oracle.card_id, oracle.card_snapshot, oracle.card_is_last = card["id"], new_snap, True

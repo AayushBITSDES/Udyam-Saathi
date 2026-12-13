@@ -281,6 +281,7 @@ async def run_demo(
     session.facts.clear()
     session.vault.clear()
     session.vault_pending.clear()
+    session.clear_portal_approvals()
     session.otp_revisions.clear()
     session.otp_details.clear()
     session.otp_requested = session.otp_verified = session.otp_cleared = False

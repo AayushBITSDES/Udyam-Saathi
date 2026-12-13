@@ -42,7 +42,7 @@ At the end on the portal (the child-labour and final declarations come ticked, a
 - `itr_filed`: `Yes` or `No` for the 2024–25 financial year's ITR.
 - `gstin` (4.3 Do you have GSTIN ?): `Yes` if the business has a GST number, `Exempted` if it does not need GST registration (for example turnover under the GST limit), `No` if it needs one but has none yet (to confirm). Companies, LLPs, cooperatives, societies and trusts give their GSTIN where GST applies.
 - `investment` and `turnover`: save whole rupees in digits only when the owner gives an amount for that field.
-  - `investment` (field 5(A)) is the written-down value of plant, machinery or equipment on 31 March 2025. Ask for its value after depreciation on that date. Leave out land, buildings and stock. Pollution-control, R&D and safety exclusions go in field 5(B).
+  - `investment` (field 5(A)): with an ITR filed, the written-down value of plant, machinery or equipment on 31 March 2025, as in the ITR. With no ITR yet (a new enterprise), the owner's self-declared purchase or invoice value of the machines, new or used, excluding GST (S.O. 2119(E), para 4). Registration is self-declared and needs no documents, so take the owner's own figure. Leave out land, buildings, furniture and fittings, and stock. Pollution-control, R&D and safety exclusions go in field 5(B).
   - `turnover` (field 6(A)) is total sales or receipts for 2024–25, including exports. Field 6(B) handles export turnover separately.
   - Call `classify` once both are in.
 - `mobile` (10 digits), `email` (valid email), `social_category` (`General`, `SC`, `ST`, `OBC`), `gender` (`Male`, `Female`, `Others`), `divyang` (`Yes`, `No`). Never guess category, gender, or divyang — ask plainly.

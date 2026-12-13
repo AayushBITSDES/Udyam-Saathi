@@ -164,10 +164,16 @@ def test_pasting_numbers_in_their_printed_format_keeps_every_digit(server):
             box = {"id": "p1", "name": "pin", "kind": "pin", "prompt": "PIN?", "options": [], "lang": "en"}
             await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
             await page.focus("#secure-input")
-            await page.keyboard.insert_text("421 301")
-            return aadhaar, await page.input_value("#secure-input")
+            await page.keyboard.insert_text("४२१ ३०१")
+            pin = await page.input_value("#secure-input")
+            await page.evaluate("window.Udyam.secure.closeSecureSheet()")
+            box.update(id="m1", name="mobile", kind="mobile", prompt="Mobile?")
+            await page.evaluate("(box) => window.Udyam.inputSheet.open(box)", box)
+            await page.focus("#secure-input")
+            await page.keyboard.insert_text("+૯૧ ૯૮૨૫૦૧૨૩૪૫")
+            return aadhaar, pin, await page.input_value("#secure-input")
 
-    assert asyncio.run(run()) == ("234567891234", "421301")
+    assert asyncio.run(run()) == ("234567891234", "421301", "9825012345")
 
 
 def test_a_photo_shows_read_only_for_its_own_upload_and_offers_a_retry(server):
@@ -307,7 +313,7 @@ def test_portal_accepts_any_six_digit_otp_and_clock_is_24_hour(server):
             await frame.locator("#otp").fill("12ab56")
             await frame.locator("#btn-validate-otp").click()
             alpha_err = await frame.locator("#otp-error").inner_text()
-            await frame.locator("#otp").fill("654321")
+            await frame.locator("#otp").fill("৬৫৪৩২১")
             await frame.locator("#btn-validate-otp").click()
             await frame.locator("#sec-pan").wait_for(state="visible")
 

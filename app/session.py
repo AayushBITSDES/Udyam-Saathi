@@ -4,6 +4,7 @@ the confirmed facts, and which language the owner speaks and a reply is written 
 import re
 import secrets
 import unicodedata
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -18,6 +19,7 @@ LABELS = {
 PAN = r"[A-Z]{5}[0-9]{4}[A-Z]"
 # The Aadhaar block the OTP verifies: a change to either clears the verification.
 OTP_DETAILS = ("aadhaar", "name")
+PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")
 OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier OTP verification no longer counts. "
                     "Generate a new OTP; the owner types it on the portal.]")
 
@@ -309,7 +311,11 @@ class Session:
     otp_requested: bool = False
     # A verified or pending OTP was dropped because a corrected Aadhaar number or name reached the portal.
     otp_cleared: bool = False
-    # The portal validated the PAN details on the current page.
+    # The practice portal clears approval on every PAN fill, even for an unchanged value.
+    pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
+    pan_requests: deque[int] = field(default_factory=deque)
+    pan_validated: bool = False
+    plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
     reverify_pan: bool = False
@@ -338,6 +344,10 @@ class Session:
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
         self.filled.add(name)
         self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
+        if name in PAN_DETAILS:
+            self.pan_validated = False
+            if value is not None:
+                self.pan_sent[name] = value
         if name not in OTP_DETAILS or value is None:
             return False
         value = str(value).strip()
@@ -373,14 +383,25 @@ class Session:
         self.reverify_otp = False
         return True
 
+    def pan_revision(self) -> int:
+        return sum(self.fill_counts.get(name, 0) for name in PAN_DETAILS)
+
     def validate_pan(self, ok: bool) -> None:
-        if ok:
+        # Answers arrive in order. A late success for old details cannot approve a correction.
+        # The owner can also press Validate directly, without a pending tool request.
+        current = self.pan_revision()
+        requested = self.pan_requests.popleft() if self.pan_requests else current
+        self.pan_validated = ok and requested == current
+        if self.pan_validated:
             self.reverify_pan = False
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
         """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
+        self.pan_sent.clear()
+        self.pan_requests.clear()
+        self.pan_validated = self.plant_requested = False
         if reopened:
             self.reverify_otp = True
             self.reverify_pan = True
@@ -515,14 +536,20 @@ class Session:
         return terms[:50]
 
 
+def ascii_digits(value: str) -> str:
+    """Map decimal digits only, leaving punctuation and non-decimal characters for validation."""
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in value)
+
+
 def normalize_secret(kind: str, value: str) -> str:
+    value = ascii_digits(value)
     if kind == "pan" and re.fullmatch(PAN, value.strip(), re.I | re.ASCII):
         return value.strip().upper()
     if kind in ("aadhaar", "bank_account"):
         compact = re.sub(r"[\s-]+", "", value)
         valid_length = len(compact) == 12 if kind == "aadhaar" else 9 <= len(compact) <= 18
         if valid_length and compact.isdecimal():
-            return "".join(str(unicodedata.decimal(char)) for char in compact)
+            return compact
     raise ValueError("Invalid secure value")
 
 
