@@ -7,7 +7,6 @@
   const el = U.el;
   const MAX_BUTTONS = 3;
   const FILTER_AFTER = 12;
-  const OPTION_KEYS = { Yes: "optYes", No: "optNo", Male: "optMale", Female: "optFemale", Others: "optOthers", Exempted: "optExempted" };
   const FILTER_TEXT = {
     en: "Type to filter…", hi: "खोजने के लिए लिखें…", gu: "શોધવા માટે લખો…",
     bn: "খুঁজতে লিখুন…", mr: "शोधण्यासाठी लिहा…", pa: "ਲੱਭਣ ਲਈ ਲਿਖੋ…",
@@ -26,9 +25,10 @@
     return table[code] || table.en;
   }
 
-  function optionLabel(option, lang) {
-    const key = option.label === option.value ? OPTION_KEYS[option.value] : null;
-    return key ? U.i18n.t(key, lang || state.lang) : option.label;
+  function optionLabel(box, option) {
+    return option.label === option.value
+      ? U.progress.displayValue(box.name, option.value, box.lang)
+      : option.label;
   }
 
   function widget(id) {
@@ -91,7 +91,7 @@
     const stack = document.createElement("div");
     stack.className = "choice-stack";
     options.forEach((option) => {
-      const label = optionLabel(option, box.lang);
+      const label = optionLabel(box, option);
       const btn = button(label, "choice-btn choice-item", () => answer(box, option.value, btn));
       btn.dataset.value = option.value;
       items.push({ btn, label, value: String(option.value || "") });
@@ -117,7 +117,7 @@
 
     if (box.kind === "choice" && options.length <= MAX_BUTTONS) {
       options.forEach((option) => {
-        const btn = button(optionLabel(option, box.lang), "choice-btn", () => answer(box, option.value, btn));
+        const btn = button(optionLabel(box, option), "choice-btn", () => answer(box, option.value, btn));
         btn.dataset.value = option.value;
         btn.dataset.origLabel = option.label == null ? "" : String(option.label);
         wrap.appendChild(btn);
@@ -218,7 +218,7 @@
       const optMap = new Map(opts.map((o) => [String(o.value), o]));
       row.querySelectorAll(".choice-btn").forEach((btn) => {
         const opt = optMap.get(btn.dataset.value);
-        if (opt) btn.textContent = optionLabel(opt, code);
+        if (opt) btn.textContent = optionLabel(box, opt);
       });
       const filter = row.querySelector(".choice-filter");
       if (filter) {

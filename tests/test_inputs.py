@@ -678,6 +678,7 @@ def test_choice_ask_input_shows_all_official_options_and_refuses_non_owner_reope
         })
         assert not reply.startswith("refused:")
         assert [o["value"] for o in events[0]["options"]] == list(ORGANISATIONS)
+        assert "Proprietary" not in reply  # Do not feed the English menu back as a spoken answer.
         # Confirmed choice cannot be reopened on a non-owner notification (like after entering PAN).
         events.clear()
         session.facts["organisation_type"] = Fact("Proprietary", "confirmed")
