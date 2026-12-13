@@ -445,6 +445,12 @@ def test_a_pan_split_or_spelled_next_to_the_word_is_masked():
     assert mask_ids(f"GSTIN {GSTIN}") == f"GSTIN {GSTIN}"
     assert mask_ids("PAN ABCDP 1234 F, not ABCDP 2345 F.") == f"PAN {pan}, not {pan}."
     assert mask_ids("ABCDP 1234 F, not ABCDP 2345 F.") == "ABCDP 1234 F, not ABCDP 2345 F."
+    assert mask_ids("PAN ABCDP1234 F.") == f"PAN {pan}."
+    assert mask_ids("PAN ABCDP 1234F.") == f"PAN {pan}."
+    assert mask_ids("PAN ABCDP 12 34 F.") == f"PAN {pan}."
+    assert mask_ids("ABCDP1234 F.") == "ABCDP1234 F."
+    assert mask_ids("ABCDP 1234F.") == "ABCDP 1234F."
+    assert mask_ids("ABCDP 12 34 F.") == "ABCDP 12 34 F."
 
 
 def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
@@ -462,6 +468,7 @@ def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
     assert mask_ids(f"My Aadhaar No. {grouped}.") == f"My Aadhaar No. {hidden('aadhaar')}."
     assert mask_ids(f"{grouped} is my Aadhaar.") == f"{hidden('aadhaar')} is my Aadhaar."
     assert mask_ids(f"My Aadhaar is ready. Call {grouped}.") == f"My Aadhaar is ready. Call {grouped}."
+    assert mask_ids(f"Mobile {grouped}, Aadhaar {G(A)}") == f"Mobile {grouped}, Aadhaar {hidden('aadhaar')}"
     other = G(A)
     beside = f"My Aadhaar is {other}; mobile plus {words}"
     assert mask_ids(beside) == f"My Aadhaar is {hidden('aadhaar')}; mobile plus {words}"

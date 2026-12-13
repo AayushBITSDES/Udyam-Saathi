@@ -432,6 +432,18 @@ def test_double_12_in_a_pan_does_not_end_live_listening(ws_client):
     assert shown["text"].endswith(".")
 
 
+def test_a_pan_with_a_separator_in_the_digits_is_masked_in_live_partials(ws_client):
+    speech = LiveSpeech({1: [partial("PAN ABCDP 12 34 F.")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "ABCDP" not in shown["text"] and "12 34" not in shown["text"] and shown["text"].endswith(".")
+
+
 def test_a_split_pan_with_spaced_digits_is_masked_in_live_partials(ws_client):
     speech = LiveSpeech({1: [partial("My PAN is ABCDP 1 2 3 4 F")], 2: [final("")]})
     with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:

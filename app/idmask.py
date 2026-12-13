@@ -39,16 +39,17 @@ _OCR_DIGITS = str.maketrans("OoIl", "0011")
 # Letters and digits bound a PAN, not \b: "_" is a word character, so "pan_ABCDE1234F" hid one from \b.
 # A GSTIN embeds a PAN (chars 3-12); the digits around it keep this pattern out.
 _PAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{5}[0-9]{4}[A-Za-z](?![A-Za-z0-9])")
-# "My PAN is ABCDP 1234 F", "ABCDP 1 2 3 4 F", and "A B C D P 1234 F", with the word PAN
-# just before or just after. An unlabeled letter group and a GSTIN stay.
+# Near the word PAN, separators may sit anywhere between the five letters, four digits and last
+# letter ("ABCDP1234 F", "ABCDP 1234F", "ABCDP 12 34 F", "A B C D P 1 2 3 4 F"). The pieces are
+# then checked as one compact PAN. An unlabeled group and a GSTIN stay.
 _PAN_LABEL = re.compile(r"(?<![A-Za-z])pan(?![A-Za-z])|पैन", re.IGNORECASE)
-_PAN_DIGITS = r"(?:[0-9]{4}|(?:[0-9][\s./-]+){3}[0-9])"
-_PAN_SPLIT = re.compile(
-    rf"(?<![A-Za-z0-9])[A-Za-z]{{5}}[\s./-]{{1,3}}{_PAN_DIGITS}[\s./-]{{1,3}}[A-Za-z](?![A-Za-z0-9])"
+_PAN_CANDIDATE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z](?:[\s./-]*[A-Za-z]){4}[\s./-]*"
+    r"[0-9](?:[\s./-]*[0-9]){3}[\s./-]*[A-Za-z](?![A-Za-z0-9])"
 )
-_PAN_SPELLED = re.compile(
-    rf"(?<![A-Za-z0-9])(?:[A-Za-z]\s+){{4}}[A-Za-z]\s+{_PAN_DIGITS}\s+[A-Za-z](?![A-Za-z0-9])"
-)
+_PAN_SHAPE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
+# "… is my Aadhaar" names this number. "Mobile …, Aadhaar …" names the next one.
+_ID_PREDICATE = re.compile(r"(?i)^[\s,:-]*is\s+(?:my|our|the|an|a)?\s*(?:aadhaar|aadhar|vid)\b")
 # "91 98765 43210" and "+919876543210" are how a mobile with the country code is written. A 12-digit
 # Aadhaar written in one of these shapes and starting 91[6-9] would stay, unless the owner calls it
 # an Aadhaar or VID. "plus nine one …" is the spoken form of the same mobile.
@@ -157,12 +158,10 @@ def _nearest_cue(intro: str) -> str | None:
 
 
 def _cue_for(t: str, start: int, end: int) -> str | None:
-    """An ID label on either side of this number beats a mobile label. Otherwise the nearer one."""
-    before = _nearest_cue(_intro_before(t, start))
-    after = _nearest_cue(_intro_after(t, end))
-    if before == "id" or after == "id":
+    """The label before this number, unless the words right after it say it is an Aadhaar or VID."""
+    if _ID_PREDICATE.match(_intro_after(t, end)):
         return "id"
-    return after or before
+    return _nearest_cue(_intro_before(t, start))
 
 
 def _digit_id_spans(t: str) -> list[tuple[int, int]]:
@@ -205,21 +204,30 @@ def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return [(start, end) for start, end in merged]
 
 
+def _pan_candidate(window: str) -> list[tuple[int, int]]:
+    """Spans whose letters and digits, separators removed, are exactly one PAN."""
+    found = []
+    for match in _PAN_CANDIDATE.finditer(window):
+        compact = re.sub(r"[\s./-]+", "", match.group())
+        if _PAN_SHAPE.fullmatch(compact):
+            found.append((match.start(), match.end()))
+    return found
+
+
 def _labeled_pan_spans(t: str) -> list[tuple[int, int]]:
-    """A split or spelled PAN in the few words before or after the word PAN."""
+    """A PAN, however the separators fall, in the few words before or after the word PAN."""
     found = []
     for label in _PAN_LABEL.finditer(t):
-        after = t[label.end():label.end() + 64]
-        before_at = max(0, label.start() - 64)
+        after = t[label.end():label.end() + 80]
+        before_at = max(0, label.start() - 80)
         before = t[before_at:label.start()]
-        for pattern in (_PAN_SPLIT, _PAN_SPELLED):
-            for match in pattern.finditer(after):
-                if match.start() > 32:  # "PAN ABCDP 1234 F, not ABCDP 2345 F" — both, not only the first
-                    break
-                found.append((label.end() + match.start(), label.end() + match.end()))
-            for earlier in pattern.finditer(before):
-                if len(before) - earlier.end() <= 32:  # "ABCDP 1234 F is my PAN"
-                    found.append((before_at + earlier.start(), before_at + earlier.end()))
+        for start, end in _pan_candidate(after):
+            if start > 32:  # "PAN ABCDP 1234 F, not ABCDP 2345 F" — both, not only the first
+                break
+            found.append((label.end() + start, label.end() + end))
+        for start, end in _pan_candidate(before):
+            if len(before) - end <= 32:  # "ABCDP 1234 F is my PAN"
+                found.append((before_at + start, before_at + end))
     return found
 
 
