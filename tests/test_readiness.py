@@ -128,7 +128,28 @@ def test_checklist_counts_required_fields_approvals_and_plant_only():
 def test_digit_boxes_normalize_before_validation(name, typed, expected):
     box = build_box(Session(), name, "Enter it", [])
     assert clean_value(box, typed) == expected
-    assert clean_field(name, typed) == ("+91 " if name == "mobile" else "") + expected
+    assert clean_field(name, typed) == expected
+
+
+@pytest.mark.parametrize("said", [
+    "9876543210", "+91 98765 43210", "+919876543210", "(+91) 98765-43210", "91 98765 43210", "0 98765 43210",
+    "09876543210",
+])
+def test_a_mobile_said_in_chat_reaches_the_form_as_its_ten_digits(said):
+    """The official form turns "+91 98765 43210" into 919876543210, so chat and the box keep the same 10 digits."""
+    assert clean_field("mobile", said) == "9876543210"
+    assert clean_value(build_box(Session(), "mobile", "Mobile?", []), said) == "9876543210"
+
+
+@pytest.mark.parametrize("said", ["919876543210", "1234567890", "98765 4321", "+44 98765 43210", "234567890124"])
+def test_a_mobile_run_into_a_prefix_or_of_the_wrong_shape_is_refused(said):
+    # A 91 or 0 run straight into the digits could be an Aadhaar or bank account typed in the wrong place.
+    with pytest.raises(Refused):
+        clean_field("mobile", said)
+
+
+def test_the_demo_number_is_still_taken():
+    assert clean_field("mobile", "0000000042") == "0000000042"
 
 
 def test_decimal_normalization_does_not_change_free_text_or_accept_lookalikes():
