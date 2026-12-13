@@ -306,7 +306,7 @@
       }
 
       case "transcript":
-        window.Udyam.chat.transcript(msg.text || "", msg.id);
+        U.chat.transcript(U.progress.displayValue(msg.input, msg.text || "", state.lang), msg.id);
         break;
 
       case "readback":
