@@ -231,9 +231,13 @@ def test_excluded_codes_carry_their_note():
 def test_nic_code_takes_up_to_three_activities_main_first():
     async def go():
         runner = ToolRunner(Session(), lambda _event: asyncio.sleep(0))
+        for code in ("95120", "47414", "56210"):
+            await runner.run("find_nic", {"query": code})
         title = nic_titles()["95120"]
         for value in ("95120 | 47414", f"95120 {title} | 47414 | 56210 Event catering"):
             assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": value})
+        # A secondary code not returned by find_nic is also refused.
+        assert (await runner.run("save_field", {"name": "nic_code", "value": "95120 | 47110"})).startswith("refused:")
         for value in ("95120 | 47414 | 56210 | 47110", "95120 | 95120", "95120 | 01111", "95120 |", "95120, 47414"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": value})).startswith("refused:")
 

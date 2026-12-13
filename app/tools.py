@@ -1,6 +1,7 @@
 """The model's form tools (the scripted Demo in demo.py drives the same runner with fictional data).
 Vault contents leave this module only in portal_fill events."""
 
+import json
 import re
 import secrets
 from asyncio import to_thread
@@ -82,8 +83,9 @@ TOOLS = [
              "never save 0 or guess before asking. A yes to a card supplies no new numbers. "
              "For a solo owner with no hired staff, count the working owner as 1 (matching their gender) and 0 for "
              "the others, then read the counts back. The optional workers_other may be 0 once the other two are given. "
-             "Use digits for counts and amounts, DD/MM/YYYY for dates, and codes from find_nic for nic_code: the main "
-             f"activity first, then up to two more for other work the owner does, separated by '{SEPARATOR}'.",
+             "Use digits for counts and amounts, DD/MM/YYYY for dates, and for nic_code only codes find_nic "
+             "returned in this conversation (a code from memory is refused): the main activity first, then up to "
+             f"two more for other work the owner does, separated by '{SEPARATOR}'.",
              name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
@@ -177,9 +179,16 @@ class ToolRunner:
             return "refused: Invalid tool arguments."
 
     async def find_nic(self, query: str) -> str:
+        """The model's NIC lookup: record the five-digit codes actually returned (structured, never scraped from
+        model text) on this session, so save_field can accept them in this or a later turn."""
         if isinstance(query, str) and self.session.mask_vault(query) != query:
             raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
-        return await find_nic(query, self.nic_search)
+        result = await find_nic(query, self.nic_search)
+        for item in json.loads(result):
+            code = item.get("code", "")
+            if len(code) == 5 and code.isdigit():
+                self.session.nic_suggested.add(code)
+        return result
 
     async def ask_secure(self, kind: str, prompt: str) -> str:
         if kind not in VAULT_KINDS or not isinstance(prompt, str) or not prompt.strip():
@@ -219,6 +228,13 @@ class ToolRunner:
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
+        # Separate from eligibility (clean_field/check_nic above): a nic_code auto-confirms with no card, so
+        # only a code find_nic returned this session may take that path. Refuse before anything is stored or
+        # sent, so an invented code reaches neither the facts nor the portal; the model can look it up and retry.
+        if name == "nic_code":
+            codes = [part.strip().split()[0] for part in value.split(SEPARATOR)]
+            if any(code not in self.session.nic_suggested for code in codes):
+                raise Refused("Call find_nic for this activity first and save a code from its matches.")
         self.pending_card = None
         self.answering_card = None
         await cancel_card(self.session, self.send)

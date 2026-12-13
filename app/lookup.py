@@ -8,7 +8,7 @@ import logging
 import re
 import threading
 import zlib
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 from .nic import nic_lists
