@@ -415,6 +415,8 @@
     btnMic: document.getElementById("btn-mic"),
     btnReview: document.getElementById("btn-review"),
     reviewSheet: document.getElementById("review-sheet"),
+    reviewTitle: document.getElementById("review-title"),
+    reviewSub: document.getElementById("review-sub"),
     reviewStepSegs: document.getElementById("review-step-segs"),
     reviewStepLabel: document.getElementById("review-step-label"),
     reviewTable: document.getElementById("review-table"),

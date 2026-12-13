@@ -46,23 +46,34 @@
     return String(raw || "").replace(/\D/g, "").slice(0, meta.maxLength);
   }
 
-  function setSubmitAppearance(key, iconName) {
-    if (el.btnSecureSubmitText) el.btnSecureSubmitText.textContent = U.tr(key);
+  function setSubmitAppearance(key, iconName, lang) {
+    const code = lang || state.lang;
+    if (el.btnSecureSubmitText) el.btnSecureSubmitText.textContent = U.i18n.t(key, code);
     if (el.btnSecureSubmitIcon) el.btnSecureSubmitIcon.innerHTML = U.icon(iconName || "arrow", 20);
   }
 
-  function setReveal(on) {
+  function boxAriaLabel(kind, idx, count, lang) {
+    const code = lang || state.lang;
+    const tpl = U.i18n.t(kind === "pan" ? "panBoxAria" : "otpBoxAria", code);
+    return tpl.replace("{i}", String(idx + 1)).replace("{n}", String(count));
+  }
+
+  function setReveal(on, lang) {
     revealed = Boolean(on);
     const t = revealed ? "text" : "password";
     el.secureInput.type = t;
     if (el.secureInputConfirm) el.secureInputConfirm.type = t;
-    if (el.btnSecureToggle) el.btnSecureToggle.textContent = U.tr(revealed ? "hideLabel" : "showLabel");
+    if (el.btnSecureToggle) el.btnSecureToggle.textContent = U.i18n.t(revealed ? "hideLabel" : "showLabel", lang || state.lang);
   }
 
   function syncBoxesFromInput() {
     if (!boxInputs.length) return;
     const val = el.secureInput.value || "";
-    boxInputs.forEach((box, idx) => { box.value = val[idx] || ""; });
+    boxInputs.forEach((box, idx) => {
+      const ch = val[idx] || "";
+      box.value = ch;
+      box._prevVal = ch;
+    });
   }
 
   function syncInputFromBoxes() {
@@ -77,6 +88,8 @@
     el.secureBoxes.classList.toggle("is-pan", kind === "pan");
     el.secureBoxes.hidden = false;
     el.secureField1Wrap.classList.add("is-sr");
+    el.secureInput.tabIndex = -1;
+    el.secureInput.setAttribute("aria-hidden", "true");
 
     const cleanBoxChar = (ch, idx) => {
       if (kind === "otp") return /\d/.test(ch) ? ch : "";
@@ -91,6 +104,7 @@
         const ch = cleanBoxChar(cleaned[i], cursor);
         if (ch) {
           boxInputs[cursor].value = ch;
+          boxInputs[cursor]._prevVal = ch;
           cursor += 1;
         }
       }
@@ -111,18 +125,35 @@
       const isDigit = kind === "otp" || (kind === "pan" && i >= 5 && i <= 8);
       inp.inputMode = isDigit ? "numeric" : "text";
       if (isDigit) inp.setAttribute("pattern", "[0-9]*");
-      inp.setAttribute("aria-label", `${kind === "pan" ? "PAN" : "OTP"} ${i + 1} of ${count}`);
+      inp.setAttribute("aria-label", boxAriaLabel(kind, i, count));
+      inp._prevVal = "";
 
-      inp.addEventListener("input", () => {
+      inp.addEventListener("input", (e) => {
         el.secureError.hidden = true;
         const val = inp.value || "";
-        if (val.length > 1) {
+        const prev = inp._prevVal || "";
+        const isMulti = (e && e.inputType === "insertFromPaste")
+          || (e && typeof e.data === "string" && e.data.length > 1)
+          || val.length > 2
+          || (val.length === 2 && !prev);
+        if (isMulti) {
           inp.value = "";
+          inp._prevVal = "";
           fillFrom(i, val);
           return;
         }
-        const ch = cleanBoxChar(val, i);
+        let rawChar = val;
+        if (val.length === 2 && prev.length === 1) {
+          if (e && typeof e.data === "string" && e.data.length === 1) rawChar = e.data;
+          else rawChar = val.startsWith(prev) ? val.slice(1) : val[0];
+        }
+        const ch = cleanBoxChar(rawChar, i);
+        if (!ch && rawChar) {
+          inp.value = prev;
+          return;
+        }
         inp.value = ch;
+        inp._prevVal = ch;
         syncInputFromBoxes();
         updateSecureValidity();
         if (ch && i < count - 1) boxInputs[i + 1].focus();
@@ -141,11 +172,16 @@
           if (!inp.value && i > 0) {
             e.preventDefault();
             boxInputs[i - 1].value = "";
+            boxInputs[i - 1]._prevVal = "";
             syncInputFromBoxes();
             updateSecureValidity();
             boxInputs[i - 1].focus();
           } else if (inp.value) {
-            setTimeout(() => { syncInputFromBoxes(); updateSecureValidity(); }, 0);
+            setTimeout(() => {
+              inp._prevVal = inp.value || "";
+              syncInputFromBoxes();
+              updateSecureValidity();
+            }, 0);
           }
         } else if (e.key === "ArrowLeft" && i > 0) {
           e.preventDefault();
@@ -204,6 +240,8 @@
     el.secureBoxes.hidden = true;
     el.secureBoxes.innerHTML = "";
     el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
 
     el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
     if (kind === "otp") {
@@ -343,6 +381,8 @@
     el.secureBoxes.innerHTML = "";
     el.secureBoxes.hidden = true;
     el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
     boxInputs = [];
     el.secureError.hidden = true;
     el.secureError.textContent = "";
@@ -420,10 +460,54 @@
     if (state.currentSecureKind === "otp") closeSecureSheet();
   }
 
+  function relabelOpen(lang) {
+    const code = lang || state.lang;
+    if (el.transcript) {
+      el.transcript.querySelectorAll(".secure-offer-row:not(.is-answered)").forEach((row) => {
+        const kind = row.dataset.secureKind;
+        const meta = SECURE_META[kind];
+        if (!meta) return;
+        const openBtn = row.querySelector(".choice-open span");
+        if (openBtn) openBtn.textContent = U.i18n.t(`${meta.i18n}Title`, code);
+        const photoBtn = row.querySelector(".choice-btn:not(.choice-open) span");
+        const photoKind = PHOTO_OF[kind];
+        if (photoBtn && photoKind) photoBtn.textContent = U.i18n.t(`${photoKind}Photo`, code);
+      });
+    }
+    const kind = state.currentSecureKind;
+    const meta = SECURE_META[kind];
+    if (!meta || !el.secureSheet || el.secureSheet.hidden) return;
+    el.secureTitle.textContent = U.i18n.t(`${meta.i18n}Title`, code);
+    if (kind === "otp") {
+      const mob = state.fields.mobile && state.fields.mobile.display ? state.fields.mobile.display.replace(/\D/g, "") : "";
+      el.secureSubtitle.textContent = mob.length >= 4
+        ? U.i18n.t("otpSentEnding", code).replace("{last4}", mob.slice(-4))
+        : U.i18n.t("otpSentSub", code);
+    } else if (meta.typeTwice) {
+      el.secureSubtitle.textContent = U.i18n.t("typeTwiceSub", code);
+    } else if (kind === "pan") {
+      el.secureSubtitle.textContent = U.i18n.t("panHint", code);
+    }
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(kind), code);
+    }
+    el.secureLabel1.textContent = U.i18n.t(meta.fieldLabelKey, code);
+    el.secureAssureTitle.textContent = U.i18n.t("secureAssureTitle", code);
+    el.secureAssureBody.textContent = U.i18n.t("secureAssureBody", code);
+    el.secureDockText.textContent = U.i18n.t("secureDockNote", code);
+    setSubmitAppearance(meta.submitKey, meta.submitIcon, code);
+    if (el.btnSecureToggle) el.btnSecureToggle.textContent = U.i18n.t(revealed ? "hideLabel" : "showLabel", code);
+    if (boxInputs.length) {
+      boxInputs.forEach((inp, idx) => inp.setAttribute("aria-label", boxAriaLabel(kind, idx, boxInputs.length, code)));
+    }
+    if (!el.secureError.hidden) el.secureError.textContent = U.i18n.t(`${meta.i18n}Err`, code);
+    updateSecureValidity();
+  }
+
   U.secure = {
     offer, markOfferedAnswered, openSecureSheet, closeSecureSheet,
     handleSecureSubmit, onSecureInput, onSecureConfirmInput, toggleReveal,
-    openOtpSheet, closeOtpSheet, setSubmitAppearance
+    openOtpSheet, closeOtpSheet, setSubmitAppearance, relabelOpen
   };
 })();
 
@@ -466,6 +550,8 @@
     el.securePhoto.hidden = true;
     el.secureBoxes.hidden = true;
     el.secureField1Wrap.classList.remove("is-sr");
+    el.secureInput.removeAttribute("tabindex");
+    el.secureInput.removeAttribute("aria-hidden");
     el.secureField2Wrap.hidden = true;
     el.secureMatchLine.hidden = true;
     el.otpAiNote.hidden = true;
@@ -558,5 +644,20 @@
     return Boolean(state.currentInput && state.currentInput.id === id && !el.secureSheet.hidden);
   }
 
-  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, kinds: KINDS };
+  function relabelOpen(lang) {
+    const m = meta();
+    if (!m || !el.secureSheet || el.secureSheet.hidden) return;
+    const code = lang || state.lang;
+    el.secureTitle.textContent = U.i18n.t(`${m.key}Title`, code);
+    el.secureSubtitle.textContent = U.i18n.t(`${m.key}Hint`, code);
+    if (U.progress) {
+      U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(m.key), code);
+    }
+    U.secure.setSubmitAppearance("send", "arrow", code);
+    el.secureAssureTitle.textContent = U.i18n.t("inputTrust", code);
+    el.secureDockText.textContent = U.i18n.t("inputTrust", code);
+    if (!el.secureError.hidden) el.secureError.textContent = U.i18n.t(`${m.key}Err`, code);
+  }
+
+  U.inputSheet = { open, restore, onInput, submit, refused, isOpenFor, relabelOpen, kinds: KINDS };
 })();

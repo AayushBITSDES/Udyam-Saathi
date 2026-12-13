@@ -107,7 +107,6 @@
 
   function resetPortal() {
     certShown = false;
-    state.otpVerified = false;
     postToPortal({ type: "reset" });
   }
 
@@ -129,13 +128,11 @@
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
       if (state.portalMode === "browser" && (data.box === "final" || !state.demo)) U.secure.openOtpSheet(data.box);
     } else if (data.type === "otp_cleared") {  // The Aadhaar details changed: the old OTP no longer counts.
-      state.otpVerified = false;
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "otp_unplaced") {  // Official site: the code from the sheet did not reach the form.
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
-      state.otpVerified = true;
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {

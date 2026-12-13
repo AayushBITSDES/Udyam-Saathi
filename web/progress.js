@@ -1,0 +1,132 @@
+/* 6-step form progress, real field counts, and localized field labels. */
+(function () {
+  "use strict";
+
+  const U = window.Udyam;
+  const state = U.state;
+  const el = U.el;
+
+  const FIELD_GROUPS = [
+    { id: "identity", fields: ["aadhaar", "name", "mobile", "email", "social_category", "gender", "divyang"] },
+    { id: "pan_money", fields: ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin", "investment", "turnover"] },
+    { id: "business", fields: ["business_name", "incorporation_date", "start_date", "activity", "nic_code", "workers_male", "workers_female", "workers_other"] },
+    { id: "address", fields: ["address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city", "pin", "state", "district"] },
+    { id: "other", fields: ["bank_name", "ifsc", "bank_account"] }
+  ];
+
+  const REVIEW_ORDER = [
+    "name", "aadhaar", "pan", "pan_name", "pan_dob", "organisation_type",
+    "business_name", "activity", "nic_code", "mobile", "email",
+    "social_category", "gender", "divyang", "itr_filed", "gstin",
+    "investment", "turnover", "address_flat", "address_premises",
+    "address_village", "address_block", "address_road", "address_city",
+    "pin", "state", "district", "incorporation_date", "start_date",
+    "bank_name", "ifsc", "bank_account", "workers_male", "workers_female", "workers_other"
+  ];
+
+  const ALL_FIELD_IDS = FIELD_GROUPS.flatMap((g) => g.fields);
+
+  /* 6-step mapping from the 35 Udyam fields (31 required + 4 optional):
+     Step 1: Aadhaar & Name (aadhaar, name)
+     Step 2: PAN & Entity (organisation_type, pan, pan_name, pan_dob, itr_filed, gstin)
+     Step 3: About you & Enterprise (mobile, email, social_category, gender, divyang, business_name)
+     Step 4: Address (address_*, pin, state, district; premises/block/road optional)
+     Step 5: Bank & Work (investment, turnover, dates, bank_*, ifsc, activity, nic_code, workers_*; workers_other optional)
+     Step 6: Review (all 31 required fields confirmed; ready for the portal) */
+  const STEPS = [
+    { n: 1, key: "step1Label", required: ["aadhaar", "name"] },
+    { n: 2, key: "step2Label", required: ["organisation_type", "pan", "pan_name", "pan_dob", "itr_filed", "gstin"] },
+    { n: 3, key: "step3Label", required: ["mobile", "email", "social_category", "gender", "divyang", "business_name"] },
+    { n: 4, key: "step4Label", required: ["address_flat", "address_village", "address_city", "pin", "state", "district"] },
+    { n: 5, key: "step5Label", required: ["investment", "turnover", "incorporation_date", "start_date", "bank_name", "ifsc", "bank_account", "activity", "nic_code", "workers_male", "workers_female"] },
+    { n: 6, key: "step6Label", required: [] }
+  ];
+
+  function fieldLabel(name, lang) {
+    const id = String(name || "");
+    const code = U.i18n ? U.i18n.normalize(lang || state.lang) : "en";
+    const table = (U.fieldLabels && (U.fieldLabels[code] || U.fieldLabels.en)) || {};
+    return table[id] || (U.fieldLabels && U.fieldLabels.en && U.fieldLabels.en[id]) || id;
+  }
+
+  function resetFieldState() {
+    ALL_FIELD_IDS.forEach((id) => {
+      state.fields[id] = { status: "empty", display: "" };
+    });
+    updateProgressSummary();
+  }
+
+  function currentStep() {
+    for (let i = 0; i < 5; i += 1) {
+      const step = STEPS[i];
+      const missing = step.required.some((id) => state.fields[id]?.status !== "confirmed");
+      if (missing) return step;
+    }
+    return STEPS[5];
+  }
+
+  function isReadyForPortal() {
+    return currentStep().n === 6;
+  }
+
+  function stepForKind(kind) {
+    if (kind === "aadhaar") return STEPS[0];
+    if (kind === "pan") return STEPS[1];
+    if (kind === "bank_account") return STEPS[4];
+    if (kind === "otp") return state.otpBox === "final" ? STEPS[5] : STEPS[0];
+    if (kind === "mobile" || kind === "email") return STEPS[2];
+    if (kind === "pin") return STEPS[3];
+    if (kind === "ifsc") return STEPS[4];
+    return currentStep();
+  }
+
+  function renderStepBar(segsEl, labelEl, step, lang) {
+    if (!segsEl || !labelEl || !step) return;
+    const code = lang || state.lang;
+    const bars = segsEl.querySelectorAll("i");
+    bars.forEach((bar, idx) => bar.classList.toggle("on", idx < step.n));
+    const name = U.i18n.t(step.key, code);
+    labelEl.textContent = U.i18n.t("stepOf", code)
+      .replace("{n}", String(step.n))
+      .replace("{label}", name);
+  }
+
+  function counts() {
+    let confirmed = 0;
+    let pending = 0;
+    ALL_FIELD_IDS.forEach((id) => {
+      const st = state.fields[id]?.status;
+      if (st === "confirmed") confirmed += 1;
+      else if (st === "pending") pending += 1;
+    });
+    return { confirmed, pending, total: ALL_FIELD_IDS.length };
+  }
+
+  function updateFieldUI(name, status, display) {
+    if (!Object.prototype.hasOwnProperty.call(state.fields, name)) return;
+    state.fields[name] = { status, display: display || "" };
+    if (el.stepBar && el.stepBar.hidden && (status === "confirmed" || status === "pending")) {
+      el.stepBar.hidden = false;
+    }
+    updateProgressSummary();
+    if (U.review && U.review.isOpen()) U.review.render();
+  }
+
+  function updateProgressSummary() {
+    const step = currentStep();
+    renderStepBar(el.stepSegs, el.stepLabel, step);
+    if (U.review) {
+      renderStepBar(el.reviewStepSegs, el.reviewStepLabel, step);
+    }
+  }
+
+  function renderProgressCard() {
+    updateProgressSummary();
+  }
+
+  U.progress = {
+    resetFieldState, renderProgressCard, updateFieldUI, updateProgressSummary,
+    fieldLabel, currentStep, isReadyForPortal, stepForKind, renderStepBar, counts,
+    ALL_FIELD_IDS, REVIEW_ORDER, STEPS
+  };
+})();

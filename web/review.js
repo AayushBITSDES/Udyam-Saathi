@@ -26,8 +26,22 @@
 
   function render() {
     if (!el.reviewTable) return;
+    const prevInput = editingId ? el.reviewTable.querySelector(".inline-edit-input") : null;
+    const prevDraft = prevInput ? prevInput.value : null;
+    const prevFocused = Boolean(prevInput && document.activeElement === prevInput);
+    const prevSelStart = prevFocused ? prevInput.selectionStart : null;
+    const prevSelEnd = prevFocused ? prevInput.selectionEnd : null;
+
     el.reviewTable.innerHTML = "";
     const lang = state.lang;
+    const ready = U.progress.isReadyForPortal ? U.progress.isReadyForPortal() : false;
+    if (el.reviewTitle) {
+      el.reviewTitle.textContent = U.i18n.t(ready ? "reviewTitleReady" : "reviewTitle", lang);
+    }
+    if (el.reviewSub) {
+      el.reviewSub.textContent = U.i18n.t(ready ? "reviewSub" : "reviewSubChat", lang);
+    }
+
     const order = U.progress.REVIEW_ORDER;
     const filled = order.filter((id) => {
       const f = state.fields[id];
@@ -42,7 +56,7 @@
     } else {
       filled.forEach((id) => {
         const f = state.fields[id];
-        const label = U.progress.fieldLabel(id);
+        const label = U.progress.fieldLabel(id, lang);
 
         if (editingId === id) {
           const editWrap = document.createElement("div");
@@ -50,13 +64,14 @@
           const helper = CARD_FIELDS.has(id) ? U.i18n.t("editCardHelper", lang) : U.i18n.t("editHelper", lang);
           editWrap.appendChild(U.readback.buildInlineEditor({
             label,
-            value: f.display,
+            value: prevDraft !== null ? prevDraft : f.display,
             helper,
             lang,
+            skipFocus: prevDraft !== null,
             onSave: (nextValue) => {
               editingId = null;
               close();
-              U.messages.sendUserText(`${label}: ${nextValue}`);
+              U.messages.sendUserText(`${U.progress.fieldLabel(id, "en")}: ${nextValue}`, null);
             },
             onCancel: () => {
               editingId = null;
@@ -64,6 +79,13 @@
             }
           }));
           el.reviewTable.appendChild(editWrap);
+          if (prevFocused) {
+            const nextInput = editWrap.querySelector(".inline-edit-input");
+            if (nextInput) {
+              nextInput.focus();
+              if (prevSelStart !== null && prevSelEnd !== null) nextInput.setSelectionRange(prevSelStart, prevSelEnd);
+            }
+          }
           return;
         }
 
@@ -76,10 +98,6 @@
         row.querySelector("b").textContent = formatDisplay(id, f.display);
         row.addEventListener("click", () => {
           if (VAULT.has(id)) {
-            if (id === "aadhaar" && state.otpVerified && !state.demo) {
-              U.showToast(U.i18n.t("aadhaarLockedNote", lang));
-              return;
-            }
             close();
             U.secure.openSecureSheet(id, "");
             return;
@@ -99,7 +117,7 @@
     tot.querySelector("b").textContent = `${confirmed} / ${total}`;
     el.reviewTable.appendChild(tot);
 
-    U.progress.renderStepBar(el.reviewStepSegs, el.reviewStepLabel, U.progress.STEPS[5], lang);
+    U.progress.renderStepBar(el.reviewStepSegs, el.reviewStepLabel, U.progress.currentStep(), lang);
   }
 
   function open() {

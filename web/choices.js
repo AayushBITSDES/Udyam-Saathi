@@ -119,6 +119,7 @@
       options.forEach((option) => {
         const btn = button(optionLabel(option, box.lang), "choice-btn", () => answer(box, option.value, btn));
         btn.dataset.value = option.value;
+        btn.dataset.origLabel = option.label == null ? "" : String(option.label);
         wrap.appendChild(btn);
       });
     } else if (box.kind === "choice") {
@@ -127,8 +128,8 @@
       row.classList.add("has-capture");
       wrap.appendChild(U.docs.captureCard(box.name));
     } else if (box.kind === "ifsc") {
-      wrap.appendChild(button(U.tr("passbookPhoto"), "choice-btn", () => U.docs.pickFor("passbook"), "camera"));
-      wrap.appendChild(button(U.tr("typeIfsc"), "choice-btn", () => U.inputSheet.open(box), "keyboard"));
+      wrap.appendChild(button(U.tr("passbookPhoto"), "choice-btn choice-ifsc-photo", () => U.docs.pickFor("passbook"), "camera"));
+      wrap.appendChild(button(U.tr("typeIfsc"), "choice-btn choice-ifsc-type", () => U.inputSheet.open(box), "keyboard"));
     } else {
       wrap.appendChild(button(U.tr(`${box.kind}Title`) || U.tr("typeIt"), "choice-btn choice-open",
         () => U.inputSheet.open(box), "keyboard"));
@@ -205,10 +206,43 @@
     }, 180);
   }
 
+  function relabelOpen(lang) {
+    const box = state.inputBox;
+    if (!box || !box.id) return;
+    const row = widget(box.id);
+    if (!row || row.classList.contains("is-answered") || row.classList.contains("is-closed")) return;
+    const code = U.i18n.normalize(lang || state.lang);
+    box.lang = code;
+    if (box.kind === "choice") {
+      const opts = Array.isArray(box.options) ? box.options : [];
+      const optMap = new Map(opts.map((o) => [String(o.value), o]));
+      row.querySelectorAll(".choice-btn").forEach((btn) => {
+        const opt = optMap.get(btn.dataset.value);
+        if (opt) btn.textContent = optionLabel(opt, code);
+      });
+      const filter = row.querySelector(".choice-filter");
+      if (filter) {
+        const placeholder = localStr(FILTER_TEXT, code);
+        filter.placeholder = placeholder;
+        filter.setAttribute("aria-label", placeholder);
+      }
+      const empty = row.querySelector(".choice-empty");
+      if (empty) empty.textContent = localStr(NO_MATCH_TEXT, code);
+    } else if (box.kind === "ifsc") {
+      const photoSpan = row.querySelector(".choice-ifsc-photo span");
+      if (photoSpan) photoSpan.textContent = U.i18n.t("passbookPhoto", code);
+      const typeSpan = row.querySelector(".choice-ifsc-type span");
+      if (typeSpan) typeSpan.textContent = U.i18n.t("typeIfsc", code);
+    } else if (box.kind !== "photo") {
+      const openSpan = row.querySelector(".choice-open span");
+      if (openSpan) openSpan.textContent = U.i18n.t(`${box.kind}Title`, code) || U.i18n.t("typeIt", code);
+    }
+  }
+
   function reset() {
     closeAll();
     state.inputBox = null;
   }
 
-  U.choices = { show, close, closeAll, answered, refused, demoTap, reset };
+  U.choices = { show, close, closeAll, answered, refused, demoTap, reset, relabelOpen };
 })();

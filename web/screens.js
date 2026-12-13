@@ -252,6 +252,10 @@
     }
     if (U.el.btnLangProceedText) U.el.btnLangProceedText.textContent = U.i18n.proceedText(key);
     else if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
+    if (U.readback && U.readback.relabelOpen) U.readback.relabelOpen(key);
+    if (U.choices && U.choices.relabelOpen) U.choices.relabelOpen(key);
+    if (U.secure && U.secure.relabelOpen) U.secure.relabelOpen(key);
+    if (U.inputSheet && U.inputSheet.relabelOpen) U.inputSheet.relabelOpen(key);
     if (U.aiView) U.aiView.render();
     if (U.live) U.live.render();
     if (U.progress) U.progress.updateProgressSummary();

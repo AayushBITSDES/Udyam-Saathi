@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 
+from tests.conftest import calls, function_call, make_agent, say, send_turn
 from tests.test_browser_ui import phone
 
 
@@ -116,21 +117,58 @@ def test_readback_c2_and_inline_change_c3_sends_typed_correction(server):
             question = await page.locator(".rb-q").inner_text()
             await page.click(".readback-change-btn")
             edit_visible = await page.is_visible(".inline-edit-input")
+            active_during_edit = await page.evaluate("window.Udyam.readback.activeId()")
             helper = await page.locator(".inline-edit-helper").inner_text()
             await page.click(".inline-edit-clear")
             cleared_val = await page.input_value(".inline-edit-input")
             await page.fill(".inline-edit-input", "Sunita Sharma")
             await page.click(".inline-edit-save")
-            return big_val, question, edit_visible, helper, cleared_val, await page.evaluate("window.__sent"), page.errors
+            active_after_save = await page.evaluate("window.Udyam.readback.activeId()")
+            yes_disabled_after_save = await page.is_disabled(".readback-yes-btn")
+            return (big_val, question, edit_visible, active_during_edit, helper, cleared_val,
+                    active_after_save, yes_disabled_after_save,
+                    await page.evaluate("window.__sent"), page.errors)
 
-    big_val, question, edit_visible, helper, cleared_val, sent, errors = asyncio.run(run())
+    (big_val, question, edit_visible, active_during_edit, helper, cleared_val,
+     active_after_save, yes_disabled_after_save, sent, errors) = asyncio.run(run())
     assert big_val == "Sunita Devi"
     assert "Aadhaar card" in question
     assert edit_visible is True and "printed on the card" in helper and cleared_val == ""
+    assert active_during_edit is None and active_after_save is None and yes_disabled_after_save is True
     user_msgs = [m for m in sent if m.get("type") == "user_text"]
     assert len(user_msgs) == 1
-    assert "Sunita Sharma" in user_msgs[0]["text"] and user_msgs[0]["card"] == "c1"
+    assert "Sunita Sharma" in user_msgs[0]["text"] and user_msgs[0]["card"] is None
     assert errors == []
+
+
+def test_change_save_replay_does_not_confirm_old_value_or_fill_portal(ws_client):
+    # Turn 1 sets pending read-back card ("Sunita Devi"); Turn 2 replays Change/Save with card=None
+    # while a stub returning confirm_fields tries to confirm the old card. The server must cancel
+    # the card first, refuse confirm_fields, and never emit portal_fill with the old value.
+    agent, responses = make_agent(
+        calls(
+            function_call("save_field", name="name", value="Sunita Devi"),
+            function_call("read_back", names=["name"]),
+        ),
+        say("I have Sunita Devi as your name. Does this match your Aadhaar card?"),
+        calls(function_call("confirm_fields", names=["name"])),
+        say("Okay, what name should I use instead?"),
+    )
+
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        assert socket.receive_json()["type"] == "hello"
+        turn1 = send_turn(socket, "user_text", text="My name is Sunita Devi")
+        card_events = [m for m in turn1 if m.get("type") == "readback"]
+        assert len(card_events) == 1
+        card_id = card_events[0]["id"]
+        assert card_id
+
+        # Replay the exact Change -> Save payload emitted by cards.js (card: None).
+        turn2 = send_turn(socket, "user_text", text="Name: Sunita Sharma", card=None)
+
+    assert any(m.get("type") == "readback_cancelled" and m.get("id") == card_id for m in turn2)
+    assert not any(m.get("type") == "portal_fill" for m in turn2)
+    assert len(responses.calls) == 4
 
 
 def test_six_step_bar_and_review_r4c_edit_and_open_portal(server):
@@ -188,3 +226,139 @@ def test_no_700_font_weights_and_thin_svg_icons(server):
 
     heavy, errors = asyncio.run(run())
     assert heavy == [] and errors == []
+
+
+def test_stale_otp_verified_relay_does_not_block_aadhaar_edit_in_review(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.Udyam.ws.emit({ type: "field", name: "aadhaar", status: "confirmed", display: "XXXX XXXX 1234" });
+              window.dispatchEvent(new MessageEvent("message", {
+                data: { type: "otp_verified", revision: 99 },
+                origin: window.location.origin
+              }));
+            }""")
+            await page.click("#step-bar")
+            await page.click("#review-table .tr.tap[data-field='aadhaar']")
+            secure_open = await page.is_visible("#secure-sheet")
+            secure_title = await page.locator("#secure-title").inner_text()
+            return secure_open, secure_title, page.errors
+
+    secure_open, secure_title, errors = asyncio.run(run())
+    assert secure_open is True and "Aadhaar" in secure_title and errors == []
+
+
+def test_empty_review_is_neutral_and_not_step6(server):
+    async def run():
+        async with phone(server) as page:
+            await page.click("#btn-menu")
+            await page.click("#btn-review")
+            review_open = await page.is_visible("#review-sheet")
+            title = await page.locator("#review-title").inner_text()
+            sub = await page.locator("#review-sub").inner_text()
+            step_text = await page.locator("#review-step-label").inner_text()
+            tot_text = await page.locator("#review-table .tr.tot").inner_text()
+            return review_open, title, sub, step_text, tot_text, page.errors
+
+    review_open, title, sub, step_text, tot_text, errors = asyncio.run(run())
+    assert review_open is True
+    assert title == "Review your details" and "Ready for the portal" not in title
+    assert "Details entered in this chat" in sub
+    assert step_text.startswith("Step 1 of 6")
+    assert "Confirmed in this chat" in tot_text and "0 / 35" in tot_text
+    assert errors == []
+
+
+def test_language_switch_relabels_open_cards_choices_and_review_preserving_edit(server):
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("""() => {
+              window.Udyam.ws.emit({ type: "field", name: "name", status: "confirmed", display: "Asha Devi" });
+              window.Udyam.ws.emit({
+                type: "readback", id: "c0", lang: "en", sections: ["owner"],
+                items: [{ name: "pan_name", display: "ASHA DEVI" }]
+              });
+              window.Udyam.ws.emit({ type: "readback_confirmed", id: "c0" });
+              window.Udyam.ws.emit({
+                type: "readback", id: "c1", lang: "en", sections: ["owner"],
+                items: [{ name: "name", display: "Sunita Devi" }]
+              });
+            }""")
+            # Switch language to Hindi while c1 is open.
+            await page.click("#btn-lang-pill")
+            await page.click(".lang-card[data-code='hi']")
+            await page.click("#btn-lang-proceed")
+
+            settled_yes = await page.locator(".readback-card[data-card-id='c0'] .readback-yes-btn").inner_text()
+            open_yes_hi = await page.locator(".readback-card[data-card-id='c1'] .readback-yes-btn").inner_text()
+            open_label_hi = await page.locator(".readback-card[data-card-id='c1'] .rb-label").inner_text()
+
+            # Start an in-progress edit, switch back to English, and confirm typed text is preserved.
+            await page.click(".readback-card[data-card-id='c1'] .readback-change-btn")
+            await page.fill(".readback-card[data-card-id='c1'] .inline-edit-input", "Draft Name")
+            await page.click("#btn-lang-pill")
+            await page.click(".lang-card[data-code='en']")
+            await page.click("#btn-lang-proceed")
+            preserved_draft = await page.input_value(".readback-card[data-card-id='c1'] .inline-edit-input")
+            save_label_en = await page.locator(".readback-card[data-card-id='c1'] .inline-edit-save").inner_text()
+
+            # Open choice widget and switch to Hindi; Review row labels must also localize.
+            await page.evaluate("""() => {
+              window.Udyam.ws.emit({
+                type: "input_box", id: "b1", kind: "choice", name: "gender",
+                options: [{ value: "Male", label: "Male" }, { value: "Female", label: "Female" }]
+              });
+            }""")
+            await page.click("#btn-lang-pill")
+            await page.click(".lang-card[data-code='hi']")
+            await page.click("#btn-lang-proceed")
+            choice_hi = await page.locator(".choice-row[data-box='b1'] .choice-btn").first.inner_text()
+
+            await page.click("#btn-menu")
+            await page.click("#btn-review")
+            review_name_hi = await page.locator("#review-table .tr.tap[data-field='name'] span").inner_text()
+            return settled_yes, open_yes_hi, open_label_hi, preserved_draft, save_label_en, choice_hi, review_name_hi, page.errors
+
+    settled_yes, open_yes_hi, open_label_hi, preserved_draft, save_label_en, choice_hi, review_name_hi, errors = asyncio.run(run())
+    assert settled_yes == "Confirmed"
+    assert open_yes_hi == "हाँ, सही है"
+    assert "आधार" in open_label_hi
+    assert preserved_draft == "Draft Name" and save_label_en == "Save"
+    assert choice_hi == "पुरुष"
+    assert review_name_hi == "नाम"
+    assert errors == []
+
+
+def test_box_grid_single_cell_replace_skips_hidden_input_tab_and_localizes_aria(server):
+    async def run():
+        async with phone(server) as page:
+            await page.click("#btn-lang-pill")
+            await page.click(".lang-card[data-code='hi']")
+            await page.click("#btn-lang-proceed")
+
+            await page.evaluate("window.Udyam.secure.openSecureSheet('otp', '')")
+            boxes = page.locator("#secure-boxes .box-digit")
+            aria_hi = await boxes.nth(0).get_attribute("aria-label")
+            await boxes.nth(0).focus()
+            await page.keyboard.type("123456")
+
+            # Clicking filled box 3 (index 2) and typing '9' replaces only index 2 (129456, not 123956).
+            await boxes.nth(2).click()
+            await page.keyboard.type("9")
+            otp_after_replace = await page.input_value("#secure-input")
+            box3_val = await boxes.nth(3).input_value()
+
+            # Tab from the last box skips hidden #secure-input and lands directly on the Submit button.
+            hidden_tab = await page.get_attribute("#secure-input", "tabindex")
+            hidden_aria = await page.get_attribute("#secure-input", "aria-hidden")
+            await boxes.nth(5).focus()
+            await page.keyboard.press("Tab")
+            active_after_tab = await page.evaluate("document.activeElement && document.activeElement.id")
+            return aria_hi, otp_after_replace, box3_val, hidden_tab, hidden_aria, active_after_tab, page.errors
+
+    aria_hi, otp_after_replace, box3_val, hidden_tab, hidden_aria, active_after_tab, errors = asyncio.run(run())
+    assert aria_hi != "OTP 1 of 6" and "1" in aria_hi and "6" in aria_hi
+    assert otp_after_replace == "129456" and box3_val == "4"
+    assert hidden_tab == "-1" and hidden_aria == "true"
+    assert active_after_tab == "btn-secure-submit"
+    assert errors == []
