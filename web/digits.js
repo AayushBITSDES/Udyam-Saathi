@@ -16,7 +16,7 @@ function asciiDigits(value) {
 document.addEventListener("input", event => {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || input.type === "email") return;
-  if (!input.matches('[inputmode="numeric"], [inputmode="decimal"], #secure-input, #f-pan, #f-ifsc, #p-plant-pin')) return;
+  if (!input.matches('[inputmode="numeric"], [inputmode="decimal"], #secure-input, #secure-input-confirm, .box-digit, #f-pan, #f-ifsc, #p-plant-pin')) return;
   const value = asciiDigits(input.value);
   if (input.value !== value) input.value = value;
 }, true);

@@ -437,12 +437,16 @@
     el.textInput.value = "";
     U.ui.setMode("voice");
     U.secure.closeSecureSheet();
+    if (U.review) U.review.close();
     U.choices.reset();
     U.docs.cancelPending();
 
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
+    if (el.stepBar) el.stepBar.hidden = true;
+    if (U.live && U.live.setHintOverride) U.live.setHintOverride("");
     state.awaitingOtp = false;
+    state.otpVerified = false;
     state.talkLang = null;
     window.Udyam.chat.discard();
     U.messages.setThinking(false);
@@ -505,11 +509,15 @@
     el.tabChat.addEventListener("click", () => U.portal.switchTab("chat"));
     el.tabPortal.addEventListener("click", () => U.portal.switchTab("portal"));
 
-    el.btnProgressToggle.addEventListener("click", () => {
-      const expanded = el.btnProgressToggle.getAttribute("aria-expanded") === "true";
-      el.btnProgressToggle.setAttribute("aria-expanded", String(!expanded));
-      el.progressBody.hidden = expanded;
-    });
+    if (el.stepBar) el.stepBar.addEventListener("click", () => U.review && U.review.open());
+    if (el.btnReviewBack) el.btnReviewBack.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewWordmark) el.btnReviewWordmark.addEventListener("click", () => U.review && U.review.close());
+    if (el.btnReviewPortal) {
+      el.btnReviewPortal.addEventListener("click", () => {
+        if (U.review) U.review.close();
+        U.portal.switchTab("portal");
+      });
+    }
 
     el.btnMic.addEventListener("click", () => {
       U.ui.setMode("voice");
@@ -530,6 +538,8 @@
 
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);
+    if (el.secureInputConfirm) el.secureInputConfirm.addEventListener("input", U.secure.onSecureConfirmInput);
+    if (el.btnSecureToggle) el.btnSecureToggle.addEventListener("click", U.secure.toggleReveal);
     el.btnSecureCancel.addEventListener("click", U.secure.closeSecureSheet);
     el.secureSheet.addEventListener("click", (e) => {
       if (e.target === el.secureSheet) U.secure.closeSecureSheet();
@@ -540,6 +550,7 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
+        else if (U.review && U.review.isOpen()) U.review.close();
       }
     });
 

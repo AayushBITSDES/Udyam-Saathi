@@ -41,12 +41,12 @@
       '<path d="M15 18h12M15 23h12M15 28h8M37 18h12M37 23h12M37 28h8"/>',
   };
   const FINDER = '<path class="doc-finder" d="M2 9V5a3 3 0 0 1 3-3h4M55 2h4a3 3 0 0 1 3 3v4M62 37v4a3 3 0 0 1-3 3h-4M9 44H5a3 3 0 0 1-3-3v-4"/>';
-  const CAMERA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" ' +
-    'stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>' +
-    '<circle cx="12" cy="13" r="4"/></svg>';
+  const CAMERA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" ' +
+    'stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>' +
+    '<circle cx="12" cy="13" r="3"/></svg>';
 
   function art(kind) {
-    return `<svg class="doc-art" viewBox="0 0 64 46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" ` +
+    return `<svg class="doc-art" viewBox="0 0 64 46" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" ` +
       `stroke-linejoin="round" aria-hidden="true">${FINDER}<g class="doc-shape">${ART[kind] || ART.aadhaar}</g></svg>`;
   }
 
@@ -215,9 +215,8 @@
     }
     if (U.el.btnAudio) {
       U.el.btnAudio.setAttribute("aria-pressed", String(state.audioEnabled));
-    }
-    if (U.el.audioSide) {
-      U.el.audioSide.classList.toggle("is-muted", !state.audioEnabled);
+      U.el.btnAudio.setAttribute("aria-checked", String(state.audioEnabled));
+      U.el.btnAudio.classList.toggle("is-on", state.audioEnabled);
     }
   }
 
@@ -247,14 +246,16 @@
     document.querySelectorAll("[data-i18n-title]").forEach((node) => {
       node.setAttribute("title", U.i18n.t(node.dataset.i18nTitle, key));
     });
-    const trust = document.getElementById("secure-trust-text");
-    if (trust && state.currentInput) {
-      trust.textContent = U.i18n.t("inputTrust", key);
+    if (U.el.secureAssureTitle && state.currentInput) {
+      U.el.secureAssureTitle.textContent = U.i18n.t("inputTrust", key);
+      U.el.secureDockText.textContent = U.i18n.t("inputTrust", key);
     }
-    if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
+    if (U.el.btnLangProceedText) U.el.btnLangProceedText.textContent = U.i18n.proceedText(key);
+    else if (U.el.btnLangProceed) U.el.btnLangProceed.textContent = U.i18n.proceedText(key);
     if (U.aiView) U.aiView.render();
     if (U.live) U.live.render();
     if (U.progress) U.progress.updateProgressSummary();
+    if (U.review && U.review.isOpen()) U.review.render();
   }
 
   function bind() {
@@ -270,6 +271,9 @@
     $("btn-voice-back").addEventListener("click", () => setMode("voice"));
     $("btn-audio").addEventListener("click", toggleAudio);
     $("btn-demo-hero").addEventListener("click", () => U.el.btnDemo.click());
+    if (U.el.btnLangPill) U.el.btnLangPill.addEventListener("click", () => U.picker.open(state.lang));
+    if (U.el.btnReviewLang) U.el.btnReviewLang.addEventListener("click", () => U.picker.open(state.lang));
+    if (U.el.btnReview) U.el.btnReview.addEventListener("click", () => U.review && U.review.open());
   }
 
   bind();
@@ -286,102 +290,16 @@
   const STORAGE_KEY = "udyam_lang";
 
   const CARDS = [
-    {
-      code: "en",
-      label: "English",
-      font: '"Anek Latin", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-en-Aa-grey.svg",
-      selectedSvg: "assets/figma/lang-en-Aa.svg",
-      w: 64,
-      h: 40
-    },
-    {
-      code: "hi",
-      label: "हिंदी",
-      font: '"Anek Devanagari", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-hi-glyph.svg",
-      selectedSvg: "assets/figma/lang-hi-glyph-blue.svg",
-      w: 56,
-      h: 40
-    },
-    {
-      code: "kn",
-      label: "ಕನ್ನಡ",
-      font: '"Anek Kannada", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-kn-te-glyph.svg",
-      selectedSvg: "assets/figma/lang-kn-te-glyph-blue.svg",
-      w: 56,
-      h: 40
-    },
-    {
-      code: "gu",
-      label: "ગુજરાતી",
-      font: '"Anek Gujarati", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-gu-glyph.svg",
-      selectedSvg: "assets/figma/lang-gu-glyph-blue.svg",
-      w: 58.3568,
-      h: 42.1075
-    },
-    {
-      code: "bn",
-      label: "বাংলা",
-      font: '"Anek Bangla", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-bn-glyph.svg",
-      selectedSvg: "assets/figma/lang-bn-glyph-blue.svg",
-      w: 56,
-      h: 40
-    },
-    {
-      code: "mr",
-      label: "मराठी",
-      font: '"Anek Devanagari", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-mr-glyph.svg",
-      selectedSvg: "assets/figma/lang-mr-glyph-blue.svg",
-      w: 56,
-      h: 40
-    },
-    {
-      code: "te",
-      label: "తెలుగు",
-      font: '"Anek Telugu", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-kn-te-glyph.svg",
-      selectedSvg: "assets/figma/lang-kn-te-glyph-blue.svg",
-      w: 56,
-      h: 40
-    },
-    {
-      code: "ta",
-      label: "தமிழ்",
-      font: '"Anek Tamil", sans-serif',
-      enabled: true,
-      svg: "assets/figma/lang-ta-glyph.svg",
-      selectedSvg: "assets/figma/lang-ta-glyph-blue.svg",
-      w: 56,
-      h: 40.096
-    },
-    {
-      code: "pa",
-      label: "ਪੰਜਾਬੀ",
-      font: '"Anek Gurmukhi", sans-serif',
-      enabled: true,
-      textGlyph: "ਅ",
-      glyphClass: "lang-glyph-pa"
-    },
-    {
-      code: "ml",
-      label: "മലയാളം",
-      font: '"Anek Malayalam", sans-serif',
-      enabled: true,
-      textGlyph: "അ",
-      glyphClass: "lang-glyph-ml"
-    }
+    { code: "en", label: "English", font: '"Anek Latin", sans-serif', glyph: "Aa" },
+    { code: "hi", label: "हिंदी", font: '"Anek Devanagari", sans-serif', glyph: "अ" },
+    { code: "kn", label: "ಕನ್ನಡ", font: '"Anek Kannada", sans-serif', glyph: "ಕ" },
+    { code: "gu", label: "ગુજરાતી", font: '"Anek Gujarati", sans-serif', glyph: "ગ" },
+    { code: "bn", label: "বাংলা", font: '"Anek Bangla", sans-serif', glyph: "অ" },
+    { code: "mr", label: "मराठी", font: '"Anek Devanagari", sans-serif', glyph: "म" },
+    { code: "te", label: "తెలుగు", font: '"Anek Telugu", sans-serif', glyph: "తె" },
+    { code: "ta", label: "தமிழ்", font: '"Anek Tamil", sans-serif', glyph: "த" },
+    { code: "pa", label: "ਪੰਜਾਬੀ", font: '"Anek Gurmukhi", sans-serif', glyph: "ਅ" },
+    { code: "ml", label: "മലയാളം", font: '"Anek Malayalam", sans-serif', glyph: "അ" }
   ];
 
   let selectedCode = "en";
@@ -418,31 +336,14 @@
       label.textContent = card.label;
       btn.appendChild(label);
 
-      if (card.svg) {
-        const img = document.createElement("img");
-        img.className = "lang-glyph";
-        img.src = card.svg;
-        img.alt = "";
-        img.setAttribute("width", String(card.w));
-        img.setAttribute("height", String(card.h));
-        img.style.width = `${card.w}px`;
-        img.style.height = `${card.h}px`;
-        btn.appendChild(img);
-      } else if (card.textGlyph) {
-        const glyph = document.createElement("span");
-        glyph.className = `lang-glyph-text ${card.glyphClass}`;
-        glyph.setAttribute("aria-hidden", "true");
-        glyph.textContent = card.textGlyph;
-        btn.appendChild(glyph);
-      }
+      const glyph = document.createElement("span");
+      glyph.className = "lang-glyph-text";
+      glyph.style.fontFamily = card.font;
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = card.glyph;
+      btn.appendChild(glyph);
 
-      if (card.enabled) {
-        btn.addEventListener("click", () => select(card.code));
-      } else {
-        btn.setAttribute("aria-disabled", "true");
-        btn.tabIndex = -1;
-      }
-
+      btn.addEventListener("click", () => select(card.code));
       el.langGrid.appendChild(btn);
     });
   }
@@ -450,17 +351,12 @@
   function select(code) {
     selectedCode = U.i18n.normalize(code);
     el.langGrid.querySelectorAll(".lang-card").forEach((node) => {
-      const card = CARDS.find((c) => c.code === node.dataset.code);
-      if (!card || !card.enabled) return;
-      const isSelected = card.code === selectedCode;
+      const isSelected = node.dataset.code === selectedCode;
       node.classList.toggle("is-selected", isSelected);
       node.setAttribute("aria-checked", String(isSelected));
-      const img = node.querySelector("img.lang-glyph");
-      if (img) {
-        img.src = isSelected ? card.selectedSvg : card.svg;
-      }
     });
-    el.btnLangProceed.textContent = U.i18n.proceedText(selectedCode);
+    if (el.btnLangProceedText) el.btnLangProceedText.textContent = U.i18n.proceedText(selectedCode);
+    else el.btnLangProceed.textContent = U.i18n.proceedText(selectedCode);
     if (U.config) U.config.setLang(selectedCode, false);
     else U.ui.applyLang(selectedCode);
   }

@@ -15,7 +15,8 @@
     stream: null, ctx: null, node: null, source: null,
     retried: false,
     gen: 0, // bumped by every start and stop, so a mic that opens late knows it is no longer wanted
-    touched: false // the owner used the toggle, so the default no longer applies
+    touched: false, // the owner used the toggle, so the default no longer applies
+    hintOverride: ""
   };
 
   function supported() {
@@ -103,6 +104,7 @@
   function setLevel(level) {
     const scaled = Math.min(1, level * 6);
     el.btnMic.style.setProperty("--level", scaled.toFixed(2));
+    if (live.running && live.wanted && !live.muted) U.chat.setMeterLevel(level);
   }
 
   async function start() {
@@ -177,6 +179,11 @@
     if (U.chat.partial) U.chat.partial(msg.id, msg.text || "", Boolean(msg.done));
   }
 
+  function setHintOverride(text) {
+    live.hintOverride = text || "";
+    render();
+  }
+
   function render() {
     const active = live.running && live.wanted;
     const dock = el.btnMic.closest(".dock");
@@ -187,13 +194,13 @@
       el.btnLive.setAttribute("aria-checked", String(live.wanted));
       el.btnLive.classList.toggle("is-on", live.wanted);
     }
-    if (!el.dockIdle) return;
+    if (!el.dockIdle || state.recording) return;
     const why = blocked();
-    if (!active) el.dockIdle.textContent = U.tr("pressMic");
+    if (!active) el.dockIdle.textContent = live.hintOverride || U.tr("pressMic");
     else if (live.muted) el.dockIdle.textContent = U.tr("livePaused");
     else if (why === "private") el.dockIdle.textContent = U.tr("livePrivate");
     else if (el.btnMic.classList.contains("is-hearing")) el.dockIdle.textContent = U.tr("liveHearing");
-    else el.dockIdle.textContent = U.tr("liveListening");
+    else el.dockIdle.textContent = live.hintOverride || U.tr("liveListening");
   }
 
   // After reset or a reconnect the server has a new session: ask for listening again.
@@ -246,6 +253,7 @@
 
   U.live = {
     init, configured, start, stop, onState, onSpeech, onPartial, toggleMute, resume, render, pauseForDemo,
+    setHintOverride,
     isOn: () => live.wanted && live.running
   };
 })();

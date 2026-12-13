@@ -1,34 +1,39 @@
-/* The chat: owner bubbles (server transcripts, in send order), assistant, system and error bubbles, and the text box. */
+/* Bubble-free conversation: owner turns, Saathi turns, S2 secure shield chip, C1 live listening meter, and certificate. */
 
-/* Owner bubbles show server transcripts only, in send order. */
+/* Owner turns (server transcripts, in send order) and C1 live listening display. */
 (function () {
   "use strict";
 
   const pending = [];
-
-  const MARKER_KEYS = { aadhaar: "markerAadhaar", pan: "markerPan", bank_account: "markerBank" };
-
+  const MARKER_KEYS = { aadhaar: "aadhaarShort", pan: "panShort", bank_account: "bankShort" };
   const SECRET_TRANSCRIPTS = {
     "[AADHAAR ✓]": "aadhaar",
     "[PAN ✓]": "pan",
     "[BANK ACCOUNT ✓]": "bank_account"
   };
+  let listenEl = null;
+  let meterBars = [];
 
-  function currentLang() {
-    return (window.Udyam && window.Udyam.state && window.Udyam.state.lang) || "hi";
-  }
-
-  function transcriptEl() {
-    return document.getElementById("transcript");
-  }
-
-  function formatTime() {
-    return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  }
+  function U() { return window.Udyam; }
+  function currentLang() { return (U() && U().state && U().state.lang) || "en"; }
+  function transcriptEl() { return document.getElementById("transcript"); }
+  function tr(key) { return U() && U().i18n ? U().i18n.t(key, currentLang()) : key; }
+  function icon(name, size) { return U() && U().icon ? U().icon(name, size) : ""; }
 
   function hideWelcome() {
     const welcome = document.getElementById("welcome-card");
     if (welcome && !welcome.hidden) welcome.hidden = true;
+    const stepBar = document.getElementById("step-bar");
+    if (stepBar && stepBar.hidden) stepBar.hidden = false;
+  }
+
+  function markOlder() {
+    const root = transcriptEl();
+    if (!root) return;
+    const rows = Array.from(root.querySelectorAll(".msg-row.owner, .msg-row.assistant"));
+    rows.forEach((row, idx) => {
+      row.classList.toggle("is-older", idx < rows.length - 2);
+    });
   }
 
   function scroll() {
@@ -36,27 +41,24 @@
     if (el) el.scrollTop = el.scrollHeight;
   }
 
-  // One owner bubble: its content, then the time underneath.
-  function ownerBubble(content) {
+  function ownerRow(contentNode) {
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row owner";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble bubble-owner";
-
-    const meta = document.createElement("div");
-    meta.className = "bubble-meta";
-    const time = document.createElement("span");
-    time.className = "bubble-time";
-    time.textContent = formatTime();
-    meta.appendChild(time);
-
-    bubble.appendChild(content);
-    bubble.appendChild(meta);
-    row.appendChild(bubble);
-    transcriptEl().appendChild(row);
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = tr("youLabel");
+    row.appendChild(who);
+    row.appendChild(contentNode);
+    const root = transcriptEl();
+    if (listenEl && listenEl.parentElement === root) {
+      root.insertBefore(row, listenEl);
+    } else {
+      root.appendChild(row);
+    }
+    markOlder();
     scroll();
-    return bubble;
+    return row;
   }
 
   function appendOwner(text) {
@@ -65,32 +67,36 @@
       appendSecureMarker(secretKind, currentLang());
       return null;
     }
-    const body = document.createElement("span");
-    body.className = "bubble-text";
+    const body = document.createElement("p");
+    body.className = "msg-text";
     body.textContent = text;
-    return ownerBubble(body);
+    return ownerRow(body);
+  }
+
+  function maskedSuffix(kind) {
+    const disp = U() && U().state && U().state.fields && U().state.fields[kind] && U().state.fields[kind].display;
+    if (!disp) return "";
+    const compact = String(disp).replace(/\s+/g, "");
+    const tail = compact.slice(-4);
+    if (!tail) return "";
+    if (kind === "pan") return ` •••••${compact.slice(-5)}`;
+    return ` •••• ${tail}`;
   }
 
   function appendSecureMarker(kind, lang) {
-    const text = window.Udyam.i18n.t(MARKER_KEYS[kind] || "markerAadhaar", lang);
-    const marker = document.createElement("span");
-    marker.className = "bubble-secure-row";
-    const icon = document.createElement("img");
-    icon.src = "assets/figma/icon-security.svg";
-    icon.alt = "";
-    icon.width = 15.907;
-    icon.height = 16;
-    const label = document.createElement("span");
-    label.textContent = text;
-    marker.appendChild(icon);
-    marker.appendChild(label);
-    ownerBubble(marker);
+    const name = U().i18n.t(MARKER_KEYS[kind] || "aadhaarShort", lang);
+    const chip = document.createElement("div");
+    chip.className = "sent-chip";
+    chip.innerHTML = `${icon("shield", 20)}<div><b></b><span></span></div>`;
+    chip.querySelector("b").textContent = `${name}${maskedSuffix(kind)}`;
+    chip.querySelector("span").textContent = U().i18n.t("sentSecureSub", lang);
+    ownerRow(chip);
   }
 
   function placeholder(id) {
-    const bubble = appendOwner("…");
-    bubble.setAttribute("aria-busy", "true");
-    pending.push({ id: id == null ? null : String(id), bubble });
+    const row = appendOwner("…");
+    if (row) row.setAttribute("aria-busy", "true");
+    pending.push({ id: id == null ? null : String(id), row });
   }
 
   function findPendingIndex(id) {
@@ -100,27 +106,27 @@
   }
 
   function transcript(text, id) {
+    hideListening();
     const idx = id == null
       ? pending.findIndex((entry) => entry.id == null)
       : findPendingIndex(id);
     const secretKind = SECRET_TRANSCRIPTS[text];
     if (secretKind) {
       if (idx >= 0) {
-        const [{ bubble }] = pending.splice(idx, 1);
-        if (bubble && bubble.parentElement) bubble.parentElement.remove();
+        const [{ row }] = pending.splice(idx, 1);
+        if (row && row.parentElement) row.parentElement.remove();
       }
       appendSecureMarker(secretKind, currentLang());
       return;
     }
     if (idx >= 0) {
-      const [{ bubble }] = pending.splice(idx, 1);
-      if (bubble && bubble.isConnected) {
-        const body = bubble.querySelector(".bubble-text");
-        const time = bubble.querySelector(".bubble-time");
+      const [{ row }] = pending.splice(idx, 1);
+      if (row && row.isConnected) {
+        const body = row.querySelector(".msg-text");
         if (body) body.textContent = text || "";
-        if (time) time.textContent = formatTime();
-        bubble.removeAttribute("aria-busy");
-        bubble.classList.remove("is-live");
+        row.removeAttribute("aria-busy");
+        row.classList.remove("is-live");
+        markOlder();
         scroll();
         return;
       }
@@ -128,54 +134,120 @@
     appendOwner(text || "");
   }
 
-  // Hands-free: the owner's words appear while they talk; the turn's transcript replaces them.
+  // C1 · Live listening block with large right-aligned transcript + thin blue meter.
+  function ensureListening() {
+    const root = transcriptEl();
+    if (!root) return null;
+    hideWelcome();
+    if (!listenEl) {
+      listenEl = document.createElement("div");
+      listenEl.className = "listen-live";
+      listenEl.id = "listen-live";
+      const bars = Array.from({ length: 34 }, (_, i) => {
+        const op = (0.35 + (0.65 * i) / 34).toFixed(2);
+        return `<i style="height:6px;opacity:${op}"></i>`;
+      }).join("");
+      listenEl.innerHTML = `<span class="who"></span><p class="live-transcript"></p>` +
+        `<div class="meter" aria-hidden="true">${bars}</div><p class="listen-caption"></p>`;
+      meterBars = Array.from(listenEl.querySelectorAll(".meter i"));
+    }
+    listenEl.querySelector(".who").textContent = tr("youLabel");
+    listenEl.querySelector(".listen-caption").textContent = tr("listeningLabel");
+    if (listenEl.parentElement !== root) root.appendChild(listenEl);
+    scroll();
+    return listenEl;
+  }
+
+  function updateListening(finalText, interimText) {
+    const node = ensureListening();
+    if (!node) return;
+    const p = node.querySelector(".live-transcript");
+    p.textContent = "";
+    if (finalText) {
+      p.appendChild(document.createTextNode(finalText + (interimText ? " " : "")));
+    }
+    if (interimText) {
+      const span = document.createElement("span");
+      span.className = "fade";
+      span.textContent = interimText;
+      p.appendChild(span);
+    }
+    scroll();
+  }
+
+  function setMeterLevel(rms) {
+    if (!meterBars.length) return;
+    const t = Date.now() / 160;
+    const gain = Math.min(1, Math.max(0.08, rms * 8));
+    meterBars.forEach((bar, i) => {
+      const wave = 0.45 + 0.55 * Math.abs(Math.sin(t + i * 0.42));
+      const h = Math.max(6, Math.round(6 + wave * gain * 36));
+      bar.style.height = `${h}px`;
+    });
+  }
+
+  function hideListening() {
+    if (listenEl && listenEl.parentElement) {
+      listenEl.parentElement.removeChild(listenEl);
+    }
+  }
+
+  // Hands-free partial transcripts update C1 live view instead of creating a premature bubble.
   function partial(id, text, done) {
     if (id == null) return;
     if (done && !text) {
-      dropPlaceholder(id);
+      hideListening();
       return;
     }
-    let idx = findPendingIndex(id);
-    if (idx < 0) {
-      placeholder(id);
-      idx = findPendingIndex(id);
-    }
-    const { bubble } = pending[idx];
-    const body = bubble && bubble.querySelector(".bubble-text");
-    if (body) body.textContent = text;
-    if (bubble) bubble.classList.add("is-live");
-    scroll();
+    updateListening("", text || "");
   }
 
   function dropPlaceholder(id) {
     if (id == null) return;
     const idx = findPendingIndex(id);
     if (idx < 0) return;
-    const [{ bubble }] = pending.splice(idx, 1);
-    if (bubble && bubble.parentElement) bubble.parentElement.remove();
+    const [{ row }] = pending.splice(idx, 1);
+    if (row && row.parentElement) row.parentElement.remove();
   }
 
   function discard() {
+    hideListening();
     while (pending.length) {
-      const { bubble } = pending.shift();
-      if (bubble && bubble.parentElement) bubble.parentElement.remove();
+      const { row } = pending.shift();
+      if (row && row.parentElement) row.parentElement.remove();
     }
   }
 
+  function formatTime() {
+    return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
   window.Udyam = window.Udyam || {};
-  window.Udyam.chat = { placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker, formatTime, hideWelcome };
+  window.Udyam.chat = {
+    placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker,
+    formatTime, hideWelcome, markOlder, ensureListening, updateListening, setMeterLevel, hideListening
+  };
 })();
 
-/* Assistant, system, and error bubbles, plus the text box. Owner bubbles are above. */
+/* Saathi turns, system/error notes, certificate, and text composer. */
 (function () {
   "use strict";
 
   const U = window.Udyam;
   const el = U.el;
-  const { formatTime, hideWelcome } = U.chat;
+  const { hideWelcome, markOlder } = U.chat;
 
   function scrollTranscript() {
     el.transcript.scrollTop = el.transcript.scrollHeight;
+  }
+
+  function appendInTranscript(node) {
+    const listen = document.getElementById("listen-live");
+    if (listen && listen.parentElement === el.transcript) {
+      el.transcript.insertBefore(node, listen);
+    } else {
+      el.transcript.appendChild(node);
+    }
   }
 
   function appendAssistantBubble(text, lang, audioB64, replyId) {
@@ -187,36 +259,29 @@
     row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
-    const bubble = document.createElement("div");
-    bubble.className = "bubble bubble-assistant";
+    const who = document.createElement("span");
+    who.className = "who acc";
+    who.innerHTML = `${U.icon("wave", 16)}<span></span>`;
+    who.querySelector("span").textContent = U.i18n.t("saathiName", lang);
 
-    const body = document.createElement("span");
-    body.className = "bubble-text";
+    const body = document.createElement("p");
+    body.className = "msg-text";
     body.textContent = text;
-
-    const meta = document.createElement("div");
-    meta.className = "bubble-meta";
 
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
-    replayBtn.className = "replay-btn";
+    replayBtn.className = "ghost replay-btn";
     replayBtn.setAttribute("aria-label", U.i18n.t("listenAgain", lang));
-    replayBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
-    replayBtn.addEventListener("click", () => {
-      replay(row, lang);
-    });
+    replayBtn.innerHTML = `${U.icon("vol", 16)}<span></span>`;
+    replayBtn.querySelector("span").textContent = U.i18n.t("playAgain", lang);
+    replayBtn.addEventListener("click", () => replay(row, lang));
 
-    const time = document.createElement("span");
-    time.className = "bubble-time";
-    time.textContent = formatTime();
-
-    meta.appendChild(replayBtn);
-    meta.appendChild(time);
-    bubble.appendChild(body);
-    bubble.appendChild(meta);
-    row.appendChild(bubble);
+    row.appendChild(who);
+    row.appendChild(body);
+    row.appendChild(replayBtn);
     row.udyamBody = body;
-    el.transcript.appendChild(row);
+    appendInTranscript(row);
+    markOlder();
     scrollTranscript();
     return row;
   }
@@ -231,12 +296,18 @@
       row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(id, seq, b64));
       U.audioQueue.end(id).then((played) => {
         if (played || U.audioQueue.isMuted(id)) return;
-        row.udyamChunks = []; // None decoded: from now on the browser voice reads it.
+        row.udyamChunks = [];
         speech.playNow(row.udyamText, lang, row.udyamAudio);
       });
       return;
     }
     speech.playNow(row.udyamText, lang, row.udyamAudio);
+  }
+
+  function replayLast() {
+    const rows = el.transcript ? Array.from(el.transcript.querySelectorAll(".msg-row.assistant[data-reply-id]")) : [];
+    const last = rows.length ? rows[rows.length - 1] : null;
+    if (last) replay(last, U.state.talkLang || U.state.lang);
   }
 
   function rowFor(replyId) {
@@ -245,7 +316,6 @@
       .find((node) => node.dataset.replyId === replyId) || null;
   }
 
-  // A streamed reply: the bubble opens empty and grows with each assistant_delta.
   function startStream(replyId, lang) {
     const row = rowFor(replyId) || appendAssistantBubble("", lang, null, replyId);
     row.classList.add("is-streaming");
@@ -259,7 +329,6 @@
     scrollTranscript();
   }
 
-  // The final text replaces what streamed (they match unless a secure value was masked late).
   function finishStream(replyId, text) {
     const row = rowFor(replyId);
     if (!row) return false;
@@ -277,12 +346,12 @@
   function tile(list, label, value, wide) {
     if (value == null || value === "") return;
     const wrap = document.createElement("div");
-    wrap.className = wide ? "readback-item span-2" : "readback-item";
+    wrap.className = wide ? "cert-item span-2" : "cert-item";
     const dt = document.createElement("dt");
-    dt.className = "readback-label";
+    dt.className = "cert-label";
     dt.textContent = label;
     const dd = document.createElement("dd");
-    dd.className = "readback-value";
+    dd.className = "cert-value";
     dd.textContent = value == null ? "" : String(value);
     wrap.appendChild(dt);
     wrap.appendChild(dd);
@@ -294,15 +363,15 @@
     const row = document.createElement("div");
     row.className = "msg-row assistant";
     const card = document.createElement("section");
-    card.className = "readback-card";
+    card.className = "cert-card";
     const heading = document.createElement("h3");
-    heading.className = "readback-title";
+    heading.className = "cert-title";
     heading.textContent = title;
     card.setAttribute("aria-label", title);
     card.appendChild(heading);
     build(card);
     row.appendChild(card);
-    el.transcript.appendChild(row);
+    appendInTranscript(row);
   }
 
   function showSubmitted(data) {
@@ -310,14 +379,14 @@
     const t = (key) => U.i18n.t(key, lang);
     const info = data && typeof data === "object" ? data : {};
     cardRow(t("certTitle"), (card) => {
-      if (info.official !== true) { // The official site's Udyam number is real; the practice one is a sample.
+      if (info.official !== true) {
         const sample = document.createElement("p");
         sample.className = "cert-kicker";
         sample.textContent = t("certSample");
         card.appendChild(sample);
       }
       const list = document.createElement("dl");
-      list.className = "readback-list";
+      list.className = "cert-list";
       tile(list, t("certUrn"), info.urn, true);
       tile(list, t("certEnterprise"), info.enterprise);
       tile(list, t("certOwner"), info.owner);
@@ -349,7 +418,7 @@
     bubble.className = className;
     bubble.textContent = text;
     row.appendChild(bubble);
-    el.transcript.appendChild(row);
+    appendInTranscript(row);
     scrollTranscript();
   }
 
@@ -361,13 +430,12 @@
     if (on) scrollTranscript();
   }
 
-  // card: id of the active read-back card when the owner sent it; omit to read it now.
   function sendUserText(rawText, card) {
     const text = (rawText || "").trim();
     if (!text) return;
     const id = U.ws.nextId();
     const cardId = card === undefined ? U.readback.activeId() : card;
-    window.Udyam.speech.stop();  // The owner is talking: the reply stops at once.
+    window.Udyam.speech.stop();
     U.audioQueue.unlock();
     if (!U.ws.send({ type: "user_text", text, id, card: cardId })) return;
     window.Udyam.chat.placeholder(id);
@@ -391,6 +459,7 @@
     appendErrorBubble,
     setThinking,
     sendUserText,
-    handleSendClick
+    handleSendClick,
+    replayLast
   };
 })();
