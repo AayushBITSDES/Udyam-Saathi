@@ -282,6 +282,7 @@ class Agent:
         history = [
             {"role": item["role"], "content": session.mask_vault(item["content"])}
             for item in session.history
+            if item.get("content")
         ]
         inputs = [*history, {"role": "developer", "content": state}, user]
         await send({"type": "ai_view", "text": f"{state}\n\n{safe_text}"})
@@ -299,10 +300,9 @@ class Agent:
                     await cancel_card(session, send)
                 text, lang = await reply.finish()
                 if text:
-                    heard = reply.history_text(text)
-                    session.history.append(user)
-                    if heard:
-                        session.history.append({"role": "assistant", "content": heard})
+                    entry = {"role": "assistant", "content": reply.history_text(text)}
+                    reply.history_entry = entry
+                    session.history.extend([user, entry])
                 return text, lang
             replay, outputs = [], []
             for item in response.output:
@@ -342,10 +342,9 @@ class Agent:
                 runner.answering_card = None
                 await cancel_card(session, send)
             text, lang = await reply.finish()
-            heard = reply.history_text(text)
-            session.history.append(user)
-            if heard:
-                session.history.append({"role": "assistant", "content": heard})
+            entry = {"role": "assistant", "content": reply.history_text(text)}
+            reply.history_entry = entry
+            session.history.extend([user, entry])
             session.note_sent("assistant")
             card = runner.pending_card
             if card is not None and card.unchanged(session):

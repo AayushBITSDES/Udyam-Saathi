@@ -281,4 +281,73 @@ def test_final_only_interruption_without_live_played_and_zero_ms_history(ws_clie
         until(socket, lambda e: e["type"] == "live_out_done")
     history = responses.calls[1]["input"]
     said = [m["content"] for m in history if m.get("role") == "assistant"]
-    assert said != [full]
+    assert said == []
+
+
+def test_late_playback_receipt_for_reply_b_does_not_delete_identical_reply_a(ws_client, monkeypatch):
+    import time
+    import app.duplex as duplex
+
+    monkeypatch.setattr(duplex, "PLAYED_WAIT_S", 0.02)
+    identical = "उद्यम रजिस्ट्रेशन मुफ़्त है और ऑनलाइन होता है।"
+
+    class SequencedSpeech(DuplexSpeech):
+        def __init__(self, script):
+            super().__init__(script, seconds=0.02)
+            self.calls = 0
+
+        async def tts_pcm(self, text, lang):
+            self.calls += 1
+            self.seconds = 0.02 if self.calls == 1 else 6.0
+            async for chunk in super().tts_pcm(text, lang):
+                yield chunk
+
+    speech = SequencedSpeech({
+        1: [speech_start(), partial("sawal ek")], 2: [final("sawal ek")],
+        3: [speech_start(), partial("sawal do")], 4: [final("sawal do")],
+        5: [speech_start()], 6: [final("ruko, ek aur baat")],
+    })
+    agent, responses = make_agent(say(identical), say(identical), say("तीसरा जवाब।"), say("चौथा जवाब।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        run_reply_then(socket)  # Turn 1 -> Reply A (0.02 s, fully heard)
+        time.sleep(0.05)
+        frames(socket, 2)
+        second = until(socket, lambda e: e["type"] == "live_out_done")  # Turn 2 -> Reply B (6 s, audible)
+        reply_b = next(e for e in second if e["type"] == "live_out_audio")["id"]
+        frames(socket, 2)
+        until(socket, lambda e: e["type"] == "live_out_done")  # Final-only barge-in -> timeout omits B -> Turn 3
+        # Late 0 ms receipt for Reply B arrives after timeout; must not touch identical Reply A.
+        socket.send_json({"type": "live_played", "id": reply_b, "ms": 0})
+        socket.send_json({"type": "user_text", "text": "aage batao"})
+        until(socket, lambda e: e["type"] == "live_out_done")
+    history = responses.calls[3]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said == [identical, "तीसरा जवाब।"]
+
+
+def test_zero_ms_receipt_while_first_sentence_still_streaming_omits_reply(ws_client):
+    gate = asyncio.Event()
+
+    class StallingSpeech(DuplexSpeech):
+        async def tts_pcm(self, text, lang):
+            yield b"\1\0" * 240
+            await gate.wait()
+
+    speech = StallingSpeech({
+        1: [speech_start(), partial("namaste")], 2: [final("namaste ji")],
+    })
+    unheard = "पहला वाक्य जो अभी पूरा स्ट्रीम भी नहीं हुआ।"
+    agent, responses = make_agent(say(unheard), say("दूसरा जवाब।"))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        start_live(socket)
+        frames(socket, 2)
+        first_chunk = until(socket, lambda e: e["type"] == "live_out_audio")
+        reply_id = next(e for e in first_chunk if e["type"] == "live_out_audio")["id"]
+        # Browser stop-before-send order while the first TTS sentence is still streaming.
+        socket.send_json({"type": "live_played", "id": reply_id, "ms": 0})
+        socket.send_json({"type": "user_text", "text": "ruko, dusra sawal"})
+        gate.set()
+        until(socket, lambda e: e["type"] == "assistant" and e["text"] == "दूसरा जवाब।")
+    history = responses.calls[1]["input"]
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    assert said == []

@@ -145,6 +145,8 @@ class Reply:
         self.play_start: float | None = None
         self.cleared_at: float | None = None
         self.heard_ms: int | None = None
+        self.unconfirmed = False
+        self.history_entry: dict | None = None
         self.played_event: asyncio.Event = asyncio.Event()
 
     @property
@@ -156,15 +158,10 @@ class Reply:
         if self.cleared_at is None:
             self.cleared_at = time.monotonic()
 
-    def conservative_heard_ms(self) -> int:
-        """Fallback estimate when live_played has not arrived yet after live_out_clear."""
-        if self.play_start is None:
-            return 0
-        until = self.cleared_at if self.cleared_at is not None else time.monotonic()
-        return min(self.audio_ms, max(0, int((until - self.play_start) * 1000)))
-
     def history_text(self, text: str) -> str:
         """What history keeps: the words heard, once the browser reported how much played."""
+        if self.heard_ms == 0 or self.unconfirmed:
+            return ""
         if self.heard_ms is None or not self.spoken:
             return text
         return heard_text(self.spoken, self.heard_ms)
@@ -274,9 +271,10 @@ class Reply:
                         "b64": base64.b64encode(chunk).decode("ascii"),
                     })
                     self.chunks += 1
+                    if self.audio_ms == before:
+                        self.spoken.append((sentence, 0))
                     self.audio_ms += len(chunk) * 1000 // (PCM_RATE * 2)
-                if self.audio_ms > before:
-                    self.spoken.append((sentence, self.audio_ms - before))
+                    self.spoken[-1] = (sentence, self.audio_ms - before)
         finally:
             await self.voice.send({"type": "live_out_done", "id": self.id})
 
@@ -638,5 +636,6 @@ class Listener:
         if reply is None or not isinstance(ms, (int, float)) or ms < 0:
             return
         reply.heard_ms = int(ms)
+        reply.unconfirmed = False
         reply.played_event.set()
-        trim_history(self.session, reply)
+        trim_history(reply)

@@ -165,20 +165,14 @@ async def pcm_chunks(sarvam, text: str, lang: str):
         return
 
 
-def trim_history(session, reply) -> None:
-    """Update the assistant entry in session.history to keep only what the owner heard."""
-    full = reply.shown.strip()
-    if not full:
+def trim_history(reply) -> None:
+    """Update the reply's own history entry to keep only what the owner heard."""
+    entry = getattr(reply, "history_entry", None)
+    if entry is None:
         return
-    heard = reply.history_text(full)
-    for i in range(len(session.history) - 1, max(-1, len(session.history) - 5), -1):
-        item = session.history[i]
-        if item.get("role") == "assistant" and item.get("content") == full:
-            if heard:
-                item["content"] = heard
-            else:
-                session.history.pop(i)
-            break
+    full = reply.shown.strip()
+    if full:
+        entry["content"] = reply.history_text(full)
 
 
 class Floor:
@@ -272,7 +266,7 @@ class Floor:
             self.hold = asyncio.create_task(self._release(utterance, language))
 
     async def wait_played(self) -> None:
-        """Wait briefly for live_played after live_out_clear, or apply a conservative elapsed estimate."""
+        """Wait briefly for live_played after live_out_clear; omit unconfirmed speech if no receipt arrives."""
         reply, self.cleared_reply = self.cleared_reply, None
         if reply is None:
             return
@@ -283,9 +277,9 @@ class Floor:
                 with suppress(TimeoutError):
                     await asyncio.wait_for(reply.played_event.wait(), timeout=left)
         if reply.heard_ms is None:
-            reply.heard_ms = reply.conservative_heard_ms()
+            reply.unconfirmed = True
             reply.played_event.set()
-            trim_history(self.session, reply)
+            trim_history(reply)
 
     async def final(self, text: str, card: str | None, language: str, utterance: str) -> bool:
         """Decide what a final transcript means. Returns True if the Listener should submit it now
