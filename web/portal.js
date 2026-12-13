@@ -279,7 +279,9 @@
         // Leave the form: hands-free listening pauses while focus is here, so this must always work.
         e.preventDefault();
         U.portal.switchTab("chat");
-        el.btnMic.focus({ preventScroll: true });
+        // Whichever way the owner is talking: the mic, or the text box in Type mode (the mic is hidden then).
+        const typing = el.textInput && el.textInput.closest(".dock[data-mode='text']");
+        (typing ? el.textInput : el.btnMic).focus({ preventScroll: true });
         return;
       }
       if (!KEYS.has(e.key)) return;

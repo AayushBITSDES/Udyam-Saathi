@@ -470,6 +470,39 @@ def test_shift_tab_leaves_the_browser_form_for_the_chat(server):
     assert after is False and focused == "btn-mic" and errors == []
 
 
+def test_shift_tab_from_the_form_in_type_mode_lands_in_the_text_box(server):
+    async def run():
+        async with phone(server) as page:
+            await page.set_viewport_size({"width": 1280, "height": 900})
+            await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', target: 'practice' })")
+            await page.click("#btn-type")
+            await page.focus(".portal-keys")
+            await page.keyboard.press("Shift+Tab")
+            return (await page.evaluate("[document.activeElement.id, window.Udyam.live.formFocused()]")), page.errors
+
+    (focused, in_form), errors = asyncio.run(run())
+    assert focused == "text-input" and in_form is False and errors == []
+
+
+def test_indian_script_messages_get_taller_lines_in_any_ui_language(server):
+    async def run():
+        async with phone(server) as page:  # English UI
+            await page.evaluate("""() => {
+              window.Udyam.ws.emit({ type: "assistant", id: "a1", text: "नमस्ते, आपका business क्या है?", lang: "hi" });
+              window.Udyam.ws.emit({ type: "transcript", id: "t1", text: "मैं टिफ़िन बनाती हूँ" });
+              window.Udyam.ws.emit({ type: "transcript", id: "t2", text: "Kalyan" });
+              window.Udyam.ws.emit({ type: "transcript", id: "t3", text: "हाँ" });
+            }""")
+            return await page.evaluate("""() => Array.from(document.querySelectorAll("#transcript .msg-row .msg-text"))
+              .map((n) => [n.textContent, parseFloat(getComputedStyle(n).lineHeight) / parseFloat(getComputedStyle(n).fontSize)])"""), page.errors
+
+    rows, errors = asyncio.run(run())
+    ratio = {text: round(lh, 2) for text, lh in rows}
+    assert ratio["नमस्ते, आपका business क्या है?"] >= 1.5   # older Saathi line, Hindi
+    assert ratio["मैं टिफ़िन बनाती हूँ"] >= 1.55             # older owner bubble, Hindi
+    assert ratio["Kalyan"] < 1.5 and errors == []
+
+
 def test_closing_a_box_over_review_keeps_focus_in_review(server):
     async def run():
         async with phone(server) as page:

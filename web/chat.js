@@ -20,6 +20,13 @@
   function tr(key) { return U() && U().i18n ? U().i18n.t(key, currentLang()) : key; }
   function icon(name, size) { return U() && U().icon ? U().icon(name, size) : ""; }
 
+  // Devanagari to Malayalam (U+0900–U+0D7F): such text needs taller lines (chat.css .is-indic), whatever
+  // the screen language, so it is marked per message from its own text.
+  const INDIC = /[\u0900-\u0D7F]/;
+  function markScript(row, text) {
+    if (row) row.classList.toggle("is-indic", INDIC.test(text || ""));
+  }
+
   // Who spoke, for screen readers only (the layout shows it visually).
   function srLabel(text) {
     const span = document.createElement("span");
@@ -75,7 +82,9 @@
     const body = document.createElement("p");
     body.className = "msg-text";
     body.textContent = text;
-    return ownerRow(body);
+    const row = ownerRow(body);
+    markScript(row, text);
+    return row;
   }
 
   function maskedSuffix(kind) {
@@ -129,6 +138,7 @@
       if (row && row.isConnected) {
         const body = row.querySelector(".msg-text");
         if (body) body.textContent = text || "";
+        markScript(row, text);
         row.removeAttribute("aria-busy");
         row.classList.remove("is-live");
         markOlder();
@@ -218,7 +228,7 @@
 
   window.Udyam = window.Udyam || {};
   window.Udyam.chat = {
-    placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker, srLabel,
+    placeholder, partial, transcript, dropPlaceholder, discard, appendSecureMarker, srLabel, markScript,
     formatTime, hideWelcome, markOlder, ensureListening, updateListening, setMeterLevel, hideListening
   };
 })();
@@ -229,7 +239,7 @@
 
   const U = window.Udyam;
   const el = U.el;
-  const { hideWelcome, markOlder, srLabel } = U.chat;
+  const { hideWelcome, markOlder, srLabel, markScript } = U.chat;
 
   function scrollTranscript() {
     el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -258,6 +268,7 @@
     row.appendChild(srLabel(U.i18n.t("saathiName", lang)));
     row.appendChild(body);
     row.udyamBody = body;
+    markScript(row, text);
     appendInTranscript(row);
     markOlder();
     scrollTranscript();
@@ -280,6 +291,7 @@
     const row = rowFor(replyId) || startStream(replyId, U.state.lang);
     row.udyamText += text;
     row.udyamBody.textContent = row.udyamText;
+    markScript(row, row.udyamText);
     scrollTranscript();
   }
 
@@ -288,6 +300,7 @@
     if (!row) return false;
     row.udyamText = text;
     row.udyamBody.textContent = text;
+    markScript(row, text);
     row.classList.remove("is-streaming");
     return true;
   }

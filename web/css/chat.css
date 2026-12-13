@@ -110,14 +110,16 @@
   margin: 0;  /* A <p>: no default 1em bottom margin, the row sets the rhythm. */
   font-size: 21px;
   font-weight: 450;
-  line-height: 1.38;
+  /* Each size sets --lh; Indian-script text (.is-indic, set per message) adds room for marks above and below. */
+  --lh: 1.38;
+  line-height: calc(var(--lh) + var(--lh-extra, 0));
   color: var(--ink);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.msg-row.assistant .msg-text { font-size: 22px; line-height: 1.36; }
-.msg-row.is-older .msg-text { font-size: 17px; line-height: 1.5; color: #4B5260; }
+.msg-row.assistant .msg-text { font-size: 22px; --lh: 1.36; }
+.msg-row.is-older .msg-text { font-size: 17px; --lh: 1.5; color: #4B5260; }
 
 .msg-row.owner .msg-text {
   max-width: 82%;
@@ -126,14 +128,12 @@
   background: var(--blue);
   color: #ffffff;
   font-size: 18px;
-  line-height: 1.42;
+  --lh: 1.42;
   text-align: left;
   box-shadow: 0 1px 2px rgba(0, 102, 236, 0.18);
 }
-.msg-row.owner.is-older .msg-text { font-size: 16px; line-height: 1.45; color: #ffffff; }
-
-/* Indian scripts carry marks above and below the line: give them room. */
-html:not([lang="en"]) .msg-row .msg-text { line-height: 1.55; }
+.msg-row.owner.is-older .msg-text { font-size: 16px; --lh: 1.45; color: #ffffff; }
+.msg-row.is-indic { --lh-extra: 0.16; }
 
 .msg-row.assistant.is-streaming .msg-text::after {
   content: "▍";
