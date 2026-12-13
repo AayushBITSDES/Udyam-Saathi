@@ -143,6 +143,9 @@
       state.awaitingOtp = false;
       U.secure.closeOtpSheet();
       U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
+    } else if (data.type === "final_otp_cleared") {
+      U.secure.closeOtpSheet("final");
+      U.showToast(U.tr("finalOtpCleared"), 6000);
     } else if (data.type === "otp_unplaced") {  // The code from the sheet did not reach an active form box.
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {

@@ -157,8 +157,9 @@
       return;
     }
 
-    // This is the owner's press of Validate or Final Submit, not a model action.
-    if (kind === "otp" && !e.isTrusted) return;
+    // requestSubmit() can produce a trusted submit event. OTP requires the owner's Send button
+    // activation instead (including the browser's implicit click when the owner presses Enter).
+    if (kind === "otp" && (e.type !== "click" || !e.isTrusted)) return;
     const sent = kind === "otp" ? sendOtp(val) : U.ws.send({ type: "secure_value", kind, value: val });
     val = "";
     el.secureInput.value = "";
@@ -166,6 +167,10 @@
       markOfferedAnswered(kind);
       closeSecureSheet();
     }
+  }
+
+  function handleOtpClick(e) {
+    if (state.currentSecureKind === "otp") handleSecureSubmit(e);
   }
 
   function onSecureInput() {
@@ -194,11 +199,12 @@
     otpChallenge = { box: box === "final" ? "final" : "aadhaar", ticket, mode: state.portalMode };
   }
 
-  function closeOtpSheet() {
-    if (state.currentSecureKind === "otp") closeSecureSheet();
+  function closeOtpSheet(box) {
+    if (state.currentSecureKind === "otp" && (!box || otpChallenge?.box === box)) closeSecureSheet();
   }
 
-  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit, onSecureInput, openOtpSheet, closeOtpSheet };
+  U.secure = { offer, markOfferedAnswered, openSecureSheet, closeSecureSheet, handleSecureSubmit,
+    handleOtpClick, onSecureInput, openOtpSheet, closeOtpSheet };
 })();
 
 /* Checked input boxes (mobile with +91, PIN, email, typed IFSC) in the secure sheet's layout.

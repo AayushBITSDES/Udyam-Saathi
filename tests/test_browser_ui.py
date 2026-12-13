@@ -130,20 +130,41 @@ def test_iframe_otp_sheets_keep_both_codes_off_the_wire_and_only_the_owner_submi
             await page.evaluate(emit, {"type": "portal_action", "action": "validate_pan"})
             await page.evaluate(emit, {"type": "portal_action", "action": "add_plant"})
             await form.wait_for_function('!document.getElementById("btn-submit").disabled')
-            await page.click("#tab-portal")  # Reviewing and initiating Submit remain the owner's actions.
-            await form.click("#btn-submit")
-            await form.click("#confirm-ok")
-            await form.wait_for_function('document.getElementById("confirm-text").textContent.includes("final OTP")')
-            assert await form.is_hidden("#final-otp-box")
-            await form.click("#confirm-ok")
-            await page.wait_for_selector("#secure-sheet", state="visible")
-            assert await page.get_attribute("#tab-chat", "aria-selected") == "true"
+            async def confirm_final():
+                await page.click("#tab-portal")  # Reviewing and initiating Submit are the owner's actions.
+                await form.click("#btn-submit")
+                await form.click("#confirm-ok")
+                await form.wait_for_function('document.getElementById("confirm-text").textContent.includes("final OTP")')
+                assert await form.is_hidden("#final-otp-box")
+                await form.click("#confirm-ok")
+                await page.wait_for_selector("#secure-sheet", state="visible")
+                assert await page.get_attribute("#tab-chat", "aria-selected") == "true"
+
+            await confirm_final()
+            old_ticket = await form.evaluate("otpChallenge.ticket")
             await page.fill("#secure-input", "907153")
-            await page.click("#btn-secure-submit")
+            await page.evaluate('document.getElementById("secure-form").requestSubmit()')
+            await page.evaluate('document.getElementById("btn-secure-submit").click()')
+            assert await page.is_visible("#secure-sheet")
+            assert not await form.evaluate("submitting || certIssued")
+
+            await page.evaluate(emit, {"type": "portal_fill", "name": "business_name", "value": "New Enterprise"})
+            await page.wait_for_selector("#secure-sheet", state="hidden")
+            assert await form.is_hidden("#final-otp-box")
+            assert "The form changed" in await page.text_content("#toast-bar")
+            assert not await form.evaluate("certIssued")
+
+            await confirm_final()
+            await page.evaluate('(ticket) => Udyam.portal.sendIframeOtp("final", ticket, "811991")', old_ticket)
+            await page.wait_for_function('document.getElementById("toast-bar").textContent.includes("did not reach")')
+            assert not await form.evaluate("submitting || certIssued")
+            await page.fill("#secure-input", "907153")
+            await page.press("#secure-input", "Enter")
             await form.wait_for_function("certIssued")
+            assert "NEW ENTERPRISE" in await form.locator("#certificate").inner_text()
             assert await form.input_value("#final-otp") == ""
             assert await page.is_hidden("#secure-sheet")
-            assert not any(any(code in payload for code in ("482913", "907153"))
+            assert not any(any(code in payload for code in ("482913", "907153", "811991"))
                            for payload in page.sent if isinstance(payload, str))
             assert any('"event":"otp_verified"' in payload for payload in page.sent if isinstance(payload, str))
             assert page.errors == []

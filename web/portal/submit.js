@@ -203,11 +203,9 @@ async function validatePan(fromAction) {
 }
 
 // Only after the owner pressed Submit and OK on both confirms (trusted clicks, see fields.js).
-async function openFinalOtp() {
-  if (!readyToSubmit()) return;
-  const token = epoch;
+async function openFinalOtp(review) {
   await postbackWait("btn-submit");
-  if (token !== epoch || !readyToSubmit()) return;
+  if (!checkFinalReview(review)) return;
   $("final-otp-error").hidden = true;
   $("final-otp-box").hidden = false;
   $("final-otp").disabled = false;
@@ -217,7 +215,8 @@ async function openFinalOtp() {
 }
 
 async function submitFinalOtp() {
-  if (submitting || certIssued || !readyToSubmit()) return;
+  const review = finalReview;
+  if (submitting || certIssued || $("final-otp-box").hidden || !checkFinalReview(review)) return;
   const err = $("final-otp-error");
   const val = $("final-otp").value.trim();
   if (!/^\d{6}$/.test(val)) {
@@ -232,10 +231,8 @@ async function submitFinalOtp() {
   await postbackWait("btn-final-submit");
   if (token !== epoch) return;
   submitting = false;
-  if (certIssued || !readyToSubmit()) {
-    $("btn-final-submit").disabled = certIssued;
-    return;
-  }
+  if (certIssued || !checkFinalReview(review)) return;
+  finalReview = null;
   showCertificate();
 }
 
@@ -388,6 +385,7 @@ function resetAll() {
   identityRevisions = {};
   challengeRevisions = {};
   otpChallenge = null;
+  finalReview = null;
   otpVerified = false;
   panVerified = false;
   generating = false;
@@ -470,6 +468,9 @@ function init() {
   updateSubmit();
 
   $("aspnetForm").addEventListener("submit", function (event) { event.preventDefault(); });
+  ["input", "change"].forEach(function (type) {
+    $("aspnetForm").addEventListener(type, function () { checkFinalReview(finalReview); });
+  });
   $("btn-generate-otp").addEventListener("click", function () { generateOtp(); });
   $("btn-validate-otp").addEventListener("click", function () { validateOtp(); });
   $("btn-validate-pan").addEventListener("click", function () { validatePan(false); });

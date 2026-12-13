@@ -529,6 +529,7 @@
 
 
     el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
+    el.btnSecureSubmit.addEventListener("click", U.secure.handleOtpClick);
     el.secureInput.addEventListener("input", U.secure.onSecureInput);
     el.btnSecureCancel.addEventListener("click", U.secure.closeSecureSheet);
     el.secureSheet.addEventListener("click", (e) => {
