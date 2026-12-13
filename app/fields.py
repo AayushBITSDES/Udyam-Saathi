@@ -40,10 +40,13 @@ AMOUNTS = ("investment", "turnover")
 COUNTS = (*WORKERS, *AMOUNTS)
 DATES = ("pan_dob", "incorporation_date", "start_date")
 # Adapted from Bizki's skills/formats.py. These checks preserve the owner's string.
-PHONE = re.compile(r"\+?[0-9 -]+")
 AMOUNT = re.compile(r"[0-9]+(?:,[0-9]+)*")
 EMAIL = re.compile(r"[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}")
 MOBILE = re.compile(r"[6-9][0-9]{9}")
+# "+91", "(+91)", "91 " or "0 " in front of a mobile. A 91 or 0 run straight into the number is kept, so
+# "919876543210" stays 12 digits and is refused: it could be an Aadhaar or a bank account in the wrong place.
+MOBILE_PREFIX = re.compile(r"^(?:\(?\+91\)?|91(?=[\s-])|0(?=[\s-]*[6-9]))[\s-]*")
+DEMO_MOBILE = "0000000042"  # The Demo's made-up mobile: no phone has it, so it is no one's number.
 IFSC = re.compile(r"[A-Z]{4}0[A-Z0-9]{6}")
 TEXT_FIELDS = (
     "name", "pan_name", "pan_dob", "mobile", "email", "business_name",
@@ -104,10 +107,8 @@ def clean_field(name: str, value: str) -> str:
         raise Refused("Use a valid email address, like name@example.com.")
     if name == "pin" and not PIN.fullmatch(value):
         raise Refused("Use a six-digit PIN code, like 421301.")
-    if name == "mobile" and not (
-        PHONE.fullmatch(value) and 10 <= sum(char.isdigit() for char in value) <= 13
-    ):
-        raise Refused("Use a phone number with 10 to 13 digits.")
+    if name == "mobile":
+        value = mobile_digits(value)
     if name == "ifsc" and not IFSC.fullmatch(value):
         raise Refused("Use an 11-character uppercase IFSC with zero in the fifth position.")
     if name == "nic_code":
@@ -249,6 +250,15 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
     return InputBox(secrets.token_hex(4), name, kind, prompt.strip(), tuple(pairs), session.lang)
 
 
+def mobile_digits(value: str) -> str:
+    """A mobile in the form's own shape, its 10 digits: "+91 98765 43210", "(+91) 98765-43210", "91 98765 43210"
+    and "0 98765 43210" all give 9876543210, whether typed in the box or said in chat."""
+    digits = re.sub(r"[\s-]", "", MOBILE_PREFIX.sub("", value.strip(), count=1))
+    if not (MOBILE.fullmatch(digits) or digits == DEMO_MOBILE):
+        raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
+    return digits
+
+
 def clean_value(box: InputBox, value: str) -> str:
     """Validate what came back from the box; raise Refused with a short reason the owner can read."""
     value = value.strip() if isinstance(value, str) else ""
@@ -259,11 +269,7 @@ def clean_value(box: InputBox, value: str) -> str:
     if box.name in DIGIT_FIELDS:
         value = ascii_digits(value)
     if box.name == "mobile":
-        digits = re.sub(r"[\s-]", "", value)
-        digits = digits[3:] if digits.startswith("+91") and len(digits) == 13 else digits
-        if not MOBILE.fullmatch(digits):
-            raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
-        return digits
+        return mobile_digits(value)
     if box.name == "pin":
         if not PIN.fullmatch(value):
             raise Refused("A PIN code has 6 digits, like 421301.")
