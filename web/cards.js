@@ -243,14 +243,6 @@
       pair.appendChild(yesBtn);
       pair.appendChild(changeBtn);
       bodySlot.appendChild(pair);
-
-      const replayBtn = document.createElement("button");
-      replayBtn.type = "button";
-      replayBtn.className = "ghost rb-replay";
-      replayBtn.innerHTML = `${U.icon("vol", 17)}<span></span>`;
-      replayBtn.querySelector("span").textContent = U.i18n.t("playAgain", cardLang);
-      replayBtn.addEventListener("click", () => U.messages.replayLast());
-      bodySlot.appendChild(replayBtn);
     }
 
     function renderEditView(item, draftValue, keepFocus) {

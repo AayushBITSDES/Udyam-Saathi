@@ -381,8 +381,6 @@
   width: 100%;
 }
 
-.box-grid.is-pan { gap: 4px; }
-
 .box-digit {
   flex: 1;
   min-width: 0;
@@ -399,15 +397,6 @@
 }
 
 .box-digit:focus { border: 2px solid var(--blue); }
-
-.box-grid.is-pan .box-digit {
-  height: 52px;
-  border-radius: 10px;
-  font-size: 20px;
-  text-transform: uppercase;
-}
-
-.box-grid.is-pan .box-digit.gap-after { margin-right: 6px; }
 
 .okln, .lockln {
   display: flex;

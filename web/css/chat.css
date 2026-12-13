@@ -136,17 +136,6 @@
 
 @keyframes stream-caret { to { visibility: hidden; } }
 
-/* Older assistant turns keep a compact replay icon; latest gets the full "Play again" pill. */
-.replay-btn { margin-top: 14px; }
-.msg-row.is-older .replay-btn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
-  margin-top: 8px;
-  color: var(--mute);
-}
-.msg-row.assistant.is-speaking .replay-btn { background: var(--tint); color: var(--blue); }
-
 /* S2 · Sent securely chip in conversation */
 .sent-chip {
   display: inline-flex;

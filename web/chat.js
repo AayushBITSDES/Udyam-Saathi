@@ -248,8 +248,6 @@
     hideWelcome();
     const row = document.createElement("div");
     row.className = "msg-row assistant";
-    row.udyamAudio = audioB64 || null;
-    row.udyamChunks = [];
     row.udyamText = text;
     if (replyId) row.dataset.replyId = replyId;
 
@@ -257,46 +255,13 @@
     body.className = "msg-text";
     body.textContent = text;
 
-    const replayBtn = document.createElement("button");
-    replayBtn.type = "button";
-    replayBtn.className = "ghost replay-btn";
-    replayBtn.setAttribute("aria-label", U.i18n.t("listenAgain", lang));
-    replayBtn.innerHTML = `${U.icon("vol", 16)}<span></span>`;
-    replayBtn.querySelector("span").textContent = U.i18n.t("playAgain", lang);
-    replayBtn.addEventListener("click", () => replay(row, lang));
-
     row.appendChild(srLabel(U.i18n.t("saathiName", lang)));
     row.appendChild(body);
-    row.appendChild(replayBtn);
     row.udyamBody = body;
     appendInTranscript(row);
     markOlder();
     scrollTranscript();
     return row;
-  }
-
-  let replays = 0;
-  function replay(row, lang) {
-    const speech = window.Udyam.speech;
-    if (row.udyamChunks.length && U.audioQueue.supported()) {
-      speech.stop();
-      replays += 1;
-      const id = `replay-${replays}`;
-      row.udyamChunks.forEach((b64, seq) => U.audioQueue.push(id, seq, b64));
-      U.audioQueue.end(id).then((played) => {
-        if (played || U.audioQueue.isMuted(id)) return;
-        row.udyamChunks = [];
-        speech.playNow(row.udyamText, lang, row.udyamAudio);
-      });
-      return;
-    }
-    speech.playNow(row.udyamText, lang, row.udyamAudio);
-  }
-
-  function replayLast() {
-    const rows = el.transcript ? Array.from(el.transcript.querySelectorAll(".msg-row.assistant[data-reply-id]")) : [];
-    const last = rows.length ? rows[rows.length - 1] : null;
-    if (last) replay(last, U.state.talkLang || U.state.lang);
   }
 
   function rowFor(replyId) {
@@ -325,11 +290,6 @@
     row.udyamBody.textContent = text;
     row.classList.remove("is-streaming");
     return true;
-  }
-
-  function addBubbleAudio(replyId, b64) {
-    const row = rowFor(replyId);
-    if (row && b64) row.udyamChunks.push(b64);
   }
 
   function tile(list, label, value, wide) {
@@ -442,13 +402,11 @@
     startStream,
     appendDelta,
     finishStream,
-    addBubbleAudio,
     showSubmitted,
     appendSystemNote,
     appendErrorBubble,
     setThinking,
     sendUserText,
-    handleSendClick,
-    replayLast
+    handleSendClick
   };
 })();

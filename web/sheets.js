@@ -18,7 +18,7 @@
     pan: {
       i18n: "pan", fieldLabelKey: "panFieldLabel", placeholder: "ABCDE1234F",
       inputMode: "text", maxLength: 10, uppercase: true, long: false,
-      typeTwice: false, boxCount: 10, submitKey: "sendSecurely", submitIcon: "arrow",
+      typeTwice: false, boxCount: 0, submitKey: "sendSecurely", submitIcon: "arrow",
       regex: /^[A-Z]{5}[0-9]{4}[A-Z]$/
     },
     bank_account: {
@@ -54,7 +54,7 @@
 
   function boxAriaLabel(kind, idx, count, lang) {
     const code = lang || state.lang;
-    const tpl = U.i18n.t(kind === "pan" ? "panBoxAria" : "otpBoxAria", code);
+    const tpl = U.i18n.t("otpBoxAria", code);
     return tpl.replace("{i}", String(idx + 1)).replace("{n}", String(count));
   }
 
@@ -85,23 +85,19 @@
   function buildBoxGrid(kind, count) {
     boxInputs = [];
     el.secureBoxes.innerHTML = "";
-    el.secureBoxes.classList.toggle("is-pan", kind === "pan");
     el.secureBoxes.hidden = false;
     el.secureField1Wrap.classList.add("is-sr");
     el.secureInput.tabIndex = -1;
     el.secureInput.setAttribute("aria-hidden", "true");
 
-    const cleanBoxChar = (ch, idx) => {
-      if (kind === "otp") return /\d/.test(ch) ? ch : "";
-      if (idx >= 5 && idx <= 8) return /\d/.test(ch) ? ch : "";
-      return /[A-Za-z]/.test(ch) ? ch.toUpperCase() : "";
-    };
+    // Only the OTP uses boxes: one digit each.
+    const cleanBoxChar = (ch) => (/\d/.test(ch) ? ch : "");
 
     const fillFrom = (startIdx, rawText) => {
       const cleaned = cleanVal(rawText, kind);
       let cursor = startIdx;
       for (let i = 0; i < cleaned.length && cursor < count; i += 1) {
-        const ch = cleanBoxChar(cleaned[i], cursor);
+        const ch = cleanBoxChar(cleaned[i]);
         if (ch) {
           boxInputs[cursor].value = ch;
           boxInputs[cursor]._prevVal = ch;
@@ -118,13 +114,11 @@
       const inp = document.createElement("input");
       inp.type = "text";
       inp.className = "box-digit";
-      if (kind === "pan" && (i === 4 || i === 8)) inp.classList.add("gap-after");
       inp.maxLength = count;
       inp.autocomplete = i === 0 && kind === "otp" ? "one-time-code" : "off";
       inp.spellcheck = false;
-      const isDigit = kind === "otp" || (kind === "pan" && i >= 5 && i <= 8);
-      inp.inputMode = isDigit ? "numeric" : "text";
-      if (isDigit) inp.setAttribute("pattern", "[0-9]*");
+      inp.inputMode = "numeric";
+      inp.setAttribute("pattern", "[0-9]*");
       inp.setAttribute("aria-label", boxAriaLabel(kind, i, count));
       inp._prevVal = "";
 
@@ -147,7 +141,7 @@
           if (e && typeof e.data === "string" && e.data.length === 1) rawChar = e.data;
           else rawChar = val.startsWith(prev) ? val.slice(1) : val[0];
         }
-        const ch = cleanBoxChar(rawChar, i);
+        const ch = cleanBoxChar(rawChar);
         if (!ch && rawChar) {
           inp.value = prev;
           return;

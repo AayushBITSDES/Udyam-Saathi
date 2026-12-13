@@ -28,7 +28,12 @@
       el.portalBadge.hidden = true;
       el.panePortal.classList.add("highlight-pulse");
       setTimeout(() => el.panePortal.classList.remove("highlight-pulse"), 900);
+    } else if (document.activeElement === el.portalFrame) {
+      // Typing in the form (say, the OTP) pauses hands-free listening. Back on the chat, take focus
+      // out of the form so listening resumes instead of staying on "Mic paused".
+      el.portalFrame.blur();
     }
+    if (U.live) U.live.render();
   }
 
   function markPortalUpdated() {

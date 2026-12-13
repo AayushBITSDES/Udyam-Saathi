@@ -255,7 +255,6 @@
       }
 
       case "audio_chunk":
-        U.messages.addBubbleAudio(msg.id, msg.b64);
         if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
         break;
 

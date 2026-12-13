@@ -1,4 +1,4 @@
-"""Browser UI tests for the Dhwani-blue phone redesign: type-twice secure entry, OTP/PAN boxes,
+"""Browser UI tests for the Dhwani-blue phone redesign: type-twice secure entry, OTP boxes, one-field PAN,
 read-back C2 & inline Change C3, 6-step progress, Review R4c, and light typography/icons."""
 
 import asyncio
@@ -64,7 +64,7 @@ def test_secure_aadhaar_type_twice_show_toggle_and_shield_chip(server):
     assert res[11] == []
 
 
-def test_otp_boxes_auto_advance_paste_and_backspace_and_pan_boxes(server):
+def test_otp_boxes_auto_advance_paste_and_backspace_and_pan_single_field(server):
     async def run():
         async with phone(server) as page:
             await page.evaluate("window.Udyam.secure.openSecureSheet('otp', '')")
@@ -86,10 +86,10 @@ def test_otp_boxes_auto_advance_paste_and_backspace_and_pan_boxes(server):
             otp_val = await page.input_value("#secure-input")
             otp_enabled = not await page.is_disabled("#btn-secure-submit")
 
-            # Now test PAN 10-box entry.
+            # PAN is one large field, not boxes.
             await page.evaluate("window.Udyam.secure.closeSecureSheet(); window.Udyam.secure.openSecureSheet('pan', '');")
-            pan_count = await page.locator("#secure-boxes .box-digit").count()
-            await page.locator("#secure-boxes .box-digit").nth(0).focus()
+            pan_count = await page.locator("#secure-boxes .box-digit:visible").count()
+            await page.click("#secure-input")
             await page.keyboard.type("abcde1234f")
             pan_val = await page.input_value("#secure-input")
             pan_enabled = not await page.is_disabled("#btn-secure-submit")
@@ -98,7 +98,7 @@ def test_otp_boxes_auto_advance_paste_and_backspace_and_pan_boxes(server):
     focused_idx, after_bs, otp_val, otp_enabled, pan_count, pan_val, pan_enabled, errors = asyncio.run(run())
     assert focused_idx == 4 and after_bs == ""
     assert otp_val == "830291" and otp_enabled is True
-    assert pan_count == 10 and pan_val == "ABCDE1234F" and pan_enabled is True
+    assert pan_count == 0 and pan_val == "ABCDE1234F" and pan_enabled is True
     assert errors == []
 
 
@@ -311,6 +311,22 @@ def test_turns_name_the_speaker_for_screen_readers_only(server):
     labels, errors = asyncio.run(run())
     assert ["owner", "You:", 1] in labels and ["assistant", "Saathi:", 1] in labels
     assert errors == []
+
+
+def test_back_to_chat_takes_focus_out_of_the_form(server):
+    """After typing the OTP in the form, returning to chat must not leave hands-free stuck on "Mic paused"."""
+    async def run():
+        async with phone(server) as page:
+            await page.evaluate("window.Udyam.portal.switchTab('portal')")
+            frame = page.frame_locator("#portal-frame")
+            await frame.locator("input:visible").first.click()
+            in_form = await page.evaluate("document.activeElement === document.getElementById('portal-frame')")
+            await page.evaluate("window.Udyam.portal.switchTab('chat')")
+            still_in_form = await page.evaluate("document.activeElement === document.getElementById('portal-frame')")
+            return in_form, still_in_form, page.errors
+
+    in_form, still_in_form, errors = asyncio.run(run())
+    assert in_form is True and still_in_form is False and errors == []
 
 
 def test_listening_block_never_shows_partial_words(server):
