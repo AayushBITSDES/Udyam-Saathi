@@ -62,6 +62,6 @@ Say one short answer at a time. When a **कृपया जाँचें** ca
 
 Open **What the AI sees** once around the Aadhaar step and hold on `[AADHAAR ✓]`.
 
-Optional: start with `docker compose -f docker-compose.yml -f docker-compose.browser.yml up --build` to show the portal running in a browser on the server. The steps are the same; the fills on the portal tab are typed key by key, and Submit, OK and the OTPs are still your own taps on the picture.
+Optional: start with `PORTAL_MODE=browser .venv/bin/uvicorn app.main:app --port 3000` (after `.venv/bin/pip install -r requirements-browser.txt && .venv/bin/playwright install --with-deps chromium`) to show the portal running in a browser on the server. The steps are the same; the fills on the portal tab are typed key by key, and Submit, OK and the OTPs are still your own taps on the picture.
 
 Nothing in either take is a government filing. The portal on screen is a practice copy, marked as one.

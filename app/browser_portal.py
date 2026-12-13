@@ -87,7 +87,7 @@ EVERY_NTH = 3  # Chromium encodes at most every third compositor frame (about 20
 ACK_TIMEOUT = 5.0  # A lost ack never freezes the picture: resend after this long.
 FRAME_HEADER = struct.Struct(">III")  # width, height, scroll y; then the JPEG bytes.
 LAUNCH_ARGS = (
-    "--disable-dev-shm-usage",  # Docker's /dev/shm is 64 MB; Chromium crashes on big pages without this.
+    "--disable-dev-shm-usage",  # A small /dev/shm (64 MB in containers) crashes Chromium on big pages.
     "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-default-apps",
     "--disable-component-update", "--no-first-run", "--mute-audio", "--disable-gpu",
 )
@@ -101,7 +101,7 @@ def portal_mode() -> str:
 
 
 def portal_window() -> bool:
-    """PORTAL_WINDOW=1 with browser mode, run outside Docker: Chromium opens as its own window on the server's
+    """PORTAL_WINDOW=1 with browser mode: Chromium opens as its own window on the server's
     screen and fills the form there for everyone to watch. The phone keeps to the chat and gets no frames."""
     return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
