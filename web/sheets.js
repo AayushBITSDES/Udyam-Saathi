@@ -250,6 +250,7 @@
     el.secureInput.removeAttribute("aria-hidden");
 
     el.secureTitle.textContent = U.tr(`${meta.i18n}Title`);
+    el.secureInput.setAttribute("aria-label", el.secureTitle.textContent);
     if (kind === "otp") {
       el.secureSubtitle.textContent = otpSubtitle(state.lang);
       el.secureSubtitle.hidden = false;
@@ -595,6 +596,7 @@
     el.secureLabel1.textContent = U.tr(`${m.key}Title`);
 
     el.secureTitle.textContent = U.tr(`${m.key}Title`);
+    el.secureInput.setAttribute("aria-label", el.secureTitle.textContent);
     el.secureSubtitle.textContent = U.tr(`${m.key}Hint`);
     el.secureSubtitle.hidden = false;
     el.securePrompt.textContent = box.prompt || "";
@@ -688,6 +690,7 @@
     if (!m || !el.secureSheet || el.secureSheet.hidden) return;
     const code = lang || state.lang;
     el.secureTitle.textContent = U.i18n.t(`${m.key}Title`, code);
+    el.secureInput.setAttribute("aria-label", el.secureTitle.textContent);
     el.secureSubtitle.textContent = U.i18n.t(`${m.key}Hint`, code);
     if (U.progress) {
       U.progress.renderStepBar(el.secureStepSegs, el.secureStepLabel, U.progress.stepForKind(m.key), code);

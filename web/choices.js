@@ -128,7 +128,9 @@
       row.classList.add("has-capture");
       wrap.appendChild(U.docs.captureCard(box.name));
     } else if (box.kind === "ifsc") {
-      wrap.appendChild(button(U.tr("passbookPhoto"), "choice-btn choice-ifsc-photo", () => U.docs.pickFor("passbook"), "camera"));
+      if (state.config.sarvam) {  // Reading a passbook photo needs the Sarvam key; typing always works.
+        wrap.appendChild(button(U.tr("passbookPhoto"), "choice-btn choice-ifsc-photo", () => U.docs.pickFor("passbook"), "camera"));
+      }
       wrap.appendChild(button(U.tr("typeIfsc"), "choice-btn choice-ifsc-type", () => U.inputSheet.open(box), "keyboard"));
     } else {
       wrap.appendChild(button(U.tr(`${box.kind}Title`) || U.tr("typeIt"), "choice-btn choice-open",
