@@ -12,11 +12,11 @@ from openai import APIConnectionError, AsyncOpenAI
 
 from app import main
 from app.agent import SARVAM_BASE_URL, Agent, llm_config
-from app.fields import OPTIONAL_FIELDS
+from app.fields import FIELDS, OPTIONAL_FIELDS
 from app.session import Session
 from app.speech import Voice
 from app.demo import run_demo
-from app.tools import FIELDS, TOOLS, ToolRunner
+from app.tools import TOOLS, ToolRunner
 from tests.conftest import (
     FakeStream,
     ScriptedSpeech,

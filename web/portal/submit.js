@@ -564,6 +564,11 @@ function init() {
       enqueue(function () { return resendOtp(data.box); });
       return;
     }
+    if (data.type === "action" && data.action === "add_other_plant" && data.unit && typeof data.unit === "object") {
+      const unit = data.unit;
+      enqueue(function () { return addOtherPlant(unit); });
+      return;
+    }
     if (data.type === "reset") resetAll();
   });
 

@@ -395,7 +395,9 @@
         const demo = msg.action === "generate_otp" && msg.demo === true;
         // The secure OTP sheet opens once the form has actually requested the code.
         if (msg.action === "generate_otp") state.awaitingOtp = true;
-        U.portal.postToPortal({ type: "action", action: msg.action, demo });
+        const action = { type: "action", action: msg.action, demo };
+        if (msg.action === "add_other_plant" && msg.unit && typeof msg.unit === "object") action.unit = msg.unit;
+        U.portal.postToPortal(action);
         U.portal.markPortalUpdated();
         break;
 

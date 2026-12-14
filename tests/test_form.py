@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
-from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, InputBox, Refused, clean_value, fill_pin_place
+from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, SAVED_FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book
 from app.nic import find_nic, nic_rule, nic_titles
 from app.session import VAULT_KINDS, Fact, Session, form_year
@@ -357,9 +357,11 @@ def test_pan_validation_before_the_aadhaar_otp_tells_the_model_why(ws_client):
 def test_cards_are_only_for_names_address_and_numbers():
     risky = {"name", "pan_name", "pan_dob", "business_name", "mobile", "email", "pin", "ifsc",
              "incorporation_date", "start_date", "investment", "turnover", "workers_male", "workers_female",
-             "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
-    assert NO_CARD == {*CHOICES, "state", "district", "bank_name", "nic_code"}
-    assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)
+             "workers_other", *(name for name in SAVED_FIELDS if name.startswith(("address_", "plant_"))),
+             "plant_pin"}
+    risky -= {"plant_state", "plant_district"}
+    assert NO_CARD == {*CHOICES, "state", "district", "plant_state", "plant_district", "bank_name", "nic_code"}
+    assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(SAVED_FIELDS)
 
 
 @pytest.mark.parametrize(("aadhaar", "status", "pan_name", "card"), [

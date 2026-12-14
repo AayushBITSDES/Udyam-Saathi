@@ -45,7 +45,12 @@
   ];
 
   function fieldLabel(name, lang) {
-    const id = String(name || "");
+    let id = String(name || "");
+    // A plant/unit away from the official address uses the address labels; its card is titled "Work address".
+    if (id.startsWith("plant_")) {
+      const part = id.slice("plant_".length);
+      id = ["pin", "state", "district"].includes(part) ? part : `address_${part}`;
+    }
     const code = U.i18n ? U.i18n.normalize(lang || state.lang) : "en";
     const table = (U.fieldLabels && (U.fieldLabels[code] || U.fieldLabels.en)) || {};
     return table[id] || (U.fieldLabels && U.fieldLabels.en && U.fieldLabels.en[id]) || id;
