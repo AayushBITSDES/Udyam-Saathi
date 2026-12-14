@@ -5,10 +5,14 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import re
 import secrets
+import sys
 import time
+from array import array
+from collections import deque
 from contextlib import suppress
 from urllib.parse import urlencode
 
@@ -403,6 +407,19 @@ MAX_FRAME_B64 = 16000 * 4 // 3 + 4
 PING_EVERY = 20.0  # Sarvam closes a socket that hears nothing for 60 s.
 REPEAT_WINDOW = 6.0  # Seconds within which a repeated final during the same turn is a duplicate.
 SAME_SPEECH_WINDOW = 15.0  # Seconds within which a repeated final with no new vad.speech_start is a duplicate.
+# vad.speech_start can reach us well after the owner began talking, and it says nothing about which audio it
+# was. So the possible starts are found in the audio itself: every loud frame after at least QUIET_GAP of quiet,
+# since the utterance the last final transcript was for stopped. Loudness can place a sound but not say which sound the transcript is, so a
+# "yes" goes with a card only if every possible start began under that same card, shown for MIN_REACTION before.
+# Otherwise (starts under different cards, speech with no quiet before it, or audio too quiet to tell) the
+# utterance carries no card: a spoken yes confirms nothing, and the card is read back again for a tap or a fresh
+# yes. Only each frame's loudness is kept, for ONSET_HISTORY seconds and ONSET_FRAMES frames, never the audio.
+QUIET_GAP = 0.4
+MIN_REACTION = 0.3
+ONSET_HISTORY = 20.0
+ONSET_FRAMES = 1000  # About 100 s of the browser's 100 ms frames: a cap however small the frames are.
+LOUD_MIN = 300.0  # RMS of 16-bit PCM below which a frame is never speech.
+LOUD_OVER_FLOOR = 4.0  # And speech is this many times louder than the quiet floor of the recent audio.
 FINAL_WORD = re.compile(r"[\w\u0900-\u0DFF]+")
 
 
@@ -414,6 +431,11 @@ def live_enabled() -> bool:
     return os.getenv("LIVE_MODE", "1").strip() != "0"
 
 
+def live_silence_ms() -> int:
+    """The silence that ends a hands-free utterance (Sarvam's VAD silence_duration_ms)."""
+    return int(os.getenv("LIVE_SILENCE_MS", "").strip() or 1200)
+
+
 def realtime_params(lang_lock: str | None, keyterms: list[str]) -> dict:
     params = {
         "language_code": sarvam_lang(lang_lock) if lang_lock else "auto",
@@ -422,7 +444,7 @@ def realtime_params(lang_lock: str | None, keyterms: list[str]) -> dict:
         "stream_type": "fast",
         "encoding": "linear16",
         "sample_rate": SAMPLE_RATE,
-        "silence_duration_ms": int(os.getenv("LIVE_SILENCE_MS", "").strip() or 1200),
+        "silence_duration_ms": live_silence_ms(),
     }
     if keyterms:
         params["keyterms"] = json.dumps(keyterms, ensure_ascii=False)
@@ -485,6 +507,12 @@ class Listener:
         # The read-back card the browser showed with the latest audio, and the one showing when this
         # utterance began: a spoken yes confirms only that card.
         self.frame_card: str | None = None
+        self.heard = 0.0  # Seconds of audio the browser has sent, a clock that runs at the speaker's pace.
+        self.frames: deque[tuple[float, float, str | None, float]] = deque(maxlen=ONSET_FRAMES)  # (start, s, card, RMS)
+        # Where the utterance the last final transcript ended stopped, on the audio clock: later sounds may be the
+        # next utterance's, even ones from before that final arrived.
+        self.since = 0.0
+        self.vad_silence_ms = live_silence_ms()  # The VAD silence the open connection uses (duplex is shorter).
         self.card: str | None = None
         self.heard_from = False  # The card above was taken when this utterance began (it may be None).
         self.starting = False
@@ -521,6 +549,7 @@ class Listener:
                 duplex = duplex_enabled() and capable(self.sarvam)
                 if duplex:
                     params["silence_duration_ms"] = silence_ms()
+                self.vad_silence_ms = params["silence_duration_ms"]
                 try:
                     conn = await asyncio.wait_for(connect(params), 12)
                 except Exception as exc:  # Any failure falls back to press-to-talk; log the type only.
@@ -550,6 +579,7 @@ class Listener:
             self.language_changed()  # Never forward speech to a connection in the old language.
             return
         self.frame_card = card if isinstance(card, str) and card else None
+        self._note(b64)
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
@@ -560,6 +590,87 @@ class Listener:
             return
         await self._forward({"event": "audio_input", "audio": b64})
         self.last_sent = now
+
+    def _note(self, b64) -> None:
+        """Keep this frame's place on the audio clock, its card and its loudness; drop the frames too old to
+        matter. Decoded only to measure it."""
+        if not isinstance(b64, str) or not b64 or len(b64) > MAX_FRAME_B64:
+            return
+        try:
+            pcm = base64.b64decode(b64, validate=True)
+        except ValueError:
+            return
+        samples = array("h", pcm[: len(pcm) // 2 * 2])
+        if not samples:
+            return  # Not even one sample: no audio to place.
+        if sys.byteorder == "big":
+            samples.byteswap()  # The browser sends little-endian PCM.
+        seconds = len(samples) / SAMPLE_RATE
+        rms = math.sqrt(sum(v * v for v in samples) / len(samples))
+        self.frames.append((self.heard, seconds, self.frame_card, rms))
+        self.heard += seconds
+        while self.frames and self.frames[0][0] < self.heard - ONSET_HISTORY:
+            self.frames.popleft()
+
+    def start_card(self) -> str | None:
+        """The card this utterance answers: the one every possible start since the last final began under, if
+        it had been showing for MIN_REACTION then. None when that can't be told."""
+        frames = list(self.frames)
+        if not frames:
+            return None
+        loud = self._loud(frames)
+        quiet, heard_speech, starts = 0.0, False, []
+        for index, (begun, seconds, _, rms) in enumerate(frames):
+            if begun < self.since:
+                continue
+            if rms < loud:
+                quiet += seconds
+                continue
+            if quiet >= QUIET_GAP:
+                starts.append(index)
+            elif not heard_speech:
+                return None  # Speech from the start of the recent audio, no quiet before it: can't be placed.
+            heard_speech, quiet = True, 0.0
+        cards = {self._card_at(frames, index) for index in starts}
+        return cards.pop() if len(cards) == 1 else None
+
+    @staticmethod
+    def _loud(frames: list) -> float:
+        levels = sorted(rms for *_, rms in frames)
+        return max(LOUD_MIN, LOUD_OVER_FLOOR * levels[len(levels) // 10])
+
+    def _ended(self) -> float:
+        """Where the utterance a final transcript is for stopped: the start of the first quiet run nearly as long
+        as the VAD's own silence, after its first loud frame since the last boundary. The final can arrive after
+        the next utterance began, so that boundary, not the final's arrival, is where the next one may start. If
+        it can't be found, the old boundary stays: more possible starts, so fewer cards tied."""
+        frames = [frame for frame in self.frames if frame[0] >= self.since]
+        if not frames:
+            return self.since
+        loud, needed = self._loud(list(self.frames)), 0.8 * self.vad_silence_ms / 1000
+        heard_speech, quiet, quiet_from = False, 0.0, None
+        for begun, seconds, _, rms in frames:
+            if rms >= loud:
+                heard_speech, quiet, quiet_from = True, 0.0, None
+            elif heard_speech:
+                quiet_from = begun if quiet_from is None else quiet_from
+                quiet += seconds
+                if quiet >= needed:
+                    return quiet_from
+        return self.since
+
+    @staticmethod
+    def _card_at(frames: list, index: int) -> str | None:
+        """The card on screen at frames[index], if it had been showing for MIN_REACTION before it."""
+        start, _, card, _ = frames[index]
+        if card is None:
+            return None
+        shown = start
+        for begun, _, other, _ in reversed(frames[:index]):
+            if other != card:
+                break
+            shown = begun
+        return card if start - shown >= MIN_REACTION else None
 
     async def _forward(self, event: dict) -> None:
         conn = self.conn
@@ -644,7 +755,7 @@ class Listener:
             return  # Heard in the old language: a fresh connection replaces this one, so drop it.
         kind = event.get("event")
         if kind == "vad.speech_start":
-            self.card, self.heard_from = self.frame_card, True
+            self.card, self.heard_from = self.start_card(), True
             self.saw_speech = True
             if self.floor is not None:
                 await self.floor.speech_start()
@@ -664,7 +775,7 @@ class Listener:
             if self.utterance is None:
                 self.utterance = f"live-{secrets.token_hex(4)}"
                 if not self.heard_from:
-                    self.card, self.heard_from = self.frame_card, True
+                    self.card, self.heard_from = self.start_card(), True
             # The owner is talking: stop the reply still being spoken (barge-in). In duplex mode a
             # backchannel only lowers the volume (app/duplex.py).
             if self.floor is not None:
@@ -676,7 +787,7 @@ class Listener:
             text = str(event.get("text") or "").strip()
             utterance = self.utterance or f"live-{secrets.token_hex(4)}"
             # A card that showed up after the owner began talking was not what their "yes" answered.
-            card = self.card if self.heard_from else self.frame_card
+            card = self.card if self.heard_from else self.start_card()
             had_speech = self.saw_speech
             self.card, self.heard_from, self.saw_speech = None, False, False
             self.utterance = None
@@ -706,6 +817,9 @@ class Listener:
                     await self.floor.dismiss(utterance, "")
                 await self.send({"type": "live_partial", "id": utterance, "text": "", "done": True})
                 return
+            # Only a final that is used ends an utterance: an empty or dropped one is no proof that the sound
+            # after the last used one is over, and moving on could hide the start of the next utterance.
+            self.since = self._ended()
             language = event.get("language")
             language = language if isinstance(language, str) else ""
             if self.floor is not None:
