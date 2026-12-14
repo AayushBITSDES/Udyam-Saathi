@@ -126,7 +126,7 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
         say(SAVED),
         slow_call=2, delay=0.6,
     )
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=responses)))
     pipes, plan = [], ["pipe", "pipe", "refuse", "pipe"]
     at_resume = {}
 
@@ -213,7 +213,7 @@ def test_a_dropped_connection_keeps_the_form_card_chat_and_language(server, monk
 def test_reloading_the_page_ends_its_conversation_at_once(server, monkeypatch):
     """A reload says goodbye: the server does not keep the old conversation (and its portal page) for a phone
     that will never come back to it."""
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())), raising=False)
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())))
     async def run():
         async with phone(server) as page:
             token = await page.evaluate("window.Udyam.state.resumeToken")
@@ -238,7 +238,7 @@ def test_a_reset_the_server_never_got_starts_a_new_conversation_when_the_phone_c
     """The owner pressed Reset as the wifi went: the screen cleared, but the server never heard. Coming back, the
     phone must not carry on the old conversation (whose fills it no longer shows); it starts a new one."""
     responses = FakeResponses(calls(function_call("save_field", name="organisation_type", value=ORG)), say(ASK_NAME))
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=responses)))
     pipes = []
 
     async def route(ws):
@@ -282,7 +282,7 @@ def test_a_reset_the_server_never_got_starts_a_new_conversation_when_the_phone_c
 def test_coming_back_keeps_the_language_the_owner_spoke_in(server, monkeypatch):
     """The owner said "speak English" after picking Tamil: the server keeps that. Coming back must not send the
     Tamil pick again, which would undo it; a pick made while away is sent once back."""
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())), raising=False)
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())))
     pipes = []
 
     async def route(ws):
@@ -323,7 +323,7 @@ def test_a_reset_pressed_before_the_server_answers_a_return_shows_nothing_from_b
     responses = SlowResponses(
         calls(function_call("save_field", name="organisation_type", value=ORG)), say(ASK_NAME), slow_call=1, delay=1,
     )
-    monkeypatch.setattr(main.app.state, "assistant", Agent(SimpleNamespace(responses=responses)), raising=False)
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=responses)))
     pipes = []
 
     async def route(ws):
