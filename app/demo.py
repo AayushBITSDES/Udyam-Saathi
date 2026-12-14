@@ -94,6 +94,9 @@ class DemoControl(ScriptSteps):
         self.pan_asked: int | None = None  # The PAN revision last sent for validation.
         self.pan_approved: int | None = None  # The PAN revision the portal last approved.
         self.pan_rejected = False
+        self.pan_failed: int | None = None  # The PAN revision the portal last rejected.
+        self.pan_failed_code: str | None = None  # Why it rejected it (name_mismatch, dob_mismatch, temporary).
+        self.pan_retried = False  # The script's one scripted recovery retry is used.
         self._pan_answer = asyncio.Event()
         self._otp_answer = asyncio.Event()
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
@@ -141,6 +144,8 @@ class DemoControl(ScriptSteps):
         self.pan_asked = None
         self.pan_approved = None
         self.pan_rejected = False
+        self.pan_failed = self.pan_failed_code = None
+        self.pan_retried = False
 
     def ack(self, line_id: object) -> None:
         if isinstance(line_id, str) and (event := self._acks.get(line_id)) is not None:

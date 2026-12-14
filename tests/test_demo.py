@@ -60,13 +60,15 @@ async def until_line(events, words, timeout=5.0):
 
 
 def portal_answers(monkeypatch, *answers):
-    """The mock portal's pan_validated replies, one per validate_pan request; None or none left: no reply."""
+    """The mock portal's pan_validated replies, one per validate_pan request; an answer is True/False or a
+    (ok, code) pair, and None or none left means no reply."""
     original, left = REAL_PORTAL, list(answers)
 
     async def portal(self, name):
         await original(self, name)
         if name == "validate_pan" and left and (answer := left.pop(0)) is not None:
-            asyncio.get_running_loop().call_soon(self.pan_result, answer)
+            ok, code = answer if isinstance(answer, tuple) else (answer, None)
+            asyncio.get_running_loop().call_soon(self.pan_result, ok, code)
 
     monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
 
@@ -336,6 +338,50 @@ def test_a_late_approval_counts_only_for_the_details_it_was_asked_for(monkeypatc
     assert len(asks) == 2 and said[-1] == NOT_READY["en"]
     said, asks = pan_run(monkeypatch, True, in_flight=True)
     assert len(asks) == 2 and said[-1].startswith("The form is ready")
+
+
+def test_demo_reads_the_pan_name_after_a_real_name_mismatch(monkeypatch):
+    portal_answers(monkeypatch, (False, "name_mismatch"), True)
+    session, events = run_script()
+    said = lines(events)
+    assert any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert session.facts["pan_name"] == Fact("SUNITA KUMARI DEVI", "confirmed")
+    fills = [e["value"] for e in events if e["type"] == "portal_fill" and e["name"] == "pan_name"]
+    assert fills[-1] == "SUNITA KUMARI DEVI"
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 2
+    assert said[-1].startswith("The form is ready")
+
+
+def test_demo_does_not_guess_a_pan_name_when_the_viewer_changed_it(monkeypatch):
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    async def portal(self, name):
+        await REAL_PORTAL(self, name)
+        if name == "validate_pan":
+            session.facts["pan_name"] = Fact("SUNITA SHARMA", "confirmed")  # Someone watching corrected it.
+            asyncio.get_running_loop().call_soon(self.pan_result, False, "name_mismatch")
+
+    monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
+    asyncio.run(run_demo(session, send, sleep=instant))
+    said = lines(events)
+    assert session.facts["pan_name"] == Fact("SUNITA SHARMA", "confirmed")
+    assert not any(e["type"] == "portal_fill" and e["value"] == demo_script.DEMO_PAN_NAME for e in events)
+    assert not any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 1
+    assert NOT_READY["en"] in said
+
+
+def test_demo_does_not_read_the_pan_name_for_a_date_mismatch(monkeypatch):
+    portal_answers(monkeypatch, (False, "dob_mismatch"), True)
+    session, events = run_script()
+    said = lines(events)
+    assert not any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert not any(e["type"] == "portal_fill" and e["value"] == demo_script.DEMO_PAN_NAME for e in events)
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 1
+    assert NOT_READY["en"] in said
 
 
 def test_follow_up_after_a_clean_run_says_ready():

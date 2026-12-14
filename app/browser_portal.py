@@ -25,6 +25,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
+from .portal_review import capture_review
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -310,6 +311,7 @@ class PortalDriver:
         self.on_close: Callable[[], None] | None = None
         self.on_unexpected_close: Callable[[], None] | None = None
         self._browser = getattr(context, "browser", None) if context is not None else None
+        self._review_generation = 0  # Bumped by every form change; a screenshot review made stale by one is withheld.
         self._disconnect_cb = lambda *_args: self._schedule_close()
         self._attach_close_listeners()
 
@@ -441,6 +443,7 @@ class PortalDriver:
         if data.get("type") == "fill_applied":  # A fill posted to the page finished there: answer that attempt.
             self._fill_done(data.get("fill"), data.get("ok") is True)
         elif data.get("type") in RELAYED:
+            self._review_generation += 1  # The form's state moved (OTP, PAN …): any earlier review is stale.
             await self.send({"type": "portal_relay", "data": json.loads(json.dumps(data))})
 
     async def start_screencast(self) -> None:
@@ -514,6 +517,8 @@ class PortalDriver:
             if event.interrupted.is_set():
                 event.skip()
                 return
+        if not (event.get("type") == "portal_action" and event.get("action") == "review_form"):
+            self._review_generation += 1  # A fill, another action or a reset supersedes a review in progress.
         if event.get("type") == "portal_reset":
             self.frame_epoch += 1
             self.resetting = True
@@ -575,9 +580,12 @@ class PortalDriver:
             if taken is not None:  # None: posted to the page, whose own acknowledgement answers the attempt.
                 self._fill_done(event.get("fill"), taken)
         elif kind == "portal_action":
-            unit = event.get("unit")
-            await self.action(str(event.get("action", "")), event.get("demo") is True,
-                              unit if isinstance(unit, dict) else None)
+            if event.get("action") == "review_form":
+                await self.review_form(event.get("request"))
+            else:
+                unit = event.get("unit")
+                await self.action(str(event.get("action", "")), event.get("demo") is True,
+                                  unit if isinstance(unit, dict) else None)
         elif kind == "portal_reset":
             await self.post({"type": "reset"})
 
@@ -643,8 +651,22 @@ class PortalDriver:
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
         return isinstance(raw, str) and bool(raw.strip()) and _typed_matches(name, value, raw)
 
+    async def review_form(self, request: str | None = None) -> None:
+        """Masked section screenshots for the chat (practice portal only).
+
+        Sent straight to the phone as ``review_images`` through the session's send: never to the
+        model, never stored. ``capture_review`` fails closed (``ok`` false, no images) when the
+        page is not the practice portal, masking cannot be verified, or the form changed while
+        capturing; the phone then offers a manual check instead. No clicks happen here.
+        """
+        generation = self._review_generation
+        shot = await capture_review(self.page, lambda: self._review_generation != generation or self.closed)
+        await self.send({"type": "review_images", "generation": generation, "request": request, **shot})
+
     async def action(self, action: str, demo: bool, unit: dict | None = None) -> None:
-        if action == "generate_otp" and not demo:
+        if action == "review_form":
+            await self.review_form()
+        elif action == "generate_otp" and not demo:
             # A correction just sent may still be in the page's queue (its own fill): press only once it has
             # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
             # after IDLE_WAIT_MS: the press goes in the same queue instead.
@@ -671,6 +693,8 @@ class PortalDriver:
         if self.closed or self._page_closed():
             self._schedule_close()
             return
+        if message.get("kind") not in ("ack", "view"):
+            self._review_generation += 1  # The owner's own tap or key may change the form mid-review.
         kind = message.get("kind")
         num = lambda key, low, high: max(low, min(high, float(message.get(key) or 0)))  # noqa: E731
         if kind == "ack":  # The phone drew the last frame.

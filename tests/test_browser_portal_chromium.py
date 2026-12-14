@@ -79,7 +79,11 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
-                await driver.fill(name, value)
+                await driver.fill(name, "DEMOX0042Z" if name == "pan" else value)
+            await driver.action("validate_pan", demo=False)
+            await page.wait_for_selector("#pan-error:not([hidden])", timeout=10000)
+            assert await page.is_hidden("#sec-rest")
+            await driver.fill("pan_name", "Sunita Kumari Devi")
             await driver.action("validate_pan", demo=False)
             await page.wait_for_selector("#sec-rest:not([hidden])", timeout=10000)
             for name, value in REST:
@@ -88,6 +92,10 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             await page.wait_for_function("() => !document.getElementById('btn-submit').disabled", timeout=60000)
             assert await page.evaluate("document.querySelector('input[name=gstin]:checked').value") == "Exempted"
             assert await page.input_value("#f-district") == "Thane"
+            await driver.action("review_form", demo=False)
+            review = next(event for event in sent if event["type"] == "review_images")
+            assert review["ok"] and len(review["sections"]) == 7
+            assert await page.is_enabled("#btn-submit")
             for selector in ("#btn-submit", "#confirm-ok", "#btn-final-submit"):
                 with pytest.raises(PermissionError):
                     await driver.click(selector)
@@ -119,7 +127,10 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
     sent, frames = asyncio.run(run())
     relayed = [event["data"]["type"] for event in sent if event["type"] == "portal_relay"
                and event["data"]["type"] != "submit_state"]
-    assert relayed == ["otp_sent", "otp_verified", "pan_validated", "otp_sent", "submitted"]
+    assert relayed == ["otp_sent", "otp_verified", "pan_validated", "pan_validated", "otp_sent", "submitted"]
+    answers = [e["data"] for e in sent if e.get("data", {}).get("type") == "pan_validated"]
+    assert answers == [{"type": "pan_validated", "ok": False, "code": "name_mismatch"},
+                       {"type": "pan_validated", "ok": True}]
     # The page tells the phone when Submit unlocks, so the review sheet never points at a disabled button.
     states = [event["data"]["ready"] for event in sent if event["type"] == "portal_relay"
               and event["data"]["type"] == "submit_state"]

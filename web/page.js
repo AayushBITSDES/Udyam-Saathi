@@ -20,6 +20,7 @@
     U.progress.resetFieldState();
     U.progress.renderProgressCard();
     if (U.review && U.review.reset) U.review.reset();
+    if (U.reviewShots) U.reviewShots.reset();
     if (el.stepBar) el.stepBar.hidden = true;
     if (U.live && U.live.setHintOverride) U.live.setHintOverride("");
     state.awaitingOtp = false;

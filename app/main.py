@@ -325,6 +325,17 @@ async def serve(socket: WebSocket):
     async def send(event: dict) -> None:
         if event["type"] == "error":
             session.note_sent("error")
+        if event["type"] == "portal_action" and event.get("action") == "review_form":
+            request = secrets.token_hex(16)
+            event = {**event, "request": request}
+            # The phone needs the request ID before any answer can reach it.
+            await link.send(event)
+            if (driver := portal["driver"]) is not None:
+                driver.enqueue(event)
+            else:
+                await link.send({"type": "review_images", "request": request,
+                                 "ok": False, "reason": "manual", "sections": []})
+            return
         if event["type"] in PORTAL_JOBS:
             if portal["driver"] is not None:
                 portal["driver"].enqueue(event)
@@ -357,6 +368,7 @@ async def serve(socket: WebSocket):
     def portal_closed() -> None:
         portal["driver"] = None
         portal["closed"] = True
+        session.browser_review = False
         session.filled.clear()
         session.clear_pending_fills()
         session.clear_portal_approvals()
@@ -367,6 +379,7 @@ async def serve(socket: WebSocket):
         confirmed_on_official = started_session.official
         portal["closed"] = False
         if reopen:
+            started_session.browser_review = False
             reopen_wanted = False
             if portal["driver"] is not None:
                 await portal["driver"].close()
@@ -403,6 +416,7 @@ async def serve(socket: WebSocket):
                     driver.enqueue(event)
         elif reopen:
             session.official = False
+        session.browser_review = driver is not None
         same_session = session is started_session
         switched = reopen and same_session and session.official != confirmed_on_official  # Confirmed for the other kind of form.
         if switched:  # Before any await below, so no fill in between can reach the new form unchecked.
@@ -645,7 +659,8 @@ async def serve(socket: WebSocket):
                     await task
                 picked = session.selected_lang
                 link.forget()  # Nothing from before the Reset is sent again.
-                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults)
+                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults,
+                                  browser_review=session.browser_review)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)

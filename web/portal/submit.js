@@ -127,6 +127,15 @@ function isValidPan(raw) {
   return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(raw || "").replace(/\s+/g, "").toUpperCase());
 }
 
+// What a fictional PAN record's answer says on screen. No expected name or date is ever sent or shown.
+const PAN_RECORD_ERRORS = {
+  name_mismatch: "Name of PAN Holder does not match the PAN record. Please check the name on the PAN card.",
+  dob_mismatch: "DOB/DOI as per PAN does not match the PAN record. Please check the date on the PAN card.",
+  temporary: "The PAN service is temporarily unavailable. Please try again."
+};
+
+let panAttempts = {}; // Per PAN, so the fictional temporary failure happens once per page.
+
 function isValidDateDMY(raw) {
   const s = String(raw || "").trim();
   const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -200,6 +209,17 @@ async function validatePan(fromAction) {
     err.textContent = recheck.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
     post({ type: "pan_validated", ok: false, code: recheck.code });
+    return;
+  }
+  const pan = panChars();
+  panAttempts[pan] = (panAttempts[pan] || 0) + 1;
+  const recordProblem = panRecordFailure(pan, $("f-pan_name").dataset.raw, $("f-pan_dob").dataset.raw,
+    panAttempts[pan]);
+  if (recordProblem) {
+    err.hidden = false;
+    err.textContent = PAN_RECORD_ERRORS[recordProblem];
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    post({ type: "pan_validated", ok: false, code: recordProblem });
     return;
   }
   panVerified = true;
@@ -409,6 +429,7 @@ function resetAll() {
   finalReview = null;
   otpVerified = false;
   panVerified = false;
+  panAttempts = {};
   generating = false;
   validating = false;
   validatingPan = false;

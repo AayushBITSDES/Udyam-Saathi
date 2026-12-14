@@ -419,6 +419,7 @@
         break;
 
       case "field":
+        if (U.reviewShots) U.reviewShots.invalidate();
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         U.review.update();  // Offers the review sheet once every required field is confirmed.
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
@@ -433,11 +434,19 @@
         break;
 
       case "portal_fill":
+        if (U.reviewShots) U.reviewShots.invalidate();
         U.portal.postToPortal({ ...msg, type: "fill" });
         U.portal.markPortalUpdated();
         break;
 
       case "portal_action":
+        if (msg.action === "review_form") {
+          // Both browser drivers answer with review_images. Never forward a review request as a form action.
+          if (state.portalMode === "browser") U.reviewShots?.begin(msg.request);
+          else U.reviewShots?.manual("manual");
+          break;
+        }
+        if (U.reviewShots) U.reviewShots.invalidate();
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
         // The secure OTP sheet opens once the form has actually requested the code.
@@ -448,7 +457,12 @@
         U.portal.markPortalUpdated();
         break;
 
+      case "review_images":
+        if (U.reviewShots) U.reviewShots.show(msg);
+        break;
+
       case "portal_mode":
+        if (U.reviewShots) U.reviewShots.invalidate();
         if (msg.target === "official" && !msg.hostname) {
           if (U.portalView) U.portalView.closeFrame(); // Off the form's origin: no form picture stands in.
           setDestination(null, "connConnecting");
@@ -476,6 +490,7 @@
         break;
 
       case "portal_closed":
+        if (U.reviewShots) U.reviewShots.invalidate();
         state.awaitingOtp = false;
         if (U.portalView) U.portalView.closeFrame();
         U.secure.closeOtpSheet();
@@ -486,6 +501,7 @@
         break;
 
       case "portal_relay":
+        if (U.reviewShots) U.reviewShots.invalidate();
         if (state.portalMode === "browser") U.portal.relay(msg.data);
         break;
 

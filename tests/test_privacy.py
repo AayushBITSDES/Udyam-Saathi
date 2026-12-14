@@ -301,6 +301,35 @@ def test_pan_validation_uses_fixed_messages(ws_client, code, expected):
     assert "654321" not in json.dumps([responses.calls, events])
 
 
+@pytest.mark.parametrize(("code", "expected"), [
+    ("name_mismatch", "The entered name does not match the PAN record."),
+    ("dob_mismatch", "The date of birth or incorporation date does not match the PAN card."),
+    ("temporary", "PAN validation could not be completed right now."),
+])
+def test_live_pan_reasons_are_fixed_and_raw_portal_errors_are_dropped(ws_client, code, expected):
+    raw = "OTP 654321 raw server error: bad input"
+    agent, responses = make_agent(say("Check the PAN card."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(
+            socket, "portal_event", event="pan_validated", ok=False, code=code, reason=raw, detail=raw,
+        )
+    note = responses.calls[0]["input"][-1]["content"]
+    assert f"[PAN validation failed on the portal: {expected}]" in note
+    assert "654321" not in note and "bad input" not in note and "raw server error" not in note
+    assert "654321" not in json.dumps(events)
+
+
+def test_portal_forwards_only_allowlisted_pan_codes():
+    """The chat page maps any unrecognized form code to 'other', so no raw error reaches the model."""
+    portal = (WEB / "portal.js").read_text(encoding="utf-8")
+    start = portal.index("const PAN_CODES")
+    codes = portal[start:portal.index("];", start)]
+    for code in ("name_mismatch", "dob_mismatch", "temporary", "other"):
+        assert f'"{code}"' in codes
+    assert 'PAN_CODES.includes(data.code) ? data.code : "other"' in portal
+
+
 @pytest.mark.parametrize("restart", ["reset", "reconnect"])
 def test_reset_and_reconnect_discard_session_data(ws_client, restart):
     agent, responses = make_agent(
