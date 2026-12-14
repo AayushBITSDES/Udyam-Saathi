@@ -369,6 +369,7 @@ def test_a_reset_during_reopen_does_not_refill_the_old_session(ws_client, monkey
         socket.send_json({"type": "reset"})
         client.portal.call(reset_seen.wait)
         client.portal.call(launch.set)
+        assert socket.receive_json() == {"type": "reset_done"}
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
         socket.send_json({"type": "portal_ready", "target": "practice"})  # The phone acknowledges the new form.
         after = send_turn(socket, "user_text", text="hello")
