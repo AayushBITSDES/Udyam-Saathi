@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .nic import nic_lists
+from .nic import NicError, nic_lists
 
 LOG = logging.getLogger(__name__)
 
@@ -233,5 +233,13 @@ def portal_data() -> dict:
                 districts[pins.states[s]].add(name)
     return {
         "districts": {state: sorted(names) for state, names in sorted(districts.items())},
-        "nic": nic_lists(),
+        "nic": nic_or_none(),
     }
+
+
+def nic_or_none() -> dict[str, dict[str, str]]:
+    """The portal's NIC lists, or empty ones when the eligibility rules can't be read (never unfiltered codes)."""
+    try:
+        return nic_lists()
+    except NicError:
+        return {"divisions": {}, "classes": {}, "codes": {}}
