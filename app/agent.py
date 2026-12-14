@@ -15,7 +15,7 @@ from .browser_portal import PortalJob
 from .fields import Refused, cancel_card, readiness_note
 from .nic import NicSearch
 from .sarvam import gender_note
-from .session import Send, Session
+from .session import Send, Session, form_year
 from .speech import Reply, Voice, timing_on
 from .tools import TOOLS, ToolRunner
 
@@ -206,6 +206,12 @@ def instructions() -> str:
     return "\n\n".join(part for part in [*parts, skill.strip()] if part)
 
 
+def with_year(template: str) -> str:
+    """Fill the form year in at request time, so a server running past 31 March asks about the new year."""
+    year = form_year()
+    return template.replace("{PY}", year["py"]).replace("{PY_END}", year["end"])
+
+
 class Stalled(OpenAIError):
     """The model had not started its reply by the failover deadline."""
 
@@ -352,7 +358,7 @@ class Agent:
             reasoning={"effort": config.reasoning},
             include=["reasoning.encrypted_content"],
             store=False,
-            instructions=self.instructions,
+            instructions=with_year(self.instructions),
             input=inputs.copy(),
             tools=TOOLS,
             # Several calls in one round save model round trips; they still run one by one, in order.

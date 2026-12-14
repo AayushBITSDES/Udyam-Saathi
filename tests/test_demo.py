@@ -11,7 +11,7 @@ import app.main as main
 from app import demo, demo_script
 from app.demo import MOVE_ON, NOT_READY, DemoControl, run_demo, script_lines
 from app.fields import apply_input, build_box, confirm, confirm_card
-from app.session import Fact, ReadbackCard, Session
+from app.session import Fact, ReadbackCard, Session, form_year
 from app.tools import ToolRunner
 from app.turns import demo_message
 from tests.conftest import calls, function_call, make_agent, say
@@ -520,12 +520,12 @@ def test_ai_answers_an_interruption_and_the_script_resumes(quick):
 
     session, events = asyncio.run(scenario())
     note = next(item["content"] for item in responses.calls[0]["input"] if item.get("role") == "developer")
-    assert "Demo walkthrough" in note and "2024–25 का ITR भरा था?" in note
+    assert "Demo walkthrough" in note and f"{form_year()['py']} का ITR भरा था?" in note
     outputs = [item for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
     assert outputs[0]["output"].startswith("refused: The demo walkthrough")
     said = lines(events)
     assert "A proprietor uses their own PAN. Without one, apply for it first." in said
-    assert said.count("2024–25 का ITR भरा था?") == 2 and MOVE_ON["hi"] in said
+    assert said.count(f"{form_year()['py']} का ITR भरा था?") == 2 and MOVE_ON["hi"] in said
     assert {"type": "transcript", "text": "What if she has no PAN?"} in events
     assert [e["action"] for e in events if e["type"] == "portal_action"] == ["generate_otp", "validate_pan", "add_plant"]
     assert events[-1] == {"type": "demo_state", "state": "done"}

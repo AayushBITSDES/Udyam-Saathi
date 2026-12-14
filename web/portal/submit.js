@@ -400,6 +400,7 @@ function showCertificate() {
 
 function resetAll() {
   epoch++;
+  showFormYear();  // A new conversation after midnight on 31 March shows the new year.
   queue.length = 0;
   otpRound++;
   identityRevisions = {};
