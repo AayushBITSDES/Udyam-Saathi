@@ -9,7 +9,7 @@ from app import main
 from app.browser_portal import PortalDriver
 from app.session import Fact, Session
 from app.tools import ToolRunner
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, has_fill, make_agent, say, send_turn
 from tests.test_browser_portal import FakeCdp, FakePage, driver_for, run
 from tests.test_speech import FRAME, LiveSpeech, final, partial, speech_start, until
 
@@ -187,7 +187,7 @@ def test_reopen_falls_back_to_iframe_when_launch_fails(ws_client, monkeypatch):
         mode = socket.receive_json()
         fill = socket.receive_json()
     assert mode == {"type": "portal_mode", "mode": "iframe"}
-    assert fill == {"type": "portal_fill", "name": "gender", "value": "Male"}
+    assert has_fill([fill], "gender", "Male")
 
 
 def test_details_confirmed_on_one_kind_of_form_never_fill_the_other(ws_client, monkeypatch):

@@ -146,6 +146,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             raise BadMessage("Choose Aadhaar, PAN or bank account.")
         on_portal = kind in session.filled
         try:
+            on_portal = on_portal or session.awaiting_fill(kind)
             await send(session.store_vault(kind, value))
         except ValueError:
             raise BadMessage("Check the secure value and try again.") from None
@@ -293,7 +294,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
-            lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
+            lines = [f"[Owner tapped Correct on read-back; confirmed and sent to the portal: {', '.join(confirmed)}]", *notes]
             text = "\n".join(lines)
         elif event == "portal_event":
             portal_event = required_text(message, "event")

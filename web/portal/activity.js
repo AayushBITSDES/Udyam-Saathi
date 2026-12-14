@@ -185,29 +185,32 @@ async function fillNic(value, token) {
   }).filter(Boolean);
   nicRows = nicRows.filter(function (r) { return r.src !== "fill"; });
   renderNicRows();
-  if (!entries.length) return;
+  if (!entries.length) return false;
   const loaded = Promise.race([loadLists(), pause(1500)]);
+  let added = true;  // Whether every activity went in: the acknowledgement reports it, never the codes.
   for (const m of entries) {
     await typeValue($("p-nic-search"), m[1], token);
     await loaded;
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     searchNic(m[1]);
     await pause(450);
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     closeNicResults();
     pickNic(m[1], m[2] || "");
     ["p-nic-2", "p-nic-4", "p-nic-5"].forEach(function (id) { flash($(id)); });
     await pause(500);
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     await pressButton($("btn-add-activity"));
     nicRows = nicRows.filter(function (r) { return r.code !== m[1]; });
-    addNicRow("fill");
+    const picked = $("p-nic-5").value === m[1];
+    added = addNicRow("fill") === true && picked && added;
     $("p-nic-search").value = "";
   }
   // The assistant's activities lead, so its main one stays first over any the owner added by hand.
   nicRows = nicRows.filter(function (r) { return r.src === "fill"; })
     .concat(nicRows.filter(function (r) { return r.src !== "fill"; }));
   renderNicRows();
+  return added;
 }
 
 function updateNicType() {

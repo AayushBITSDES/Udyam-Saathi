@@ -8,7 +8,7 @@ import pytest
 from app.fields import FIELDS, OPTIONAL_FIELDS, Refused, build_box, clean_field, clean_value, readiness_note
 from app.session import PAN_DETAILS, Fact, Session, normalize_secret
 from app.tools import ToolRunner
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, ack_fill, calls, function_call, has_fill, make_agent, say, send_turn
 
 
 def checklist(request):
@@ -16,16 +16,23 @@ def checklist(request):
     return next(line for line in state.splitlines() if line.startswith("Still needed before Submit"))
 
 
+def done_or_sent(request, name):
+    """Off the checklist, or sent and only waiting for the portal's acknowledgement (which races the model)."""
+    state = next(item["content"] for item in request["input"] if item.get("role") == "developer")
+    sent = next((line for line in state.splitlines() if "Sent to the form but not yet confirmed taken" in line), "")
+    return name not in checklist(request) or name in sent.split("taken:", 1)[-1].split(".")[0]
+
+
 def test_typed_account_fills_before_the_model_replies_and_never_enters_its_input(ws_client):
     account = "12345678901"
     agent, responses = make_agent(say("Next, what do you make?"))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        events = send_turn(socket, "secure_value", kind="bank_account", value=account)
+        events = send_turn(socket, "secure_value", kind="bank_account", value=account, ack_fills=True)
     fills = [e for e in events if e["type"] == "portal_fill"]
-    assert fills == [{"type": "portal_fill", "name": "bank_account", "value": account}]
+    assert len(fills) == 1 and has_fill(fills, "bank_account", account)
     assert account not in str(responses.calls)
-    assert "bank_account" not in checklist(responses.calls[0])
+    assert done_or_sent(responses.calls[0], "bank_account")
 
 
 def test_account_from_photo_still_waits_for_the_owner(ws_client):
@@ -42,9 +49,9 @@ def test_account_from_photo_still_waits_for_the_owner(ws_client):
         assert not any(e["type"] == "portal_fill" for e in events)
         assert "bank_account" in checklist(responses.calls[-1])
         card = next(e["id"] for e in events if e["type"] == "readback")
-        confirmed = send_turn(socket, "readback_yes", card=card)
-    assert {"type": "portal_fill", "name": "bank_account", "value": account} in confirmed
-    assert "bank_account" not in checklist(responses.calls[-1])
+        confirmed = send_turn(socket, "readback_yes", card=card, ack_fills=True)
+    assert has_fill(confirmed, "bank_account", account)
+    assert done_or_sent(responses.calls[-1], "bank_account")
     assert account not in str(responses.calls)
 
 
@@ -52,9 +59,9 @@ def test_checklist_refreshes_between_tool_rounds(ws_client):
     agent, responses = make_agent(calls(function_call("save_field", name="gender", value="Female")), say("Thanks."))
     with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
-        send_turn(socket, "user_text", text="Female")
+        send_turn(socket, "user_text", text="Female", ack_fills=True)
     assert "gender" in checklist(responses.calls[0])
-    assert "gender" not in checklist(responses.calls[1])
+    assert done_or_sent(responses.calls[1], "gender")
 
 
 def test_pan_replay_correction_late_success_and_reopen():
@@ -63,6 +70,7 @@ def test_pan_replay_correction_late_success_and_reopen():
 
         async def send(event):
             events.append(event)
+            ack_fill(session, event)  # A stand-in portal that takes every fill.
 
         session = Session(otp_verified=True)
         session.store_vault("pan", "ABCDE1234F")

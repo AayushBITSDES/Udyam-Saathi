@@ -173,7 +173,9 @@
     if (!data || typeof data !== "object") return;
     if (U.otpRetry) U.otpRetry.update(data);  // The note above the form: a refused code, or a new one sent.
 
-    if (data.type === "otp_sent") {
+    if (data.type === "fill_applied") {  // The portal finished one dispatched fill: settle that attempt only.
+      U.ws.send({ type: "portal_fill_ack", fill: data.fill, name: data.name, ok: data.ok === true });
+    } else if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       state.otpTicket = data.ticket;
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
