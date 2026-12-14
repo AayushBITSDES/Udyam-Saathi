@@ -64,9 +64,7 @@ After saving, say what you registered their work as using the everyday names, in
 
 ## Classification from 1 April 2025
 `classify` applies these limits (higher one wins if either limit is crossed):
-- Micro: investment up to ₹2.5 crore, turnover up to ₹10 crore.
-- Small: investment up to ₹25 crore, turnover up to ₹100 crore.
-- Medium: investment up to ₹125 crore, turnover up to ₹500 crore.
+{{classification_limits}}
 
 ## Hindi number words
 - sau = 100, hazaar = 1,000, lakh = 1,00,000, crore = 1,00,00,000.

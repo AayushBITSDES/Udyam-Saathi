@@ -75,14 +75,16 @@ function maskBank(raw) {
   return masked.replace(/(.{4})/g, "$1 ").trim();
 }
 
+// Synchronous mirror of app/tools.py for standalone use. Checked by tests/test_classification.py.
+const CLASSIFICATION_BANDS = [
+  ["Micro", 25000000, 100000000],
+  ["Small", 250000000, 1000000000],
+  ["Medium", 1250000000, 5000000000]
+];
+
 function classify(inv, turn) {
-  const bands = [
-    ["Micro", 25000000, 100000000],
-    ["Small", 250000000, 1000000000],
-    ["Medium", 1250000000, 5000000000]
-  ];
-  for (let i = 0; i < bands.length; i++) {
-    if (inv <= bands[i][1] && turn <= bands[i][2]) return bands[i][0];
+  for (const [name, maxInvestment, maxTurnover] of CLASSIFICATION_BANDS) {
+    if (inv <= maxInvestment && turn <= maxTurnover) return name;
   }
   return "Above Medium";
 }
