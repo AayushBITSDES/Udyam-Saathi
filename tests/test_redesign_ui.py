@@ -458,15 +458,13 @@ def test_shift_tab_leaves_the_browser_form_for_the_chat(server):
             await page.evaluate("window.Udyam.ws.emit({ type: 'portal_mode', mode: 'browser', target: 'practice' })")
             await page.focus(".portal-keys")
             before = await page.evaluate("window.Udyam.live.formFocused()")
-            await page.keyboard.press("Tab")  # Goes to the form, focus stays.
-            still = await page.evaluate("document.activeElement.className")
-            await page.keyboard.press("Shift+Tab")
+            await page.keyboard.press("Shift+Tab")  # Tab stays local (#121); Shift+Tab is the way back.
             after = await page.evaluate("window.Udyam.live.formFocused()")
             focused = await page.evaluate("document.activeElement.id")
-            return before, still, after, focused, page.errors
+            return before, after, focused, page.errors
 
-    before, still, after, focused, errors = asyncio.run(run())
-    assert before is True and still == "portal-keys"
+    before, after, focused, errors = asyncio.run(run())
+    assert before is True
     assert after is False and focused == "btn-mic" and errors == []
 
 

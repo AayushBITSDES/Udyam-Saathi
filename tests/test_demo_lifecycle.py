@@ -69,7 +69,8 @@ def test_fresh_socket_after_demo_restores_keyless_mic(server):
             await page.evaluate("Udyam.ws.emit({type:'demo_state', state:'paused'})")
             resume = page.locator('#btn-demo-continue')
             assert await resume.is_visible()
-            await page.evaluate('window.previousSocket = Udyam.state.ws; previousSocket.close()')
+            # No resume token: the server starts a new conversation (a plain drop would resume this one).
+            await page.evaluate('Udyam.state.resumeToken = null; window.previousSocket = Udyam.state.ws; previousSocket.close()')
             await page.wait_for_function("Udyam.state.ws !== previousSocket && Udyam.state.portalTarget === 'practice'")
             assert await resume.is_hidden()
             assert not await page.evaluate('Udyam.state.demo')

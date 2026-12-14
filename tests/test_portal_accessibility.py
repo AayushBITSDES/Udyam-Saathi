@@ -31,7 +31,7 @@ def test_screencast_names_focus_and_keyboard_navigation(server):
                   return window.Udyam.strings[lang];
                 }""", lang)
                 assert await region.get_attribute('aria-label') == text['practicePortalAria']
-                assert await keys.get_attribute('aria-label') == text['portalViewKeysLabel']
+                assert await keys.get_attribute('aria-label') == text['portalKeysAria']
                 assert await image.get_attribute('alt') == text['portalViewImageAlt']
                 assert await region.locator('p').text_content() == text['portalViewInstructions']
                 if lang == 'en':

@@ -240,7 +240,9 @@ def test_phone_otp_sheet_verifies_aadhaar_on_the_local_official_fixture(
                 '.secure-offer-row[data-secure-kind="aadhaar"] .choice-open', state="visible")
             await page.click('.secure-offer-row[data-secure-kind="aadhaar"] .choice-open')
             await page.wait_for_selector("#secure-sheet", state="visible")
-            await page.fill("#secure-input", " ".join(AADHAAR[i:i + 4] for i in range(0, 12, 4)))
+            spaced = " ".join(AADHAAR[i:i + 4] for i in range(0, 12, 4))
+            await page.fill("#secure-input", spaced)
+            await page.fill("#secure-input-confirm", spaced)  # Aadhaar is typed twice.
             await page.click("#btn-secure-submit")
             await page.wait_for_function(
                 "() => document.getElementById('transcript').textContent.includes('What is your name')")

@@ -269,7 +269,7 @@
 
   function send(msg) {
     // Direct edits need not trigger a server-side field event.
-    if (["click", "key", "text"].includes(msg.kind)) U.review?.invalidate();
+    if (["click", "key", "text"].includes(msg.kind)) U.reviewShots?.invalidate();
     U.ws.send(Object.assign({ type: "portal_input" }, msg));
   }
 
@@ -294,8 +294,8 @@
     help.textContent = U.tr("portalViewInstructions");
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.dataset.i18nAria = "portalViewKeysLabel";
-    view.keys.setAttribute("aria-label", U.tr("portalViewKeysLabel"));
+    view.keys.dataset.i18nAria = "portalKeysAria";
+    view.keys.setAttribute("aria-label", U.tr("portalKeysAria"));
     view.keys.setAttribute("aria-describedby", "portal-view-instructions");
     view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");  // The keyboard way back to the chat (and the mic).
     view.keys.autocapitalize = "off";

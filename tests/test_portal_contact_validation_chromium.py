@@ -83,7 +83,8 @@ def test_practice_portal_blocks_bad_contact_edits_until_corrected(live_server, m
             await driver.fill("name", "Sunita Devi")
             await driver.action("generate_otp", demo=False)
             await page.wait_for_selector("#otp-box:not([hidden])")
-            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "482913"})
+            ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#sec-pan:not([hidden])")
             for name, value in PAN_FIELDS:
                 await driver.fill(name, value)
