@@ -319,6 +319,9 @@ def test_browser_mode_with_chromium_shows_the_form(live_server, monkeypatch):
 
     if reason := run(has_chromium()):
         pytest.skip(reason)
+    # A TestClient elsewhere in the run shares this app: its shutdown closes the host its own startup made, which
+    # the live server would then reuse. Give the server a host of its own for this check.
+    monkeypatch.setitem(app.state._state, "browser", BrowserHost())
     results = browser_results(live_server, monkeypatch)  # The server's own Chromium host.
     assert results["Browser portal"].status == preflight.PASS, results["Browser portal"]
     assert "Chromium is showing the form" in results["Browser portal"].detail
