@@ -6,7 +6,7 @@ import pytest
 
 from app.session import Session
 from app.turns import handle
-from tests.conftest import calls, function_call, make_agent, say
+from tests.conftest import ack_fill, calls, function_call, make_agent, say
 
 
 @pytest.mark.parametrize("spoken", [True, False])
@@ -58,6 +58,7 @@ def test_pan_button_after_tapping_correct_on_organisation_card():
 
     async def send(event):
         events.append(event)
+        ack_fill(session, event)  # A stand-in portal that takes every fill.
 
     async def run():
         await agent.turn(session, send, "[Aadhaar OTP verified]")

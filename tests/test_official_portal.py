@@ -227,7 +227,7 @@ def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt
         landed.append(go_to("/receipt.html"))  # ...and still armed for the receipt after it.
         go_to("/official.html")
         driver.capture_press(tap, True)
-        driver.dialog = SimpleNamespace(dismiss=lambda: asyncio.sleep(0))
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", dismiss=lambda: asyncio.sleep(0))
         await driver.owner_input({"kind": "dialog", "ok": False})  # "Are you sure?" declined.
         landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
         land("/receipt.html", True, start="/verify.html")  # Pressed on another page, not on the form.
@@ -247,7 +247,7 @@ def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt
         go_to("/official.html")
         driver.capture_press(tap, True)
         await driver.on_dialog(SimpleNamespace(type="alert", message="Please fill all fields"))  # A refusal.
-        driver.dialog = SimpleNamespace(accept=lambda: asyncio.sleep(0))
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", accept=lambda: asyncio.sleep(0))
         await driver.owner_input({"kind": "dialog", "ok": True})  # The owner presses OK on the alert.
         landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
         go_to("/official.html")
@@ -257,7 +257,7 @@ def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt
         go_to("/official.html")
         driver.capture_press(tap, True)
         driver.submit_pressed -= official_portal.RECEIPT_STEP + 1  # The owner took a while to answer...
-        driver.dialog = SimpleNamespace(accept=lambda: asyncio.sleep(0))
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", accept=lambda: asyncio.sleep(0))
         await driver.owner_input({"kind": "dialog", "ok": True})  # ...then accepted "are you sure?".
         landed.append(go_to("/receipt.html"))
         return landed

@@ -648,6 +648,7 @@ def test_reset_itself_counts_even_though_it_bypasses_the_queue(ws_client, monkey
         socket.receive_json()
         send_turn(socket, "user_text", text="one")
         socket.send_json({"type": "reset"})
+        assert socket.receive_json() == {"type": "reset_done"}
         socket.send_json({"type": "live_start"})
         assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
         socket.send_json({"type": "user_text", "text": "probe", "id": "m3"})
@@ -667,6 +668,7 @@ def test_live_start_stays_off_once_the_budget_is_spent_even_across_reset(ws_clie
         socket.send_json({"type": "live_start"})
         assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
         socket.send_json({"type": "reset"})  # Clearing the conversation still works; the budget stays spent.
+        assert socket.receive_json() == {"type": "reset_done"}
         socket.send_json({"type": "live_start"})
         assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
         for _ in range(2):
