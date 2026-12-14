@@ -246,6 +246,9 @@
     document.querySelectorAll("[data-i18n-title]").forEach((node) => {
       node.setAttribute("title", U.i18n.t(node.dataset.i18nTitle, key));
     });
+    document.querySelectorAll("[data-i18n-alt]").forEach((node) => {
+      node.setAttribute("alt", U.i18n.t(node.dataset.i18nAlt, key));
+    });
     if (U.el.secureAssureTitle && state.currentInput) {
       U.el.secureAssureTitle.textContent = U.i18n.t("inputTrust", key);
       U.el.secureDockText.textContent = U.i18n.t("inputTrust", key);
