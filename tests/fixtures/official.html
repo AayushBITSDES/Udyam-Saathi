@@ -85,9 +85,12 @@
       </tr></table></div>
     <div class="form-group"><b>8. Name of Enterprise / उद्यम का नाम</b><input id="ctl00_ContentPlaceHolder1_txtEnterprisename"></div>
     <div class="form-group"><b>9. Mobile Number / मोबाइल नंबर</b><input id="ctl00_ContentPlaceHolder1_txtmobile" maxlength="10"></div>
-    <!-- A label whose box is missing, next to another field's box: the driver must not use the neighbour. -->
-    <div class="form-group"><b>Bank Account Number</b></div>
-    <div class="form-group"><b>IFS Code</b><input id="ctl00_ContentPlaceHolder1_txtifsc" maxlength="11"></div>
+    <!-- A label whose box is missing, next to another field's box in the same row: the driver must not use the
+         neighbour, though the row's own text starts with the missing field's label. -->
+    <div class="row">
+      <div class="form-group"><b>Bank Account Number</b></div>
+      <div class="form-group"><b>IFS Code</b><input id="ctl00_ContentPlaceHolder1_txtifsc" maxlength="11"></div>
+    </div>
     <div class="form-group"><b>11. Social Category / सामाजिक श्रेणी</b>
       <span id="ctl00_ContentPlaceHolder1_rdbCatgg">
         <input type="radio" id="cat0" name="cat" value="1"><label for="cat0">General</label>
