@@ -9,10 +9,12 @@
     generation: 0,
     nextAt: 0,
     sources: new Set(),
-    replies: new Map(), // id -> { chain, chunks, ended }
+    chain: Promise.resolve(), // Order playback across replies, even when a browser voice is still speaking.
+    replies: new Map(), // id -> { missed }
     muted: new Set(), // replies cut off by stop(): their late chunks stay silent
     speaking: false,
-    listeners: new Set()
+    listeners: new Set(),
+    cancels: new Set() // Settles a fallback sentence waiting/speaking when stop() cuts in.
   };
 
   function context() {
@@ -50,9 +52,66 @@
 
   function reply(id) {
     if (!state.replies.has(id)) {
-      state.replies.set(id, { chain: Promise.resolve(), chunks: 0, played: 0, ended: false, text: "", lang: "" });
+      state.replies.set(id, { missed: false });
     }
     return state.replies.get(id);
+  }
+
+  function browserVoice() {
+    return ("speechSynthesis" in window && window.speechSynthesis
+      && typeof window.speechSynthesis.speak === "function") ? window.speechSynthesis : null;
+  }
+
+  // Speaks one fallback sentence with the browser voice, waiting until the audio scheduled before it has
+  // played out, and resolves to whether it was spoken. The reply's chain awaits this, so the next clip is
+  // scheduled only after it: sentences stay in order and nothing overlaps or repeats. stop() settles it.
+  function speakFallback(text, lang, generation) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        state.cancels.delete(cancel);
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (!state.sources.size) setSpeaking(false);
+        resolve(ok);
+      };
+      const cancel = () => finish(false);
+      state.cancels.add(cancel);
+      const speak = () => {
+        timer = null;
+        if (settled || generation !== state.generation) { finish(false); return; }
+        const synth = browserVoice();
+        if (!text || !synth) { finish(false); return; }
+        try {
+          const i18n = window.Udyam?.i18n;
+          const prefix = i18n ? i18n.normalize(lang) : (lang === "en" ? "en" : "hi");
+          const targetLang = i18n ? i18n.bcp47(prefix) : `${prefix}-IN`;
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = targetLang;
+          const voices = synth.getVoices ? (synth.getVoices() || []) : [];
+          const exact = voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase());
+          const fallbackVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+          if (exact || fallbackVoice) utter.voice = exact || fallbackVoice;
+          utter.onend = () => finish(true);
+          utter.onerror = () => finish(false);
+          if (synth.paused) { try { synth.resume(); } catch (_) {} }
+          setSpeaking(true);
+          // Some devices never fire a completion event. Do not block later sentences forever.
+          timer = setTimeout(() => {
+            finish(false);
+            try { synth.cancel(); } catch (_) {}
+          }, Math.max(15000, text.length * 250));
+          synth.speak(utter);
+        } catch (_) {
+          finish(false);
+        }
+      };
+      if (generation !== state.generation) { finish(false); return; }
+      const waitMs = state.ctx ? Math.max(0, (state.nextAt - state.ctx.currentTime) * 1000) : 0;
+      timer = setTimeout(speak, waitMs);
+    });
   }
 
   function schedule(buffer, generation) {
@@ -72,44 +131,57 @@
     };
   }
 
-  // Chunks of one reply decode in parallel but play strictly in seq order.
+  // Chunks of one reply decode in parallel but play strictly in seq order. A chunk that will not decode
+  // falls back to its own sentence text (when the server sent it), in its place in the chain.
   function begin(id) {
     if (id) reply(id);
   }
 
-  function push(id, seq, b64) {
+  function push(id, seq, b64, text, lang) {
     if (state.muted.has(id)) return false;
-    const ctx = context();
-    if (!ctx || !b64) return false;
-    unlock();
+    if (!b64 && !text) return false;
+    const ctx = b64 && context();
+    if (ctx) unlock();
     const generation = state.generation;
     const entry = reply(id);
-    entry.chunks += 1;
-    const decoded = new Promise((resolve) => {
+    const decoded = !ctx ? null : new Promise((resolve) => {
       try {
         ctx.decodeAudioData(bytes(b64), resolve, () => resolve(null));
       } catch (_) {
         resolve(null);
       }
     });
-    entry.chain = entry.chain.then(() => decoded).then((buffer) => {
-      if (!buffer) return;
-      entry.played += 1;
-      schedule(buffer, generation);
+    state.chain = state.chain.then(() => decoded).then(async (buffer) => {
+      if (generation !== state.generation) return;
+      if (buffer) {
+        try {
+          schedule(buffer, generation);
+          return;
+        } catch (_) { /* Fall back to this sentence, just like a decode failure. */ }
+      }
+      if (!await speakFallback(text, lang, generation)) entry.missed = true;
     });
     return true;
   }
 
-  // audio_end: resolves once every chunk has been tried, to whether any decoded. If none arrived (TTS
-  // failed) or none decoded (a format this browser can't play), the caller speaks the text another way.
+  // A failed browser voice must not cause a second, whole-reply attempt. Interrupted replies stay silent.
   function end(id) {
-    const entry = reply(id);
-    entry.ended = true;
-    return entry.chain.then(() => entry.played > 0);
+    const entry = state.replies.get(id);
+    const generation = state.generation;
+    return state.chain.then(() => {
+      if (generation !== state.generation) return;
+      state.replies.delete(id);
+      if (entry && entry.missed) {
+        window.Udyam.messages.appendSystemNote(window.Udyam.i18n.t("audioPartial", window.Udyam.state.lang));
+      }
+    });
   }
 
   function stop() {
     state.generation += 1;
+    state.chain = Promise.resolve();
+    state.cancels.forEach((cancel) => { try { cancel(); } catch (_) {} });
+    state.cancels.clear();
     state.sources.forEach((source) => {
       try { source.stop(); } catch (_) {}
     });

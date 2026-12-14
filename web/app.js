@@ -8,7 +8,6 @@
   const state = U.state;
   const el = U.el;
   let nextTurnId = 0;
-  const finals = new Map(); // reply id -> final text, kept until its audio_end
 
   function nextId() {
     nextTurnId += 1;
@@ -259,7 +258,7 @@
         if (msg.audio === "live") {
           // Duplex: the words arrive as live_out_audio (web/liveplayer.js); nothing to speak here.
         } else if (msg.audio === "stream") {
-          finals.set(msg.id, { text, lang });
+          // Each sentence arrives as its own clip, or as audio_fallback for the browser voice to read in place.
         } else if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
         } else if (ack) {
@@ -298,20 +297,15 @@
         break;
 
       case "audio_chunk":
-        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
+      case "audio_fallback":
+        if (state.audioEnabled) {
+          U.audioQueue.push(msg.id, msg.seq, msg.b64, msg.text || "", msg.lang || state.lang);
+        }
         break;
 
-      case "audio_end": {
-        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
-        const final = finals.get(msg.id);
-        finals.delete(msg.id);
-        U.audioQueue.end(msg.id).then((played) => {
-          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
-            window.Udyam.speech.enqueue(final.text, final.lang, null);
-          }
-        });
+      case "audio_end":
+        U.audioQueue.end(msg.id);
         break;
-      }
 
       case "transcript":
         U.chat.transcript(U.progress.displayValue(msg.input, msg.text || "", state.lang), msg.id);
