@@ -672,9 +672,11 @@
     }
   }
 
-  function refused(box) {
+  // The server refused the value (input_error): show the kind's message in the sheet again. A missing or
+  // unknown reason keeps the localized format hint; raw server text is never shown.
+  function refused(box, code) {
     const m = KINDS[box.kind === "ifsc" ? "ifsc" : box.name];
-    if (m) open(box, U.tr(`${m.key}Err`));
+    if (m) open(box, U.tr(code === "secure_value" ? "inputSecureErr" : `${m.key}Err`));
   }
 
   function isOpenFor(id) {

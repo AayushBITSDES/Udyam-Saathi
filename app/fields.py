@@ -79,6 +79,10 @@ class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
 
 
+class SecureInputRefused(Refused):
+    """A checked input matched a vault value, even though its format was correct."""
+
+
 def clean_field(name: str, value: str) -> str:
     """Validate and normalize one non-vault field value according to SPEC."""
     if not isinstance(value, str) or not value.strip() or value != value.strip():
@@ -369,7 +373,7 @@ def accepted_value(session: Session, box: InputBox, value: str) -> str:
     """What the box keeps of the owner's answer, or Refused: its format, and never a number from the secure box."""
     value = clean_value(box, value)
     if session.mask_vault(value) != value:
-        raise Refused("That looks like a number from the secure box. Keep it there.")
+        raise SecureInputRefused("That looks like a number from the secure box. Keep it there.")
     return value
 
 

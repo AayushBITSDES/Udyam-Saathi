@@ -181,7 +181,7 @@
     if (state.inputBox) close(state.inputBox.id);
   }
 
-  function refused(id) {
+  function refused(id, code) {
     const box = state.inputBox;
     const row = widget(id);
     if (!box || box.id !== id) return;
@@ -192,7 +192,7 @@
         node.classList.remove("is-chosen");
       });
     }
-    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box);
+    if (U.inputSheet.kinds[box.kind] || box.kind === "ifsc") U.inputSheet.refused(box, code);
   }
 
   function demoTap(id, value) {
