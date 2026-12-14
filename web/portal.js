@@ -147,9 +147,11 @@
   const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp", "other"];
   // The certificate and next-steps cards show once per session, until the portal is reset.
   let certShown = false;
+  const officialShown = new Set();  // Udyam numbers from the official site already shown in the chat.
 
   function resetPortal() {
     certShown = false;
+    officialShown.clear();
     if (state.portalMode === "browser") {
       if (U.portalView) U.portalView.resetFrame();
       return;
@@ -214,6 +216,13 @@
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
     } else if (data.type === "submit_state") {  // Whether the practice form's Submit button is unlocked.
       if (U.review) U.review.portalState(data.ready === true);
+    } else if (data.type === "submitted" && data.official === true) {
+      // A number read off the official site, most likely this submission's but not provably: shown in the chat
+      // to check on the site's own receipt. Nothing is marked done, and the owner stays on the site.
+      if (typeof data.urn === "string" && !officialShown.has(data.urn)) {
+        officialShown.add(data.urn);
+        U.messages.showOfficialNumber(data.urn);
+      }
     } else if (data.type === "submitted") {
       U.secure.closeOtpSheet();
       if (U.review) U.review.close();

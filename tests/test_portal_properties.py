@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -121,11 +122,13 @@ def test_drivers_never_click_owner_only_buttons(actions):
 
 @settings(max_examples=60, deadline=None)
 @example([
-    {"number": "UDYAM-MH-21-0012345"},
+    {"number": "UDYAM-MH-21-0012345", "receipt": True},  # Before PAN: seen, so never this submission's.
     {"otp_sent": True},
     {"otp_verified": True},
     {"pan_validated": True},
-    {"pan_validated": True, "number": "UDYAM-MH-21-0012345"},
+    {"pan_validated": True, "number": "UDYAM-DL-01-9999999"},  # A verification page, say: not the receipt.
+    {"pan_validated": True, "number": "UDYAM-MH-21-0012345", "receipt": True},
+    {"pan_validated": True, "number": "UDYAM-KA-03-0000001", "receipt": True},
 ])
 @given(
     snapshots=st.lists(
@@ -133,7 +136,8 @@ def test_drivers_never_click_owner_only_buttons(actions):
             "otp_sent": st.booleans(),
             "otp_verified": st.booleans(),
             "pan_validated": st.booleans(),
-            "number": st.sampled_from(["", "UDYAM-MH-21-0012345", "UDYAM-DL-01-9999999"]),
+            "number": st.sampled_from(["", "UDYAM-MH-21-0012345", "UDYAM-DL-01-9999999", "UDYAM-KA-03-0000001"]),
+            "receipt": st.booleans(),  # The page is the load the owner's own Submit led to.
         }),
         min_size=1,
         max_size=6,
@@ -152,17 +156,26 @@ def test_official_submitted_fires_only_on_receipt_after_step3(snapshots):
         driver.acknowledged = True  # An unacknowledged page relays nothing: see test_official_portal.py.
 
         step = 1
-        expected_urn = None
+        expected = []  # Each new number a receipt shows, once: shown to check, so a later one still gets through.
+        seen = set()  # Numbers any page showed before: never this submission's.
         for snap in snapshots:
+            if snap.get("receipt"):  # The page the owner's own Submit led to, just now.
+                driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
+                driver.receipt_load = driver.navigations
+            else:
+                driver.receipt_load = None
             await driver.advance(snap)
             if snap.get("otp_verified"):
                 step = max(step, 2)
             if snap.get("pan_validated"):
                 step = 3
-            if step == 3 and snap.get("number") and expected_urn is None:
-                expected_urn = snap["number"]
+            number = snap.get("number")
+            if step == 3 and number and snap.get("receipt") and number not in seen:
+                expected.append(number)
+            if number:
+                seen.add(number)
             submitted = [e["data"] for e in sent if e.get("type") == "portal_relay" and e["data"]["type"] == "submitted"]
-            assert submitted == ([{"type": "submitted", "official": True, "urn": expected_urn}] if expected_urn else [])
+            assert submitted == [{"type": "submitted", "official": True, "urn": urn} for urn in expected]
 
     asyncio.run(go())
 
