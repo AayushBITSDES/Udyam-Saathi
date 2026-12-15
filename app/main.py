@@ -365,10 +365,11 @@ async def serve(socket: WebSocket):
                 portal["pending"].append(event)
         if event["type"] == "portal_mode":
             portal["mode"] = event  # Sent again when the phone comes back, so it acknowledges the form again.
-        # Only from the page on screen now: a result read off a page a Reset or reopen has since replaced (the
-        # driver may still be finishing it) never reaches the new conversation.
-        if event["type"] == "portal_relay" and page is not None and page[0] is portal["driver"] \
-                and page[1] >= portal["page"]:
+        # Only from the page on screen now: anything read off a page a Reset or reopen has since replaced (the
+        # driver may still be finishing it) is dropped, neither settled nor shown in the new conversation.
+        if page is not None and (page[0] is not portal["driver"] or page[1] < portal["page"]):
+            return
+        if event["type"] == "portal_relay" and page is not None:
             data = event.get("data") or {}
             if data.get("type") == "otp_verified":
                 settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})

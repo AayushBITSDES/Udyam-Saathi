@@ -491,11 +491,11 @@ class OfficialDriver(PortalDriver):
             elif self.submit_armed():
                 self.submit_pressed = time.monotonic()  # Accepted: the site's response starts from now.
             issue = notice_event(dialog.message, self.step) if dialog.type == 'alert' else None
-            loads = self.navigations
+            loads, generation = self.navigations, self.page_generation()
             with suppress(Exception):
                 await (dialog.accept() if message.get("ok") is True else dialog.dismiss())
                 if issue and self.on_acknowledged_host() and self.navigations == loads:
-                    await self.report_issue(issue)
+                    await self.report_issue(issue, generation)
 
     def capture_press(self, source: dict, submit) -> None:
         """A trusted tap on the page: Submit on the form arms the receipt check, any other tap disarms it."""
@@ -741,7 +741,7 @@ class OfficialDriver(PortalDriver):
     async def _watch(self) -> None:
         while True:
             await asyncio.sleep(WATCH_EVERY)
-            loads = self.navigations
+            loads, generation = self.navigations, self.page_generation()
             if not self.on_acknowledged_host():
                 continue
             try:
@@ -753,27 +753,37 @@ class OfficialDriver(PortalDriver):
             # Only what the acknowledged form itself showed counts: never a page on another host, and never a
             # read a load cut across.
             if self.navigations == loads and self.on_acknowledged_host():
-                await self.advance(steps or {})
+                await self.advance(steps or {}, generation)
 
-    async def report_issue(self, issue: dict | None) -> None:
+    def page_generation(self) -> int:
+        return getattr(self, "generation", 0)
+
+    async def report_issue(self, issue: dict | None, generation: int | None = None) -> None:
         # An inline error may stay visible through many polls. Speak once per appearance.
-        if issue == self.last_issue:
+        generation = self.page_generation() if generation is None else generation
+        if issue == self.last_issue or generation != self.page_generation():
             return
         self.last_issue = issue
         if issue:
-            await self.send({"type": "portal_relay", "data": issue})
+            await self.send({"type": "portal_relay", "data": issue, "page": (self, generation)})
 
-    async def advance(self, steps: dict) -> None:
-        if not self.on_acknowledged_host():
+    async def advance(self, steps: dict, generation: int | None = None) -> None:
+        """What one read of the page showed. A Reset during any await below makes the rest of it stale: the
+        read was of the page that Reset replaced."""
+        generation = self.page_generation() if generation is None else generation
+        stale = lambda: generation != self.page_generation()  # noqa: E731
+        if not self.on_acknowledged_host() or stale():
             return
         if steps.get("otp_sent"):
-            await self.once("otp_sent", {"type": "otp_sent"})
-        if steps.get("otp_verified"):
+            await self.once("otp_sent", {"type": "otp_sent"}, generation)
+        if steps.get("otp_verified") and not stale():
             self.step = max(self.step, 2)
-            await self.once("otp_verified", {"type": "otp_verified", "revision": self.challenge_revision})
-        if steps.get("pan_validated"):
+            await self.once("otp_verified", {"type": "otp_verified", "revision": self.challenge_revision}, generation)
+        if steps.get("pan_validated") and not stale():
             self.step = 3
-            await self.once("pan_validated", {"type": "pan_validated", "ok": True})
+            await self.once("pan_validated", {"type": "pan_validated", "ok": True}, generation)
+        if stale():
+            return
         number = steps.get("number")
         # Only after the whole form was reached, only on a page the owner's own Submit led to, and only a number
         # no page showed before: never text on the form itself, a verification page or an old receipt.
@@ -782,20 +792,26 @@ class OfficialDriver(PortalDriver):
                 and self.submit_armed() and self.answered_submit():
             # Still only likely this submission's: the chat shows it as a number to check on the site, not as
             # done, and the press stays armed so a later page in the same chain with another number gets through.
-            await self.once(f"submitted:{number}", {"type": "submitted", "official": True, "urn": number})
+            await self.once(f"submitted:{number}", {"type": "submitted", "official": True, "urn": number}, generation)
+        if stale():
+            return
         if number:
             self.seen_numbers.add(number)
         else:
             issues = (notice_event(text, self.step) for text in steps.get("notices", []))
-            await self.report_issue(next(filter(None, issues), None))
+            await self.report_issue(next(filter(None, issues), None), generation)
+        if stale():
+            return
         for name in list(self.held):
             if STEP.get(name, 3) <= self.step:
                 self.jobs.put_nowait(self.held.pop(name))
 
-    async def once(self, key: str, data: dict) -> None:
-        if key not in self.relayed:
+    async def once(self, key: str, data: dict, generation: int | None = None) -> None:
+        """Relay a result once, tagged with the page it was read off (by default, the page there now)."""
+        generation = self.page_generation() if generation is None else generation
+        if key not in self.relayed and generation == self.page_generation():
             self.relayed.add(key)
-            await self.send({"type": "portal_relay", "data": data, "page": (self, getattr(self, "generation", 0))})
+            await self.send({"type": "portal_relay", "data": data, "page": (self, generation)})
 
     def side_tasks(self) -> tuple[asyncio.Task, ...]:
         return self.watcher, self.typist

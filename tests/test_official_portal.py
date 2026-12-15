@@ -591,3 +591,28 @@ def test_page_results_count_only_on_the_acknowledged_form(monkeypatch):
     monkeypatch.setattr(official_portal, "WATCH_EVERY", 0.01)
     asyncio.run(go())
     assert sent == []
+
+
+def test_a_reset_during_one_read_of_the_page_makes_the_rest_of_that_read_stale():
+    """One read showed the OTP verified and PAN validated. A Reset lands while the OTP result is being relayed:
+    the PAN result from that same read was of the page the Reset replaced, so it is not relayed at all."""
+    from types import SimpleNamespace
+
+    sent = []
+
+    class Driver(OfficialDriver):
+        def __init__(self):
+            self.relayed, self.generation, self.step, self.held = set(), 0, 1, {}
+            self.challenge_revision, self.seen_numbers, self.last_issue = {"aadhaar": "r1"}, set(), None
+
+        def on_acknowledged_host(self):
+            return True
+
+        async def send(self, event):
+            sent.append(event)
+            self.generation += 1  # The Reset runs while this relay is on its way.
+
+    driver = Driver()
+    asyncio.run(driver.advance({"otp_verified": True, "pan_validated": True, "notices": []}, 0))
+    assert [e["data"]["type"] for e in sent] == ["otp_verified"]
+    assert sent[0]["page"] == (driver, 0) and driver.step == 2 and "pan_validated" not in driver.relayed

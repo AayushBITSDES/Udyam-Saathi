@@ -336,6 +336,9 @@ async def send_fill(session: Session, send: Send, name: str, value: str, notes: 
         # reopen); sending it again would clear its PAN approval.
         session.filled.add(name)
         return True
+    if (name in PAN_DETAILS and not session.official and not session.demo
+            and (name, value) in session.pending_fills.values()):
+        return True  # This exact value is already on its way: sending it again would only clear the approval.
     event = session.portal_fill(name, value)
     fill_id = event["fill"] = session.begin_fill(name, value)
     skipped = False

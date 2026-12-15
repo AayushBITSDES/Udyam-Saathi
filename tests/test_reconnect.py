@@ -658,6 +658,11 @@ def test_a_result_from_the_page_a_reset_replaced_never_reaches_the_new_conversat
         socket.send_json({"type": "nonsense"})
         while socket.receive_json().get("message") != "Unrecognized message type.":
             pass
+        # Nor is anything else read off the old page shown in the new chat, a receipt number included.
+        client.portal.call(drivers[0].once, "submitted:UDYAM-MH-01-0000001",
+                           {"type": "submitted", "official": True, "urn": "UDYAM-MH-01-0000001"})
+        socket.send_json({"type": "nonsense"})
+        assert socket.receive_json().get("message") == "Unrecognized message type."
         assert len(responses.calls) == 0  # The old page's result started nothing.
         drivers[0].relayed.clear()
         drivers[0].generation = 1  # The reset ran: the fresh page's own result.
