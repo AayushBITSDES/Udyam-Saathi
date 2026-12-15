@@ -15,6 +15,8 @@ from collections.abc import Awaitable, Callable
 from functools import cache
 from pathlib import Path
 
+from .nic_decide import decide_matches
+
 LOG = logging.getLogger(__name__)
 DATA = Path(__file__).parent / "data" / "nic"
 MAX_MATCHES = 10
@@ -50,6 +52,7 @@ TAGS = {
 ENTRY = re.compile(r"([0-9]{5})(?: (?:[-–—] )?(.+))?")
 
 Search = Callable[[str], Awaitable[list[str]]]
+Decide = Callable[[str, dict[str, str]], Awaitable[dict[str, float]]]
 
 
 class NicError(ValueError):
@@ -226,7 +229,8 @@ def nic_browse(prefix: str) -> list[dict]:
             for code, title in sorted(heads.items()) if len(code) == size and code.startswith(prefix)]
 
 
-async def find_nic(query: str, search: Search | None = None) -> str:
+async def find_nic(query: str, search: Search | None = None, decide: Decide | None = None) -> str:
+    """Digits browse. Words search, and with a decision model the matches come back weighed (nic_decide.py)."""
     if not isinstance(query, str) or not query.strip():
         raise NicError("Describe the business activity.")
     query = query.strip()
@@ -248,4 +252,7 @@ async def find_nic(query: str, search: Search | None = None) -> str:
             LOG.info("nic_search_failed %s", type(exc).__name__)
     if not codes:
         return json.dumps(nic_browse(""), ensure_ascii=False)
-    return json.dumps([nic_match(code) for code in codes], ensure_ascii=False)
+    matches = [nic_match(code) for code in codes]
+    if decide is not None and (weighed := await decide_matches(query, matches, decide)):
+        return json.dumps(weighed, ensure_ascii=False)
+    return json.dumps(matches, ensure_ascii=False)

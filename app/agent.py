@@ -14,6 +14,7 @@ from openai import AsyncOpenAI, OpenAIError
 from .browser_portal import PortalJob
 from .fields import Refused, cancel_card, readiness_note
 from .nic import NicSearch
+from .nic_decide import NicDecider, nic_decider
 from .sarvam import gender_note
 from .session import Send, Session
 from .speech import Reply, Voice, timing_on
@@ -227,6 +228,11 @@ class Backend:
     config: LLMConfig
     down_until: float = 0.0
     nic_search: NicSearch | None = None
+    nic_decide: NicDecider | None = None
+
+
+def _nic_decide(client, config: LLMConfig) -> NicDecider | None:
+    return None if client is None else nic_decider(config.provider, config.api_key)
 
 
 def _nic_search(client, config: LLMConfig) -> NicSearch | None:
@@ -276,10 +282,12 @@ class Agent:
         self.model = config.model
         self.reasoning = config.reasoning
         self.max_output_tokens = config.max_output_tokens
-        self.backends = [Backend(client, config, nic_search=_nic_search(client, config))]
+        self.backends = [Backend(client, config, nic_search=_nic_search(client, config),
+                                 nic_decide=_nic_decide(client, config))]
         if client is not None and fallback is not None:
             fb_client, fb_config = fallback
-            self.backends.append(Backend(fb_client, fb_config, nic_search=_nic_search(fb_client, fb_config)))
+            self.backends.append(Backend(fb_client, fb_config, nic_search=_nic_search(fb_client, fb_config),
+                                         nic_decide=_nic_decide(fb_client, fb_config)))
         self.failover_after = failover_after()
         self.instructions = instructions()
         self.stream = stream if stream is not None else os.getenv("OPENAI_STREAM", "1").strip() != "0"
@@ -301,6 +309,7 @@ class Agent:
     def client(self, value) -> None:
         self.backends[0].client = value
         self.backends[0].nic_search = _nic_search(value, self.backends[0].config)
+        self.backends[0].nic_decide = _nic_decide(value, self.backends[0].config)
 
     async def turn(
         self, session: Session, send: Send, text: str, *,
@@ -506,7 +515,7 @@ class Agent:
 
         runner = ToolRunner(
             session, send_tool, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo, nic_search=self.nic_search,
+            allow_portal=not session.demo, nic_search=self.nic_search, nic_decide=self.backends[0].nic_decide,
         )
 
         def current_state() -> str:
@@ -543,6 +552,7 @@ class Agent:
                 session.model_messages += 1
             response, pinned = await self._round(inputs, reply, voice, pinned)
             runner.nic_search = pinned.nic_search if pinned is not None else None
+            runner.nic_decide = pinned.nic_decide if pinned is not None else None
             if timing_on() and response is not None:  # Tool names and seconds only, never content.
                 calls = [item.name for item in response.output if item.type == "function_call"]
                 LOG.info("timing round=%d model_s=%.1f calls=%s", round_no, time.monotonic() - started, calls)
