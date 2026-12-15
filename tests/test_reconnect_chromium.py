@@ -374,3 +374,41 @@ def test_a_reset_pressed_before_the_server_answers_a_return_shows_nothing_from_b
     # Before the fix the Reset went on that socket after the replay, and the old fill and question were drawn.
     assert seen == {"held": True, "new": True, "old kept": False, "org filled": False, "asked": 0}
     assert errors == []
+
+
+def test_a_fill_the_form_finishes_while_the_phone_is_away_is_answered_when_it_comes_back(server, monkeypatch):
+    """The form took a value while the socket was down. Its answer (an id and ok, never the value) reaches the
+    server once the phone is back, or that field stays unconfirmed for the rest of the conversation."""
+    import json
+
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())))
+    pipes = []
+
+    async def route(ws):
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await pipes[0].drop_both_sides()
+            await page.wait_for_function("() => !window.Udyam.state.wsConnected")
+            await page.evaluate("""() => window.Udyam.ws.emit(
+                {type: 'portal_fill', name: 'business_name', value: 'Sunita Catering', fill: 'away'})""")
+            await page.wait_for_function(f"() => ({FORM_VALUE})('business_name') === 'Sunita Catering'")
+            await wait_live(page, pipes, 2)
+            for _ in range(100):
+                acks = [json.loads(m) for m in pipes[1].up if isinstance(m, str) and "portal_fill_ack" in m]
+                if acks:
+                    break
+                await asyncio.sleep(0.05)
+            for p in pipes:
+                p.cut = True
+                await p.server.close()
+            return acks, page.errors
+
+    acks, errors = asyncio.run(run())
+    assert acks == [{"type": "portal_fill_ack", "fill": "away", "name": "business_name", "ok": True}]
+    assert errors == []

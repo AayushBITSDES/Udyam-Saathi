@@ -359,6 +359,40 @@ def test_back_in_browser_mode_the_phone_gets_a_fresh_picture_of_the_portal(ws_cl
     assert len(frames) == 1 and frames[0].endswith(b"form now")
 
 
+def test_back_in_browser_mode_the_phone_is_shown_its_ready_form_again_before_its_picture(ws_client, monkeypatch):
+    """The phone turned its portal picture off and forgot its destination when the socket closed. A practice
+    form it had already acknowledged is announced again, or the portal stays blank after the return."""
+    import base64
+
+    class Cdp(FakeCdp):
+        async def send(self, method, params=None):
+            await super().send(method, params)
+            if method == "Page.captureScreenshot":
+                return {"data": base64.b64encode(b"form").decode()}
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        return PortalDriver(FakePage(), Cdp(), send, send_bytes=send_bytes)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(say("Namaste"))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        mode = first.receive_json()
+        assert mode == {"type": "portal_mode", "mode": "browser"}
+        first.receive_bytes()
+        first.send_json({"type": "portal_ready", "target": "practice", "hostname": None})
+        send_turn(first, "user_text", text="namaste")  # The acknowledgement is in: the form is ready.
+        first.close(1001)
+        with client.websocket_connect(back(hello, 2)) as second:
+            assert second.receive_json()["resumed"] is True
+            missed = second.receive_json()
+            while missed["type"] != "thinking" or missed["on"] is not False:
+                missed = second.receive_json()  # The turn sent before the drop comes again first.
+            assert second.receive_json() == mode
+            assert second.receive_bytes().endswith(b"form")
+
+
 def test_back_on_the_official_setup_without_its_form_the_phone_is_shown_the_practice_form_again(ws_client, monkeypatch):
     """Chromium failed to open the real form, so the phone has the practice one. A resumed hello leaves the phone
     with no destination on the official setup, so the form is shown again and the phone can acknowledge it."""

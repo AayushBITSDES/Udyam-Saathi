@@ -525,20 +525,21 @@ async def serve(socket: WebSocket):
         with suppress(Exception):
             await listener.stop(notify=False)
         driver, mode = portal["driver"], portal.get("mode")
-        if driver is not None:
-            await driver.repaint()  # A picture sent while the phone was away never reached it.
         if mode is None or portal["pending"] is not None or reopen_wanted:
             return  # No form yet, or one opening or about to: its own mode is coming, and input stays locked.
+        # The phone dropped its destination and switched its portal picture off when the socket closed, so the
+        # mode always goes again: it shows the form again and acknowledges it, and a form that closed is shown
+        # closed, with its Reopen button.
         if isinstance(driver, OfficialDriver):
             destination_ready = False
             listener.destination_changed()
             await send({**mode, "hostname": hostname if driver.on_origin() else None})
-        elif driver is None or not destination_ready:
-            # The phone shows its form again (a resumed hello leaves the official one unset), and acknowledges it
-            # if it had not; a form that closed is shown closed, with its Reopen button.
+        else:
             await send(mode)
             if driver is None and portal["closed"]:
                 await send({"type": "portal_closed"})
+        if driver is not None:
+            await driver.repaint()  # After the mode, which turns the picture back on: an earlier frame is dropped.
 
     try:
         while True:

@@ -179,6 +179,10 @@
         }
         state.resumeToken = typeof msg.resume === "string" ? msg.resume : null;
         state.hasConnectedOnce = true;
+        // The form's recent fill answers go again to a resumed conversation: one given while the phone was away,
+        // or lost on the dropped socket, still settles its field. The server ignores ids it already settled.
+        if (resumed) fillAcks.forEach(wsSend);
+        else fillAcks.length = 0;
         // A new conversation starts in the picked language. A resumed one keeps the language the owner moved it
         // to by speaking (sending the pick again would undo that), unless they picked one while away.
         if (!resumed || state.langUnsent) {
@@ -244,6 +248,15 @@
     const en = U.strings.en;
     const key = Object.keys(en).find((k) => k.startsWith("err") && en[k] === message);
     return key ? U.tr(key) : message;
+  }
+
+  // The form's answer to one fill: an id and ok, never the value. The server keeps that field unconfirmed
+  // until an answer arrives, so the recent ones are kept to send again after a drop.
+  const fillAcks = [];
+  function sendFillAck(payload) {
+    fillAcks.push(payload);
+    if (fillAcks.length > 64) fillAcks.shift();
+    if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
   }
 
   function wsSend(payload) {
@@ -543,6 +556,6 @@
     }
   }, 250);
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
+  U.ws = { connectWebSocket, send: wsSend, sendFillAck, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();
