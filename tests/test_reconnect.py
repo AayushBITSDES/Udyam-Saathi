@@ -669,3 +669,49 @@ def test_a_result_from_the_page_a_reset_replaced_never_reaches_the_new_conversat
         client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
         events = until_quiet(socket)
     assert any(e["type"] == "assistant" for e in events) and len(responses.calls) == 1
+
+
+def test_two_resets_the_driver_merges_still_leave_the_fresh_page_counted(ws_client, monkeypatch):
+    """Two Resets while the driver is busy: a newer reset job replaces the queued one, so the driver runs one.
+    The job carries the generation it installs, so the fresh page's results are still the expected ones."""
+    from app.official_portal import OfficialDriver
+
+    drivers, jobs = [], []
+
+    class BusyDriver(OfficialDriver):
+        def __init__(self, send):
+            self.page = SimpleNamespace(url="https://registration.example/fixture")
+            self.relayed, self.send, self.generation = set(), send, 0
+            drivers.append(self)
+
+        def enqueue(self, event):
+            jobs[:] = [event]  # A newer reset replaces the one still queued.
+
+        async def start_screencast(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def opened(host, base, send, send_frame, kind=None):
+        return BusyDriver(send)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setenv("PORTAL_OFFICIAL_URL", "https://registration.example/fixture")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, responses = make_agent(say("PAN is validated."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json()["type"] == "portal_mode"
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": "registration.example"})
+        for _ in range(2):
+            socket.send_json({"type": "reset"})
+            while socket.receive_json()["type"] != "reset_done":
+                pass
+        reset, = jobs
+        drivers[0].relayed.clear()
+        drivers[0].generation = reset["generation"]  # What the driver installs when it runs that one job.
+        client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
+        events = until_quiet(socket)
+    assert any(e["type"] == "assistant" for e in events) and len(responses.calls) == 1

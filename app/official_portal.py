@@ -585,7 +585,8 @@ class OfficialDriver(PortalDriver):
             self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
-            self.generation += 1
+            generation = event.get("generation")
+            self.generation = generation if isinstance(generation, int) else self.generation + 1
             self.last_issue = None
             await self.page.goto(self.url, wait_until="load")
 

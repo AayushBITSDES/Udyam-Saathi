@@ -512,12 +512,13 @@ async def serve(socket: WebSocket):
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
         held_results.clear()
-        if portal["driver"] is not None:
-            portal["page"] += 1  # The driver's reset job moves it to the next page.
         if portal["pending"] is not None:
             portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
         if portal["driver"] is not None:
-            portal["driver"].enqueue({"type": "portal_reset"})
+            # The reset job carries the page generation it installs: resets the driver merges (a newer one
+            # replaces one still queued) still land on the generation expected here.
+            portal["page"] += 1
+            portal["driver"].enqueue({"type": "portal_reset", "generation": portal["page"]})
 
     def worker(wait_for: asyncio.Task | None = None):
         queue = TurnQueue()

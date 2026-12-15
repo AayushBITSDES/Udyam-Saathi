@@ -370,7 +370,7 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
     assert has_fill(events, "gender", "Female")  # The chat still hears of it.
     assert has_fill(fake.jobs, "gender", "Female")
     assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
-    assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
+    assert {"type": "portal_reset", "generation": 1} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
 
 
 def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
