@@ -407,6 +407,7 @@ class Session:
     # The practice portal clears approval on every PAN fill, even for an unchanged value.
     pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
     pan_requests: deque[int] = field(default_factory=deque)
+    pan_attempts: set[str] = field(default_factory=set, repr=False)  # Validation asks the form has not answered.
     pan_validated: bool = False
     plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
@@ -697,6 +698,7 @@ class Session:
         self.otp_revisions = {name: secrets.token_hex(16) for name in self.otp_revisions}
         self.pan_sent.clear()
         self.pan_requests.clear()
+        self.pan_attempts.clear()
         self.pan_validated = self.plant_requested = False
         self.pan_recovery = {}
         if reopened:

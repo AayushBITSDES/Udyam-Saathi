@@ -182,10 +182,11 @@ function panValidationError() {
   return null;
 }
 
-async function validatePan(fromAction) {
+async function validatePan(fromAction, attempt) {
+  const answer = (reply) => post(attempt ? { ...reply, attempt } : reply);
   if (validatingPan) return;
   if (panVerified) {
-    if (fromAction) post({ type: "pan_validated", ok: true });
+    if (fromAction) answer({ type: "pan_validated", ok: true });
     return;
   }
   const err = $("pan-error");
@@ -194,7 +195,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = problem.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, code: problem.code });
+    answer({ type: "pan_validated", ok: false, code: problem.code });
     return;
   }
   err.hidden = true;
@@ -208,7 +209,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = recheck.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, code: recheck.code });
+    answer({ type: "pan_validated", ok: false, code: recheck.code });
     return;
   }
   const pan = panChars();
@@ -219,7 +220,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = PAN_RECORD_ERRORS[recordProblem];
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, code: recordProblem });
+    answer({ type: "pan_validated", ok: false, code: recordProblem });
     return;
   }
   panVerified = true;
@@ -228,7 +229,7 @@ async function validatePan(fromAction) {
   lockPan(true);
   showStage(2);
   updateSubmit();
-  post({ type: "pan_validated", ok: true });
+  answer({ type: "pan_validated", ok: true });
   $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
 }
 
@@ -569,7 +570,8 @@ function init() {
       return;
     }
     if (data.type === "action" && data.action === "validate_pan") {
-      enqueue(function () { return validatePan(true); });
+      const attempt = typeof data.attempt === "string" ? data.attempt : undefined;
+      enqueue(function () { return validatePan(true, attempt); });
       return;
     }
     if (data.type === "action" && data.action === "add_plant") {

@@ -41,7 +41,8 @@ def test_duplicate_inline_errors_and_unacknowledged_page_are_silent():
         driver.acknowledged = True
         await driver.advance(snap)
         await driver.advance(snap)
-        driver.send.assert_awaited_once_with({'type': 'portal_relay', 'data': {'type': 'form_issue', 'code': 'ifsc'}})
+        driver.send.assert_awaited_once_with(
+            {'type': 'portal_relay', 'data': {'type': 'form_issue', 'code': 'ifsc'}, 'page': (driver, 0)})
         await driver.advance({})
         await driver.advance(snap)
         assert driver.send.await_count == 2

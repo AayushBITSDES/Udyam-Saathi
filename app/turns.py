@@ -242,6 +242,12 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         if (message.get("event") == "otp_verified" and session.otp_verified
                 and session.matches_otp_revision(message.get("revision"))):
             return  # Sent again by a phone back from a drop: already counted, so no second turn.
+        if message.get("event") == "pan_validated" and "attempt" in message:
+            # An answer to one validation ask, settled once: one sent again by a phone back from a drop, or for an
+            # ask from before a Reset or reopen, is ignored.
+            if message["attempt"] not in session.pan_attempts:
+                return
+            session.pan_attempts.discard(message["attempt"])
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
             if session.matches_otp_revision(message.get("revision")):
                 session.clear_otp()

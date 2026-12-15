@@ -715,3 +715,21 @@ def test_two_resets_the_driver_merges_still_leave_the_fresh_page_counted(ws_clie
         client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
         events = until_quiet(socket)
     assert any(e["type"] == "assistant" for e in events) and len(responses.calls) == 1
+
+
+def test_a_pan_answer_settles_its_ask_once():
+    """The phone sends the form's last PAN answer again after a drop. One already settled, or for an ask this
+    conversation never made (one from before a Reset), changes nothing and starts no turn."""
+    from app.session import Session
+    from app.turns import handle
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session = Session()
+    session.pan_requests.append(session.pan_revision())
+    answer = {"type": "portal_event", "event": "pan_validated", "ok": True, "attempt": "a1"}
+    asyncio.run(handle(session, send, Agent(None), None, answer))  # Never asked here (or already settled).
+    assert sent == [] and not session.pan_validated and len(session.pan_requests) == 1

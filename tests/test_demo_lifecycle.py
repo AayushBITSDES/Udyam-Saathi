@@ -29,7 +29,7 @@ def test_browser_form_resets_only_for_an_accepted_demo(ws_client, monkeypatch, e
         assert socket.receive_json()['mode'] == 'browser'
         socket.send_json({'type': 'demo'})
         reply = socket.receive_json()
-    reset = {'type': 'portal_reset'}
+    reset = {'type': 'portal_reset', 'generation': 1}
     if enabled:
         assert reply == fill and driver.jobs[-2:] == [reset, fill]
     else:

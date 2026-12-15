@@ -185,8 +185,8 @@
         else fillAcks.length = 0;
         // So does the practice form's last OTP result (its identity revision, never the code): a verification
         // that finished while the phone was away would otherwise never count, and the form asks for no new OTP.
-        if (resumed && otpResult) wsSend(otpResult);
-        else if (!resumed) otpResult = null;
+        if (resumed) Object.values(formResults).forEach(wsSend);
+        else formResults = {};
         // A new conversation starts in the picked language. A resumed one keeps the language the owner moved it
         // to by speaking (sending the pick again would undo that), unless they picked one while away.
         if (!resumed || state.langUnsent) {
@@ -265,10 +265,12 @@
 
   // The practice form's last OTP result. The official one is only ever settled on its own page. The form shown
   // last is remembered here: the destination itself is cleared the moment the socket drops.
-  let otpResult = null;
+  // Also its last answer to a PAN validation ask (with the ask's id: the server settles each one once).
+  let formResults = {};
   let onPractice = false;
-  function sendOtpResult(payload) {
-    otpResult = onPractice ? payload : null;
+  function sendFormResult(kind, payload) {
+    if (onPractice) formResults[kind] = payload;
+    else delete formResults[kind];
     if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
   }
 
@@ -480,6 +482,7 @@
         if (msg.action === "generate_otp") state.awaitingOtp = true;
         const action = { type: "action", action: msg.action, demo };
         if (msg.action === "add_other_plant" && msg.unit && typeof msg.unit === "object") action.unit = msg.unit;
+        if (msg.action === "validate_pan" && typeof msg.attempt === "string") action.attempt = msg.attempt;
         U.portal.postToPortal(action);
         U.portal.markPortalUpdated();
         break;
@@ -518,7 +521,7 @@
         break;
 
       case "portal_closed":
-        otpResult = null;  // It was that page's.
+        formResults = {};  // They were that page's.
         if (U.reviewShots) U.reviewShots.invalidate();
         state.awaitingOtp = false;
         if (U.portalView) U.portalView.closeFrame();
@@ -572,6 +575,6 @@
     }
   }, 250);
 
-  U.ws = { connectWebSocket, send: wsSend, sendFillAck, sendOtpResult, emit: handleServerMessage, nextId, startDemo };
+  U.ws = { connectWebSocket, send: wsSend, sendFillAck, sendFormResult, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();

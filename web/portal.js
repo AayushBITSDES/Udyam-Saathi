@@ -192,7 +192,7 @@
       state.awaitingOtp = false;
       state.otpTicket = null;
       U.secure.closeOtpSheet();
-      U.ws.sendOtpResult({ type: "portal_event", event: "otp_cleared", revision: data.revision });
+      U.ws.sendFormResult("otp", { type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "final_otp_cleared") {
       state.otpTicket = null;
       U.secure.closeOtpSheet("final");
@@ -201,7 +201,7 @@
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
-      U.ws.sendOtpResult({ type: "portal_event", event: "otp_verified", revision: data.revision });
+      U.ws.sendFormResult("otp", { type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
         switchTab("chat");
@@ -210,7 +210,12 @@
       const ok = data.ok === true;
       const msg = { type: "portal_event", event: "pan_validated", ok };
       if (!ok) msg.code = PAN_CODES.includes(data.code) ? data.code : "other";
-      U.ws.send(msg);
+      if (typeof data.attempt === "string") {
+        msg.attempt = data.attempt;
+        U.ws.sendFormResult("pan", msg);  // Sent again after a drop; the server settles each ask once.
+      } else {
+        U.ws.send(msg);  // The owner pressed Validate on the form: no ask to settle.
+      }
     } else if (data.type === "form_issue") {
       U.ws.send({ type: "portal_event", event: "form_issue", code: data.code });
     } else if (data.type === "dialog") {

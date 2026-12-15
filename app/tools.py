@@ -547,6 +547,9 @@ class ToolRunner:
             self._refuse_unfilled(
                 ("organisation_type", "pan", "pan_name", "pan_dob"), "validating PAN")
             revision = self.session.pan_revision()
+            # The form echoes this id with its answer, so an answer sent again after a drop settles nothing twice.
+            event["attempt"] = attempt = secrets.token_hex(8)
+            self.session.pan_attempts.add(attempt)
             await self.send(event)
             if not self.session.demo:
                 self.session.pan_requests.append(revision)

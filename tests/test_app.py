@@ -127,7 +127,8 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
             if event["type"] == "readback_confirmed" and event["id"] == tapped:
                 tap_returned.set()
             if event.get("action") == "validate_pan":  # The mock portal approves, as in the browser.
-                socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
+                socket.send_json({"type": "portal_event", "event": "pan_validated", "ok": True,
+                                  "attempt": event["attempt"]})  # The form echoes the ask's id.
             if event == {"type": "show_tab", "tab": "portal"} and any(
                 e["type"] == "portal_fill" and e["name"] == "workers_female" for e in events
             ):
@@ -168,9 +169,11 @@ def test_keyless_demo_fills_required_fields_after_approval_and_waits_for_owner(w
     assert planned_delays and max(planned_delays) <= 20  # Every wait is bounded, even with no browser ack.
     assert any(e["type"] == "transcript" and "शादियों और पार्टियों के लिए खाना" in e["text"] for e in events)
     assert has_fill(events, "nic_code", "56210 Event catering")
-    assert [e for e in events if e["type"] == "portal_action"] == [
+    actions = [e for e in events if e["type"] == "portal_action"]
+    assert [{k: v for k, v in e.items() if k != "attempt"} for e in actions] == [
         {"type": "portal_action", "action": action, "demo": True} for action in ("generate_otp", "validate_pan", "add_plant")
     ]
+    assert isinstance(actions[1]["attempt"], str)  # The validation ask carries the id its answer echoes.
 
 
 def test_message_id_is_preserved_on_success_and_error(ws_client):

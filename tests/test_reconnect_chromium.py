@@ -449,3 +449,40 @@ def test_an_otp_the_form_verifies_while_the_phone_is_away_still_counts_when_it_c
     results, errors = asyncio.run(run())
     assert results == [{"type": "portal_event", "event": "otp_verified", "revision": {"aadhaar": "r1"}}]
     assert errors == []
+
+
+def test_a_pan_answer_the_form_gives_while_the_phone_is_away_is_sent_when_it_comes_back(server, monkeypatch):
+    """The form answered a validation ask while the socket was down. Its answer, with the ask's id, reaches the
+    server once the phone is back, so the ask is not left waiting forever."""
+    import json
+
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())))
+    pipes = []
+
+    async def route(ws):
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await pipes[0].drop_both_sides()
+            await page.wait_for_function("() => !window.Udyam.state.wsConnected")
+            form = next(f for f in page.frames if "/portal/" in f.url)
+            await form.evaluate("() => parent.postMessage({type: 'pan_validated', ok: true, attempt: 'a1'}, '*')")
+            await wait_live(page, pipes, 2)
+            for _ in range(100):
+                answers = [json.loads(m) for m in pipes[1].up if isinstance(m, str) and "pan_validated" in m]
+                if answers:
+                    break
+                await asyncio.sleep(0.05)
+            for p in pipes:
+                p.cut = True
+                await p.server.close()
+            return answers, page.errors
+
+    answers, errors = asyncio.run(run())
+    assert answers == [{"type": "portal_event", "event": "pan_validated", "ok": True, "attempt": "a1"}]
+    assert errors == []
