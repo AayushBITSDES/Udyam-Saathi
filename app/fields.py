@@ -71,12 +71,23 @@ def readiness_note(session: Session) -> str:
     if not session.pan_validated:
         missing.append("PAN validation")
     if not session.plant_requested:
-        missing.append("add_plant unless the owner added the unit manually")
+        missing.append("add_plant or add_other_plant unless the owner added the unit manually")
     return "\nStill needed before Submit (based on app actions): " + (", ".join(missing) or "none") + "."
+# A plant/unit address other than the official one (section 15). These are not form fields of their own: they
+# stay in the session until portal_action add_other_plant types them into the plant rows on screen.
+PLANT_FIELDS = (
+    "plant_flat", "plant_premises", "plant_village", "plant_block", "plant_road", "plant_city",
+    "plant_pin", "plant_state", "plant_district",
+)
+SAVED_FIELDS = (*FIELDS, *PLANT_FIELDS)
 
 
 class Refused(ValueError):
     """A short, model-safe reason a tool could not run."""
+
+
+class SecureInputRefused(Refused):
+    """A checked input matched a vault value, even though its format was correct."""
 
 
 def clean_field(name: str, value: str) -> str:
@@ -93,7 +104,7 @@ def clean_field(name: str, value: str) -> str:
         raise Refused("Use a whole number, like 0 or 3.")
     if name in AMOUNTS and not AMOUNT.fullmatch(value):
         raise Refused("Use whole rupees in digits, like 50000 or 50,000.")
-    if name == "state":
+    if name in ("state", "plant_state"):
         match = next((state for state in STATES if state.casefold() == value.casefold()), None)
         if match is None:
             raise Refused("Use the state's English name, like Maharashtra.")
@@ -108,7 +119,7 @@ def clean_field(name: str, value: str) -> str:
             raise Refused("Use a valid date in DD/MM/YYYY format.") from None
     if name == "email" and not EMAIL.fullmatch(value):
         raise Refused("Use a valid email address, like name@example.com.")
-    if name == "pin" and not PIN.fullmatch(value):
+    if name in ("pin", "plant_pin") and not PIN.fullmatch(value):
         raise Refused("Use a six-digit PIN code, like 421301.")
     if name == "mobile":
         value = mobile_digits(value)
@@ -184,8 +195,8 @@ async def confirm_card(
         for name, value in card.snapshot:
             await send_fill(session, send, name, value, notes)
         for name, value in card.snapshot:
-            if name == "pin":
-                extra = await fill_pin_place(session, send, value)
+            if name in ("pin", "plant_pin"):
+                extra = await fill_pin_place(session, send, value, plant=name == "plant_pin")
                 if notes is not None:
                     notes.extend(extra)
     return confirmed
@@ -255,10 +266,13 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
 def mobile_digits(value: str) -> str:
     """A mobile in the form's own shape, its 10 digits: "+91 98765 43210", "(+91) 98765-43210", "91 98765 43210"
     and "0 98765 43210" all give 9876543210, whether typed in the box or said in chat."""
-    digits = re.sub(r"[\s-]", "", MOBILE_PREFIX.sub("", value.strip(), count=1))
-    if not (MOBILE.fullmatch(digits) or digits == DEMO_MOBILE):
-        raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
-    return digits
+    raw = value.strip()
+    # A leading 91 is the country code only if a whole number follows: "91 0000 0000" is itself the number.
+    for candidate in (MOBILE_PREFIX.sub("", raw, count=1), raw):
+        digits = re.sub(r"[\s-]", "", candidate)
+        if MOBILE.fullmatch(digits) or digits == DEMO_MOBILE:
+            return digits
+    raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
 
 
 def clean_value(box: InputBox, value: str) -> str:
@@ -311,26 +325,37 @@ class _FillEvent(dict):
 
 
 async def send_fill(session: Session, send: Send, name: str, value: str, notes: list[str] | None = None) -> bool:
-    """The one way a value reaches the form, and only while it is still confirmed: a fill already under way when the
-    owner moves to the other kind of form stops here. Returns whether the form has the value."""
+    """The one way a value is dispatched to the form, and only while it is still confirmed: a fill already under
+    way when the owner moves to the other kind of form stops here. Returns whether it was sent, not whether the
+    form took it: that is known only when the portal acknowledges this attempt (session.apply_fill_ack)."""
     if (name, value) not in confirmed_values(session):
         return False
     if (name in PAN_DETAILS and not session.official and not session.demo
-            and session.pan_sent.get(name) == value):
+            and session.pan_sent.get(name) == value and not session.awaiting_fill(name)):
+        # The practice portal acknowledged this exact value and still holds it (pan_sent clears on close or
+        # reopen); sending it again would clear its PAN approval.
         session.filled.add(name)
         return True
-    token = session.next_fill_token()
+    if (name in PAN_DETAILS and not session.official and not session.demo
+            and (name, value) in session.pending_fills.values()):
+        return True  # This exact value is already on its way: sending it again would only clear the approval.
+    event = session.portal_fill(name, value)
+    fill_id = event["fill"] = session.begin_fill(name, value)
     skipped = False
 
-    def on_skip() -> None:
+    def on_skip() -> None:  # An interrupted reply dropped this queued job before it touched the form.
         nonlocal skipped
         skipped = True
-        session.unmark_fill(name, token)
+        session.apply_fill_ack(fill_id, False)
 
-    await send(_FillEvent(session.portal_fill(name, value), on_skip))
+    try:
+        await send(_FillEvent(event, on_skip))
+    except (Exception, asyncio.CancelledError):
+        session.apply_fill_ack(fill_id, False)
+        raise
     if skipped:
         return False
-    if session.mark_filled(name, value, token=token) and notes is not None:
+    if session.note_fill_sent(name, value) and notes is not None:
         notes.append(OTP_CLEARED_NOTE)
     return True
 
@@ -341,41 +366,51 @@ async def confirm(session: Session, send: Send, name: str, value: str) -> None:
     await send_fill(session, send, name, value)
 
 
-async def fill_pin_place(session: Session, send: Send, pin: str) -> list[str]:
-    """Fill state and district from a confirmed PIN unless a confirmed value clashes."""
-    source = session.facts.get("pin")
+async def fill_pin_place(session: Session, send: Send, pin: str, *, plant: bool = False) -> list[str]:
+    """Fill state and district (plant_state and plant_district for a plant PIN) from a confirmed PIN unless a
+    confirmed value clashes."""
+    prefix = "plant_" if plant else ""
+    source = session.facts.get(prefix + "pin")
     place = await asyncio.to_thread(pin_place, pin)
-    if session.facts.get("pin") is not source:  # Cleared or corrected during the lookup.
+    if session.facts.get(prefix + "pin") is not source:  # Cleared or corrected during the lookup.
         return []
     if not place:
-        return ["[No location resolved from the PIN. Ask for any missing state and district.]"]
-    known = {name: session.facts.get(name) for name in ("state", "district")}
+        return [f"[No location resolved from the PIN. Ask for any missing {prefix}state and {prefix}district.]"]
+    known = {part: session.facts.get(prefix + part) for part in ("state", "district")}
     clashes = [
-        f"[PIN {pin} is in {place[name]} but {name} was {fact.value}. Ask which is right.]"
-        for name, fact in known.items()
-        if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[name].casefold()
+        f"[PIN {pin} is in {place[part]} but {prefix}{part} was {fact.value}. Ask which is right.]"
+        for part, fact in known.items()
+        if fact is not None and fact.status == "confirmed" and fact.value.casefold() != place[part].casefold()
     ]
     if clashes:
         return clashes
     notes: list[str] = []
-    for name, fact in known.items():
+    done = "confirmed" if plant else "confirmed and sent to the portal"
+    for part, fact in known.items():
         if fact is None or fact.status == "pending":
-            await confirm(session, send, name, place[name])
-            notes.append(f"[{name} = {place[name]} from the PIN, confirmed and filled.]")
+            await confirm(session, send, prefix + part, place[part])
+            notes.append(f"[{prefix}{part} = {place[part]} from the PIN, {done}.]")
     return notes
+
+
+def accepted_value(session: Session, box: InputBox, value: str) -> str:
+    """What the box keeps of the owner's answer, or Refused: its format, and never a number from the secure box."""
+    value = clean_value(box, value)
+    if session.mask_vault(value) != value:
+        raise SecureInputRefused("That looks like a number from the secure box. Keep it there.")
+    return value
 
 
 async def apply_input(session: Session, send: Send, box: InputBox, value: str) -> tuple[str, str]:
     """Save, confirm and fill the answer. Returns (owner bubble text, note for the model)."""
-    value = clean_value(box, value)
-    if session.mask_vault(value) != value:
-        raise Refused("That looks like a number from the secure box. Keep it there.")
+    value = accepted_value(session, box, value)
     session.input_box = None
     await cancel_card(session, send)
     await confirm(session, send, box.name, value)
     shown = next((label for option, label in box.options if option == value), value)
     notes = [f"[Owner answered {box.name} = {value} in the {'tap options' if box.kind == 'choice' else 'input box'}. "
-             "Saved, confirmed and filled on the portal; no check needed.]"]
+             "Saved, confirmed and sent to the portal; no check needed. Do not say it is on the form until the "
+             "form state lists it as confirmed taken.]"]
     if box.name == "pin":
         notes.extend(await fill_pin_place(session, send, value))
     if box.name == "ifsc":
@@ -384,7 +419,7 @@ async def apply_input(session: Session, send: Send, box: InputBox, value: str) -
             notes.append("[The bank code in this IFSC is not one I know. Ask the owner to check it on the passbook.]")
         elif "bank_name" not in session.facts:
             await confirm(session, send, "bank_name", bank)
-            notes.append(f"[bank_name = {bank} from the IFSC, confirmed and filled.]")
+            notes.append(f"[bank_name = {bank} from the IFSC, confirmed and sent to the portal.]")
         else:
             notes.append(f"[This IFSC belongs to {bank}.]")
     return shown, "\n".join(notes)

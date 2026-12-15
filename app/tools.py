@@ -10,8 +10,9 @@ from datetime import datetime
 from .fields import (
     CHOICES,
     DATES,
-    FIELDS,
     INPUT_NAMES,
+    PLANT_FIELDS,
+    SAVED_FIELDS,
     WORKERS,
     InputBox,
     Refused,
@@ -24,6 +25,7 @@ from .fields import (
 )
 from .lookup import find_pin
 from .nic import SEPARATOR, NicError, Search, find_nic
+from .recovery import review_warnings
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -55,15 +57,18 @@ def function(name: str, description: str, /, **properties: dict) -> dict:
 
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
-NAMES = {"type": "array", "items": {**STRING, "enum": list(FIELDS)}}
+NAMES = {"type": "array", "items": {**STRING, "enum": list(SAVED_FIELDS)}}
 # Yes/no and short single-choice answers are hard to mishear: saved as confirmed and filled, no card.
 # What the portal copies into the first plant/unit when the owner says the work happens at the office.
 PLANT_NEEDS = ("business_name", "address_flat", "address_village", "address_city", "pin", "state", "district")
+# A plant/unit elsewhere: the confirmed plant_* address the portal types in, under the business name as the unit.
+OTHER_PLANT_NEEDS = ("plant_flat", "plant_village", "plant_city", "plant_pin", "plant_state", "plant_district")
+PORTAL_ACTIONS = ("generate_otp", "validate_pan", "add_plant", "add_other_plant", "review_form")
 # Cards are only for what speech-to-text can mishear: names, address lines and numbers. Choices, and values
 # looked up from reference data (state, district, bank_name, nic_code), do not need a read-back card.
 # A name is saved only from the owner's own words or a photo read this turn, never guessed from earlier chat.
 OWNER_NAMES = frozenset({"name", "pan_name", "business_name"})
-NO_CARD = frozenset({*CHOICES, "state", "district", "bank_name", "nic_code"})
+NO_CARD = frozenset({*CHOICES, "state", "district", "plant_state", "plant_district", "bank_name", "nic_code"})
 # The documents a photo can be read from (ask_photo, and the photo buttons in the secure box and IFSC question).
 PHOTO_DOCUMENTS = ("aadhaar", "pan", "passbook")
 
@@ -92,7 +97,7 @@ TOOLS = [
              "Use digits for counts and amounts, DD/MM/YYYY for dates, and for nic_code only codes find_nic "
              "returned in this conversation (a code from memory is refused): the main activity first, then up to "
              f"two more for other work the owner does, separated by '{SEPARATOR}'.",
-             name={**STRING, "enum": [name for name in FIELDS if name not in VAULT_KINDS]},
+             name={**STRING, "enum": [name for name in SAVED_FIELDS if name not in VAULT_KINDS]},
              value=STRING),
     function("read_back", "Show one 'Please check' card with the pending fields to confirm. "
              "For a secure value from a photo, ask the owner to check the masked value on their screen.", names=NAMES),
@@ -104,10 +109,13 @@ TOOLS = [
              names=NAMES),
     # No tab switching for the model: each call costs a model round the owner hears as silence. The server
     # brings the form forward for the OTP, and the chat comes back by itself.
-    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant). For generate_otp, "
-             "first fill Aadhaar and name. It brings the form into view, and the owner enters the OTP. "
-             "add_plant adds the official address as the first plant/unit.",
-             action={**STRING, "enum": ["generate_otp", "validate_pan", "add_plant"]}),
+    function("portal_action", "Run a portal action (generate_otp, validate_pan, add_plant, add_other_plant, "
+             "review_form). For generate_otp, first fill Aadhaar and name. It brings the form into view, and the "
+             "owner enters the OTP. add_plant adds the official address as the plant/unit. add_other_plant adds "
+             "the separate plant/unit address saved and confirmed in the plant_* fields instead. At final review "
+             "and after corrections, review_form checks for inconsistencies and requests private screenshots; "
+             "read a short summary aloud.",
+             action={**STRING, "enum": list(PORTAL_ACTIONS)}),
     function("ask_input", "Show a box or tap options to answer the question in this very reply. The prompt must "
              "ask about the selected field. Only call this tool when asking for one of these exact form fields — "
              "never for a general follow-up question, another field, or a number (PIN, mobile, email, IFSC) the owner "
@@ -147,7 +155,7 @@ def field_event(name: str, fact: Fact) -> dict:
 
 
 def check_names(names: list[str]) -> list[str]:
-    if not isinstance(names, list) or not names or any(name not in FIELDS for name in names):
+    if not isinstance(names, list) or not names or any(name not in SAVED_FIELDS for name in names):
         raise Refused("Provide a nonempty list of known field names.")
     return list(dict.fromkeys(names))
 
@@ -156,7 +164,7 @@ class ToolRunner:
     def __init__(
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
-        allow_portal: bool = True,
+        allow_portal: bool = True, clarify_only: bool = False,
         nic_search: Search | None = None,
     ):
         self.session = session
@@ -171,8 +179,11 @@ class ToolRunner:
         self.pan_validation_requested = False
         # False while the scripted Demo runs: the script presses its own portal steps.
         self.allow_portal = allow_portal
+        self.clarify_only = clarify_only
 
     async def run(self, tool: str, args: dict) -> str:
+        if self.clarify_only and tool not in ("find_pin", "find_nic", "classify"):
+            return "refused: Ask the owner for clarification and permission before attempting a fix."
         handlers = {
             "ask_secure": self.ask_secure, "save_field": self.save_field, "read_back": self.read_back,
             "confirm_fields": self.confirm_fields, "fill_portal": self.fill_portal,
@@ -235,11 +246,28 @@ class ToolRunner:
     async def save_field(self, name: str, value: str) -> str:
         if name in VAULT_KINDS:
             raise Refused("Use the secure box for this field.")
-        if name not in FIELDS:
+        if name not in SAVED_FIELDS:
             raise Refused("Unknown field.")
         value = clean_field(name, value)
         if self.session.mask_vault(value) != value or " HIDDEN – " in value:
             raise Refused("A hidden value cannot be saved in a regular field.")
+        if name == self.session.pan_recovery_field():
+            # A correction after PAN was rejected never confirms on its own, not even the "same as Aadhaar"
+            # name shortcut: the owner checks it on a card before it may be filled and revalidated.
+            rejected = self.session.pan_recovery.get("rejected")
+            if rejected is not None and value == rejected:
+                raise Refused("That is the same value the form rejected. Ask the owner for the value printed on "
+                              "their PAN card; do not retry unchanged details or guess one.")
+            self.pending_card = None
+            self.answering_card = None
+            await cancel_card(self.session, self.send)
+            fact = Fact(value, "pending")
+            self.session.facts[name] = fact
+            self.session.filled.discard(name)
+            await self.send(field_event(name, fact))
+            return (f"{name} = {value} is saved but not confirmed. Put it on a read_back card and wait for the "
+                    "owner to confirm it before filling it and revalidating PAN once. Even if it matches Aadhaar, "
+                    "confirm with the owner first; never guess a value.")
         if self.session.facts.get(name) == Fact(value, "confirmed"):
             filled = " and filled on the portal" if name in self.session.filled else ""
             return f"{name} is already confirmed{filled}. No card needed."
@@ -261,13 +289,14 @@ class ToolRunner:
         aadhaar = self.session.facts.get("name")
         if name == "nic_code":
             await confirm(self.session, self.send, name, value)
-            return (f"{name} = {value} saved, confirmed and filled on the portal. "
+            return (f"{name} = {value} saved, confirmed and sent to the portal. "
                     "Tell the owner in plain words what you registered their work as (use the everyday names, "
                     "in their language, never the official title); no card needed.")
         if name in NO_CARD and not self.heard.strip():
             fact = Fact(value, "pending")
             self.session.facts[name] = fact
             self.session.filled.discard(name)
+            self.session.fill_failed.discard(name)
             await self.send(field_event(name, fact))
             if name in INPUT_NAMES:
                 how = f"Call ask_input for {name} so the owner can tap an option, or ask them in chat."
@@ -277,10 +306,11 @@ class ToolRunner:
         if name in NO_CARD or (name == "pan_name" and same_name(value, aadhaar)):
             await confirm(self.session, self.send, name, value)
             why = " It matches the confirmed Aadhaar name." if name == "pan_name" else ""
-            return f"{name} = {value} saved, confirmed and filled on the portal.{why} No card needed."
+            return f"{name} = {value} saved, confirmed and sent to the portal.{why} No card needed."
         fact = Fact(value, "pending")
         self.session.facts[name] = fact
         self.session.filled.discard(name)
+        self.session.fill_failed.discard(name)
         await self.send(field_event(name, fact))
         if name == "pan_name" and aadhaar is not None:
             return (f"pan_name is pending: it differs from the Aadhaar name ({aadhaar.value}). Put it on the card "
@@ -421,7 +451,7 @@ class ToolRunner:
                     raise Refused("The card could not be confirmed. Call read_back again.")
                 extra = (" " + " ".join(notes)) if notes else ""
                 return (
-                    f"Confirmed and filled on the form: {', '.join(confirmed)}. "
+                    f"Confirmed and sent to the form: {', '.join(confirmed)}. "
                     f"This confirmation supplies no new values; continue with the next step.{extra}"
                 )
         for name in names:
@@ -430,7 +460,10 @@ class ToolRunner:
 
     async def fill_portal(self, names: list[str]) -> str:
         values = {}
-        for name in check_names(names):
+        names = check_names(names)
+        if plant := [name for name in names if name in PLANT_FIELDS]:
+            raise Refused(f"{', '.join(plant)} reach the portal with portal_action add_other_plant, not fill_portal.")
+        for name in names:
             if name in VAULT_KINDS:
                 if name not in self.session.vault:
                     raise Refused(f"{name} has no secure value.")
@@ -444,10 +477,26 @@ class ToolRunner:
                 values[name] = fact.value
         notes: list[str] = []
         sent = [name for name, value in values.items() if await send_fill(self.session, self.send, name, value, notes)]
-        reply = "Sent to the portal: " + ", ".join(sent)
+        reply = "Sent to the portal (the form confirms taking each one separately): " + ", ".join(sent)
         if unsent := [name for name in values if name not in sent]:
             reply += f". Not sent, the owner must check them again first: {', '.join(unsent)}."
         return reply + (" " + OTP_CLEARED_NOTE if notes else "")
+
+    def _not_on_its_way(self, names) -> list[str]:
+        """Prerequisites neither acknowledged on the form nor dispatched to it (they run in dispatch order
+        on the portal, so a fill sent just before its action still lands first)."""
+        return [name for name in names
+                if name not in self.session.filled and not self.session.awaiting_fill(name)]
+
+    def _refuse_unfilled(self, names, before: str) -> None:
+        if missing := self._not_on_its_way(names):
+            failed = [name for name in missing if name in self.session.fill_failed]
+            parts = []
+            if failed:
+                parts.append(f"the form did not take {', '.join(failed)}; fill them again first")
+            if rest := [name for name in missing if name not in failed]:
+                parts.append(f"fill {', '.join(rest)} on the portal first")
+            raise Refused(f"Not yet: {'; '.join(parts)} (needed before {before}).")
 
     async def portal_action(self, action: str) -> str:
         if not self.allow_portal:
@@ -456,12 +505,24 @@ class ToolRunner:
         if self.session.demo:
             event["demo"] = True
         official = self.session.official
+        if action == "review_form":
+            if self.session.vault_pending or any(f.status == "pending" for f in self.session.facts.values()):
+                raise Refused("Confirm pending changes before reviewing. Never describe drafts as filled.")
+            if not self.session.filled:
+                raise Refused("No fields have been sent to the form yet.")
+            if self.session.browser_review:
+                await self.send(event)
+                result = "Review images requested; ask the owner to check the portal if unavailable."
+            else:
+                result = "No images available. Review directly on the portal."
+            warnings = review_warnings(self.session)
+            if warnings:
+                return result + " Check before proceeding: " + " ".join(warnings)
+            return result + " Read a short summary aloud and ask what to change. Only the owner presses Submit."
         if action == "generate_otp":
             if self.session.otp_verified:
                 return "The Aadhaar OTP is already verified. Do not ask for it again; go on with the form."
-            missing = [name for name in ("aadhaar", "name") if name not in self.session.filled]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before generating the OTP.")
+            self._refuse_unfilled(("aadhaar", "name"), "generating the OTP")
             await self.send(event)
             self.session.otp_requested = True
             if official and not self.session.demo:  # Only the official site needs the owner to request it.
@@ -472,6 +533,9 @@ class ToolRunner:
                         "is verified.")
             return "OTP requested. An OTP box opens; the owner types the OTP there."
         if action == "validate_pan":
+            gate = self.session.pan_revalidate_gate()
+            if gate is not None:
+                raise Refused(gate)
             if "pan" not in self.session.vault:
                 raise Refused("Ask for PAN in the secure box before validating.")
             if "pan" in self.session.vault_pending:
@@ -480,29 +544,46 @@ class ToolRunner:
                 fact = self.session.facts.get(name)
                 if fact is None or fact.status != "confirmed":
                     raise Refused(f"Confirm {name} before validating PAN.")
-            missing = [name for name in PAN_DETAILS if name not in self.session.filled]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before validating PAN.")
+            self._refuse_unfilled(
+                ("organisation_type", "pan", "pan_name", "pan_dob"), "validating PAN")
             revision = self.session.pan_revision()
+            # The form echoes this id with its answer, so an answer sent again after a drop settles nothing twice.
+            event["attempt"] = attempt = secrets.token_hex(8)
+            self.session.pan_attempts.add(attempt)
             await self.send(event)
-            if not official and not self.session.demo:
+            if not self.session.demo:
                 self.session.pan_requests.append(revision)
             self.pan_validation_requested = True
+            self.session.pan_retry_sent()
             self.pending_input = None
             if official:
                 return ("Ask the owner to tick the PAN declaration and press PAN Validate on the portal. "
                         "Wait for the pan_validated event before asking the next question.")
             return "PAN validation requested. Wait for the pan_validated event before asking the next question."
         if action == "add_plant":
-            missing = [name for name in PLANT_NEEDS if name not in self.session.filled]
-            if missing:
-                raise Refused(f"Fill {', '.join(missing)} on the portal before adding the plant.")
+            self._refuse_unfilled(PLANT_NEEDS, "adding the plant")
             await self.send(event)
             if official:
                 return ("On the form the owner adds the plant/unit: Add Unit, then the unit's address "
                         "(the same as the official address), then Add Plant. Guide them through it on screen.")
             self.session.plant_requested = True
-            return "The official address was added as the first plant/unit on the portal."
+            return "Adding the official address as the first plant/unit on the portal."
+        if action == "add_other_plant":
+            self._refuse_unfilled(("business_name",), "adding the plant")
+            unit = {}
+            for name in PLANT_FIELDS:
+                fact = self.session.facts.get(name)
+                if fact is not None and fact.status == "confirmed":
+                    unit[name.removeprefix("plant_")] = fact.value
+            if missing := [name for name in OTHER_PLANT_NEEDS if name.removeprefix("plant_") not in unit]:
+                raise Refused(f"Save and confirm {', '.join(missing)} before adding the plant.")
+            if official:
+                await self.send(event)
+                return ("On the official site the owner adds the plant/unit: Add Unit, then this address, then "
+                        f"Add Plant: {plant_text(unit)}. Guide them through it on screen.")
+            await self.send({**event, "unit": unit})
+            self.session.plant_requested = True
+            return f"Adding the plant/unit at {plant_text(unit)} on the portal."
         if action == "show_portal":  # The scripted demo only: the model's tool has no tab actions.
             await self.send({"type": "show_tab", "tab": "portal"})
             return "The form is in view for the owner."
@@ -518,8 +599,14 @@ SECTIONS = {
                  "itr_filed", "gstin", *WORKERS),
     "address": ("address_flat", "address_premises", "address_village", "address_block", "address_road",
                 "address_city", "district", "state", "pin"),
+    "plant": PLANT_FIELDS,
     "money": ("investment", "turnover", "bank_name", "ifsc", "bank_account"),
 }
+
+
+def plant_text(unit: dict[str, str]) -> str:
+    parts = ("flat", "premises", "village", "block", "road", "city", "district", "state")
+    return ", ".join(unit[part] for part in parts if part in unit) + f" - {unit['pin']}"
 
 
 def sections(names) -> list[str]:
@@ -528,14 +615,19 @@ def sections(names) -> list[str]:
     return [key for key in ("owner", *SECTIONS) if key in found]
 
 
+# Inclusive rupee limits for the tool and model guidance. The standalone portal mirrors them;
+# tests/test_classification.py exercises both implementations at the boundaries.
+CLASSIFICATION_BANDS = (
+    ("Micro", 25_000_000, 100_000_000),
+    ("Small", 250_000_000, 1_000_000_000),
+    ("Medium", 1_250_000_000, 5_000_000_000),
+)
+
+
 async def classify(investment: int, turnover: int) -> str:
     if any(type(amount) is not int or amount < 0 for amount in (investment, turnover)):
         raise Refused("Give nonnegative whole rupee amounts.")
-    for name, max_investment, max_turnover in (
-        ("Micro", 25_000_000, 100_000_000),
-        ("Small", 250_000_000, 1_000_000_000),
-        ("Medium", 1_250_000_000, 5_000_000_000),
-    ):
+    for name, max_investment, max_turnover in CLASSIFICATION_BANDS:
         if investment <= max_investment and turnover <= max_turnover:
             return name
     return "Above the Medium limits."

@@ -92,6 +92,7 @@ def test_new_conversation_starts_a_new_receipt(ws_client):
         socket.receive_json()
         send_turn(socket, "secure_value", kind="aadhaar", value=AADHAAR)
         socket.send_json({"type": "reset"})
+        assert socket.receive_json() == {"type": "reset_done"}
         assert receipt(socket) == {
             "type": "privacy_receipt", "model_messages": 0, "ids_hidden": 0, "vault": [], "photos": 0,
         }

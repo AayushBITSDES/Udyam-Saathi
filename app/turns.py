@@ -8,15 +8,18 @@ import httpx
 from . import sarvam
 from .agent import Agent
 from .demo import DONE_LINE
-from .fields import InputBox, Refused, apply_input, cancel_card, confirm_card, document_note
+from .fields import InputBox, Refused, SecureInputRefused, apply_input, cancel_card, confirm_card, document_note
+from .idmask import mask_ids
+from .recovery import ISSUES
 from .sarvam import DOCUMENT_KINDS, SarvamClient, normalize_lang
-from .session import LABELS, VAULT_KINDS, Send, Session, assistant_event
+from .session import LABELS, PAN_RECOVERABLE, VAULT_KINDS, Send, Session, assistant_event
 from .speech import Voice
 from .tools import ToolRunner
 
 
 PORTAL_EVENTS = {
     "otp_verified": "[The owner entered the OTP and it was verified.]",
+    "form_issue": None,
     "pan_validated": None,  # Formatted below from ok and the optional code.
 }
 PAN_FAILURES = {
@@ -25,7 +28,30 @@ PAN_FAILURES = {
     "dob_format": "The date of birth format is invalid.",
     "no_consent": "The owner needs to give PAN consent on the portal.",
     "no_otp": "The Aadhaar OTP is not verified yet. The owner types it in the OTP box first.",
+    "name_mismatch": "The entered name does not match the PAN record.",
+    "dob_mismatch": "The date of birth or incorporation date does not match the PAN card.",
+    "temporary": "PAN validation could not be completed right now.",
     "other": "Validation failed.",
+}
+# Fixed, model-safe recovery steps for the live codes. The model says this to the owner in their own words; it
+# never sees a raw error. Code in Session/ToolRunner enforces the confirmation and retry rules.
+PAN_RECOVERY_GUIDE = {
+    "name_mismatch": (
+        "If a previous PAN photo supplied a different name, propose it; otherwise ask the owner to read the "
+        "name from the card or upload a PAN photo. Save only that "
+        "corrected name with save_field, put it on a read_back card and wait for the owner to confirm it before "
+        "filling it and revalidating once. Even if they say it is the same as Aadhaar, still confirm it on the "
+        "card: never confirm a corrected name without the owner's check and never guess one."
+    ),
+    "dob_mismatch": (
+        "Use a date from a PAN photo if available; otherwise ask for the date of birth or incorporation date "
+        "printed on the PAN card. Save only that corrected date with save_field, put it on a read_back card and wait for the owner to "
+        "confirm it before filling it and revalidating once. Never guess a date."
+    ),
+    "temporary": (
+        "The details are not the problem: retry portal_action(validate_pan) once with the same details. If it "
+        "fails again, stop retrying and ask the owner to try again shortly; do not change details or guess."
+    ),
 }
 
 
@@ -64,6 +90,12 @@ def with_message_id(send: Send, msg_id: str | None) -> Send:
     return tagged_send
 
 
+def refused_event(box: InputBox, exc: Refused) -> dict:
+    """Let the screen translate the reason without sending the rejected input back."""
+    code = "secure_value" if isinstance(exc, SecureInputRefused) else "format"
+    return {"type": "input_error", "id": box.id, "message": str(exc), "code": code}
+
+
 def pan_validated_note(message: dict) -> str:
     ok = message.get("ok")
     if not isinstance(ok, bool):
@@ -71,8 +103,12 @@ def pan_validated_note(message: dict) -> str:
     if ok:
         return "[PAN was validated on the portal.]"
     code = message.get("code")
-    reason = PAN_FAILURES.get(code, PAN_FAILURES["other"]) if isinstance(code, str) else PAN_FAILURES["other"]
-    return f"[PAN validation failed on the portal: {reason}]"
+    code = code if isinstance(code, str) and code in PAN_FAILURES else "other"
+    reason = PAN_FAILURES[code]
+    note = f"[PAN validation failed on the portal: {reason}]"
+    if guide := PAN_RECOVERY_GUIDE.get(code):
+        note += " " + guide
+    return note
 
 
 def media(message: dict) -> tuple[bytes, str]:
@@ -126,7 +162,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         try:
             shown, _ = await apply_input(session, send, box, message.get("value"))
         except Refused as exc:
-            await send({"type": "input_error", "id": box.id, "message": str(exc)})
+            await send(refused_event(box, exc))
             return
         await send({"type": "transcript", "text": shown, "input": box.name})
     elif event == "secure_value":
@@ -139,6 +175,7 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             raise BadMessage("Choose Aadhaar, PAN or bank account.")
         on_portal = kind in session.filled
         try:
+            on_portal = on_portal or session.awaiting_fill(kind)
             await send(session.store_vault(kind, value))
         except ValueError:
             raise BadMessage("Check the secure value and try again.") from None
@@ -147,10 +184,10 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
         if on_portal:  # A correction to a number already on the portal replaces it there too.
             await ToolRunner(session, send).fill_portal([kind])
     elif event in ("user_text", "audio"):
-        ai = agent.client is not None and control is not None
+        responder = control if agent.client is not None else None
         language_code = ""
         if event == "audio":
-            if not ai or sarvam is None:
+            if responder is None or sarvam is None:
                 raise BadMessage(DEMO_DEAF)
             audio, mime = media(message)
             text, language_code = await transcribe(sarvam, session, audio, mime)
@@ -159,14 +196,14 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
                 raise BadMessage("No speech was detected. Try recording again.")
         else:
             text = required_text(message, "text")
-        if ai:
+        if responder is not None:
             await send({"type": "thinking", "on": True})
             try:
-                await control.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
+                await responder.interrupt(agent, sarvam, text, language_code=language_code, card_id=message.get("card"))
             finally:
                 await send({"type": "thinking", "on": False})
             return
-        await send({"type": "transcript", "text": session.mask_vault(text)})
+        await send({"type": "transcript", "text": mask_ids(session.mask_vault(text))})
         if control is not None and not control.done:
             await control.pause()  # No AI to answer: the presenter talks, then taps ▶.
         else:
@@ -177,7 +214,8 @@ async def demo_message(session: Session, send: Send, agent: Agent, sarvam: Sarva
             pan_validated_note(message)  # Checks the shape.
             session.validate_pan(message["ok"])
             if control is not None:
-                control.pan_result(message["ok"])
+                code = message.get("code")
+                control.pan_result(message["ok"], code if isinstance(code, str) and code in PAN_FAILURES else "other")
         elif portal_event == "otp_verified":
             if not session.verify_otp(message.get("revision")):
                 return
@@ -194,13 +232,22 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     session.photo_names = {}  # Only a photo read in this very turn can supply a name on a silent turn.
     if event == "set_lang":
         session.lang = session.selected_lang = normalize_lang(message.get("lang"))
-        session.lang_lock = None
+        session.set_language_lock(None)
         return
     if event == "demo":  # run_messages starts the Demo, so one is already running here.
         raise BadMessage("Reset to replay Demo mode.")
     if event == "portal_event":
         if message.get("event") == "otp_sent":
             return
+        if (message.get("event") == "otp_verified" and session.otp_verified
+                and session.matches_otp_revision(message.get("revision"))):
+            return  # Sent again by a phone back from a drop: already counted, so no second turn.
+        if message.get("event") == "pan_validated" and "attempt" in message:
+            # An answer to one validation ask, settled once: one sent again by a phone back from a drop, or for an
+            # ask from before a Reset or reopen, is ignored.
+            if message["attempt"] not in session.pan_attempts:
+                return
+            session.pan_attempts.discard(message["attempt"])
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
             if session.matches_otp_revision(message.get("revision")):
                 session.clear_otp()
@@ -220,6 +267,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         raise BadMessage(VOICE_SWITCHED_OFF)
 
     owner_text = event in ("user_text", "audio", "live_text")
+    clarify_only = False
     language_code = ""
     stt_ms: int | None = None
     await send({"type": "thinking", "on": True})
@@ -259,7 +307,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             if kind not in DOCUMENT_KINDS:
                 raise BadMessage("Choose Aadhaar, PAN or passbook.")
             image, mime = media(message)
-            if getattr(session.input_box, "kind", "") == "photo":  # The photo answers the photo request.
+            if session.input_box is not None and session.input_box.kind == "photo":
                 await send({"type": "input_closed", "id": session.input_box.id})
                 session.input_box = None
             fields = await read_photo(sarvam, image, mime, kind)
@@ -277,7 +325,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             try:
                 shown, text = await apply_input(session, send, box, message.get("value"))
             except Refused as exc:
-                await send({"type": "input_error", "id": box.id, "message": str(exc)})
+                await send(refused_event(box, exc))
                 return
             await send({"type": "transcript", "text": shown, "input": box.name})
         elif event == "readback_yes":
@@ -286,17 +334,44 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             confirmed = await confirm_card(session, send, card_id=card_id, fill=True, notes=notes)
             if not confirmed or agent.client is None:
                 return
-            lines = [f"[Owner tapped Correct on read-back; confirmed and filled: {', '.join(confirmed)}]", *notes]
+            lines = [f"[Owner tapped Correct on read-back; confirmed and sent to the portal: {', '.join(confirmed)}]", *notes]
             text = "\n".join(lines)
         elif event == "portal_event":
             portal_event = required_text(message, "event")
             if portal_event not in PORTAL_EVENTS:
                 raise BadMessage("Unrecognized portal event.")
-            if portal_event == "pan_validated":
+            if portal_event == "form_issue":
+                code = message.get("code")
+                issue = ISSUES.get(code) if isinstance(code, str) else None
+                clarify_only = True
+                text = (f"[{issue or ISSUES['other']} Explain briefly. Ask permission before any fix. "
+                        "Do not retry submission or claim success.]")
+            elif portal_event == "pan_validated":
                 text = pan_validated_note(message)
-                session.validate_pan(message["ok"])
-                if message["ok"] and not session.pan_validated:
+                if session.official and not message["ok"]:
+                    # A site notice has no revision token. It cannot reject the current values or settle a request.
+                    text = f"[{ISSUES['pan_check']}]"
+                    clarify_only = True
+                elif not session.validate_pan(message["ok"]):
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
+                    if session.official:
+                        # The site validates once per page and cannot say which details it checked.
+                        text = ("[The official site shows PAN validated and has moved past PAN, but PAN details were "
+                                "sent to the form after validation was asked for, so the app cannot tell which "
+                                "details it checked. Ask the owner to check that the PAN, name and date of birth on "
+                                "the site match what they confirmed. Do not say the current details are validated.]")
+                        clarify_only = True
+                elif message["ok"]:
+                    session.pan_validation_succeeded()
+                else:
+                    code = message.get("code")
+                    code = code if isinstance(code, str) and code in PAN_FAILURES else "other"
+                    clarify_only = code == "other"
+                    if code in PAN_RECOVERABLE:
+                        session.pan_validation_failed(code)
+                    elif code == "other" and not session.pan_recovery:
+                        session.pan_validation_failed("other")
+                    # A generic rejection cannot clear a known mismatch or restore the retry budget.
             else:
                 if not session.verify_otp(message.get("revision")):
                     if session.official:
@@ -311,7 +386,7 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
         try:
             reply, lang = await agent.turn(
                 session, send, text, owner_text=owner_text, language_code=language_code,
-                card_id=message.get("card") if owner_text else None, voice=voice,
+                card_id=message.get("card") if owner_text else None, voice=voice, clarify_only=clarify_only,
             )
             if not voice.used:
                 await voice.say(reply, lang)

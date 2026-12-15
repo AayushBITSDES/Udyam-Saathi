@@ -11,10 +11,10 @@ import app.main as main
 from app import demo, demo_script
 from app.demo import MOVE_ON, NOT_READY, DemoControl, run_demo, script_lines
 from app.fields import apply_input, build_box, confirm, confirm_card
-from app.session import Fact, ReadbackCard, Session
+from app.session import Fact, ReadbackCard, Session, form_year
 from app.tools import ToolRunner
 from app.turns import demo_message
-from tests.conftest import calls, function_call, make_agent, say
+from tests.conftest import ack_fill, calls, function_call, make_agent, say
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 REAL_PORTAL = demo_script.ScriptSteps.portal
@@ -32,7 +32,7 @@ def run_script(**kwargs):
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     asyncio.run(run_demo(session, send, sleep=kwargs.pop("sleep", instant), **kwargs))
     return session, events
@@ -43,7 +43,7 @@ async def start(sleep_for=0.01):
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def short(_seconds):
         await asyncio.sleep(sleep_for)
@@ -60,13 +60,15 @@ async def until_line(events, words, timeout=5.0):
 
 
 def portal_answers(monkeypatch, *answers):
-    """The mock portal's pan_validated replies, one per validate_pan request; None or none left: no reply."""
+    """The mock portal's pan_validated replies, one per validate_pan request; an answer is True/False or a
+    (ok, code) pair, and None or none left means no reply."""
     original, left = REAL_PORTAL, list(answers)
 
     async def portal(self, name):
         await original(self, name)
         if name == "validate_pan" and left and (answer := left.pop(0)) is not None:
-            asyncio.get_running_loop().call_soon(self.pan_result, answer)
+            ok, code = answer if isinstance(answer, tuple) else (answer, None)
+            asyncio.get_running_loop().call_soon(self.pan_result, ok, code)
 
     monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
 
@@ -89,7 +91,7 @@ def changed_workers(on_waiting):
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
         if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
             assert session.facts["workers_female"] == Fact("3", "pending")  # The script did not approve it.
             asyncio.ensure_future(on_waiting(session, send))
@@ -159,7 +161,7 @@ def test_scripted_tap_leaves_the_viewers_tap(quick):
     session, events, tapped = Session(), [], []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         box = session.input_box
@@ -178,7 +180,7 @@ def test_a_dismissed_name_never_reaches_the_pan_or_a_ready_form(quick):
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
         if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
             asyncio.ensure_future(session.demo_ctl.resume())  # ▶ instead of Correct: the card is dismissed.
 
@@ -202,7 +204,7 @@ def test_scripted_secure_value_leaves_the_viewers_entry():
     session, events = Session(), []
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         if events[-1].get("type") == "secure_box" and events[-1]["kind"] == "aadhaar" and not session.vault:
@@ -221,7 +223,7 @@ def test_cutting_into_a_card_summary_still_shows_the_card(quick):
 
         async def send(event):
             nonlocal cut
-            events.append(event)
+            events.append(event); ack_fill(session, event)
             control = session.demo_ctl
             if event.get("type") == "assistant" and "महिलाएँ 3" in event["text"] and not cut:
                 cut = True  # Someone cuts in while the summary is spoken, before the card is out.
@@ -251,7 +253,7 @@ def run_with_portal(message, when):
     no_ai = SimpleNamespace(client=None)
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal sent
@@ -299,7 +301,7 @@ def pan_run(monkeypatch, *answers, values=("13/08/1986",), in_flight=False):
     done = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal done
@@ -338,6 +340,50 @@ def test_a_late_approval_counts_only_for_the_details_it_was_asked_for(monkeypatc
     assert len(asks) == 2 and said[-1].startswith("The form is ready")
 
 
+def test_demo_reads_the_pan_name_after_a_real_name_mismatch(monkeypatch):
+    portal_answers(monkeypatch, (False, "name_mismatch"), True)
+    session, events = run_script()
+    said = lines(events)
+    assert any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert session.facts["pan_name"] == Fact("SUNITA KUMARI DEVI", "confirmed")
+    fills = [e["value"] for e in events if e["type"] == "portal_fill" and e["name"] == "pan_name"]
+    assert fills[-1] == "SUNITA KUMARI DEVI"
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 2
+    assert said[-1].startswith("The form is ready")
+
+
+def test_demo_does_not_guess_a_pan_name_when_the_viewer_changed_it(monkeypatch):
+    session, events = Session(), []
+
+    async def send(event):
+        events.append(event)
+
+    async def portal(self, name):
+        await REAL_PORTAL(self, name)
+        if name == "validate_pan":
+            session.facts["pan_name"] = Fact("SUNITA SHARMA", "confirmed")  # Someone watching corrected it.
+            asyncio.get_running_loop().call_soon(self.pan_result, False, "name_mismatch")
+
+    monkeypatch.setattr(demo_script.ScriptSteps, "portal", portal)
+    asyncio.run(run_demo(session, send, sleep=instant))
+    said = lines(events)
+    assert session.facts["pan_name"] == Fact("SUNITA SHARMA", "confirmed")
+    assert not any(e["type"] == "portal_fill" and e["value"] == demo_script.DEMO_PAN_NAME for e in events)
+    assert not any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 1
+    assert NOT_READY["en"] in said
+
+
+def test_demo_does_not_read_the_pan_name_for_a_date_mismatch(monkeypatch):
+    portal_answers(monkeypatch, (False, "dob_mismatch"), True)
+    session, events = run_script()
+    said = lines(events)
+    assert not any("पैन कार्ड पर आपका पूरा नाम" in text for text in said)
+    assert not any(e["type"] == "portal_fill" and e["value"] == demo_script.DEMO_PAN_NAME for e in events)
+    assert len([e for e in events if e.get("action") == "validate_pan"]) == 1
+    assert NOT_READY["en"] in said
+
+
 def test_follow_up_after_a_clean_run_says_ready():
     session, _ = run_script()
     assert "her form is ready for her to submit" in session.demo_ctl.note()
@@ -348,7 +394,7 @@ def test_continue_during_the_answer_is_honoured_when_it_ends(quick):
         session, events = Session(), []
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         control = DemoControl(session, send, sleep=asyncio.sleep)
         await control.pause()
@@ -368,7 +414,7 @@ def test_script_follows_a_changed_name_and_category():
     changed = False
 
     async def send(event):
-        events.append(event)
+        events.append(event); ack_fill(session, event)
 
     async def sleep(_seconds):
         nonlocal changed
@@ -431,7 +477,7 @@ def test_resume_button_closes_open_widgets():
         session, events = Session(), []
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         control = DemoControl(session, send, sleep=asyncio.sleep)
         await control.pause()
@@ -462,7 +508,7 @@ def test_line_waits_for_the_browser_ack():
         session.vault["pan"] = "ABCDE1234F"
 
         async def send(event):
-            events.append(event)
+            events.append(event); ack_fill(session, event)
 
         async def never(_seconds):
             await asyncio.Event().wait()
@@ -520,12 +566,12 @@ def test_ai_answers_an_interruption_and_the_script_resumes(quick):
 
     session, events = asyncio.run(scenario())
     note = next(item["content"] for item in responses.calls[0]["input"] if item.get("role") == "developer")
-    assert "Demo walkthrough" in note and "2024–25 का ITR भरा था?" in note
+    assert "Demo walkthrough" in note and f"{form_year()['py']} का ITR भरा था?" in note
     outputs = [item for item in responses.calls[1]["input"] if item.get("type") == "function_call_output"]
     assert outputs[0]["output"].startswith("refused: The demo walkthrough")
     said = lines(events)
     assert "A proprietor uses their own PAN. Without one, apply for it first." in said
-    assert said.count("2024–25 का ITR भरा था?") == 2 and MOVE_ON["hi"] in said
+    assert said.count(f"{form_year()['py']} का ITR भरा था?") == 2 and MOVE_ON["hi"] in said
     assert {"type": "transcript", "text": "What if she has no PAN?"} in events
     assert [e["action"] for e in events if e["type"] == "portal_action"] == ["generate_otp", "validate_pan", "add_plant"]
     assert events[-1] == {"type": "demo_state", "state": "done"}
@@ -619,7 +665,7 @@ def test_browser_acks_lines_and_offers_continue():
     speech = (WEB / "speech.js").read_text()
     drain = speech[speech.index("function drain()"):speech.index("function playOne")]
     assert drain.index("token !== state.token") < drain.index("item.onDone")  # Only a natural end acks.
-    app = (WEB / "app.js").read_text()
+    app = (WEB / "app.js").read_text() + (WEB / "page.js").read_text()
     assert '"demo_spoken"' in app and '"demo_resume"' in app and '"demo_audio"' in app
     assert 'id="btn-demo-continue"' in (WEB / "index.html").read_text()
     recorder = (WEB / "recorder.js").read_text()

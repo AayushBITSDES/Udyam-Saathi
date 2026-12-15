@@ -11,6 +11,7 @@ from app.demo import NOT_READY, DemoControl, run_demo
 from app.fields import confirm_card
 from app.session import AadhaarLocked, Fact, Session
 from app.turns import demo_message
+from tests.conftest import ack_fill
 
 
 async def _instant(_seconds):
@@ -351,7 +352,7 @@ def test_demo_interruption_edits_are_preserved_and_need_fresh_confirm_or_otp(
 
         async def send(event):
             nonlocal otp_left
-            events.append(event)
+            events.append(event); ack_fill(session, event)
             if event == {"type": "demo_state", "state": "waiting"} and session.readback_card is not None:
                 if dismiss_pending:
                     asyncio.ensure_future(session.demo_ctl.resume())

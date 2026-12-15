@@ -12,6 +12,7 @@
       photoFailed: "Couldn't read the photo", tryAgain: "Try again", photoFormat: "Send a JPG or PNG photo",
       aadhaarPhoto: "Aadhaar photo", panPhoto: "PAN photo",
       inputTrust: "Goes to the AI and your form. Nothing is stored.",
+      inputSecureErr: "That's a secure number. Type it in the secure box, not here.",
       mobileTitle: "Enter your mobile number", mobileHint: "10 digits, starting with 6, 7, 8 or 9",
       mobileErr: "Enter 10 digits starting with 6, 7, 8 or 9",
       pinTitle: "Enter your PIN code", pinHint: "6 digits, like 421301", pinErr: "Enter a 6-digit PIN code",
@@ -20,7 +21,7 @@
       ifscErr: "4 letters, a zero, then 6 letters or digits",
       choose: "Choose", send: "Send", passbookPhoto: "Passbook or cheque photo", typeIfsc: "Type IFSC", typeIt: "Type it",
       optYes: "Yes", optNo: "No", optMale: "Male", optFemale: "Female", optOthers: "Others", optExempted: "Exempted",
-      secOwner: "About you", secBusiness: "Business details", secAddress: "Address", secMoney: "Money and bank"
+      secOwner: "About you", secBusiness: "Business details", secAddress: "Address", secPlant: "Work address", secMoney: "Money and bank"
     },
     hi: {
       photoHint: "हम इसे पढ़ लेंगे। नंबर AI से छिपा रहता है।",
@@ -28,6 +29,7 @@
       photoFailed: "फ़ोटो पढ़ी नहीं जा सकी", tryAgain: "फिर से भेजें", photoFormat: "JPG या PNG फ़ोटो भेजें",
       aadhaarPhoto: "आधार की फ़ोटो", panPhoto: "पैन की फ़ोटो",
       inputTrust: "AI और आपके फ़ॉर्म तक जाएगा। कुछ भी सेव नहीं होता।",
+      inputSecureErr: "यह सुरक्षित बॉक्स का नंबर लगता है। इसे सुरक्षित बॉक्स में ही डालें, यहाँ नहीं।",
       mobileTitle: "अपना मोबाइल नंबर डालें", mobileHint: "10 अंक, 6, 7, 8 या 9 से शुरू",
       mobileErr: "6, 7, 8 या 9 से शुरू होने वाले 10 अंक डालें",
       pinTitle: "अपना पिन कोड डालें", pinHint: "6 अंक, जैसे 421301", pinErr: "6 अंकों का पिन कोड डालें",
@@ -36,7 +38,7 @@
       ifscErr: "4 अक्षर, फिर शून्य, फिर 6 अक्षर या अंक",
       choose: "चुनें", send: "भेजें", passbookPhoto: "पासबुक या cheque फ़ोटो", typeIfsc: "IFSC लिखें", typeIt: "लिखें",
       optYes: "हाँ", optNo: "नहीं", optMale: "पुरुष", optFemale: "महिला", optOthers: "अन्य", optExempted: "छूट है",
-      secOwner: "आपकी जानकारी", secBusiness: "काम की जानकारी", secAddress: "पता", secMoney: "पैसा और बैंक"
+      secOwner: "आपकी जानकारी", secBusiness: "काम की जानकारी", secAddress: "पता", secPlant: "काम की जगह का पता", secMoney: "पैसा और बैंक"
     },
     gu: {
       photoHint: "અમે તે વાંચી લઈશું. નંબર AI થી છુપાયેલો રહે છે.",
@@ -44,6 +46,7 @@
       photoFailed: "ફોટો વાંચી શકાયો નહીં", tryAgain: "ફરી મોકલો", photoFormat: "JPG અથવા PNG ફોટો મોકલો",
       aadhaarPhoto: "આધારનો ફોટો", panPhoto: "પાનનો ફોટો",
       inputTrust: "AI અને તમારા ફોર્મમાં જશે. કંઈ સાચવાતું નથી.",
+      inputSecureErr: "આ સુરક્ષિત બોક્સનો નંબર લાગે છે. તેને સુરક્ષિત બોક્સમાં જ ભરો, અહીં નહીં.",
       mobileTitle: "તમારો મોબાઇલ નંબર લખો", mobileHint: "10 અંક, 6, 7, 8 કે 9 થી શરૂ",
       mobileErr: "6, 7, 8 કે 9 થી શરૂ થતા 10 અંક લખો",
       pinTitle: "તમારો પિન કોડ લખો", pinHint: "6 અંક, જેમ કે 421301", pinErr: "6 અંકનો પિન કોડ લખો",
@@ -52,7 +55,7 @@
       ifscErr: "4 અક્ષર, શૂન્ય, પછી 6 અક્ષર કે અંક",
       choose: "પસંદ કરો", send: "મોકલો", passbookPhoto: "પાસબુક ફોટો", typeIfsc: "IFSC લખો", typeIt: "લખો",
       optYes: "હા", optNo: "ના", optMale: "પુરુષ", optFemale: "સ્ત્રી", optOthers: "અન્ય", optExempted: "મુક્તિ છે",
-      secOwner: "તમારી માહિતી", secBusiness: "વ્યવસાયની માહિતી", secAddress: "સરનામું", secMoney: "પૈસા અને બેંક"
+      secOwner: "તમારી માહિતી", secBusiness: "વ્યવસાયની માહિતી", secAddress: "સરનામું", secPlant: "કામના સ્થળનું સરનામું", secMoney: "પૈસા અને બેંક"
     },
     bn: {
       photoHint: "আমরা এটা পড়ে নেব। নম্বরটি AI থেকে লুকানো থাকে।",
@@ -60,6 +63,7 @@
       photoFailed: "ছবিটি পড়া যায়নি", tryAgain: "আবার পাঠান", photoFormat: "JPG বা PNG ছবি পাঠান",
       aadhaarPhoto: "আধারের ছবি", panPhoto: "প্যানের ছবি",
       inputTrust: "AI আর আপনার ফর্মে যাবে। কিছুই সংরক্ষণ হয় না।",
+      inputSecureErr: "এটি সুরক্ষিত বাক্সের নম্বর বলে মনে হচ্ছে। এটি সুরক্ষিত বাক্সেই দিন, এখানে নয়।",
       mobileTitle: "আপনার মোবাইল নম্বর লিখুন", mobileHint: "10 সংখ্যা, 6, 7, 8 বা 9 দিয়ে শুরু",
       mobileErr: "6, 7, 8 বা 9 দিয়ে শুরু 10 সংখ্যা লিখুন",
       pinTitle: "আপনার পিন কোড লিখুন", pinHint: "6 সংখ্যা, যেমন 421301", pinErr: "6 সংখ্যার পিন কোড লিখুন",
@@ -68,7 +72,7 @@
       ifscErr: "4 অক্ষর, শূন্য, তারপর 6 অক্ষর বা সংখ্যা",
       choose: "বেছে নিন", send: "পাঠান", passbookPhoto: "পাসবইয়ের ছবি", typeIfsc: "IFSC লিখুন", typeIt: "লিখুন",
       optYes: "হ্যাঁ", optNo: "না", optMale: "পুরুষ", optFemale: "মহিলা", optOthers: "অন্যান্য", optExempted: "ছাড় আছে",
-      secOwner: "আপনার তথ্য", secBusiness: "ব্যবসার তথ্য", secAddress: "ঠিকানা", secMoney: "টাকা ও ব্যাংক"
+      secOwner: "আপনার তথ্য", secBusiness: "ব্যবসার তথ্য", secAddress: "ঠিকানা", secPlant: "কাজের জায়গার ঠিকানা", secMoney: "টাকা ও ব্যাংক"
     },
     mr: {
       photoHint: "आम्ही ते वाचून घेऊ. नंबर AI पासून लपवलेला राहतो.",
@@ -76,6 +80,7 @@
       photoFailed: "फोटो वाचता आला नाही", tryAgain: "पुन्हा पाठवा", photoFormat: "JPG किंवा PNG फोटो पाठवा",
       aadhaarPhoto: "आधारचा फोटो", panPhoto: "पॅनचा फोटो",
       inputTrust: "AI आणि तुमच्या फॉर्मपर्यंत जाईल. काहीही सेव होत नाही.",
+      inputSecureErr: "हा सुरक्षित बॉक्समधील क्रमांक वाटतो. तो सुरक्षित बॉक्समध्येच टाका, इथे नाही.",
       mobileTitle: "तुमचा मोबाइल नंबर टाका", mobileHint: "10 अंक, 6, 7, 8 किंवा 9 ने सुरू",
       mobileErr: "6, 7, 8 किंवा 9 ने सुरू होणारे 10 अंक टाका",
       pinTitle: "तुमचा पिन कोड टाका", pinHint: "6 अंक, उदा. 421301", pinErr: "6 अंकी पिन कोड टाका",
@@ -84,7 +89,7 @@
       ifscErr: "4 अक्षरे, शून्य, मग 6 अक्षरे किंवा अंक",
       choose: "निवडा", send: "पाठवा", passbookPhoto: "पासबुक फोटो", typeIfsc: "IFSC लिहा", typeIt: "लिहा",
       optYes: "हो", optNo: "नाही", optMale: "पुरुष", optFemale: "स्त्री", optOthers: "इतर", optExempted: "सूट आहे",
-      secOwner: "तुमची माहिती", secBusiness: "व्यवसायाची माहिती", secAddress: "पत्ता", secMoney: "पैसे आणि बँक"
+      secOwner: "तुमची माहिती", secBusiness: "व्यवसायाची माहिती", secAddress: "पत्ता", secPlant: "कामाच्या ठिकाणचा पत्ता", secMoney: "पैसे आणि बँक"
     },
     pa: {
       photoHint: "ਅਸੀਂ ਇਸਨੂੰ ਪੜ੍ਹ ਲਵਾਂਗੇ। ਨੰਬਰ AI ਤੋਂ ਲੁਕਿਆ ਰਹਿੰਦਾ ਹੈ।",
@@ -92,6 +97,7 @@
       photoFailed: "ਫੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ", tryAgain: "ਦੁਬਾਰਾ ਭੇਜੋ", photoFormat: "JPG ਜਾਂ PNG ਫੋਟੋ ਭੇਜੋ",
       aadhaarPhoto: "ਆਧਾਰ ਦੀ ਫੋਟੋ", panPhoto: "ਪੈਨ ਦੀ ਫੋਟੋ",
       inputTrust: "AI ਅਤੇ ਤੁਹਾਡੇ ਫਾਰਮ ਤੱਕ ਜਾਵੇਗਾ। ਕੁਝ ਵੀ ਸੇਵ ਨਹੀਂ ਹੁੰਦਾ।",
+      inputSecureErr: "ਇਹ ਸੁਰੱਖਿਅਤ ਬਾਕਸ ਦਾ ਨੰਬਰ ਲੱਗਦਾ ਹੈ। ਇਸਨੂੰ ਸੁਰੱਖਿਅਤ ਬਾਕਸ ਵਿੱਚ ਹੀ ਪਾਓ, ਇੱਥੇ ਨਹੀਂ।",
       mobileTitle: "ਆਪਣਾ ਮੋਬਾਈਲ ਨੰਬਰ ਪਾਓ", mobileHint: "10 ਅੰਕ, 6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ",
       mobileErr: "6, 7, 8 ਜਾਂ 9 ਨਾਲ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲੇ 10 ਅੰਕ ਪਾਓ",
       pinTitle: "ਆਪਣਾ ਪਿੰਨ ਕੋਡ ਪਾਓ", pinHint: "6 ਅੰਕ, ਜਿਵੇਂ 421301", pinErr: "6 ਅੰਕਾਂ ਦਾ ਪਿੰਨ ਕੋਡ ਪਾਓ",
@@ -100,7 +106,7 @@
       ifscErr: "4 ਅੱਖਰ, ਸਿਫ਼ਰ, ਫਿਰ 6 ਅੱਖਰ ਜਾਂ ਅੰਕ",
       choose: "ਚੁਣੋ", send: "ਭੇਜੋ", passbookPhoto: "ਪਾਸਬੁੱਕ ਫੋਟੋ", typeIfsc: "IFSC ਲਿਖੋ", typeIt: "ਲਿਖੋ",
       optYes: "ਹਾਂ", optNo: "ਨਹੀਂ", optMale: "ਪੁਰਸ਼", optFemale: "ਔਰਤ", optOthers: "ਹੋਰ", optExempted: "ਛੋਟ ਹੈ",
-      secOwner: "ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ", secBusiness: "ਕਾਰੋਬਾਰ ਦੀ ਜਾਣਕਾਰੀ", secAddress: "ਪਤਾ", secMoney: "ਪੈਸਾ ਅਤੇ ਬੈਂਕ"
+      secOwner: "ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ", secBusiness: "ਕਾਰੋਬਾਰ ਦੀ ਜਾਣਕਾਰੀ", secAddress: "ਪਤਾ", secPlant: "ਕੰਮ ਵਾਲੀ ਥਾਂ ਦਾ ਪਤਾ", secMoney: "ਪੈਸਾ ਅਤੇ ਬੈਂਕ"
     },
     kn: {
       photoHint: "ನಾವು ಅದನ್ನು ಓದುತ್ತೇವೆ. ಸಂಖ್ಯೆ AI ಗೆ ಕಾಣುವುದಿಲ್ಲ.",
@@ -108,6 +114,7 @@
       photoFailed: "ಫೋಟೋ ಓದಲಾಗಲಿಲ್ಲ", tryAgain: "ಮತ್ತೆ ಕಳುಹಿಸಿ", photoFormat: "JPG ಅಥವಾ PNG ಫೋಟೋ ಕಳುಹಿಸಿ",
       aadhaarPhoto: "ಆಧಾರ್ ಫೋಟೋ", panPhoto: "ಪ್ಯಾನ್ ಫೋಟೋ",
       inputTrust: "AI ಮತ್ತು ನಿಮ್ಮ ಫಾರ್ಮ್‌ಗೆ ಹೋಗುತ್ತದೆ. ಏನೂ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.",
+      inputSecureErr: "ಇದು ಸುರಕ್ಷಿತ ಬಾಕ್ಸ್‌ನ ಸಂಖ್ಯೆ ಎನಿಸುತ್ತದೆ. ಅದನ್ನು ಸುರಕ್ಷಿತ ಬಾಕ್ಸ್‌ನಲ್ಲೇ ನಮೂದಿಸಿ, ಇಲ್ಲಿ ಅಲ್ಲ.",
       mobileTitle: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ", mobileHint: "10 ಅಂಕೆಗಳು, 6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭ",
       mobileErr: "6, 7, 8 ಅಥವಾ 9 ರಿಂದ ಆರಂಭವಾಗುವ 10 ಅಂಕೆಗಳು",
       pinTitle: "ನಿಮ್ಮ ಪಿನ್ ಕೋಡ್ ನಮೂದಿಸಿ", pinHint: "6 ಅಂಕೆಗಳು, ಉದಾ. 421301", pinErr: "6 ಅಂಕೆಯ ಪಿನ್ ಕೋಡ್ ನಮೂದಿಸಿ",
@@ -116,7 +123,7 @@
       ifscErr: "4 ಅಕ್ಷರ, ಸೊನ್ನೆ, ನಂತರ 6 ಅಕ್ಷರ ಅಥವಾ ಅಂಕೆ",
       choose: "ಆಯ್ಕೆಮಾಡಿ", send: "ಕಳುಹಿಸಿ", passbookPhoto: "ಪಾಸ್‌ಬುಕ್ ಫೋಟೋ", typeIfsc: "IFSC ಬರೆಯಿರಿ", typeIt: "ಬರೆಯಿರಿ",
       optYes: "ಹೌದು", optNo: "ಇಲ್ಲ", optMale: "ಪುರುಷ", optFemale: "ಮಹಿಳೆ", optOthers: "ಇತರೆ", optExempted: "ವಿನಾಯಿತಿ ಇದೆ",
-      secOwner: "ನಿಮ್ಮ ಮಾಹಿತಿ", secBusiness: "ವ್ಯಾಪಾರದ ಮಾಹಿತಿ", secAddress: "ವಿಳಾಸ", secMoney: "ಹಣ ಮತ್ತು ಬ್ಯಾಂಕ್"
+      secOwner: "ನಿಮ್ಮ ಮಾಹಿತಿ", secBusiness: "ವ್ಯಾಪಾರದ ಮಾಹಿತಿ", secAddress: "ವಿಳಾಸ", secPlant: "ಕೆಲಸದ ಸ್ಥಳದ ವಿಳಾಸ", secMoney: "ಹಣ ಮತ್ತು ಬ್ಯಾಂಕ್"
     },
     te: {
       photoHint: "మేము దాన్ని చదువుతాము. నంబర్ AI కి కనిపించదు.",
@@ -124,6 +131,7 @@
       photoFailed: "ఫోటో చదవలేకపోయాము", tryAgain: "మళ్ళీ పంపండి", photoFormat: "JPG లేదా PNG ఫోటో పంపండి",
       aadhaarPhoto: "ఆధార్ ఫోటో", panPhoto: "పాన్ ఫోటో",
       inputTrust: "AI కి మరియు మీ ఫారమ్‌కి వెళ్తుంది. ఏదీ సేవ్ కాదు.",
+      inputSecureErr: "ఇది సురక్షిత బాక్స్ నంబర్‌లా కనిపిస్తోంది. దాన్ని సురక్షిత బాక్స్‌లోనే నమోదు చేయండి, ఇక్కడ కాదు.",
       mobileTitle: "మీ మొబైల్ నంబర్ ఇవ్వండి", mobileHint: "10 అంకెలు, 6, 7, 8 లేదా 9 తో మొదలు",
       mobileErr: "6, 7, 8 లేదా 9 తో మొదలయ్యే 10 అంకెలు ఇవ్వండి",
       pinTitle: "మీ పిన్ కోడ్ ఇవ్వండి", pinHint: "6 అంకెలు, ఉదా. 421301", pinErr: "6 అంకెల పిన్ కోడ్ ఇవ్వండి",
@@ -132,7 +140,7 @@
       ifscErr: "4 అక్షరాలు, సున్నా, తర్వాత 6 అక్షరాలు లేదా అంకెలు",
       choose: "ఎంచుకోండి", send: "పంపండి", passbookPhoto: "పాస్‌బుక్ ఫోటో", typeIfsc: "IFSC రాయండి", typeIt: "రాయండి",
       optYes: "అవును", optNo: "కాదు", optMale: "పురుషుడు", optFemale: "స్త్రీ", optOthers: "ఇతరులు", optExempted: "మినహాయింపు ఉంది",
-      secOwner: "మీ వివరాలు", secBusiness: "వ్యాపార వివరాలు", secAddress: "చిరునామా", secMoney: "డబ్బు మరియు బ్యాంక్"
+      secOwner: "మీ వివరాలు", secBusiness: "వ్యాపార వివరాలు", secAddress: "చిరునామా", secPlant: "పని ప్రదేశం చిరునామా", secMoney: "డబ్బు మరియు బ్యాంక్"
     },
     ta: {
       photoHint: "நாங்கள் அதைப் படிப்போம். எண் AI-க்குத் தெரியாது.",
@@ -140,6 +148,7 @@
       photoFailed: "புகைப்படத்தைப் படிக்க முடியவில்லை", tryAgain: "மீண்டும் அனுப்பு", photoFormat: "JPG அல்லது PNG புகைப்படம் அனுப்பவும்",
       aadhaarPhoto: "ஆதார் புகைப்படம்", panPhoto: "பான் புகைப்படம்",
       inputTrust: "AI க்கும் உங்கள் படிவத்துக்கும் செல்லும். எதுவும் சேமிக்கப்படாது.",
+      inputSecureErr: "இது பாதுகாப்பான பெட்டியின் எண்ணாகத் தெரிகிறது. அதைப் பாதுகாப்பான பெட்டியிலேயே உள்ளிடுங்கள், இங்கே அல்ல.",
       mobileTitle: "உங்கள் மொபைல் எண்ணை உள்ளிடுங்கள்", mobileHint: "10 இலக்கங்கள், 6, 7, 8 அல்லது 9 இல் தொடக்கம்",
       mobileErr: "6, 7, 8 அல்லது 9 இல் தொடங்கும் 10 இலக்கங்கள்",
       pinTitle: "உங்கள் பின் கோடை உள்ளிடுங்கள்", pinHint: "6 இலக்கங்கள், உதா. 421301", pinErr: "6 இலக்க பின் கோடு",
@@ -148,7 +157,7 @@
       ifscErr: "4 எழுத்துகள், பூஜ்யம், பிறகு 6 எழுத்துகள் அல்லது இலக்கங்கள்",
       choose: "தேர்ந்தெடுங்கள்", send: "அனுப்பு", passbookPhoto: "பாஸ்புக் புகைப்படம்", typeIfsc: "IFSC எழுதுங்கள்",
       typeIt: "எழுதுங்கள்", optYes: "ஆம்", optNo: "இல்லை", optMale: "ஆண்", optFemale: "பெண்", optOthers: "மற்றவை", optExempted: "விலக்கு உண்டு",
-      secOwner: "உங்கள் விவரங்கள்", secBusiness: "தொழில் விவரங்கள்", secAddress: "முகவரி", secMoney: "பணம் மற்றும் வங்கி"
+      secOwner: "உங்கள் விவரங்கள்", secBusiness: "தொழில் விவரங்கள்", secAddress: "முகவரி", secPlant: "வேலை செய்யும் இட முகவரி", secMoney: "பணம் மற்றும் வங்கி"
     },
     ml: {
       photoHint: "ഞങ്ങൾ അത് വായിക്കും. നമ്പർ AI കാണില്ല.",
@@ -156,6 +165,7 @@
       photoFailed: "ഫോട്ടോ വായിക്കാനായില്ല", tryAgain: "വീണ്ടും അയയ്ക്കുക", photoFormat: "JPG അല്ലെങ്കിൽ PNG ഫോട്ടോ അയയ്ക്കുക",
       aadhaarPhoto: "ആധാർ ഫോട്ടോ", panPhoto: "പാൻ ഫോട്ടോ",
       inputTrust: "AI യിലേക്കും നിങ്ങളുടെ ഫോമിലേക്കും പോകും. ഒന്നും സേവ് ചെയ്യില്ല.",
+      inputSecureErr: "ഇത് സുരക്ഷിത ബോക്സിലെ നമ്പർ ആണെന്ന് തോന്നുന്നു. അത് സുരക്ഷിത ബോക്സിൽ തന്നെ നൽകുക, ഇവിടെയല്ല.",
       mobileTitle: "നിങ്ങളുടെ മൊബൈൽ നമ്പർ നൽകുക", mobileHint: "10 അക്കം, 6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്നു",
       mobileErr: "6, 7, 8 അല്ലെങ്കിൽ 9 ൽ തുടങ്ങുന്ന 10 അക്കം നൽകുക",
       pinTitle: "നിങ്ങളുടെ പിൻ കോഡ് നൽകുക", pinHint: "6 അക്കം, ഉദാ. 421301", pinErr: "6 അക്ക പിൻ കോഡ് നൽകുക",
@@ -164,7 +174,7 @@
       ifscErr: "4 അക്ഷരം, പൂജ്യം, പിന്നെ 6 അക്ഷരം അല്ലെങ്കിൽ അക്കം",
       choose: "തിരഞ്ഞെടുക്കുക", send: "അയയ്ക്കുക", passbookPhoto: "പാസ്ബുക്ക് ഫോട്ടോ", typeIfsc: "IFSC എഴുതുക",
       typeIt: "എഴുതുക", optYes: "അതെ", optNo: "ഇല്ല", optMale: "പുരുഷൻ", optFemale: "സ്ത്രീ", optOthers: "മറ്റുള്ളവർ", optExempted: "ഇളവുണ്ട്",
-      secOwner: "നിങ്ങളുടെ വിവരങ്ങൾ", secBusiness: "ബിസിനസ് വിവരങ്ങൾ", secAddress: "വിലാസം", secMoney: "പണവും ബാങ്കും"
+      secOwner: "നിങ്ങളുടെ വിവരങ്ങൾ", secBusiness: "ബിസിനസ് വിവരങ്ങൾ", secAddress: "വിലാസം", secPlant: "ജോലി സ്ഥലത്തെ വിലാസം", secMoney: "പണവും ബാങ്കും"
     }
   };
   Object.keys(ADD).forEach((code) => {
@@ -351,6 +361,11 @@
     ws: null,
     wsConnected: false,
     hasConnectedOnce: false,
+    resumeToken: null, // From the server's hello: comes back to the same conversation after a drop.
+    seen: 0, // Messages had from that conversation, so the server sends again only what was missed.
+    resetPending: false, // The screen was cleared for a Reset the server has not confirmed: come back afresh.
+    langUnsent: false, // A language picked while disconnected, to send once back.
+    wsJoined: false, // The open socket has had its hello.
     reconnectAttempt: 0,
     reconnectTimer: null,
     fields: {},

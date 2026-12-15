@@ -25,6 +25,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
+from .portal_review import capture_review
 from .session import Send
 
 LOG = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ FRAME_QUALITY = 45
 FRAME_FPS = 10
 EVERY_NTH = 3  # Chromium encodes at most every third compositor frame (about 20 a second).
 ACK_TIMEOUT = 5.0  # A lost ack never freezes the picture: resend after this long.
+LAUNCH_RETRY_COOLDOWN = 10.0  # After a failed launch, Chromium is not tried again until this has passed.
 FRAME_HEADER = struct.Struct(">III")  # width, height, scroll y; then the JPEG bytes.
 LAUNCH_ARGS = (
     "--disable-dev-shm-usage",  # A small /dev/shm (64 MB in containers) crashes Chromium on big pages.
@@ -112,6 +114,21 @@ def portal_window() -> bool:
     return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
 
+def _typed_matches(name: str, value: str, raw: str) -> bool:
+    """The raw value the page kept (after its blur normalizes masked and money boxes) is the value typed,
+    the way that box keeps it. Only the page's own copy is compared; nothing about it leaves the driver."""
+    if name in ("investment", "turnover"):
+        digits = re.sub(r"\D", "", value)
+        return bool(digits) and raw.strip() in (digits.lstrip("0") or "0", digits)
+    if name == "aadhaar":
+        return re.sub(r"\D", "", raw) == re.sub(r"\D", "", value)
+    if name in ("pan", "ifsc"):
+        return re.sub(r"[^A-Za-z0-9]", "", raw).upper() == re.sub(r"[^A-Za-z0-9]", "", value).upper()
+    if name == "bank_account":
+        return re.sub(r"\s", "", raw) == re.sub(r"\s", "", value)
+    return raw.strip() == value.strip()
+
+
 def max_sessions() -> int:
     try:
         return max(1, int(os.getenv("PORTAL_MAX_SESSIONS", "") or 4))
@@ -121,12 +138,17 @@ def max_sessions() -> int:
 
 class BrowserHost:
     """One Chromium for the process, started on the first browser-mode session. Each session gets its own
-    context (about 60 MB); past PORTAL_MAX_SESSIONS the next session uses the iframe instead."""
+    context (about 60 MB); past PORTAL_MAX_SESSIONS the next session uses the iframe instead. A failed
+    launch falls back to the iframe for that session, then Chromium is retried only after
+    LAUNCH_RETRY_COOLDOWN, so a later session can recover without a restart and opens cannot loop."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic, retry_cooldown: float = LAUNCH_RETRY_COOLDOWN):
         self.playwright = None
         self.browser = None
-        self.failed = False
+        self.clock = clock
+        self.retry_cooldown = retry_cooldown
+        self.retry_at = 0.0
+        self.stopped = False
         self.lock = asyncio.Lock()
         self.active = 0
 
@@ -139,31 +161,47 @@ class BrowserHost:
     def release(self) -> None:
         self.active = max(0, self.active - 1)
 
+    async def _launch(self):
+        from playwright.async_api import async_playwright
+
+        self.playwright = await async_playwright().start()
+        path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
+        proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
+        window = portal_window()
+        return await self.playwright.chromium.launch(
+            executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
+            args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
+            ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
+        )
+
     async def get(self):
         async with self.lock:
+            if self.stopped:
+                return None
             if self.browser is not None and callable(getattr(self.browser, "is_connected", None)):
                 if not self.browser.is_connected():
-                    await self.close()
-            if self.browser is None and not self.failed:
-                try:
-                    from playwright.async_api import async_playwright
-
-                    self.playwright = await async_playwright().start()
-                    path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
-                    proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
-                    window = portal_window()
-                    self.browser = await self.playwright.chromium.launch(
-                        executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
-                        args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
-                        ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
-                    )
-                except Exception as exc:  # No Playwright or no Chromium: every session uses the iframe.
-                    LOG.info("browser_unavailable %s", type(exc).__name__)
-                    self.failed = True
-                    await self.close()
+                    await self._discard()  # A disconnected Chromium is replaced at once, as before.
+            if self.browser is not None:
+                return self.browser
+            if self.clock() < self.retry_at:
+                return None
+            try:
+                self.browser = await self._launch()
+            except asyncio.CancelledError:
+                self.retry_at = self.clock() + self.retry_cooldown
+                with suppress(Exception):
+                    await asyncio.shield(self._discard())
+                raise
+            except Exception as exc:  # No Playwright or no Chromium: this session uses the iframe.
+                LOG.info("browser_unavailable %s", type(exc).__name__)
+                self.retry_at = self.clock() + self.retry_cooldown
+                await self._discard()
+                return None
+            self.retry_at = 0.0
             return self.browser
 
-    async def close(self) -> None:
+    async def _discard(self) -> None:
+        """Close and forget the browser and Playwright handles. The caller holds the lock (or is close())."""
         browser, self.browser = self.browser, None
         playwright, self.playwright = self.playwright, None
         with suppress(Exception):
@@ -172,6 +210,12 @@ class BrowserHost:
         with suppress(Exception):
             if playwright is not None:
                 await playwright.stop()
+
+    async def close(self) -> None:
+        """Intentional shutdown: no later get() launches Chromium again. Idempotent."""
+        async with self.lock:
+            self.stopped = True
+            await self._discard()
 
 
 class FramePump:
@@ -250,17 +294,24 @@ class PortalDriver:
 
     def __init__(self, page, cdp, send: Send, context=None, send_bytes: SendBytes | None = None):
         self.page, self.cdp, self.send, self.context = page, cdp, send, context
+        # Set by the socket: called with (fill id, taken) when this driver, or the page for a fill posted
+        # to it, has finished one attempt. The id alone crosses back, never the value.
+        self.fill_done: Callable[[str, bool], None] | None = None
         self.jobs: asyncio.Queue = asyncio.Queue()
         self.current: asyncio.Task | None = None
         self.worker = asyncio.create_task(self._work())
         self.size = (0, 0)
         self.pump = FramePump(send_bytes or self._no_bytes)
+        self.frame_epoch = 0
+        self.resetting = False
+        self.frame_sync: int | None = None
         self.casting = False
         self.closed = False
         self._closing_task: asyncio.Task | None = None
         self.on_close: Callable[[], None] | None = None
         self.on_unexpected_close: Callable[[], None] | None = None
         self._browser = getattr(context, "browser", None) if context is not None else None
+        self._review_generation = 0  # Bumped by every form change; a screenshot review made stale by one is withheld.
         self._disconnect_cb = lambda *_args: self._schedule_close()
         self._attach_close_listeners()
 
@@ -383,14 +434,21 @@ class PortalDriver:
         except Exception:  # noqa: BLE001 (a closed page has nothing to report)
             LOG.debug("Could not re-announce the Submit state", exc_info=True)
 
+    def _fill_done(self, fill_id: object, ok: bool) -> None:
+        if isinstance(fill_id, str) and self.fill_done is not None:
+            self.fill_done(fill_id, ok)
+
     # Portal → app: the page's events go to the browser, which handles them as it does the iframe's.
     async def relay(self, data: dict) -> None:
-        if data.get("type") in RELAYED:
+        if data.get("type") == "fill_applied":  # A fill posted to the page finished there: answer that attempt.
+            self._fill_done(data.get("fill"), data.get("ok") is True)
+        elif data.get("type") in RELAYED:
+            self._review_generation += 1  # The form's state moved (OTP, PAN …): any earlier review is stale.
             await self.send({"type": "portal_relay", "data": json.loads(json.dumps(data))})
 
     async def start_screencast(self) -> None:
         """Call after the browser knows it is in browser mode, so the first frame is not dropped."""
-        self.cdp.on("Page.screencastFrame", lambda params: asyncio.ensure_future(self._frame(params)))
+        self.cdp.on("Page.screencastFrame", lambda params: asyncio.ensure_future(self._frame(params, self.frame_epoch)))
         await self._screencast()
 
     async def _screencast(self) -> None:
@@ -404,17 +462,22 @@ class PortalDriver:
 
     async def _snapshot(self) -> None:
         """Send a fresh picture even if Chromium skips the only repaint."""
+        epoch = self.frame_epoch
         with suppress(Exception):
             shot = await self.cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": FRAME_QUALITY})
             scroll = await self.page.evaluate("() => Math.round(window.scrollY)")
             jpeg = base64.b64decode((shot or {}).get("data") or "", validate=True)
-            if jpeg:
+            if jpeg and epoch == self.frame_epoch and not self.resetting:
                 await self.pump.offer(FRAME_HEADER.pack(*self.size, max(0, int(scroll or 0))) + jpeg)
 
-    async def _frame(self, params: dict) -> None:
+    async def _frame(self, params: dict, epoch: int | None = None) -> None:
+        if epoch is None:
+            epoch = self.frame_epoch
         # Chromium is acked at once so it keeps a current picture; the pump decides what the phone gets.
         with suppress(Exception):
             await self.cdp.send("Page.screencastFrameAck", {"sessionId": params.get("sessionId")})
+        if self.resetting or epoch != self.frame_epoch:
+            return
         meta = params.get("metadata") or {}
         try:
             jpeg = base64.b64decode(params.get("data") or "", validate=True)
@@ -438,6 +501,12 @@ class PortalDriver:
             self.pump.latest = None
             await self.cdp.send("Page.stopScreencast")
 
+    async def repaint(self) -> None:
+        """The phone is back after a drop: the picture it last got may be old, and it is not waiting on one."""
+        if self.casting:
+            self.pump.waiting = False
+            await self._snapshot()
+
     # App → portal. Never blocks the turn: jobs run in order on the driver's own task.
     def enqueue(self, event: dict) -> None:
         if self.closed or self._page_closed():
@@ -448,10 +517,18 @@ class PortalDriver:
             if event.interrupted.is_set():
                 event.skip()
                 return
+        if not (event.get("type") == "portal_action" and event.get("action") == "review_form"):
+            self._review_generation += 1  # A fill, another action or a reset supersedes a review in progress.
         if event.get("type") == "portal_reset":
+            self.frame_epoch += 1
+            self.resetting = True
+            self.frame_sync = None
+            self.pump.latest = None
             # Discard queued fills/actions and cancel the running job so nothing pre-reset lands after Reset.
             while not self.jobs.empty():
-                self.jobs.get_nowait()
+                dropped = self.jobs.get_nowait()
+                if dropped.get("type") == "portal_fill":
+                    self._fill_done(dropped.get("fill"), False)
                 self.jobs.task_done()
             if self.current is not None and not self.current.done():
                 self.current.cancel()
@@ -468,22 +545,47 @@ class PortalDriver:
             event = await self.jobs.get()
             self.current = asyncio.create_task(self._start_job(event))
             try:
+                epoch = self.frame_epoch
                 await self.current
+                if event.get("type") == "portal_reset" and epoch == self.frame_epoch:
+                    self.frame_epoch += 1  # Ignore captures started during the reset as well.
+                    self.resetting = False
+                    await self._confirm_frame_reset()
             except asyncio.CancelledError:
+                if event.get("type") == "portal_fill":
+                    self._fill_done(event.get("fill"), False)
                 if asyncio.current_task().cancelling():
                     raise
             except Exception as exc:
+                if event.get("type") == "portal_fill":
+                    self._fill_done(event.get("fill"), False)
                 LOG.info("portal_job_failed %s", type(exc).__name__)
+                if event.get("type") == "portal_reset":
+                    self._schedule_close()  # Do not resume displaying a form that failed to clear.
+                    return  # The close task waits for this worker.
             finally:
                 self.current = None
                 self.jobs.task_done()
 
     async def apply(self, event: dict) -> None:
+        # Keystrokes would look like a hand edit and invalidate the Demo's placeholder.
+        if event.get("type") == "portal_fill" and event.get("demo") is True and event.get("name") == "mobile":
+            await self.post({**event, "type": "fill"})
+            return
+
         kind = event.get("type")
         if kind == "portal_fill":
-            await self.fill(str(event.get("name", "")), str(event.get("value", "")), event.get("revision"))
+            taken = await self.fill(str(event.get("name", "")), str(event.get("value", "")),
+                                    event.get("revision"), event.get("fill"))
+            if taken is not None:  # None: posted to the page, whose own acknowledgement answers the attempt.
+                self._fill_done(event.get("fill"), taken)
         elif kind == "portal_action":
-            await self.action(str(event.get("action", "")), event.get("demo") is True)
+            if event.get("action") == "review_form":
+                await self.review_form(event.get("request"))
+            else:
+                unit = event.get("unit")
+                await self.action(str(event.get("action", "")), event.get("demo") is True,
+                                  unit if isinstance(unit, dict) else None)
         elif kind == "portal_reset":
             await self.post({"type": "reset"})
 
@@ -496,11 +598,15 @@ class PortalDriver:
             raise PermissionError("The driver may not press this button.")
         await self.page.click(selector)
 
-    async def fill(self, name: str, value: str, revision: str | None = None) -> None:
+    async def fill(self, name: str, value: str, revision: str | None = None, fill_id: object = None) -> bool | None:
+        """Fill one field. True/False when this driver applied (or failed) it and can say so; None when the
+        fill was posted to the page, which acknowledges it itself when its own queue reaches it."""
         message = {"type": "fill", "name": name, "value": value}
+        if isinstance(fill_id, str):
+            message["fill"] = fill_id
         if revision is not None:  # The value and its revision land in one queued page operation, as in the iframe.
             await self.post({**message, "revision": revision})
-            return
+            return None
         selector = f"#f-{name}"
         visible = name not in PAGE_FILLED and await self.page.is_visible(selector)
         if not visible or await self.page.evaluate(LOCKED, selector):
@@ -508,34 +614,59 @@ class PortalDriver:
             # verification: the page sets the value itself, and a changed Aadhaar or PAN detail drops its OTP or
             # approval. Keystrokes into a locked field would wait out the timeout and leave the old value.
             await self.post(message)
-            return
+            return None
         if name in RADIOS:
             radio = f'{selector} input[value="{value}"]'
-            if await self.page.is_visible(radio):
-                await self.page.check(radio)
-            else:
+            if not await self.page.is_visible(radio):
                 await self.post(message)
-        elif name in SELECTS:
+                return None
+            await self.page.check(radio)
+            checked = await self.page.is_checked(radio)
+            await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+            return checked is True
+        if name in SELECTS:
             option = await self.page.evaluate(
                 "([sel, v]) => { const w = v.trim().toLowerCase(); const o = Array.from(document.querySelector(sel).options)"
                 ".find(o => o.value.toLowerCase() === w || o.text.toLowerCase() === w); return o ? o.value : ''; }",
                 [selector, value],
             )
-            if option:
-                await self.page.select_option(selector, value=option)
-            else:  # Not in the list (another spelling of a district): the page adds it as an option.
+            if not option:  # Not in the list (another spelling of a district): the page adds it as an option.
                 await self.post(message)
-        elif await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
-                                      [selector, value]):
+                return None
+            await self.page.select_option(selector, value=option)
+            picked = await self.page.evaluate(
+                "sel => { const el = document.querySelector(sel); return el ? el.value : null; }", selector)
+            await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+            return picked == option
+        if await self.page.evaluate("([sel, v]) => { const m = document.querySelector(sel).maxLength; return m > 0 && v.length > m; }",
+                                    [selector, value]):
             await self.post(message)  # Keystrokes would be cut off.
-        else:
-            await self.page.fill(selector, "")
-            await self.page.type(selector, value, delay=TYPE_DELAY_MS)
-            await self.page.press(selector, "Tab")
+            return None
+        await self.page.fill(selector, "")
+        await self.page.type(selector, value, delay=TYPE_DELAY_MS)
+        await self.page.press(selector, "Tab")
+        raw = await self.page.evaluate(
+            "sel => { const el = document.querySelector(sel); return el ? (el.dataset.raw ?? el.value) : null; }",
+            selector)
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
+        return isinstance(raw, str) and bool(raw.strip()) and _typed_matches(name, value, raw)
 
-    async def action(self, action: str, demo: bool) -> None:
-        if action == "generate_otp" and not demo:
+    async def review_form(self, request: str | None = None) -> None:
+        """Masked section screenshots for the chat (practice portal only).
+
+        Sent straight to the phone as ``review_images`` through the session's send: never to the
+        model, never stored. ``capture_review`` fails closed (``ok`` false, no images) when the
+        page is not the practice portal, masking cannot be verified, or the form changed while
+        capturing; the phone then offers a manual check instead. No clicks happen here.
+        """
+        generation = self._review_generation
+        shot = await capture_review(self.page, lambda: self._review_generation != generation or self.closed)
+        await self.send({"type": "review_images", "generation": generation, "request": request, **shot})
+
+    async def action(self, action: str, demo: bool, unit: dict | None = None) -> None:
+        if action == "review_form":
+            await self.review_form()
+        elif action == "generate_otp" and not demo:
             # A correction just sent may still be in the page's queue (its own fill): press only once it has
             # landed, so the OTP is for the details on the form and the correction cannot cancel it. Still busy
             # after IDLE_WAIT_MS: the press goes in the same queue instead.
@@ -548,18 +679,31 @@ class PortalDriver:
             await self.click("#btn-generate-otp")
         elif action in ("generate_otp", "validate_pan", "add_plant"):
             await self.post({"type": "action", "action": action, "demo": demo})
+        elif action == "add_other_plant" and unit:
+            await self.post({"type": "action", "action": action, "demo": demo, "unit": unit})
+
+    async def _confirm_frame_reset(self) -> None:
+        # Either the driver or the phone may finish clearing first. Wait for both.
+        if not self.resetting and self.frame_sync is not None:
+            sync, self.frame_sync = self.frame_sync, None
+            await self.send({"type": "portal_frame_ready", "sync": sync})
 
     # The owner's own taps and keys on the picture of the portal.
     async def owner_input(self, message: dict) -> None:
         if self.closed or self._page_closed():
             self._schedule_close()
             return
+        if message.get("kind") not in ("ack", "view"):
+            self._review_generation += 1  # The owner's own tap or key may change the form mid-review.
         kind = message.get("kind")
         num = lambda key, low, high: max(low, min(high, float(message.get(key) or 0)))  # noqa: E731
         if kind == "ack":  # The phone drew the last frame.
             await self.pump.drawn()
         elif kind == "view":
             await self.set_viewing(message.get("on") is True)
+            if message.get("on") is False and type(message.get("sync")) is int:
+                self.frame_sync = message["sync"]
+                await self._confirm_frame_reset()
         elif kind == "click":
             x, y = num("x", 0, 4000), num("y", 0, 4000)
             await self.cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})

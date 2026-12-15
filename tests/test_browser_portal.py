@@ -18,7 +18,7 @@ from app.browser_portal import (
 )
 from app.fields import FIELDS
 from app.official_portal import official_url
-from tests.conftest import calls, function_call, make_agent, say, send_turn
+from tests.conftest import calls, function_call, has_fill, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Phase F with a fake browser: fills go through the driver, the server can never press Submit, owner input is
@@ -367,10 +367,10 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
         socket.send_json({"type": "portal_input", "kind": "click", "x": 10, "y": 20})
         socket.send_json({"type": "reset"})
         send_turn(socket, "user_text", text="Hello")  # Handled in order, so the reset went first.
-    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in events  # The chat still hears of it.
-    assert {"type": "portal_fill", "name": "gender", "value": "Female"} in fake.jobs
+    assert has_fill(events, "gender", "Female")  # The chat still hears of it.
+    assert has_fill(fake.jobs, "gender", "Female")
     assert fake.inputs == [{"type": "portal_input", "kind": "click", "x": 10, "y": 20}]
-    assert {"type": "portal_reset"} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
+    assert {"type": "portal_reset", "generation": 1} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
 
 
 def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
@@ -397,6 +397,115 @@ def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_c
     assert expected in fake.jobs
 
 
+class FakeBrowserHandle:
+    def __init__(self):
+        self.connected, self.closes = True, 0
+
+    def is_connected(self):
+        return self.connected
+
+    async def close(self):
+        self.closes += 1
+        self.connected = False
+
+
+class FakePlaywrightHandle:
+    def __init__(self):
+        self.stops = 0
+
+    async def stop(self):
+        self.stops += 1
+
+
+class ScriptedHost(BrowserHost):
+    """BrowserHost with scripted launches: each outcome is a browser to return or an exception to raise."""
+
+    def __init__(self, outcomes, clock, cooldown=10.0):
+        super().__init__(clock=clock, retry_cooldown=cooldown)
+        self.outcomes, self.launches, self.handles = list(outcomes), 0, []
+
+    async def _launch(self):
+        self.launches += 1
+        handle = FakePlaywrightHandle()
+        self.handles.append(handle)
+        self.playwright = handle
+        await asyncio.sleep(0)  # Let a concurrent get() queue on the lock, as a real launch would.
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def test_a_failed_launch_is_retried_only_after_the_cooldown_and_cleans_up():
+    async def go():
+        now, browser = [100.0], FakeBrowserHandle()
+        host = ScriptedHost([RuntimeError("no chromium"), browser], clock=lambda: now[0])
+        assert await host.get() is None  # This session falls back; nothing is left half-started.
+        assert host.launches == 1 and host.browser is None and host.playwright is None
+        assert host.handles[0].stops == 1
+        assert await asyncio.gather(host.get(), host.get()) == [None, None]  # No tight retry while cooling down.
+        assert host.launches == 1
+        now[0] += 9.0
+        assert await host.get() is None and host.launches == 1
+        now[0] += 1.0  # The cooldown has passed: a later open may launch again.
+        assert await host.get() is browser and host.launches == 2
+        assert await host.get() is browser and host.launches == 2  # The same browser, never a duplicate.
+        assert host.handles[1].stops == 0
+        await host.close()
+        return host, browser
+
+    host, browser = run(go())
+    assert host.handles[1].stops == 1 and browser.closes == 1
+
+
+def test_a_disconnected_browser_is_replaced_without_waiting_for_the_cooldown():
+    async def go():
+        first, second = FakeBrowserHandle(), FakeBrowserHandle()
+        host = ScriptedHost([first, second], clock=lambda: 0.0)
+        assert await host.get() is first
+        first.connected = False
+        assert await host.get() is second  # Replaced at once, as before the cooldown existed.
+        assert host.launches == 2 and first.closes == 1 and host.handles[0].stops == 1
+        assert await host.get() is second and host.launches == 2
+        await host.close()
+        return host
+
+    host = run(go())
+    assert host.handles[1].stops == 1
+
+
+def test_concurrent_opens_share_one_browser_and_shutdown_stays_shut():
+    async def go():
+        now, browser = [0.0], FakeBrowserHandle()
+        host = ScriptedHost([browser], clock=lambda: now[0])
+        assert await asyncio.gather(host.get(), host.get()) == [browser, browser]
+        assert host.launches == 1
+        await host.close()
+        await host.close()  # Idempotent.
+        assert browser.closes == 1 and host.handles[0].stops == 1
+        now[0] += 3600.0  # Even long after any cooldown, a shut-down host launches nothing.
+        assert await host.get() is None and host.launches == 1 and host.browser is None
+        return host
+
+    run(go())
+
+
+def test_a_cancelled_launch_cleans_up_and_waits_out_the_cooldown():
+    async def go():
+        now, browser = [0.0], FakeBrowserHandle()
+        host = ScriptedHost([asyncio.CancelledError(), browser], clock=lambda: now[0])
+        with pytest.raises(asyncio.CancelledError):
+            await host.get()
+        assert host.launches == 1 and host.handles[0].stops == 1
+        assert host.browser is None and host.playwright is None
+        assert await host.get() is None and host.launches == 1
+        now[0] += 10.0
+        assert await host.get() is browser and host.launches == 2
+        await host.close()
+
+    run(go())
+
+
 def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
     class NoChromium(BrowserHost):
         async def get(self):
@@ -411,7 +520,7 @@ def test_a_failed_launch_falls_back_to_the_iframe(ws_client, monkeypatch):
         socket.receive_json()
         assert socket.receive_json() == {"type": "portal_mode", "mode": "iframe"}
         events = send_turn(socket, "user_text", text="purush")
-    assert {"type": "portal_fill", "name": "gender", "value": "Male"} in events
+    assert has_fill(events, "gender", "Male")
 
 
 def test_iframe_is_the_default_and_sends_no_portal_mode(ws_client, monkeypatch):

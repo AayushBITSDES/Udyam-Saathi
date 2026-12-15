@@ -249,22 +249,27 @@ def test_skipped_queued_pan_fill_keeps_confirmation_allows_retry_and_stale_skip_
             self.started = asyncio.Event()
             self.release = asyncio.Event()
             self.posts = []
+            self.typed = {}
 
         async def type(self, selector, text, **kwargs):
             if selector == "#f-name":
                 self.started.set()
                 await self.release.wait()
             self.log.append(("type_done", selector, text))
+            self.typed[selector] = text
 
         async def evaluate(self, script, arg=None):
             if isinstance(arg, dict) and arg.get("type") == "fill":
                 self.posts.append(arg)
+            if "dataset.raw" in script:  # The driver reads back what the box kept before acknowledging.
+                return self.typed.get(arg)
             return await super().evaluate(script, arg)
 
     async def go():
         page = BlockedPanPage()
         driver = driver_for(page)
         session = Session()
+        driver.fill_done = session.apply_fill_ack  # The page's answers settle fill attempts, as in main.py.
         session.mark_filled("pan", "OLDPA1111A")  # Previously applied PAN before correction.
         session.store_vault("pan", "NEWPA2222B", confirmed=False)  # Pending PAN from photo.
         events = []
@@ -322,11 +327,10 @@ def test_skipped_queued_pan_fill_keeps_confirmation_allows_retry_and_stale_skip_
 
         # Also prove directly that an older skipped job whose on_skip runs AFTER a newer fill cannot clear it.
         stale_flag = asyncio.Event()
-        stale_token = session.fill_tokens["pan"] - 1
         stale_job = PortalJob(
-            {"type": "portal_fill", "name": "pan", "value": "NEWPA2222B"},
+            {"type": "portal_fill", "name": "pan", "value": "NEWPA2222B", "fill": "stale-attempt"},
             stale_flag,
-            on_skip=lambda: session.unmark_fill("pan", stale_token),
+            on_skip=lambda: session.apply_fill_ack("stale-attempt", False),
         )
         stale_flag.set()
         driver.enqueue(stale_job)

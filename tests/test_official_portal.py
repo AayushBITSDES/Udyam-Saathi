@@ -4,11 +4,12 @@ real-Chromium tests are in test_official_portal_chromium.py."""
 
 import asyncio
 import threading
+import time
 
 import pytest
 
 from app.fields import FIELDS
-from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, official_url, origin, portal_target, typed
+from app.official_portal import CONTROLS, ON_SCREEN, OfficialDriver, kept, official_url, origin, portal_target, typed
 from app.session import Fact, Session
 from app.tools import ToolRunner
 
@@ -22,6 +23,20 @@ def test_values_are_typed_the_way_the_official_boxes_accept_them():
     assert typed("investment", "5,00,000") == "500000"
     assert typed("pan", "abcde 1234f") == "ABCDE1234F"
     assert typed("business_name", "  Sunita Catering ") == "Sunita Catering"
+
+
+def test_only_a_value_the_box_still_holds_after_settling_counts_as_kept():
+    # The readback behind an official fill acknowledgement: regrouped digits and upper-cased codes are
+    # the same value; a redrawn-empty, different, or cleared box never is.
+    assert kept("aadhaar", "234567890124", "2345 6789 0124")
+    assert kept("investment", "500000", "5,00,000")
+    assert kept("pan", "ABCDE1234F", "abcde1234f")
+    assert kept("business_name", "Sunita Catering", " Sunita Catering ")
+    assert not kept("aadhaar", "234567890124", "")
+    assert not kept("aadhaar", "234567890124", "2345 6789 0125")
+    assert not kept("workers_female", "0", "")
+    assert not kept("pan", "ABCDE1234F", None)
+    assert not kept("business_name", "Sunita Catering", "Sunita Foods")
 
 
 def test_the_target_is_practice_unless_official_is_asked_for(monkeypatch):
@@ -79,6 +94,50 @@ def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
     errors = [e["message"] for e in sent if e["type"] == "error"]
     assert len(errors) == 1 and "New conversation" in errors[0]
     assert {e["type"] for e in sent} == {"thinking", "error"}  # No model turn.
+
+
+def test_an_official_pan_success_counts_only_for_the_details_validation_was_asked_for():
+    """The site validates once and does not say which details it checked: a success that comes after a PAN
+    correction was sent cannot mark the corrected details validated in the app."""
+    async def send(event):
+        pass
+
+    async def ask(session):
+        session.vault["pan"] = "ABCDE1234F"
+        for name in ("organisation_type", "pan_name", "pan_dob"):
+            session.facts[name] = Fact("x", "confirmed")
+        session.filled.update({"organisation_type", "pan", "pan_name", "pan_dob"})
+        await ToolRunner(session, send).portal_action("validate_pan")
+
+    late = Session(official=True)
+    asyncio.run(ask(late))
+    late.begin_fill("pan_name", "Sunita D")  # Changed and sent again before the site answered.
+    assert late.validate_pan(True) is False and not late.pan_validated
+
+    kept = Session(official=True)
+    asyncio.run(ask(kept))
+    assert kept.validate_pan(True) is True and kept.pan_validated
+
+    # Asked again after the correction: still unknown which press the one answer is for.
+    again = Session(official=True)
+    asyncio.run(ask(again))
+    again.facts["pan_name"] = Fact("Sunita D", "confirmed")
+    again.begin_fill("pan_name", "Sunita D")
+    again.apply_fill_ack(next(iter(again.pending_fills)), True)
+    asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
+    assert again.validate_pan(True) is False and not again.pan_validated
+
+    # Nothing but a later success can record it: no tool call marks the corrected details validated.
+    asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
+    assert not again.pan_validated
+
+    # A reopened page that validated once is not asked to validate again, even when which details it checked
+    # is unknown.
+    reopened = Session(official=True)
+    asyncio.run(ask(reopened))
+    reopened.reverify_pan = True
+    reopened.begin_fill("pan_name", "Sunita D")
+    assert reopened.validate_pan(True) is False and not reopened.reverify_pan
 
 
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
@@ -147,12 +206,16 @@ def test_steps_relay_once_in_order_and_release_held_fills():
         driver.acknowledged = True
         driver.hold("pan", "ABCDE1234F", None)
         driver.hold("mobile", "9876543210", None)
-        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # Already registered: not this submission.
+        await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})  # Already registered: not this one.
         await driver.advance({"otp_sent": True})
         await driver.advance({"otp_sent": True, "otp_verified": True})
         released = [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
         await driver.advance({"otp_verified": True, "pan_validated": True})
         released += [driver.jobs.get_nowait()["name"] for _ in range(driver.jobs.qsize())]
+        await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0088888"})  # Not after Submit.
+        assert len(sent) == 3
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()  # The owner's Submit...
+        driver.receipt_load = driver.navigations  # ...and this is the page the site's answer led to.
         await driver.advance({"pan_validated": True, "number": "UDYAM-MH-21-0012345"})
         with pytest.raises(PermissionError):
             await driver.click("#ctl00_ContentPlaceHolder1_btnsubmit")
@@ -163,6 +226,181 @@ def test_steps_relay_once_in_order_and_release_held_fills():
     relayed = [event["data"] for event in sent]
     assert [data["type"] for data in relayed] == ["otp_sent", "otp_verified", "pan_validated", "submitted"]
     assert relayed[-1] == {"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}
+
+
+def test_only_loads_after_the_owners_armed_submit_on_the_form_can_be_the_receipt():
+    """A receipt candidate is a load off the form after the owner's Submit press, and the press stays armed
+    across loads (a "processing" page, then the receipt). Another tap, a declined "are you sure?", a load off
+    the site or the window running out takes it back; a press off the form or unacknowledged never arms it."""
+    from types import SimpleNamespace
+
+    from app import official_portal
+
+    async def send(_event):
+        return None
+
+    def at(path, site=None):
+        return (site or official_url().rsplit("/", 1)[0]) + path
+
+    async def go():
+        page = StillPage()
+        page.main_frame = SimpleNamespace(url=at("/official.html"))  # One main frame; its URL changes per load.
+        driver = OfficialDriver(page, None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.form, driver.acknowledged = "/official.html", True
+        tap = {"frame": page.main_frame}  # A press is checked against the frame's URL when it is made.
+        landed = []
+
+        def go_to(path, site=None):
+            page.main_frame.url = at(path, site)
+            driver.on_navigated(page.main_frame)
+            return driver.receipt_load == driver.navigations
+
+        def land(path, *presses, start="/official.html"):
+            """From `start`, the owner's taps (True for Submit), then the page loads `path`."""
+            go_to(start)
+            for submit in presses:
+                driver.capture_press(tap, submit)
+            landed.append(go_to(path))
+
+        land("/verify.html")  # No press at all.
+        land("/verify.html", False)  # The owner tapped a link, not Submit.
+        land("/verify.html", True, False)  # Submit, then another tap before the page left.
+        land("/processing.html", True)  # Submit leads to a processing page...
+        landed.append(go_to("/receipt.html"))  # ...and still armed for the receipt after it.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", dismiss=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": False})  # "Are you sure?" declined.
+        landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
+        land("/receipt.html", True, start="/verify.html")  # Pressed on another page, not on the form.
+        driver.acknowledged = False
+        land("/receipt.html", True)  # Pressed while the phone had not acknowledged the form.
+        driver.acknowledged = True
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        go_to("/elsewhere", "https://elsewhere.example")  # Off the site: disarmed.
+        landed.append(go_to("/receipt.html"))
+        driver.acknowledged = True  # The phone acknowledges the form again.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_started -= official_portal.RECEIPT_WINDOW + 1
+        landed.append(go_to("/receipt.html"))  # Too long after the press.
+        land("/official.html", True)  # Submit that redraws the form itself.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        await driver.on_dialog(SimpleNamespace(type="alert", message="Please fill all fields"))  # A refusal.
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", accept=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": True})  # The owner presses OK on the alert.
+        landed.append(go_to("/verify.html"))  # The site moves on by itself: not a receipt.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_pressed -= official_portal.RECEIPT_STEP + 1
+        landed.append(go_to("/receipt.html"))  # Nothing came of the press for too long.
+        go_to("/official.html")
+        driver.capture_press(tap, True)
+        driver.submit_pressed -= official_portal.RECEIPT_STEP + 1  # The owner took a while to answer...
+        driver.dialog = SimpleNamespace(type="confirm", message="Are you sure?", accept=lambda: asyncio.sleep(0))
+        await driver.owner_input({"kind": "dialog", "ok": True})  # ...then accepted "are you sure?".
+        landed.append(go_to("/receipt.html"))
+        return landed
+
+    assert asyncio.run(go()) == [False, False, False, True, True, False, False, False, False, False, False,
+                                 False, False, True]
+
+
+def test_only_the_forms_own_postback_answers_a_submit():
+    """A page load that began as a POST from the form (through redirects) is the site answering a Submit; a GET,
+    a POST from elsewhere or another frame is not. The answer coming back as the form itself disarms the press."""
+    from types import SimpleNamespace
+
+    async def send(_event):
+        return None
+
+    async def go():
+        page = StillPage()
+        page.main_frame = SimpleNamespace(url=official_url())
+        driver = OfficialDriver(page, None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged = True
+        base = official_url().rsplit("/", 1)[0]
+
+        def request(method, url, frame=page.main_frame, came_from=None):
+            return SimpleNamespace(method=method, url=url, frame=frame, redirected_from=came_from,
+                                   is_navigation_request=lambda: True)
+
+        seen = []
+        driver.capture_press({"frame": page.main_frame}, True)
+        for req in (request("GET", base + "/receipt.aspx"), request("POST", base + "/other.aspx"),
+                    request("POST", official_url(), frame=object())):
+            driver.on_request(req)
+            seen.append(driver.answered_submit())
+        driver.on_request(request("GET", base + "/receipt.aspx", came_from=request("POST", official_url())))
+        seen.append(driver.answered_submit())
+        page.main_frame.url = official_url()  # The answer is the form again: a refusal.
+        driver.on_navigated(page.main_frame)
+        seen.append(driver.submit_armed())
+        return seen
+
+    assert asyncio.run(go()) == [False, False, False, True, False]
+
+
+def test_a_number_any_page_showed_before_is_not_this_submission():
+    """An "already registered" notice or a verification page shows a number; a receipt with that number later is
+    not this submission's. A new number on the receipt is, while the press is within its window."""
+    from app import official_portal
+
+    async def go():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged, driver.step = True, 3
+        await driver.advance({"number": "UDYAM-MH-21-0099999", "on_form": True})
+        driver.submit_started = driver.submit_pressed = time.monotonic()
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0012348"})  # The site never answered the Submit: not announced.
+        driver.answered = time.monotonic()
+        await driver.advance({"number": "UDYAM-MH-21-0099999"})  # The old number: not announced.
+        await driver.advance({"number": "UDYAM-MH-21-0012345", "on_form": True})  # On the form: never.
+        driver.submit_started -= official_portal.RECEIPT_WINDOW + 1
+        await driver.advance({"number": "UDYAM-MH-21-0012347"})  # The page loaded in time, the number came late.
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
+        await driver.advance({"number": "UDYAM-MH-21-0012346"})
+        return [e["data"] for e in sent]
+
+    assert asyncio.run(go()) == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012346"}]
+
+
+def test_a_later_page_in_the_same_chain_with_another_number_still_gets_through():
+    """Each number is only one to check on the site, so showing the first does not take the press back: the real
+    receipt that loads next, with another number, is shown too. A number already shown is not shown again."""
+    async def go():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        driver = OfficialDriver(StillPage(), None, send)
+        for task in (driver.watcher, driver.worker, driver.typist):
+            task.cancel()
+        driver.acknowledged, driver.step = True, 3
+        driver.submit_started = driver.submit_pressed = driver.answered = time.monotonic()
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0077777"})  # A page the site opened on its own.
+        await driver.advance({"number": "UDYAM-MH-21-0077777"})  # Read again a second later.
+        driver.navigations += 1
+        driver.receipt_load = driver.navigations
+        await driver.advance({"number": "UDYAM-MH-21-0012345"})  # The real receipt, next in the chain.
+        return [e["data"]["urn"] for e in sent]
+
+    assert asyncio.run(go()) == ["UDYAM-MH-21-0077777", "UDYAM-MH-21-0012345"]
 
 
 def test_a_fill_held_off_the_acknowledged_form_keeps_its_identity_revision():
@@ -271,6 +509,8 @@ def test_input_is_locked_off_the_configured_origin_until_the_form_is_acknowledge
         def __init__(self):
             self.page = SimpleNamespace(url=start, main_frame=SimpleNamespace(url=start))
             self.acknowledged, self.at, self.held, self.navigations = False, origin(start), {}, 0
+            self.form, self.submit_pressed, self.submit_started, self.receipt_load = "", None, None, None
+            self.answered = None
             drivers.append(self)
 
         async def start_screencast(self):
@@ -351,3 +591,28 @@ def test_page_results_count_only_on_the_acknowledged_form(monkeypatch):
     monkeypatch.setattr(official_portal, "WATCH_EVERY", 0.01)
     asyncio.run(go())
     assert sent == []
+
+
+def test_a_reset_during_one_read_of_the_page_makes_the_rest_of_that_read_stale():
+    """One read showed the OTP verified and PAN validated. A Reset lands while the OTP result is being relayed:
+    the PAN result from that same read was of the page the Reset replaced, so it is not relayed at all."""
+    from types import SimpleNamespace
+
+    sent = []
+
+    class Driver(OfficialDriver):
+        def __init__(self):
+            self.relayed, self.generation, self.step, self.held = set(), 0, 1, {}
+            self.challenge_revision, self.seen_numbers, self.last_issue = {"aadhaar": "r1"}, set(), None
+
+        def on_acknowledged_host(self):
+            return True
+
+        async def send(self, event):
+            sent.append(event)
+            self.generation += 1  # The Reset runs while this relay is on its way.
+
+    driver = Driver()
+    asyncio.run(driver.advance({"otp_verified": True, "pan_validated": True, "notices": []}, 0))
+    assert [e["data"]["type"] for e in sent] == ["otp_verified"]
+    assert sent[0]["page"] == (driver, 0) and driver.step == 2 and "pan_validated" not in driver.relayed

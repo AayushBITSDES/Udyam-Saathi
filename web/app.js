@@ -1,4 +1,4 @@
-/* The socket and server message dispatch, then the wiring and startup for the page. */
+/* The socket and server message dispatch. The wiring and startup for the page are in page.js. */
 
 /* Socket, reconnect, config, language, and server message dispatch. */
 (function () {
@@ -8,7 +8,6 @@
   const state = U.state;
   const el = U.el;
   let nextTurnId = 0;
-  const finals = new Map(); // reply id -> final text, kept until its audio_end
 
   function nextId() {
     nextTurnId += 1;
@@ -56,6 +55,8 @@
     if (U.progress) U.progress.updateProgressSummary();
     if (sendToServer && state.ws && state.ws.readyState === WebSocket.OPEN) {
       wsSend({ type: "set_lang", lang: normalized });
+    } else if (sendToServer) {
+      state.langUnsent = true; // Sent when the phone is back.
     }
   }
 
@@ -78,13 +79,27 @@
     }
   }
 
+  // index.html stripped the link before loading resources. Keep the handshake offer in memory for
+  // reconnects. Only the public protocol can be selected; base64url is encoding, not encryption.
+  const wsProtocols = (() => {
+    const code = window.UdyamAccessCode;
+    delete window.UdyamAccessCode;
+    if (!code) return [];
+    let bytes = "";
+    for (const byte of new TextEncoder().encode(code)) bytes += String.fromCharCode(byte);
+    const token = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return ["udyam1", `udyam-auth.${token}`];
+  })();
+
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    // A hosted copy may need the access code from the shared link (?code=...). It stays in the URL only.
-    const code = new URLSearchParams(window.location.search).get("code");
     const params = new URLSearchParams();
-    if (code) params.set("code", code);
     if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
+    if (state.resumeToken) {
+      params.set("resume", state.resumeToken);
+      params.set("seen", String(state.seen));
+      if (state.resetPending) params.set("fresh", "1"); // The old conversation ends; the screen already has.
+    }
     const query = params.toString();
     return `${proto}//${window.location.host}/ws${query ? `?${query}` : ""}`;
   }
@@ -115,7 +130,7 @@
     setConnStatus("connecting");
     let ws;
     try {
-      ws = new WebSocket(getWsUrl());
+      ws = new WebSocket(getWsUrl(), wsProtocols);
       ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();
@@ -123,33 +138,75 @@
     }
 
     state.ws = ws;
+    let joined = false; // This socket's hello has come: from here on every message counts.
+    let left = false; // This socket brought back a conversation the owner had reset: nothing from it is shown.
 
     ws.addEventListener("open", () => {
       if (state.ws !== ws) return;
       state.wsConnected = true;
+      state.wsJoined = false;
       setConnStatus("open");
-      wsSend({ type: "set_lang", lang: state.lang });
-      if (state.hasConnectedOnce) restartedSession();
-      state.hasConnectedOnce = true;
     });
 
     ws.addEventListener("message", (event) => {
-      if (state.ws !== ws) return;
+      if (state.ws !== ws || left) return;
       if (typeof event.data !== "string") {
         if (U.portalView) U.portalView.frame(event.data);
         return;
       }
+      let msg;
       try {
-        const msg = JSON.parse(event.data);
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return; // Ignore malformed server payload
+      }
+      const resumed = Boolean(msg && msg.type === "hello" && msg.resumed === true);
+      if (resumed && state.resetPending) {
+        // The owner pressed Reset before this socket's hello came (or before it had connected), so the server
+        // brought back the conversation the screen cleared. End it and come back to a new one.
+        left = true;
+        ws.close(1000);
+        return;
+      }
+      if (msg && msg.type === "hello") {
+        joined = state.wsJoined = true;
+        if (!resumed) {
+          // A new conversation: after a drop the old one was gone, so drop what the browser kept from it (unless
+          // a Reset already did).
+          state.seen = 0;
+          if (state.hasConnectedOnce && !state.resetPending) restartedSession();
+          state.resetPending = false;
+        }
+        state.resumeToken = typeof msg.resume === "string" ? msg.resume : null;
+        state.hasConnectedOnce = true;
+        // The form's recent fill answers go again to a resumed conversation: one given while the phone was away,
+        // or lost on the dropped socket, still settles its field. The server ignores ids it already settled.
+        if (resumed) fillAcks.forEach(wsSend);
+        else fillAcks.length = 0;
+        // So does the practice form's last OTP result (its identity revision, never the code): a verification
+        // that finished while the phone was away would otherwise never count, and the form asks for no new OTP.
+        if (resumed) Object.values(formResults).forEach(wsSend);
+        else formResults = {};
+        // A new conversation starts in the picked language. A resumed one keeps the language the owner moved it
+        // to by speaking (sending the pick again would undo that), unless they picked one while away.
+        if (!resumed || state.langUnsent) {
+          state.langUnsent = false;
+          wsSend({ type: "set_lang", lang: state.lang });
+        }
+      }
+      // The server numbers every message but a resumed hello; the count says what to send again after a drop.
+      if (joined && !resumed) state.seen += 1;
+      try {
         handleServerMessage(msg);
       } catch (_) {
-        // Ignore malformed server payload
+        // Ignore a payload this page cannot handle
       }
     });
 
     ws.addEventListener("close", (event) => {
       if (state.ws !== ws) return;
-      state.wsConnected = false;
+      state.wsConnected = state.wsJoined = false;
+      if (U.portalView) U.portalView.closeFrame(); // The next socket may be a new session and a new form.
       setDestination(null, "connReconnecting");
       U.messages.setThinking(false);
       setConnStatus("closed");
@@ -163,7 +220,7 @@
     });
   }
 
-  // A reconnect is a fresh server session: drop what the browser kept from the old one.
+  // The server no longer had the conversation (gone too long, or restarted): drop what the browser kept from it.
   function restartedSession() {
     U.session.clearSessionState();
     U.session.clearTranscript();
@@ -197,6 +254,26 @@
     return key ? U.tr(key) : message;
   }
 
+  // The form's answer to one fill: an id and ok, never the value. The server keeps that field unconfirmed
+  // until an answer arrives, so the recent ones are kept to send again after a drop.
+  const fillAcks = [];
+  function sendFillAck(payload) {
+    fillAcks.push(payload);
+    if (fillAcks.length > 64) fillAcks.shift();
+    if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
+  }
+
+  // The practice form's last OTP result. The official one is only ever settled on its own page. The form shown
+  // last is remembered here: the destination itself is cleared the moment the socket drops.
+  // Also its last answer to a PAN validation ask (with the ask's id: the server settles each one once).
+  let formResults = {};
+  let onPractice = false;
+  function sendFormResult(kind, payload) {
+    if (onPractice) formResults[kind] = payload;
+    else delete formResults[kind];
+    if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
+  }
+
   function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       U.showToast(U.tr("toastOffline"));
@@ -215,12 +292,18 @@
         // accepting it, so only its hello proves this session landed and the backoff can start over.
         state.reconnectAttempt = 0;
         setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
+        onPractice = !msg.config?.official;
         if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
-        if (U.switches) U.switches.newSession(); // A new server session starts with nothing switched off.
+        // A new server session starts with nothing switched off; a resumed one keeps its switches.
+        if (U.switches && msg.resumed !== true) U.switches.newSession();
         if (msg.config) applyConfig(msg.config);
         if (state.portalTarget) U.live.resume();
         // Demo works from the server's first hello on (hidden instead when the official site is connected).
         [el.btnDemo, document.getElementById("btn-demo-hero")].forEach((b) => { if (b) b.disabled = false; });
+        break;
+
+      case "reset_done":
+        state.resetPending = false;
         break;
 
       case "assistant_start":
@@ -251,7 +334,7 @@
         if (msg.audio === "live") {
           // Duplex: the words arrive as live_out_audio (web/liveplayer.js); nothing to speak here.
         } else if (msg.audio === "stream") {
-          finals.set(msg.id, { text, lang });
+          // Each sentence arrives as its own clip, or as audio_fallback for the browser voice to read in place.
         } else if (state.audioEnabled) {
           window.Udyam.speech.enqueue(text, lang, msg.audio_b64 || null, ack);
         } else if (ack) {
@@ -290,20 +373,15 @@
         break;
 
       case "audio_chunk":
-        if (state.audioEnabled) U.audioQueue.push(msg.id, msg.seq, msg.b64);
+      case "audio_fallback":
+        if (state.audioEnabled) {
+          U.audioQueue.push(msg.id, msg.seq, msg.b64, msg.text || "", msg.lang || state.lang);
+        }
         break;
 
-      case "audio_end": {
-        // No audio arrived (TTS failed or no Web Audio): the browser voice reads the text instead.
-        const final = finals.get(msg.id);
-        finals.delete(msg.id);
-        U.audioQueue.end(msg.id).then((played) => {
-          if (!played && final && state.audioEnabled && !U.audioQueue.isMuted(msg.id)) {
-            window.Udyam.speech.enqueue(final.text, final.lang, null);
-          }
-        });
+      case "audio_end":
+        U.audioQueue.end(msg.id);
         break;
-      }
 
       case "transcript":
         U.chat.transcript(U.progress.displayValue(msg.input, msg.text || "", state.lang), msg.id);
@@ -334,7 +412,7 @@
         break;
 
       case "input_error":
-        U.choices.refused(msg.id);
+        U.choices.refused(msg.id, msg.code);
         break;
 
       case "demo_tap_input":
@@ -370,6 +448,7 @@
         break;
 
       case "field":
+        if (U.reviewShots) U.reviewShots.invalidate();
         U.progress.updateFieldUI(msg.name, msg.status, msg.display);
         U.review.update();  // Offers the review sheet once every required field is confirmed.
         // Demo mode fills vault fields itself; close/lock the button once that field is confirmed.
@@ -384,21 +463,38 @@
         break;
 
       case "portal_fill":
-        U.portal.postToPortal({ type: "fill", name: msg.name, value: msg.value, revision: msg.revision });
+        if (U.reviewShots) U.reviewShots.invalidate();
+        U.portal.postToPortal({ ...msg, type: "fill" });
         U.portal.markPortalUpdated();
         break;
 
       case "portal_action":
+        if (msg.action === "review_form") {
+          // Both browser drivers answer with review_images. Never forward a review request as a form action.
+          if (state.portalMode === "browser") U.reviewShots?.begin(msg.request);
+          else U.reviewShots?.manual("manual");
+          break;
+        }
+        if (U.reviewShots) U.reviewShots.invalidate();
         // Demo is per action: only the server's scripted Demo marks it, never remembered.
         const demo = msg.action === "generate_otp" && msg.demo === true;
         // The secure OTP sheet opens once the form has actually requested the code.
         if (msg.action === "generate_otp") state.awaitingOtp = true;
-        U.portal.postToPortal({ type: "action", action: msg.action, demo });
+        const action = { type: "action", action: msg.action, demo };
+        if (msg.action === "add_other_plant" && msg.unit && typeof msg.unit === "object") action.unit = msg.unit;
+        if (msg.action === "validate_pan" && typeof msg.attempt === "string") action.attempt = msg.attempt;
+        U.portal.postToPortal(action);
         U.portal.markPortalUpdated();
         break;
 
+      case "review_images":
+        if (U.reviewShots) U.reviewShots.show(msg);
+        break;
+
       case "portal_mode":
+        if (U.reviewShots) U.reviewShots.invalidate();
         if (msg.target === "official" && !msg.hostname) {
+          if (U.portalView) U.portalView.closeFrame(); // Off the form's origin: no form picture stands in.
           setDestination(null, "connConnecting");
           U.review.portalAvailable("official", false);
           break;
@@ -410,6 +506,7 @@
         // acknowledge it again.
         const first = state.portalTarget === null;
         const target = msg.target === "official" ? "official" : "practice";
+        onPractice = target === "practice";
         U.review.portalAvailable(target, true);
         setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
         wsSend({ type: "portal_ready", target, hostname: msg.hostname });
@@ -419,8 +516,15 @@
         }
         break;
 
+      case "portal_frame_ready":
+        U.portalView.frameReady(msg.sync);
+        break;
+
       case "portal_closed":
+        formResults = {};  // They were that page's.
+        if (U.reviewShots) U.reviewShots.invalidate();
         state.awaitingOtp = false;
+        if (U.portalView) U.portalView.closeFrame();
         U.secure.closeOtpSheet();
         if (U.otpRetry) U.otpRetry.clear();
         U.portal.switchTab("chat");  // The portal pane covers the screen; the reopen bar is above the chat.
@@ -429,6 +533,7 @@
         break;
 
       case "portal_relay":
+        if (U.reviewShots) U.reviewShots.invalidate();
         if (state.portalMode === "browser") U.portal.relay(msg.data);
         break;
 
@@ -470,160 +575,6 @@
     }
   }, 250);
 
-  U.ws = { connectWebSocket, send: wsSend, emit: handleServerMessage, nextId, startDemo };
+  U.ws = { connectWebSocket, send: wsSend, sendFillAck, sendFormResult, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
-})();
-
-/* Wires the page: buttons, sheets, and startup. */
-(function () {
-  "use strict";
-
-  const U = window.Udyam;
-  const state = U.state;
-  const el = U.el;
-
-  // Drops everything the browser holds for the old server session. Used by New conversation and by reconnect.
-  function clearSessionState() {
-    window.Udyam.speech.stop();
-    U.recorder.cancelRecording();
-    el.textInput.value = "";
-    U.ui.setMode("voice");
-    U.secure.closeSecureSheet();
-    if (U.review) U.review.close();
-    U.choices.reset();
-    U.docs.cancelPending();
-
-    U.progress.resetFieldState();
-    U.progress.renderProgressCard();
-    if (U.review && U.review.reset) U.review.reset();
-    if (el.stepBar) el.stepBar.hidden = true;
-    if (U.live && U.live.setHintOverride) U.live.setHintOverride("");
-    state.awaitingOtp = false;
-    state.otpVerified = false;
-    state.talkLang = null;
-    state.demo = false;  // A fresh session is never in Demo mode: no stale flag, no ▶ Continue, mic back to normal.
-    document.getElementById("btn-demo-continue").hidden = true;
-    window.Udyam.chat.discard();
-    U.messages.setThinking(false);
-    el.portalBadge.hidden = true;
-    U.portal.resetPortal();
-  }
-
-  // Empties the chat (all but the welcome card) and the "What the AI sees" panel.
-  function clearTranscript() {
-    Array.from(el.transcript.children).forEach((child) => {
-      if (child !== el.welcomeCard) child.remove();
-    });
-    el.welcomeCard.hidden = false;
-    U.aiView.reset();
-  }
-
-  U.session = { clearSessionState, clearTranscript };
-
-  function handleReset() {
-    clearSessionState();
-    clearTranscript();
-    el.llmBanner.hidden = state.config.llm;
-
-    U.ws.send({ type: "reset" });
-    // The server starts a fresh session; keep the language picked on the start screen.
-    U.ws.send({ type: "set_lang", lang: state.lang });
-    U.live.configured();
-    U.live.resume();
-    U.portal.switchTab("chat");
-  }
-
-  function bindEvents() {
-    el.btnLang.addEventListener("click", () => {
-      U.picker.open(state.lang);
-    });
-
-    el.btnDemo.addEventListener("click", U.ws.startDemo);
-
-    el.btnReset.addEventListener("click", handleReset);
-
-    document.getElementById("btn-portal-reopen").addEventListener("click", (event) => {
-      if (U.ws.send({ type: "portal_reopen" })) event.currentTarget.disabled = true;
-    });
-
-    document.getElementById("btn-demo-continue").addEventListener("click", (event) => {
-      event.currentTarget.hidden = true;
-      U.audioQueue.unlock();
-      if (U.livePlayer) U.livePlayer.unlock();
-      U.ws.send({ type: "demo_resume" });
-    });
-
-    el.btnAiView.addEventListener("click", U.aiView.toggle);
-    el.btnAiViewClose.addEventListener("click", U.aiView.close);
-
-    el.tabChat.addEventListener("click", () => U.portal.switchTab("chat"));
-    el.tabPortal.addEventListener("click", () => U.portal.switchTab("portal"));
-
-    if (el.stepBar) el.stepBar.addEventListener("click", () => U.review && U.review.open());
-    if (el.btnReviewBack) el.btnReviewBack.addEventListener("click", () => U.review && U.review.close());
-    if (el.btnReviewWordmark) el.btnReviewWordmark.addEventListener("click", () => U.review && U.review.close());
-    if (el.btnReviewPortal) {
-      el.btnReviewPortal.addEventListener("click", () => {
-        if (U.review && U.review.goToSubmit) U.review.goToSubmit();
-        else {
-          if (U.review) U.review.close();
-          U.portal.switchTab("portal");
-        }
-      });
-    }
-
-    el.btnMic.addEventListener("click", () => {
-      U.ui.setMode("voice");
-      // Hands-free on: the mic pauses and resumes listening. Off: press to talk, as before.
-      if (U.live.isOn()) U.live.toggleMute();
-      else U.recorder.toggleMic();
-    });
-    el.btnSend.addEventListener("click", U.messages.handleSendClick);
-    el.textInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        U.messages.handleSendClick();
-      }
-    });
-
-    el.fileCamera.addEventListener("change", U.docs.handleFileSelected);
-
-
-    el.secureForm.addEventListener("submit", U.secure.handleSecureSubmit);
-    el.btnSecureSubmit.addEventListener("click", U.secure.handleOtpClick);
-    el.secureInput.addEventListener("input", U.secure.onSecureInput);
-    if (el.secureInputConfirm) el.secureInputConfirm.addEventListener("input", U.secure.onSecureConfirmInput);
-    if (el.btnSecureToggle) el.btnSecureToggle.addEventListener("click", U.secure.toggleReveal);
-    el.btnSecureCancel.addEventListener("click", U.secure.closeSecureSheet);
-    el.secureSheet.addEventListener("click", (e) => {
-      if (e.target === el.secureSheet) U.secure.closeSecureSheet();
-    });
-
-    U.portal.bindFrame();
-    window.addEventListener("message", U.portal.onPortalMessage);
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        if (!el.secureSheet.hidden) U.secure.closeSecureSheet();
-        else if (U.review && U.review.isOpen()) U.review.close();
-      }
-    });
-
-    // Helper for console testing without a backend
-    window.udyamTest = {
-      emit: (msg) => U.ws.emit(msg)
-    };
-  }
-
-  function init() {
-    U.live.init();
-    U.progress.resetFieldState();
-    U.progress.renderProgressCard();
-    U.picker.init();
-    bindEvents();
-    U.config.fetchConfig();
-    // The Opus check takes a few milliseconds; connect after it so the server knows which audio to send.
-    U.audioQueue.probeOpus().then(() => U.ws.connectWebSocket());
-  }
-
-  init();
 })();

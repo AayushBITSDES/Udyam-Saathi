@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,12 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from app import official_portal
-from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, InputBox, Refused, clean_value, fill_pin_place
+from app.fields import CHOICES, FIELDS, OPTIONAL_FIELDS, SAVED_FIELDS, InputBox, Refused, clean_value, fill_pin_place
 from app.lookup import book
 from app.nic import find_nic, nic_rule, nic_titles
-from app.session import VAULT_KINDS, Fact, Session
+from app.session import VAULT_KINDS, Fact, Session, form_year
 from app.tools import NO_CARD, PLANT_NEEDS, ToolRunner, classify, same_name, sections
-from tests.conftest import ScriptedSpeech, calls, function_call, make_agent, say, send_turn
+from tests.conftest import ScriptedSpeech, calls, function_call, has_fill, make_agent, say, send_turn
 
 # ------------------------------------------------------------------------------------------------------------
 # Form field validation, NIC eligibility and classification limits.
@@ -56,8 +57,8 @@ def test_save_field_enforces_the_form_contract(name, value, display, invalid):
         await runner.run("save_field", {"name": name, "value": value})
         # "It is {value}" names the choice, including Yes and No, so it is confirmed and filled at once.
         if name in NO_CARD:
-            assert events == [{"type": "field", "name": name, "status": "confirmed", "display": display},
-                              {"type": "portal_fill", "name": name, "value": display}]
+            assert events[0] == {"type": "field", "name": name, "status": "confirmed", "display": display}
+            assert has_fill(events, name, display) and len(events) == 2
         else:
             assert events == [{"type": "field", "name": name, "status": "pending", "display": display}]
 
@@ -123,7 +124,7 @@ def test_nic_eligibility_and_trade_hint():
         assert trade["code"] == "47110"
         assert trade["activity_hint"] == "Services"
         assert trade["note"] == "trade: Udyam benefits limited to priority sector lending"
-        assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
+        assert "confirmed and sent to the portal" in await runner.run("save_field", {"name": "nic_code", "value": "56210 Event catering"})
         for code in ("01111", "99999", "562100", "56210 Manufacture of bread"):
             assert (await runner.run("save_field", {"name": "nic_code", "value": code})).startswith("refused:")
 
@@ -268,8 +269,8 @@ def test_short_choices_are_radios_with_the_same_values(name):
 def test_labels_and_placeholders_follow_the_real_form():
     for text in (
         "1. Aadhaar Number", "Your Aadhaar No", "2. Name of Entrepreneur", "Name as per Aadhaar", "4.1 PAN",
-        "ENTER PAN NUMBER", "4.2 Have you filed the ITR for Previous Year(PY) (2024-25)", "4.3 Do you have GSTIN ?",
-        "Ref. OM dated 06/08/2020", "as on 31st March of the Previous Year 2024-25", "Example:- 200000.00",
+        "ENTER PAN NUMBER", "4.2 Have you filed the ITR for Previous Year(PY) (<span data-py>", "4.3 Do you have GSTIN ?",
+        "Ref. OM dated 06/08/2020", "as on 31st March of the Previous Year <span data-py>", "Example:- 200000.00",
         "EXAMPLE:- SBIN0001624", "Choose State/UT", "Choose District", "Choose DIC", "Search NIC Code",
         "Choose 2 Digit NIC Code", "Add Activity", "Plant/Unit Name", "Add Unit", "Choose Unit Name", "Add Plant",
         "Submit &amp; Get Final OTP",
@@ -320,7 +321,7 @@ def test_an_owner_named_choice_fills_with_no_card(ws_client, heard, name, value)
         socket.receive_json()
         events = send_turn(socket, "user_text", text=heard)
     assert name in NO_CARD
-    assert {"type": "portal_fill", "name": name, "value": value} in events
+    assert has_fill(events, name, value)
     assert not [event for event in events if event["type"] == "readback"]
 
 
@@ -356,9 +357,11 @@ def test_pan_validation_before_the_aadhaar_otp_tells_the_model_why(ws_client):
 def test_cards_are_only_for_names_address_and_numbers():
     risky = {"name", "pan_name", "pan_dob", "business_name", "mobile", "email", "pin", "ifsc",
              "incorporation_date", "start_date", "investment", "turnover", "workers_male", "workers_female",
-             "workers_other", *(name for name in FIELDS if name.startswith("address_"))}
-    assert NO_CARD == {*CHOICES, "state", "district", "bank_name", "nic_code"}
-    assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(FIELDS)
+             "workers_other", *(name for name in SAVED_FIELDS if name.startswith(("address_", "plant_"))),
+             "plant_pin"}
+    risky -= {"plant_state", "plant_district"}
+    assert NO_CARD == {*CHOICES, "state", "district", "plant_state", "plant_district", "bank_name", "nic_code"}
+    assert NO_CARD.isdisjoint(risky) and NO_CARD | risky | set(VAULT_KINDS) == set(SAVED_FIELDS)
 
 
 @pytest.mark.parametrize(("aadhaar", "status", "pan_name", "card"), [
@@ -482,3 +485,54 @@ def test_pin_never_overwrites_confirmed_conflicting_state_or_district(pin, state
                     assert loc not in fills
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize(("today", "py", "end"), [
+    (date(2026, 12, 13), "2025–26", "31 March 2026"),
+    (date(2026, 3, 31), "2024–25", "31 March 2025"),  # The year 2025–26 has not ended yet.
+    (date(2026, 4, 1), "2025–26", "31 March 2026"),
+])
+def test_the_form_year_is_the_last_financial_year_that_ended(today, py, end):
+    year = form_year(today)
+    assert (year["py"], year["end"], year["portal_py"]) == (py, end, py.replace("–", "-"))
+
+
+def test_the_model_is_told_today_and_the_form_year():
+    from app.agent import instructions, with_year
+    year = form_year()
+    assert "{PY" not in with_year(instructions()) and year["py"] in with_year(instructions())
+    assert f"Today is {year['today']}" in Session().turn_state()
+    assert MARKUP.count("<span data-py>") == 5 and "2024-25" not in MARKUP
+
+
+def test_a_server_running_past_31_march_asks_about_the_new_year(monkeypatch):
+    """The Agent is made once per process: the year is filled in per request, on India time."""
+    import datetime as dt
+    import app.session as session_module
+
+    class Clock(dt.datetime):
+        now_utc = dt.datetime(2027, 3, 31, 12, 0, tzinfo=dt.timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_utc.astimezone(tz)
+
+    monkeypatch.setattr(session_module, "datetime", Clock)
+    agent, responses = make_agent(say("Hi."), say("Hi."))
+
+    async def send(event):
+        pass
+
+    asyncio.run(agent.turn(Session(), send, "Hello", owner_text=True))
+    assert "2025–26" in responses.calls[-1]["instructions"]
+    Clock.now_utc = dt.datetime(2027, 3, 31, 19, 0, tzinfo=dt.timezone.utc)  # 00:30 on 1 April in India.
+    asyncio.run(agent.turn(Session(), send, "Hello", owner_text=True))
+    request = responses.calls[-1]
+    assert "2026–27" in request["instructions"] and "31 March 2027" in request["instructions"]
+    assert "2025–26" not in request["instructions"]
+
+
+def test_the_practice_form_uses_india_time_and_refreshes_on_reset():
+    forms, submit = script("forms.js"), script("submit.js")
+    assert 'timeZone: "Asia/Kolkata"' in forms
+    assert "showFormYear();" in submit.split("function resetAll() {", 1)[1].split("}", 1)[0]

@@ -1,12 +1,21 @@
 """One owner's session: the vault for secrets and the exact-value redaction that keeps them from the model,
 the confirmed facts, and which language the owner speaks and a reply is written in. Nothing here is stored."""
 
+import asyncio
 import re
 import secrets
 import unicodedata
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal, TypedDict
+
+if TYPE_CHECKING:  # fields, speech and demo all import this module: type-only references, no runtime cycle.
+    from .demo import DemoControl
+    from .fields import InputBox
+    from .speech import Reply
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
@@ -22,6 +31,13 @@ OTP_DETAILS = ("aadhaar", "name")
 PAN_DETAILS = ("organisation_type", "pan", "pan_name", "pan_dob")
 OTP_CLEARED_NOTE = ("[The Aadhaar details on the portal changed, so the earlier OTP verification no longer counts. "
                     "Generate a new OTP; the owner types it on the portal.]")
+
+# PAN validation recovery. The portal rejects PAN with one of these allowlisted codes. A mismatch may be retried
+# only with a different value the owner has checked and confirmed; a temporary failure gets one safe retry;
+# anything else is a clarification, never a guess or a raw error copied from the form.
+PAN_MISMATCH_FIELDS = {"name_mismatch": "pan_name", "dob_mismatch": "pan_dob"}
+PAN_RECOVERABLE = frozenset({*PAN_MISMATCH_FIELDS, "temporary"})
+MAX_PAN_RETRIES = 2
 
 
 def masked(value: str) -> str:
@@ -250,17 +266,40 @@ def language_note(lang: str, style: str, *, picker: str | None, stt_language: st
 # State owned by a single connected browser.
 
 Send = Callable[[dict], Awaitable[None]]
+
+
+class HistoryEntry(TypedDict):
+    """One prior turn kept for the model: a user message or the assistant's text (agent.py)."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
 VAULT_KINDS = ("aadhaar", "pan", "bank_account")
 KEYTERM_FIELDS = (
     "name", "pan_name", "business_name", "address_premises", "address_village", "address_road",
     "address_block", "address_city", "district", "bank_name",
+    "plant_premises", "plant_village", "plant_road", "plant_block", "plant_city", "plant_district",
 )
 
+
+
+INDIA = ZoneInfo("Asia/Kolkata")
+
+
+def form_year(today: date | None = None) -> dict[str, str]:
+    """The financial year the form asks about: the last one that ended (1 April to 31 March) before today."""
+    today = today or datetime.now(INDIA).date()  # Udyam runs on India time, whatever the server's zone.
+    start = today.year - 1 if today.month >= 4 else today.year - 2
+    return {
+        "py": f"{start}–{str(start + 1)[2:]}", "portal_py": f"{start}-{str(start + 1)[2:]}",
+        "start": str(start), "end": f"31 March {start + 1}", "today": f"{today.day} {today:%B %Y}",
+    }
 
 @dataclass(frozen=True)
 class Fact:
     value: str
-    status: str
+    status: Literal["pending", "confirmed"]
 
 
 @dataclass(frozen=True)
@@ -313,7 +352,7 @@ class AadhaarLocked(Exception):
 
 @dataclass
 class Session:
-    history: list[dict] = field(default_factory=list)
+    history: list[HistoryEntry] = field(default_factory=list)
     facts: dict[str, Fact] = field(default_factory=dict)
     vault: dict[str, str] = field(default_factory=dict, repr=False)
     lang: str = "en"
@@ -324,6 +363,14 @@ class Session:
     # Current read-back card awaiting confirmation, and the tag of the last message sent to the owner.
     readback_card: ReadbackCard | None = None
     last_sent: str = ""
+    # Fills sent to the portal but not yet confirmed taken by it, by their per-attempt id: id -> (name, value).
+    pending_fills: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
+    # Lazily created on the running loop: set exactly while no fill attempt is outstanding, so a waiter
+    # (the Demo's closing check) can sleep until the last acknowledgement instead of polling pacing sleeps.
+    _fills_settled: asyncio.Event | None = field(default=None, repr=False)
+    _fills_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False)
+    # Fields whose latest acknowledged attempt the portal did not take (or never could place).
+    fill_failed: set[str] = field(default_factory=set)
     filled: set[str] = field(default_factory=set)
     # NIC codes find_nic actually returned this session: save_field may confirm only one of these, so a code
     # the model offers from memory cannot reach the portal. Per session only (a reset starts a new Session).
@@ -334,16 +381,17 @@ class Session:
     selected_lang: str | None = None
     # Set when the owner explicitly asks for a language ("speak Hindi"); it sticks until they ask again.
     lang_lock: str | None = None
+    on_language_change: Callable[[], None] | None = field(default=None, repr=False, compare=False)
     lang_style: str = "native"
     stt_language: str = ""
     # The reply being streamed or spoken now, so a new owner message can cut it off.
-    reply: object | None = field(default=None, repr=False)
+    reply: "Reply | None" = field(default=None, repr=False)
     # Hands-free duplex (app/duplex.py): on while listening, the last reply that played audio, recent replies.
     duplex: bool = False
-    last_spoken: object | None = field(default=None, repr=False)
+    last_spoken: "Reply | None" = field(default=None, repr=False)
     spoken: dict = field(default_factory=dict, repr=False)
     # The input box or tap options under the last reply (fields.InputBox), until answered or replaced.
-    input_box: object | None = None
+    input_box: "InputBox | None" = None
     # The secure box is open on the owner's screen: hands-free audio is not sent to speech-to-text.
     secure_open: bool = False
     # The PAN button was shown once (by the model or the server), so the server never offers it again.
@@ -359,14 +407,16 @@ class Session:
     # The practice portal clears approval on every PAN fill, even for an unchanged value.
     pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
     pan_requests: deque[int] = field(default_factory=deque)
-    # Monotonic token of the last recorded fill per field, so a skipped browser job only rolls back its own write.
-    fill_tokens: dict[str, int] = field(default_factory=dict)
-    fill_seq: int = 0
+    pan_attempts: set[str] = field(default_factory=set, repr=False)  # Validation asks the form has not answered.
     pan_validated: bool = False
     plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
     reverify_pan: bool = False
+    # A PAN rejection: code, the field to correct (or None), the rejected value and its fill count when it was
+    # rejected, how many revalidations followed, and whether the temporary retry was used. Revalidation is gated
+    # by this so the same mismatched details can never be sent twice and retries stay bounded.
+    pan_recovery: dict = field(default_factory=dict, repr=False)
     # The Aadhaar number and name as last sent to the portal (memory only, like the vault).
     otp_details: dict[str, str] = field(default_factory=dict, repr=False)
     otp_revisions: dict[str, str] = field(default_factory=dict, repr=False)
@@ -377,9 +427,10 @@ class Session:
     # PORTAL_TARGET=official and the browser portal is up: the real Udyam form. Fields it had no place for
     # at that step are listed for the model, which asks the owner to fill them on the portal screen.
     official: bool = False
+    browser_review: bool = False  # A live driver, not simply PORTAL_MODE=browser (iframe fallback).
     on_screen: set[str] = field(default_factory=set)
     # The scripted Demo's control (demo.DemoControl) while it runs: pause, resume, line acks.
-    demo_ctl: object | None = field(default=None, repr=False)
+    demo_ctl: "DemoControl | None" = field(default=None, repr=False)
     # TEST_SWITCHES: parts this conversation simulates as down ("model", "voice"). Kept across New conversation.
     faults: set[str] = field(default_factory=set)
     # The privacy receipt: counts only, never content. AI turns started, ID values hidden from the model
@@ -407,20 +458,18 @@ class Session:
     def card_is_last(self) -> bool:
         return self.readback_card is not None and self.last_sent == f"readback:{self.readback_card.id}"
 
-    def next_fill_token(self) -> int:
-        self.fill_seq += 1
-        return self.fill_seq
-
-    def mark_filled(self, name: str, value: str | None = None, *, token: int | None = None) -> bool:
-        """Note a value sent to the portal. Returns True when it dropped a verified or pending Aadhaar OTP: the
+    def mark_filled(self, name: str, value: str | None = None, *, dispatched: bool = False) -> bool:
+        """Note a value the portal has taken. Returns True when it dropped a verified or pending Aadhaar OTP: the
         portal unlocks the Aadhaar block and wants a fresh OTP once the number or name on it changes."""
-        self.fill_tokens[name] = token if token is not None else self.next_fill_token()
+        if not dispatched:  # A direct placement without an earlier begin_fill.
+            self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
         self.filled.add(name)
-        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
+        self.fill_failed.discard(name)
         if name in PAN_DETAILS:
-            self.pan_validated = False
+            if not dispatched:
+                self.pan_validated = False
             if value is not None:
-                self.pan_sent[name] = value
+                self.pan_sent[name] = value  # What the portal holds: an unchanged detail is not sent again.
         if name not in OTP_DETAILS or value is None:
             return False
         value = str(value).strip()
@@ -431,15 +480,99 @@ class Session:
             return True
         return False
 
-    def unmark_fill(self, name: str, token: int) -> None:
-        """A queued browser fill was skipped before it started: undo its applied markers unless a newer fill
-        for the same field has already superseded it. Owner confirmation in facts/vault is never cleared."""
-        if self.fill_tokens.get(name) != token:
-            return
+    def begin_fill(self, name: str, value: str) -> str:
+        """Register one dispatched fill attempt and return its opaque id, echoed only by the portal's
+        acknowledgement (never with the value). A new attempt for a field supersedes its earlier ones, and
+        until the portal acknowledges this one the field no longer counts as filled with the current value."""
+        for fill_id, (pending_name, _) in list(self.pending_fills.items()):
+            if pending_name == name:
+                del self.pending_fills[fill_id]
+        fill_id = secrets.token_hex(16)
+        self.fill_counts[name] = self.fill_counts.get(name, 0) + 1
+        if name in PAN_DETAILS:  # The practice portal clears its approval on every PAN fill.
+            self.pan_validated = False
+            self.pan_sent.pop(name, None)
+        self.pending_fills[fill_id] = (name, value)
+        self.fill_failed.discard(name)
         self.filled.discard(name)
-        self.pan_sent.pop(name, None)
-        if name in OTP_DETAILS:
-            self.otp_details.pop(name, None)
+        self._sync_fills_settled()
+        return fill_id
+
+    def _sync_fills_settled(self) -> None:
+        """Keep the settled event level with pending_fills: set iff nothing is outstanding. Called on every
+        mutation (dispatch, acknowledgement, clear); a no-op without a running loop, where no one can wait."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._fills_settled is None or self._fills_loop is not loop:
+            self._fills_settled, self._fills_loop = asyncio.Event(), loop
+        if self.pending_fills:
+            self._fills_settled.clear()
+        else:
+            self._fills_settled.set()
+
+    def fills_settled(self) -> asyncio.Event:
+        """The event a waiter sleeps on until every dispatched fill has been answered (or the attempts are
+        forgotten). Level-triggered, so a waiter that arrives after the last answer returns at once."""
+        self._sync_fills_settled()
+        if self._fills_settled is None:  # No running loop: still hand back a usable, correctly-level event.
+            self._fills_settled = asyncio.Event()
+            if not self.pending_fills:
+                self._fills_settled.set()
+        return self._fills_settled
+
+    def awaiting_fill(self, name: str) -> bool:
+        """A fill for this field was sent and the portal has not answered yet."""
+        return any(pending_name == name for pending_name, _ in self.pending_fills.values())
+
+    def note_fill_sent(self, name: str, value: str) -> bool:
+        """Drop a verified or pending Aadhaar OTP as soon as a changed Aadhaar number or name is sent: the
+        current details no longer match the OTP, whether or not the portal has taken the new value yet.
+        (The portal itself drops it when the value lands; the acknowledgement repeats this via mark_filled.)"""
+        if name not in OTP_DETAILS:
+            return False
+        current = self.otp_details.get(name)
+        if current is None or current == str(value).strip():
+            return False
+        if self.otp_verified or self.otp_requested:
+            self.clear_otp()
+            return True
+        return False
+
+    def apply_fill_ack(self, fill_id: object, ok: object) -> bool:
+        """The portal's answer for one dispatched attempt. Only a positive answer for the attempt still
+        pending, still carrying the field's current confirmed value, marks the field filled. Stale,
+        duplicate, superseded and unknown ids are ignored; a failed answer is remembered per field."""
+        if not isinstance(fill_id, str):
+            return False
+        try:
+            attempt = self.pending_fills.pop(fill_id, None)
+            if attempt is None:
+                return False
+            name, value = attempt
+            if name in VAULT_KINDS:
+                current = self.vault.get(name) if name not in self.vault_pending else None
+            else:
+                fact = self.facts.get(name)
+                current = fact.value if fact is not None and fact.status == "confirmed" else None
+            if current != value:
+                return False  # Superseded or no longer the confirmed value: this attempt proves nothing now.
+            if ok is not True:
+                self.filled.discard(name)
+                self.fill_failed.add(name)
+                return False
+            self.mark_filled(name, value, dispatched=True)
+            return True
+        finally:
+            self._sync_fills_settled()
+
+    def clear_pending_fills(self) -> None:
+        """Forget every unacknowledged attempt (reset, a reopened or closed page, a changed destination):
+        their acknowledgements, whenever they arrive, will be stale and ignored."""
+        self.pending_fills.clear()
+        self.fill_failed.clear()
+        self._sync_fills_settled()
 
     def clear_otp(self) -> None:
         """A verified or pending OTP no longer counts (the portal's otp_cleared, or a changed value sent)."""
@@ -447,7 +580,11 @@ class Session:
         self.otp_cleared = True
 
     def portal_fill(self, name: str, value: str) -> dict:
-        event = {"type": "portal_fill", "name": name, "value": value}
+        event: dict[str, str | bool] = {"type": "portal_fill", "name": name, "value": value}
+        if self.demo and name == "mobile":
+            # The scripted Demo's placeholder mobile number is not a real one; the practice portal lets
+            # exactly that fill through (demo:true), and hand edits of the same digits still fail there.
+            event["demo"] = True
         if name == "name" and self.otp_details.get(name) != value.strip():
             self.otp_revisions[name] = secrets.token_hex(16)
         if name in self.otp_revisions:
@@ -469,23 +606,101 @@ class Session:
     def pan_revision(self) -> int:
         return sum(self.fill_counts.get(name, 0) for name in PAN_DETAILS)
 
-    def validate_pan(self, ok: bool) -> None:
+    def validate_pan(self, ok: bool) -> bool:
         # Answers arrive in order. A late success for old details cannot approve a correction.
         # The owner can also press Validate directly, without a pending tool request.
+        # A success nobody asked for counts for the current details only once every PAN fill sent has landed.
         current = self.pan_revision()
-        requested = self.pan_requests.popleft() if self.pan_requests else current
+        if self.official and self.pan_requests:
+            # The site answers once and does not say which press it answers: every ask since its last answer
+            # must be for the current details, or the success is ambiguous.
+            asked = set(self.pan_requests)
+            self.pan_requests.clear()
+            requested = current if asked == {current} else None
+            if ok:
+                self.reverify_pan = False  # This page did validate, once; it will not be asked to again.
+        elif self.pan_requests:
+            requested = self.pan_requests.popleft()
+        else:
+            requested = None if ok and any(self.awaiting_fill(name) for name in PAN_DETAILS) else current
         self.pan_validated = ok and requested == current
         if self.pan_validated:
             self.reverify_pan = False
+        return requested == current
+
+    def pan_validation_failed(self, code: str) -> None:
+        """Record a portal PAN rejection. `code` is already allowlisted; retries carry across successive failures
+        so a chain of rejections cannot loop forever."""
+        retries = self.pan_recovery.get("retries", 0) if self.pan_recovery else 0
+        temporary_retried = self.pan_recovery.get("temporary_retried", False) if self.pan_recovery else False
+        name = PAN_MISMATCH_FIELDS.get(code)
+        self.pan_recovery = {
+            "code": code,
+            "field": name,
+            "rejected": self.facts[name].value if name in self.facts else None,
+            "rejected_fill": self.fill_counts.get(name, 0) if name else 0,
+            "retries": retries,
+            "temporary_retried": temporary_retried,
+        }
+
+    def pan_validation_succeeded(self) -> None:
+        self.pan_recovery = {}
+
+    def pan_recovery_field(self) -> str | None:
+        """The field the owner must correct before PAN can be revalidated, if any."""
+        return self.pan_recovery.get("field") if self.pan_recovery else None
+
+    def pan_revalidate_gate(self) -> str | None:
+        """Why this turn may not revalidate PAN, or None when it may. This enforces the recovery rules in code:
+        bounded retries, no unchanged mismatch retried, one safe retry for a temporary failure, no blind retry for
+        an unknown reason."""
+        recovery = self.pan_recovery
+        if not recovery:
+            return None
+        retries = recovery.get("retries", 0)
+        if retries >= MAX_PAN_RETRIES:
+            return ("PAN validation was already retried. Ask the owner for corrected details or to try again "
+                    "later; do not keep retrying.")
+        code = recovery.get("code")
+        if code == "temporary":
+            if recovery.get("temporary_retried"):
+                return ("PAN validation failed temporarily once already. Do not retry again; ask the owner to "
+                        "try again shortly.")
+            return None  # The one safe retry uses the same, unchanged details.
+        name = PAN_MISMATCH_FIELDS.get(code)
+        if name is None:
+            return ("PAN validation failed for an unknown reason. Ask the owner what the form said instead of "
+                    "guessing or retrying blindly.")
+        fact = self.facts.get(name)
+        if (
+            fact is None or fact.status != "confirmed" or fact.value == recovery.get("rejected")
+            or self.fill_counts.get(name, 0) <= recovery.get("rejected_fill", 0)
+        ):
+            return (f"The {name} the form rejected has not been changed, confirmed by the owner and filled again. "
+                    f"Ask for the value on the PAN card, read it back for the owner to confirm, fill it, then "
+                    f"revalidate once. Never retry unchanged details.")
+        return None
+
+    def pan_retry_sent(self) -> None:
+        """Count a revalidation sent after a rejection, so the retry limit holds."""
+        if not self.pan_recovery:
+            return
+        self.pan_recovery["retries"] = self.pan_recovery.get("retries", 0) + 1
+        if self.pan_recovery.get("code") == "temporary":
+            self.pan_recovery["temporary_retried"] = True
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
-        """A closed or reopened portal page has no Aadhaar OTP verification or PAN approval."""
+        """A closed or reopened portal page has no Aadhaar OTP verification, PAN approval or rejection. The
+        identity revisions are renewed too: a result from the old page, delivered late, matches nothing now, and
+        the details sent to the new page carry the new ones."""
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
+        self.otp_revisions = {name: secrets.token_hex(16) for name in self.otp_revisions}
         self.pan_sent.clear()
         self.pan_requests.clear()
-        self.fill_tokens.clear()
+        self.pan_attempts.clear()
         self.pan_validated = self.plant_requested = False
+        self.pan_recovery = {}
         if reopened:
             self.reverify_otp = True
             self.reverify_pan = True
@@ -495,6 +710,9 @@ class Session:
         again before it may fill the new form."""
         self.facts = {name: Fact(fact.value, "pending") for name, fact in self.facts.items()}
         self.vault_pending.update(self.vault)
+        self.filled.clear()
+        self.clear_pending_fills()
+        self.pan_recovery = {}
 
     def store_vault(self, kind: str, value: str, *, confirmed: bool = True) -> dict:
         value = normalize_secret(kind, value)
@@ -590,6 +808,7 @@ class Session:
         return "".join(out)
 
     def turn_state(self) -> str:
+        year = form_year()
         statuses = ", ".join(f"{name}={fact.status}" for name, fact in self.facts.items())
         vault = ", ".join(
             f"[{LABELS[kind]} ✓{', pending the owner check' if kind in self.vault_pending else ''}]"
@@ -609,22 +828,61 @@ class Session:
             f"{' and '.join(reverify)} {'have' if len(reverify) > 1 else 'has'} to be done again."
             if reverify else ""
         )
+        pending = sorted({name for name, _ in self.pending_fills.values()})
+        fill_note = ""
+        if self.fill_failed:
+            fill_note += (f"\nThe form did not take {', '.join(sorted(self.fill_failed))}: fill them again with "
+                          "fill_portal, or ask the owner to type them on the form themselves.")
+        if self.otp_cleared:
+            fill_note += ("\nThe Aadhaar details on the form changed, so the earlier OTP verification no longer "
+                          "counts: generate a new OTP.")
+        recovery_note = ""
+        if self.pan_recovery:
+            code = self.pan_recovery.get("code")
+            if code == "temporary":
+                recovery_note = ("\nPAN validation failed temporarily. One safe retry with the same details is "
+                                 "allowed; do not change details. If it fails again, ask the owner to try again "
+                                 "shortly.")
+            elif code in PAN_MISMATCH_FIELDS:
+                name = PAN_MISMATCH_FIELDS[code]
+                recovery_note = (
+                    f"\nPAN validation rejected the {name}. Ask the owner for the value printed on their PAN card "
+                    f"(a PAN photo works too), save it with save_field, and confirm it on a read_back card before "
+                    f"it is filled and PAN is revalidated once. Even a name that matches Aadhaar needs the owner's "
+                    f"confirmation. Never retry unchanged details or guess a value."
+                )
+            else:
+                recovery_note = ("\nPAN validation failed for an unknown reason. Ask the owner what the form said; "
+                                 "never paste raw errors, guess or retry blindly.")
         return (
             f"Current form fields (omitted fields are empty): {statuses or 'none'}.\n"
-            f"Fields already sent to the form: {', '.join(sorted(self.filled)) or 'none'}.\n"
+            f"Fields the form has confirmed taking (only these are on the form): "
+            f"{', '.join(sorted(self.filled)) or 'none'}.\n"
+            f"Sent to the form but not yet confirmed taken: {', '.join(pending) or 'none'}. "
+            "Do not tell the owner these are on the form yet." + fill_note + "\n"
             f"Secure fields entered: {vault or 'none'}.\n"
             f"{language}\n"
+            f"Today is {year['today']}. The form's previous financial year is {year['py']} "
+            f"(1 April {year['start']} to {year['end']}).\n"
             "Keep field values saved via save_field in English/Latin script as the portal requires."
             + (OFFICIAL_NOTE if self.official else "")
             + reverify_note
+            + recovery_note
             + (f"\nThe portal had no box for {', '.join(sorted(self.on_screen))} where it was filled: ask the owner "
                "to fill these on the portal screen themselves." if self.on_screen else "")
         )
 
+    def set_language_lock(self, language: str | None) -> None:
+        """An explicit request sets the recognition language; the picker restores auto-detection."""
+        if language != self.lang_lock:
+            self.lang_lock = language
+            if self.on_language_change is not None:
+                self.on_language_change()
+
     def hear_owner(self, text: str, stt_language: str = "") -> str:
         """Follow the owner's language from their message; an explicit request locks it."""
         if requested := explicit_switch(text):
-            self.lang_lock = requested
+            self.set_language_lock(requested)
         self.stt_language = stt_language
         self.lang, self.lang_style = owner_lang(text, stt_language, self.lang, self.lang_lock)
         return self.lang

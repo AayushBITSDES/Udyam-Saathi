@@ -13,7 +13,7 @@ from datetime import datetime
 
 from .fields import AMOUNTS, DATES, FIELDS, apply_input, build_box, confirm_card
 from .sarvam import voice_for
-from .session import LABELS, VAULT_KINDS, assistant_event
+from .session import LABELS, VAULT_KINDS, assistant_event, form_year
 from .tools import classify
 
 LOG = logging.getLogger("uvicorn.error")
@@ -25,7 +25,9 @@ NOT_READY = {
     "en": "The form is not complete yet: some details still need checking. Press Reset to start again.",
 }
 REQUIRED_ACTIONS = ("generate_otp", "validate_pan", "add_plant")
+DEMO_PAN_NAME = "SUNITA KUMARI DEVI"  # The fictional name printed on the demo PAN; Aadhaar says "Sunita Devi".
 PAN_WAIT = 5.0  # How long the closing step waits for the portal's answer on PAN.
+FILL_WAIT = 5.0  # How long the closing step waits for outstanding fill acknowledgements.
 OTP_WAIT = 12.0  # How long it waits for a fresh Aadhaar OTP, which the portal types itself in the Demo.
 ADDRESS = {
     "address_flat": "12", "address_road": "Station Road", "address_village": "Kalyan", "address_city": "Kalyan",
@@ -255,7 +257,8 @@ class ScriptSteps:
             if kind not in self.session.vault:  # Someone watching may have typed their own: theirs stands.
                 await self.send(self.session.store_vault(kind, value))
                 await self.owner(f"[{LABELS[kind]} ✓]")
-        if fill and kind not in self.session.filled and kind not in self.session.vault_pending:
+        if fill and kind not in self.session.filled and not self.session.awaiting_fill(kind) \
+                and kind not in self.session.vault_pending:
             await self.runner.fill_portal([kind])
 
     async def action(self, name: str) -> None:
@@ -290,16 +293,62 @@ class ScriptSteps:
         """Changes each time a PAN detail is sent to the portal, which clears the portal's approval."""
         return self.session.pan_revision()
 
-    def pan_result(self, ok: bool) -> None:
+    def pan_result(self, ok: bool, code: str | None = None) -> None:
         """The portal's pan_validated answer. The portal answers requests in order (it may drop one, never
         reorder), so each answer settles the oldest open request and counts only for the fields as they were
         when that request went out. A dropped answer can only make the Demo more cautious."""
         revision = self.pan_requests.popleft() if self.pan_requests else None
         if ok and revision is not None:
             self.pan_approved, self.pan_rejected = revision, False
+            self.pan_failed = self.pan_failed_code = None
         elif not ok:
             self.pan_approved, self.pan_rejected = None, True
+            self.pan_failed = revision
+            self.pan_failed_code = code
         self._pan_answer.set()
+
+    async def pan_answer(self, revision: int) -> None:
+        """Wait for the answer to the validation request for `revision`, up to PAN_WAIT."""
+        deadline = time.monotonic() + PAN_WAIT
+        while self.pan_requests and self.pan_approved != revision and (left := deadline - time.monotonic()) > 0:
+            self._pan_answer.clear()
+            await self._wait(left, self._pan_answer.wait(), real=True)
+
+    async def correct_scripted(self, name: str, value: str) -> None:
+        """Replace a value the script itself gave; the portal rejected it, so it needs a fresh card."""
+        self.runner.heard = value
+        await self.runner.save_field(name, value)
+        if (fact := self.session.facts.get(name)) is not None:
+            self.scripted[name] = fact.value
+
+    async def pan_recovery(self) -> None:
+        """The demo's own answer to a real name_mismatch: Sunita reads the fuller name printed on her PAN,
+        confirms it on a card, and the portal is asked once more. Any value someone watching gave stands."""
+        if "validate_pan" not in self.actions or "validate_pan" in self.skipped or self.pan_retried:
+            return
+        current = self.pan_revision()
+        await self.pan_answer(current)
+        if self.pan_approved == current or self.pan_failed_code != "name_mismatch":
+            return
+        if self.pan_failed != current or self.session.vault.get("pan") != "DEMOX0042Z":
+            return  # A stale request's rejection says nothing about these details.
+        fact = self.session.facts.get("pan_name")
+        if fact is None or self.scripted.get("pan_name") != fact.value:
+            return  # Someone watching changed the name: their value stays, and the closing check revalidates it.
+        await self.say({"hi": "पोर्टल पर नाम पैन रिकॉर्ड से नहीं मिला। पैन कार्ड पर आपका पूरा नाम क्या लिखा है?",
+                        "en": "The name didn't match the PAN record. What's the full name on your PAN card?"})
+        await self.owner({"hi": "सुनीता कुमारी देवी।", "en": "Sunita Kumari Devi."})
+        await self.correct_scripted("pan_name", DEMO_PAN_NAME)
+        await self.card(reply={"hi": "हाँ, यही नाम डालकर फिर से जाँचिए।", "en": "Yes, try again with that name."})
+        self.pan_retried = True
+        try:
+            await self.portal("validate_pan")
+        except Exception as exc:
+            LOG.info("demo_pan_retry_skipped %s", type(exc).__name__)
+            return
+        await self.pan_answer(self.pan_revision())
+        if self.pan_approved == self.pan_revision():
+            await self.say({"hi": "हो गया! पैन की जाँच पूरी हो गई।", "en": "That worked. Your PAN is verified."})
 
     def otp_result(self) -> None:
         """The portal posted otp_verified (the session already counts it)."""
@@ -361,7 +410,8 @@ class ScriptSteps:
             self.pan_details,
             lambda: self.card(tap=True),
             lambda: self.action("validate_pan"),
-            lambda: self.tap("itr_filed", "2024–25 का ITR भरा था?", "No"),
+            self.pan_recovery,
+            lambda: self.tap("itr_filed", f"{form_year()['py']} का ITR भरा था?", "No"),
             lambda: self.tap("gstin", "GST नंबर है?", "No"),
             lambda: self.tap("gender", "Gender बता दीजिए।", "Female"),
             lambda: self.ask([
@@ -377,9 +427,9 @@ class ScriptSteps:
             lambda: self.action("add_plant"),
             self.english,
             lambda: self.ask([
-                Ask("investment", "50000", {"en": "the value of your machines and equipment on 31 March 2025"},
+                Ask("investment", "50000", {"en": f"the value of your machines and equipment on {form_year()['end']}"},
                     {"en": "₹50,000 of equipment"}),
-                Ask("turnover", "300000", {"en": "your total sales in 2024–25"}, {"en": "₹3,00,000 in sales"}),
+                Ask("turnover", "300000", {"en": f"your total sales in {form_year()['py']}"}, {"en": "₹3,00,000 in sales"}),
             ], {"en": "What was {}?"}),
             self.category,
             self.dates,
@@ -402,7 +452,7 @@ class ScriptSteps:
     async def otp(self) -> None:
         if "generate_otp" not in self.actions:
             await self.card(tap=True)
-            if "aadhaar" not in self.session.filled:
+            if "aadhaar" not in self.session.filled and not self.session.awaiting_fill("aadhaar"):
                 await self.runner.fill_portal(["aadhaar"])
             await self.action("generate_otp")
         if "generate_otp" in self.skipped:  # No OTP was sent, so there is nothing to type.
@@ -477,14 +527,34 @@ class ScriptSteps:
             found.append("confirmed but not on the portal: " + ", ".join(unfilled))
         return found
 
+    async def check_fills(self) -> None:
+        """Before the closing line: give fills already sent a chance to be acknowledged by the portal. A real,
+        bounded, event-driven wait (never the script's pacing sleeps, which a headless run may skip instantly
+        while the portal's answers are still travelling): it ends the moment the last acknowledgement lands,
+        and giving up after FILL_WAIT is safe because a value the portal never confirms is not on the form,
+        however confidently it was sent, so the closing line must not call the form ready. Like every _wait it
+        stops at once when someone cuts in, and the closing step then re-runs from its start on resume."""
+        deadline = time.monotonic() + FILL_WAIT
+        while self.session.pending_fills and (left := deadline - time.monotonic()) > 0:
+            await self._wait(left, self.session.fills_settled().wait(), real=True)
+
     async def finish(self) -> None:
+        await self.check_fills()
         await self.check_otp()
+        await self.check_fills()
         await self.check_pan()
         if self.problems():
             await self.say(NOT_READY)
             return
+        await self.runner.portal_action("review_form")
+        facts = self.session.facts
+        if all(k in facts for k in ("business_name", "address_city", "activity", "investment", "turnover")):
+            await self.say(f"{facts['business_name'].value} in {facts['address_city'].value}, "
+                           f"under {facts['activity'].value}. Investment: {facts['investment'].value} rupees. "
+                           f"Turnover: {facts['turnover'].value} rupees.")
         await self.say("The form is ready. Check the portal, press Submit, then OK twice, and type the OTP yourself.")
-        await self.runner.portal_action("show_portal")
+        if not self.session.browser_review:
+            await self.runner.portal_action("show_portal")
 
     async def run(self) -> None:
         for step in self.steps():

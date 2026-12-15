@@ -1,0 +1,101 @@
+/* In-chat practice-form review: masked section screenshots, enlarged on tap. Ephemeral by design. */
+.review-card {
+  width: 100%;
+  max-width: 338px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.review-card.is-stale { opacity: 0.75; }
+
+.review-card-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--charcoal-90);
+}
+
+.review-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--charcoal-60);
+}
+
+.review-hint { margin: 12px 0 0; }
+
+.review-stale-note { color: var(--amber, #92400e); font-weight: 600; }
+
+.review-section { margin: 0 0 14px; }
+
+.review-section-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--charcoal-60);
+}
+
+.review-thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border-soft, #e3e7ec);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.review-img { display: block; width: 100%; height: auto; }
+
+.review-open-portal {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.review-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  background: rgba(10, 15, 25, 0.94);
+  padding: 56px 0 24px;
+}
+
+.review-lightbox-img {
+  display: block;
+  width: 100vw;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+  background: #ffffff;
+}
+
+.review-lightbox-close {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--charcoal-90, #111827);
+  font-size: 14px;
+  font-weight: 600;
+}

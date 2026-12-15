@@ -38,7 +38,16 @@ jobs:
           trap 'kill $pid 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             kill -0 $pid 2>/dev/null || { echo "uvicorn exited"; cat server.log; exit 1; }
-            curl -fsS http://localhost:3000/api/config && curl -fsS -o /dev/null http://localhost:3000/ && exit 0
+            if curl -fsS http://localhost:3000/api/config && curl -fsS -o /dev/null http://localhost:3000/; then
+              # The pre-stage check with no keys must report them and exit 1.
+              set +e
+              python scripts/preflight.py > preflight.txt
+              code=$?
+              cat preflight.txt
+              test $code -eq 1 && grep -q "^FAIL  Model key" preflight.txt && grep -q "^PASS  Server: " preflight.txt \
+                && grep -q "^PASS  WebSocket: connected" preflight.txt
+              exit $?
+            fi
             sleep 1
           done
           echo "no answer on port 3000 after 30 s"; cat server.log
@@ -75,5 +84,8 @@ jobs:
 
           asyncio.run(main())
           PY
+          python scripts/preflight.py --url http://localhost:3001 --no-turn > preflight.txt || true
+          cat preflight.txt
+          grep -q "^PASS  Browser portal: Chromium is showing the form" preflight.txt
       - if: failure()
         run: cat browser.log 2>/dev/null || true

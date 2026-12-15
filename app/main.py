@@ -1,6 +1,7 @@
 """HTTP and WebSocket entry points: config, the portal's data, and one socket per conversation."""
 
 import asyncio
+import base64
 import logging
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -16,6 +17,7 @@ from openai import AsyncOpenAI, OpenAIError
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
+from .link import LINKS, Link, Resumed
 from .lookup import portal_data, prewarm_pin_book
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
@@ -32,7 +34,7 @@ LOG = logging.getLogger(__name__)
 CLIENT_EVENTS = {
     "user_text", "audio", "secure_value", "document", "readback_yes", "portal_event", "set_lang", "demo", "reset",
     "interrupt", "input_value", "live_start", "live_audio", "live_stop", "secure_open", "secure_cancel", "portal_input",
-    "portal_ready", "portal_reopen", "live_played",
+    "portal_ready", "portal_reopen", "portal_fill_ack", "live_played",
     "demo_resume", "demo_spoken", "demo_audio", "test_switch", "privacy_receipt",
 }
 TEST_PARTS = ("model", "voice")
@@ -114,10 +116,68 @@ def limit(name: str, default: int) -> int:
         return default
 
 
+LIMIT_MESSAGE = "This conversation has reached its limit. Reload to start again."
+
+
+def turns_exhausted(usage: dict) -> bool:
+    """Queued turns and immediate Resets share one budget. Live audio frames are not turns."""
+    return usage["turns"] >= usage["limit"]
+
+
 def access_ok(code: object) -> bool:
-    """ACCESS_CODE, when set, gates /ws: the shared link carries ?code=. Unset means open (local use)."""
+    """Legacy query-code gate. Unset ACCESS_CODE means open local use."""
     expected = env("ACCESS_CODE")
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
+
+
+QUEUE_MAX_MESSAGES = 8
+# Per socket, in decoded bytes. Fits two 1.4 MB photos from the browser, not eight.
+QUEUE_MAX_MEDIA_BYTES = 4 * 1024 * 1024
+MEDIA_TYPES = {"audio", "document"}
+
+
+def media_message_bytes(message: dict) -> int:
+    """Count base64 bytes without decoding a second copy. The turn still validates the payload."""
+    if message.get("type") not in MEDIA_TYPES:
+        return 0
+    b64 = message.get("b64", "")
+    if not isinstance(b64, str) or not b64.isascii():
+        raise BadMessage("The upload could not be read.")
+    # The last quartet encodes only one or two bytes when padded.
+    padding = 2 if b64.endswith("==") else 1 if b64.endswith("=") else 0
+    return ((len(b64) + 3) // 4) * 3 - padding
+
+
+class TurnQueue(asyncio.Queue):
+    """Budget media waiting for the worker. Reset replaces the whole queue, including its charge."""
+
+    def __init__(self, max_messages: int = QUEUE_MAX_MESSAGES, max_media_bytes: int | None = None):
+        super().__init__(maxsize=max_messages)
+        self.max_media_bytes = QUEUE_MAX_MEDIA_BYTES if max_media_bytes is None else max_media_bytes
+        self.media_bytes = 0
+
+    def put_nowait(self, message: dict) -> None:
+        cost = media_message_bytes(message)
+        if cost > self.max_media_bytes:
+            raise BadMessage("That upload is too large. Please send a smaller one.")
+        if self.media_bytes + cost > self.max_media_bytes:
+            raise asyncio.QueueFull
+        super().put_nowait(message)
+        self.media_bytes += cost
+
+    def put_trusted(self, message: dict) -> None:
+        """A result the server read off its own page: the only copy, so never refused for want of room."""
+        maxsize, self._maxsize = self._maxsize, 0
+        try:
+            super().put_nowait(message)
+        finally:
+            self._maxsize = maxsize
+
+    def get_nowait(self) -> dict:
+        # asyncio.Queue.get() also uses get_nowait once an item is available.
+        message = super().get_nowait()
+        self.media_bytes -= media_message_bytes(message)
+        return message
 
 
 @app.get("/api/config")
@@ -159,11 +219,15 @@ async def run_messages(
             message = await queue.get()
             turn_send = with_message_id(send, message_id(message))
             reopen = message.get("type") == "portal_reopen"  # A browser step, not a model turn: never capped.
-            usage["turns"] += not reopen
-            if not reopen and usage["turns"] > limit("MAX_TURNS", 300):  # Per connection, across Resets: caps provider spend.
-                await turn_send({"type": "error", "message": "This conversation has reached its limit. Reload to start again."})
-                message.clear()
-                continue
+            if not reopen:
+                if turns_exhausted(usage):
+                    await turn_send({"type": "error", "message": LIMIT_MESSAGE})
+                    message.clear()
+                    continue
+                usage["turns"] += 1
+                if turns_exhausted(usage):
+                    # Close before handling the final turn: it can be slow or trigger a language restart.
+                    await usage["listener"].stop(reason="limit")
             try:
                 # Checked on the setting, so it holds while Chromium is still starting, before any Demo fill.
                 if message.get("type") == "demo" and not demo_enabled():
@@ -205,14 +269,41 @@ async def run_messages(
                 await demo_task
 
 
+def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
+    """Only negotiate the public protocol. The credential is an offer, never echoed or logged.
+
+    Compare the canonical base64url spelling so malformed or duplicate offers fail closed, even
+    alongside a correct legacy query code. TLS is still required to protect the handshake.
+    """
+    offered = socket.scope.get("subprotocols") or []
+    selected = "udyam1" if "udyam1" in offered else None
+    tokens = [p for p in offered if p.startswith("udyam-auth.")]
+    if not tokens:
+        return access_ok(socket.query_params.get("code")), selected
+    expected = env("ACCESS_CODE")
+    if not expected:
+        return True, selected
+    token = b"udyam-auth." + base64.urlsafe_b64encode(expected.encode()).rstrip(b"=")
+    return len(tokens) == 1 and secrets.compare_digest(tokens[0].encode(), token), selected
+
+
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
-    await socket.accept()
+    allowed, subprotocol = socket_access(socket)
+    await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
-    if not access_ok(socket.query_params.get("code")):
+    if not allowed:
         await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
         await socket.close(code=4401)
         return
+    if (link := LINKS.get(socket.query_params.get("resume") or "")) is not None:
+        # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
+        # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
+        # conversation and starts a new one. Otherwise seen is how many messages it got.
+        seen = socket.query_params.get("seen") or ""
+        fresh = socket.query_params.get("fresh") == "1"
+        if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
+            return
     if state.connections >= limit("MAX_CONNECTIONS", 50):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
         await socket.close(code=4429)
@@ -229,16 +320,42 @@ async def serve(socket: WebSocket):
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
-    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None}
+    # "page": the official page generation results must come from (the driver bumps its own on each reset).
+    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None, "closed": False, "page": 0}
 
     destination_ready = not official_configured()
     effective_target: str | None = None
     hostname: str | None = None
     reopen_wanted = False  # Reopen form was pressed and that reopen has not started yet.
+    # The official page's own results (each relayed once) are settled here as the driver reports them, never
+    # through the phone's echo, which a drop can lose. One that comes while the form is not acknowledged (after
+    # a drop, say) waits for that acknowledgement.
+    held_results: list[dict] = []
+
+    def settle_result(message: dict) -> None:
+        if destination_ready:
+            queue.put_trusted(message)
+        else:
+            held_results.append(message)
+
+    # The socket can drop and the phone come back on another: the conversation talks through its link.
+    link = Link(socket, lambda: {"type": "hello", "config": config()})
 
     async def send(event: dict) -> None:
+        page = event.pop("page", None)  # Which page a result came from: for the server only.
         if event["type"] == "error":
             session.note_sent("error")
+        if event["type"] == "portal_action" and event.get("action") == "review_form":
+            request = secrets.token_hex(16)
+            event = {**event, "request": request}
+            # The phone needs the request ID before any answer can reach it.
+            await link.send(event)
+            if (driver := portal["driver"]) is not None:
+                driver.enqueue(event)
+            else:
+                await link.send({"type": "review_images", "request": request,
+                                 "ok": False, "reason": "manual", "sections": []})
+            return
         if event["type"] in PORTAL_JOBS:
             if portal["driver"] is not None:
                 portal["driver"].enqueue(event)
@@ -246,12 +363,27 @@ async def serve(socket: WebSocket):
                 if isinstance(event, PortalJob):
                     event.queued = True
                 portal["pending"].append(event)
-        await socket.send_json(event)
+        if event["type"] == "portal_mode":
+            portal["mode"] = event  # Sent again when the phone comes back, so it acknowledges the form again.
+        # Only from the page on screen now: anything read off a page a Reset or reopen has since replaced (the
+        # driver may still be finishing it) is dropped, neither settled nor shown in the new conversation.
+        if page is not None and (page[0] is not portal["driver"] or page[1] < portal["page"]):
+            return
+        if event["type"] == "portal_relay" and page is not None:
+            data = event.get("data") or {}
+            if data.get("type") == "otp_verified":
+                settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
+            elif data.get("type") == "pan_validated" and data.get("ok") is True:
+                settle_result({"type": "portal_event", "event": "pan_validated", "ok": True})
+        await link.send(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
-        await socket.send_bytes(frame)
+        await link.send_bytes(frame)
 
-    await send({"type": "hello", "config": config()})
+    hello = {"type": "hello", "config": config()}
+    if link.token:
+        hello["resume"] = link.token
+    await send(hello)
     agent = socket.app.state.assistant
 
     def placed(name: str, ok: bool) -> None:  # The official form took this field, or the owner fills it there.
@@ -260,15 +392,24 @@ async def serve(socket: WebSocket):
         else:
             session.on_screen.add(name)
 
+    def fill_acked(fill_id: str, ok: bool) -> None:  # A browser-mode driver finished one fill attempt.
+        session.apply_fill_ack(fill_id, ok)
+
     def portal_closed() -> None:
         portal["driver"] = None
+        portal["closed"] = True
+        session.browser_review = False
+        session.filled.clear()
+        session.clear_pending_fills()
         session.clear_portal_approvals()
 
     async def start_portal(*, reopen: bool = False) -> None:
         nonlocal effective_target, hostname, destination_ready, reopen_wanted
         started_session = session
         confirmed_on_official = started_session.official
+        portal["closed"] = False
         if reopen:
+            started_session.browser_review = False
             reopen_wanted = False
             if portal["driver"] is not None:
                 await portal["driver"].close()
@@ -279,6 +420,7 @@ async def serve(socket: WebSocket):
             destination_ready = False
             effective_target = hostname = None
             started_session.clear_portal_approvals(reopened=True)
+            held_results.clear()  # They belong to the page going away.
             if (ctl := started_session.demo_ctl) is not None:
                 ctl.reset_portal_approvals()
         port = (socket.scope.get("server") or ("", 3000))[1]
@@ -293,6 +435,8 @@ async def serve(socket: WebSocket):
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver
+            portal["page"] = getattr(driver, "generation", 0)
+            driver.fill_done = fill_acked
             driver.on_unexpected_close = portal_closed
             if isinstance(driver, OfficialDriver):
                 session.official = True
@@ -304,6 +448,7 @@ async def serve(socket: WebSocket):
                     driver.enqueue(event)
         elif reopen:
             session.official = False
+        session.browser_review = driver is not None
         same_session = session is started_session
         switched = reopen and same_session and session.official != confirmed_on_official  # Confirmed for the other kind of form.
         if switched:  # Before any await below, so no fill in between can reach the new form unchecked.
@@ -322,7 +467,8 @@ async def serve(socket: WebSocket):
                 destination: another origin is never acknowledged. Back on it, the phone acknowledges it afresh."""
                 nonlocal destination_ready
                 destination_ready = False
-                listener.destination_changed()
+                if not turns_exhausted(usage):
+                    listener.destination_changed()
                 with suppress(Exception):
                     await send({**mode, "hostname": hostname if back else None})
             driver.moved = moved
@@ -338,6 +484,7 @@ async def serve(socket: WebSocket):
                 await driver.start_screencast()
             if reopen and session is started_session:
                 session.filled.clear()
+                session.clear_pending_fills()
                 session.on_screen.clear()
                 for name, value in confirmed_values(session):
                     await send_fill(session, send, name, value)
@@ -360,17 +507,21 @@ async def serve(socket: WebSocket):
         portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
         await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
-    usage = {"turns": 0}
+    usage = {"turns": 0, "limit": limit("MAX_TURNS", 300)}  # Per socket, shared across Reset workers.
 
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
+        held_results.clear()
         if portal["pending"] is not None:
             portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
         if portal["driver"] is not None:
-            portal["driver"].enqueue({"type": "portal_reset"})
+            # The reset job carries the page generation it installs: resets the driver merges (a newer one
+            # replaces one still queued) still land on the generation expected here.
+            portal["page"] += 1
+            portal["driver"].enqueue({"type": "portal_reset", "generation": portal["page"]})
 
     def worker(wait_for: asyncio.Task | None = None):
-        queue: asyncio.Queue = asyncio.Queue(maxsize=8)
+        queue = TurnQueue()
 
         async def run() -> None:
             if wait_for is not None:  # A form still opening finishes first: no new turn overlaps the switch.
@@ -389,21 +540,61 @@ async def serve(socket: WebSocket):
         if not destination_ready:
             await send({"type": "error", "message": LOCKED, "id": message["id"]})
             return
+        if turns_exhausted(usage):  # Already transcribed (paid), but no doomed turn joins the queue.
+            await send({"type": "error", "message": LIMIT_MESSAGE, "id": message["id"]})
+            return
         try:
             queue.put_nowait(message)
         except asyncio.QueueFull:
             await send({"type": "error", "message": "Wait for the current reply and try again.", "id": message["id"]})
 
     def listener_for(current: Session) -> Listener:
-        return Listener(current, send, submit, socket.app.state.sarvam)
+        usage["listener"] = Listener(current, send, submit, socket.app.state.sarvam)
+        return usage["listener"]
 
     listener = listener_for(session)
+
+    async def phone_back() -> None:
+        """The phone is on a new socket and has had what it missed. Its old mic stream is gone; a form it has to
+        acknowledge (the official site always, as the phone shows no destination until it does) is shown again."""
+        nonlocal destination_ready
+        with suppress(Exception):
+            await listener.stop(notify=False)
+        driver, mode = portal["driver"], portal.get("mode")
+        if mode is None or portal["pending"] is not None or reopen_wanted:
+            return  # No form yet, or one opening or about to: its own mode is coming, and input stays locked.
+        # The phone dropped its destination and switched its portal picture off when the socket closed, so the
+        # mode always goes again: it shows the form again and acknowledges it, and a form that closed is shown
+        # closed, with its Reopen button.
+        if isinstance(driver, OfficialDriver):
+            destination_ready = False
+            listener.destination_changed()
+            await send({**mode, "hostname": hostname if driver.on_origin() else None})
+        else:
+            await send(mode)
+            if driver is None and portal["closed"]:
+                await send({"type": "portal_closed"})
+        if driver is not None:
+            await driver.repaint()  # After the mode, which turns the picture back on: an earlier frame is dropped.
+
     try:
         while True:
             try:
-                message = await socket.receive_json()
+                message = await link.receive()
             except (ValueError, KeyError):
                 await send({"type": "error", "message": "Send a JSON message."})
+                continue
+            except Resumed:
+                await phone_back()
+                continue
+            except WebSocketDisconnect as closed:
+                with suppress(Exception):
+                    await listener.stop(notify=False)
+                # 1000 is a phone that said goodbye (the page closed or reloaded). Anything else, a
+                # dropped network included, waits for the phone to come back.
+                if closed.code == 1000 or not await link.wait_back():
+                    break
+                await phone_back()
                 continue
             event = message.get("type") if isinstance(message, dict) else None
             if not isinstance(event, str) or event not in CLIENT_EVENTS:
@@ -416,10 +607,21 @@ async def serve(socket: WebSocket):
                     destination_ready = True
                     if isinstance(portal["driver"], OfficialDriver):
                         portal["driver"].acknowledged = True
+                    while held_results:
+                        queue.put_trusted(held_results.pop(0))
                 continue
+            if (event == "portal_event" and message.get("event") in ("otp_verified", "pan_validated")
+                    and isinstance(portal["driver"], OfficialDriver)):
+                continue  # The phone's echo of a result the server already settled from the page itself.
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
+            if event == "portal_fill_ack":
+                # The iframe portal answered one fill attempt. Handled as it arrives, never queued behind a
+                # turn: it only settles that attempt in the session (stale ids are ignored there).
+                if destination_ready and portal["driver"] is None and portal["pending"] is None:
+                    session.apply_fill_ack(message.get("fill"), message.get("ok") is True)
+                continue
             if not destination_ready and event == "live_audio":
                 continue  # Not even to speech-to-text: nothing heard while locked becomes a turn.
             if not destination_ready and event not in (
@@ -466,10 +668,18 @@ async def serve(socket: WebSocket):
                         await portal["driver"].owner_input(message)
                 continue
             if event in LIVE_EVENTS:
+                if event in ("live_start", "live_audio") and turns_exhausted(usage):
+                    # Paid listening is over for this connection (a Reset does not restore it); the owner's
+                    # own controls below (live_stop, secure box) still work. Frames are dropped, never charged.
+                    if event == "live_start":
+                        await send({"type": "live_state", "on": False, "reason": "limit"})
+                    continue
                 if event == "live_audio":
                     await listener.audio(message.get("b64"), message.get("card"))
                 elif event == "live_start":
                     await listener.start()
+                    if turns_exhausted(usage):  # The budget ran out while connecting: close what just opened.
+                        await listener.stop(reason="limit")
                 elif event == "live_stop":
                     await listener.stop()
                 elif event == "live_played":
@@ -482,12 +692,17 @@ async def serve(socket: WebSocket):
                         session.demo_ctl.wait_secure = False
                 continue
             if event == "reset":
+                # Reset bypasses the queue but still consumes a turn. Always allow clearing personal data.
+                if not turns_exhausted(usage):
+                    usage["turns"] += 1
                 await listener.stop(notify=False)
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
                 picked = session.selected_lang
-                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults)
+                link.forget()  # Nothing from before the Reset is sent again.
+                session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults,
+                                  browser_review=session.browser_review)
                 if picked:  # New conversation keeps the language picked on the start screen.
                     session.lang = session.selected_lang = picked
                 queue, task = worker(reopen_task)
@@ -495,9 +710,12 @@ async def serve(socket: WebSocket):
                     queue.put_nowait({"type": "portal_reopen"})
                 listener = listener_for(session)
                 reset_portal()
+                await send({"type": "reset_done"})  # The phone, which cleared its screen, now knows this one did.
             else:
                 try:
                     queue.put_nowait(message)
+                except BadMessage as exc:
+                    await with_message_id(send, message_id(message))({"type": "error", "message": str(exc)})
                 except asyncio.QueueFull:
                     err = {"type": "error", "message": "Wait for the current reply and try again."}
                     if msg_id := message_id(message):
@@ -510,10 +728,12 @@ async def serve(socket: WebSocket):
                         # The form on screen is going away. Nothing more goes in until the phone acknowledges the
                         # new one, so a message or speech sent now never reaches a form the owner did not see.
                         destination_ready, effective_target, reopen_wanted = False, None, True
-                        listener.destination_changed()
+                        if not turns_exhausted(usage):
+                            listener.destination_changed()
     except WebSocketDisconnect:
         pass
     finally:
+        link.finish()
         with suppress(Exception):
             await listener.stop(notify=False)
         if portal_task is not None:

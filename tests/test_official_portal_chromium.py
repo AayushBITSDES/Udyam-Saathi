@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.official_portal import OfficialDriver
+from app.official_portal import CONTROLS, LOCATE_JS, OfficialDriver
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -32,6 +32,20 @@ class FixtureHandler(SimpleHTTPRequestHandler):
         if not path.is_file():
             self.send_error(404)
             return
+        self.serve(path)
+
+    def do_POST(self):  # noqa: N802 (http.server's name)
+        """The form's Submit postback, answered the way ASP.NET's Response.Redirect does: on to the next page."""
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.split("?")[0] != "/official.html":
+            self.send_error(404)
+            return
+        self.send_response(302)
+        self.send_header("Location", "processing.html")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def serve(self, path):
         body = path.read_bytes().replace(b"__PORT__", str(self.server.server_port).encode())
         self.send_response(200)
         self.send_header("Content-Type", "text/html" if path.suffix == ".html" else "text/javascript")
@@ -50,6 +64,51 @@ def official_form(monkeypatch):
     monkeypatch.delenv("HTTP_PROXY", raising=False)
     yield
     server.shutdown()
+
+
+def test_real_chromium_acknowledges_an_official_fill_only_when_the_form_takes_it(official_form):
+    """F008: a fill for a step the form has not reached stays merely sent (no acknowledgement, no
+    on-screen report) while held, and is acknowledged when the step arrives and the form takes it;
+    fills the form takes at once are acknowledged then. No acknowledgement carries a value."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        acks, report = [], []
+
+        async def send(_event):
+            return None
+
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.fill_done = lambda fill_id, ok: acks.append((fill_id, ok))
+            driver.report = lambda name, ok: report.append((name, ok))
+            driver.acknowledged = True
+            page = driver.page
+
+            async def fill(name, value, fill_id, revision=None):
+                driver.enqueue({"type": "portal_fill", "name": name, "value": value,
+                                "revision": revision, "fill": fill_id})
+                await driver.jobs.join()
+
+            await fill("aadhaar", "2345 6789 0124", "a-1", "number-v1")
+            await fill("name", "Sunita Devi", "n-1", "name-v1")
+            await fill("organisation_type", "Proprietary", "o-1")  # Step 2 only: held, unacknowledged.
+            assert acks == [("a-1", True), ("n-1", True)]
+            assert ("organisation_type", True) not in report and ("organisation_type", False) not in report
+            await tap(driver, P + "chkDecarationA")
+            await tap(driver, P + "btnValidateAadhaar")
+            await driver.owner_input({"kind": "otp", "box": "aadhaar", "value": "123456"})
+            await until(lambda: ("o-1", True) in acks)
+            await driver.close()
+            await browser.close()
+        return acks
+
+    assert asyncio.run(run()) == [("a-1", True), ("n-1", True), ("o-1", True)]
 
 
 async def tap(driver, selector, wait=True):
@@ -73,7 +132,7 @@ async def until(check, timeout=5.0):
     raise AssertionError("timed out")
 
 
-def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_owner(official_form):
+def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_owner(official_form, monkeypatch):
     playwright = pytest.importorskip("playwright.async_api")
     P = "#ctl00_ContentPlaceHolder1_"
 
@@ -144,7 +203,8 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             await fill("investment", "5,00,000")
             await fill("email", "s@example.com")  # No such box here: the owner fills it.
             await fill("nic_code", "56210 Event catering")
-            await fill("bank_account", "1234567890")  # Its label is there but its box is not; it would fit IFSC.
+            # Its label is there but its box is not, and the row it shares with IFSC starts with its label.
+            await fill("bank_account", "1234567890")
             assert await value(P + "txtifsc") == ""
             await fill("ifsc", "sbin0001624")
             assert await value(P + "txtifsc") == "SBIN0001624"
@@ -155,6 +215,35 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
             assert ("email", False) in report and ("nic_code", False) in report
             assert not any(name in ("organisation_type", "business_name") and not ok for name, ok in report)
             assert not await page.is_checked(P + "chkDecaration")  # Declarations are the owner's.
+
+            # No official-site pixels may be captured, including overlays that overlap verified fields.
+            captures = []
+            original = playwright.Locator.screenshot
+
+            async def screenshot(locator, **kwargs):
+                captures.append(locator.page)
+                return await original(locator, **kwargs)
+
+            monkeypatch.setattr(playwright.Locator, "screenshot", screenshot)
+            await page.evaluate("""() => {
+                const overlay = document.createElement('div');
+                overlay.style = 'position: fixed; inset: 0; visibility: visible !important; background: red; '
+                    + 'pointer-events: none; z-index: 99999;';
+                overlay.textContent = 'Fictional sensitive notice';
+                document.body.append(overlay);
+            }""")
+            await driver.apply({"type": "portal_action", "action": "review_form", "request": "review-1"})
+            review = sent[-1]
+            assert review["type"] == "review_images" and review["ok"] and review["request"] == "review-1"
+            assert captures and all(p.context is not page.context for p in captures)
+            assert {s["id"] for s in review["sections"]} == {"business_name", "investment", "ifsc"}
+            assert all(s["image"].startswith("/9j/") for s in review["sections"])
+            assert await value(P + "txtPan") == "ABCDE1234F"
+            assert not await page.is_checked(P + "chkDecaration")
+            driver.acknowledged = False
+            await driver.action("review_form", False)
+            assert not sent[-1]["sections"]
+            driver.acknowledged = True
 
             # A number in the form's own text (an "already registered" notice, say) is not a submission.
             await page.evaluate("n => { document.getElementById(n).textContent = 'Already registered: "
@@ -182,6 +271,89 @@ def test_real_chromium_fills_the_official_form_and_leaves_every_button_to_the_ow
 
 async def _is(pending, expected):
     return await pending == expected
+
+
+def test_real_chromium_a_udyam_number_off_the_form_is_a_submission_only_after_the_owners_submit(official_form):
+    """Past PAN validation, a same-origin verification page shows a Udyam number, opened from the header and again
+    after the owner declined "are you sure?", and other pages show new numbers after the site refused Submit with an
+    inline message or an alert: none is announced. The receipt the site's answer to the owner's Submit leads to,
+    through a processing page, is."""
+    playwright = pytest.importorskip("playwright.async_api")
+    P = "#ctl00_ContentPlaceHolder1_"
+
+    async def run():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        relayed = lambda: [e["data"]["type"] for e in sent if e["type"] == "portal_relay"]  # noqa: E731
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            driver = await OfficialDriver.open(browser, "", send)
+            driver.acknowledged, driver.step = True, 3  # Past PAN validation.
+            page = driver.page
+
+            await tap(driver, "#verifyLink")  # The owner opens the verification page from the header.
+            await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)  # The watcher reads the page every second.
+            dialogs = lambda: relayed().count("dialog")  # noqa: E731
+
+            async def submit(ok):  # Back on the form, the owner taps Submit and answers "are you sure?".
+                await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+                driver.acknowledged = True  # The phone acknowledges the form again.
+                await page.evaluate("p => { document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+                before = dialogs()
+                await tap(driver, P + "btnsubmit", wait=False)
+                await until(lambda: dialogs() > before)
+                await driver.owner_input({"kind": "dialog", "ok": ok})
+
+            await submit(False)  # Declined; then the site moves to the verification page by itself.
+            await page.evaluate("() => { location.href = 'verify.html'; }")
+            await page.wait_for_url("**/verify.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an inline message (no dialog, no postback), then moves to a page with a
+            # number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.inlineRefuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            await tap(driver, P + "btnsubmit", wait=False)
+            await page.wait_for_function("p => document.getElementById(p + 'lblmsg').textContent !== ''", arg=P[1:])
+            await page.evaluate("() => { location.href = 'notice.html'; }")
+            await page.wait_for_url("**/notice.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            # The site refuses Submit with an alert the owner OKs, then moves to a page with a number never seen.
+            await page.goto(page.url.rsplit("/", 1)[0] + "/official.html")
+            driver.acknowledged = True
+            await page.evaluate("p => { window.refuse = true; "
+                                "document.getElementById(p + 'restBlock').hidden = false; }", P[1:])
+            before = dialogs()
+            await tap(driver, P + "btnsubmit", wait=False)
+            await until(lambda: dialogs() > before)
+            await driver.owner_input({"kind": "dialog", "ok": True})
+            await page.evaluate("() => { location.href = 'other.html'; }")
+            await page.wait_for_url("**/other.html")
+            await asyncio.sleep(2.5)
+            assert "submitted" not in relayed()
+
+            await submit(True)  # Through the processing page to the receipt.
+            await page.wait_for_url("**/processing.html")
+            await until(lambda: "submitted" in relayed())
+            await driver.close()
+            await browser.close()
+        return sent
+
+    sent = asyncio.run(run())
+    submitted = [e["data"] for e in sent if e["type"] == "portal_relay" and e["data"]["type"] == "submitted"]
+    assert submitted == [{"type": "submitted", "official": True, "urn": "UDYAM-MH-21-0012345"}]
 
 
 @pytest.mark.parametrize("corrected", [False, True])
@@ -387,3 +559,73 @@ def test_real_chromium_a_fill_held_off_the_form_keeps_its_otp_revision(official_
         return next(e["data"] for e in sent if e.get("data", {}).get("type") == "otp_verified")
 
     assert asyncio.run(run())["revision"] == {"aadhaar": "number-v1", "name": "name-v1"}
+
+
+BANK_NEXT_TO_IFSC = {  # Bank Account Number has no box of its own; another field's box is near it in each of these.
+    "row of two groups": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                         '<div class="form-group"><b>IFS Code</b><input id="x"></div></div>',
+    "IFSC label wraps its box": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                                '<div class="form-group"><label>IFS Code <input id="x"></label></div></div>',
+    "IFSC heading is a span": '<div class="row"><div class="form-group"><b>Bank Account Number</b></div>'
+                              '<div class="form-group"><span>IFS Code</span><input id="x"></div></div>',
+    "one group, two labels": '<div class="form-group"><b>Bank Account Number</b><b>IFS Code</b><input id="x"></div>',
+    "IFSC heading is a p in the group": '<div class="form-group"><b>Bank Account Number</b><p>IFS Code</p>'
+                                        '<input id="x"></div>',
+    "IFSC heading is a td in the group": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                         '<td>IFS Code</td><td><input id="x"></td></tr></table></div>',
+    "no group at all": '<div><b>Bank Account Number</b><input id="x"></div>',
+    "only a confirmation field": '<div class="form-group"><b>Bank Account Number Confirmation</b><input id="x"></div>',
+    "confirmation next to a boxless label": '<div class="form-group"><b>Bank Account Number</b></div>'
+                                            '<div class="form-group"><label>Re-enter Bank Account Number <input id="x">'
+                                            '</label></div><div class="form-group"><b>Bank Account Number Confirmation'
+                                            '</b><input id="y"></div>',
+    "confirmation in brackets": '<div class="form-group"><b>Bank Account Number (Confirmation)</b><input id="x"></div>',
+    "re-entry after a dash": '<div class="form-group"><b>Bank Account Number - Re-enter</b><input id="x"></div>',
+    "a note in brackets": '<div class="form-group"><b>Bank Account Number (as per passbook)</b><input id="x"></div>',
+    "re-entry in Hindi in brackets": '<div class="form-group"><b>Bank Account Number (दोबारा दर्ज करें)</b>'
+                                     '<input id="x"></div>',
+    "re-entry in Hindi after a slash": '<div class="form-group"><b>Bank Account Number / दोबारा दर्ज करें</b>'
+                                       '<input id="x"></div>',
+}
+BANK_LABEL = "Bank Account Number / बैंक खाता संख्या"  # As a field names its bilingual label in CONTROLS.
+BANK_OWN_BOX = {  # The box really is the bank account's.
+    "bold label in its group": '<div class="form-group"><b>Bank Account Number</b><input id="x"></div>',
+    "label wraps the box": '<label>Bank Account Number <input id="x"></label>',
+    "label for the box": '<label for="x">Bank Account Number</label><div><input id="x"></div>',
+    "starred label in its group": '<div class="form-group"><b>Bank Account Number</b><span>*</span>'
+                                  '<input id="x"></div>',
+    "bilingual label": '<div class="form-group"><b>18. Bank Account Number / बैंक खाता संख्या</b><input id="x"></div>',
+    "label and box in their own cells": '<div class="form-group"><table><tr><td><b>Bank Account Number</b></td>'
+                                        '<td><input id="x"></td></tr></table></div>',
+}
+
+
+def test_real_chromium_the_label_fallback_fills_only_a_box_tied_to_that_label():
+    playwright = pytest.importorskip("playwright.async_api")
+
+    async def run():
+        found = {}
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("PORTAL_CHROMIUM") or None)
+            except Exception as exc:
+                pytest.skip(f"No Chromium: {type(exc).__name__}")
+            page = await browser.new_page()
+            for name, html in {**BANK_NEXT_TO_IFSC, **BANK_OWN_BOX}.items():
+                await page.set_content(f"<form>{html}</form>")
+                result = await page.evaluate(LOCATE_JS, {"id": "", "label": BANK_LABEL, "value": "1",
+                                                         "tag": "t"})
+                tagged = await page.evaluate("() => (document.querySelector('[data-saathi=t]') || {}).id || null")
+                found[name] = tagged if result.get("kind") == "text" else None
+            await page.set_content('<div class="form-group"><b>11. Social Category</b><span id="c">'
+                                   '<input type="radio" id="r0" name="cat"><label for="r0">General</label>'
+                                   '<input type="radio" id="r1" name="cat"><label for="r1">OBC</label></span></div>')
+            found["radio group"] = await page.evaluate(LOCATE_JS, {"id": "", "label": CONTROLS["social_category"][1],
+                                                                   "value": "OBC", "tag": "t"})
+            await browser.close()
+        return found
+
+    found = asyncio.run(run())
+    assert {name: found[name] for name in BANK_NEXT_TO_IFSC} == dict.fromkeys(BANK_NEXT_TO_IFSC)  # Nothing tagged.
+    assert {name: found[name] for name in BANK_OWN_BOX} == dict.fromkeys(BANK_OWN_BOX, "x")
+    assert found["radio group"] == {"kind": "radio", "found": True}

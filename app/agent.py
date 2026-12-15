@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from openai import AsyncOpenAI, OpenAIError
@@ -14,10 +15,11 @@ from openai import AsyncOpenAI, OpenAIError
 from .browser_portal import PortalJob
 from .fields import Refused, cancel_card, readiness_note
 from .nic import NicSearch
+from .idmask import mask_ids
 from .sarvam import gender_note
-from .session import Send, Session
+from .session import Send, Session, form_year
 from .speech import Reply, Voice, timing_on
-from .tools import TOOLS, ToolRunner
+from .tools import CLASSIFICATION_BANDS, TOOLS, ToolRunner
 
 LOG = logging.getLogger("uvicorn.error")
 
@@ -191,6 +193,12 @@ def instructions() -> str:
     skill_path = ROOT / "skills" / "udyam.md"
     system = system_path.read_text(encoding="utf-8") if system_path.is_file() else ""
     skill = skill_path.read_text(encoding="utf-8") if skill_path.is_file() else ""
+    crore = Decimal(10_000_000)
+    limits = "\n".join(
+        f"- {name}: investment up to ₹{investment / crore:f} crore, turnover up to ₹{turnover / crore:f} crore."
+        for name, investment, turnover in CLASSIFICATION_BANDS
+    )
+    skill = skill.replace("{{classification_limits}}", limits)
     basics = (
         "Help the owner prepare their own application on the Udyam portal, talking the way they talk: "
         "English, Hindi, Hinglish, Kannada, Gujarati, Bengali, Marathi, Telugu, Tamil, Punjabi, or Malayalam. "
@@ -204,6 +212,12 @@ def instructions() -> str:
     )
     parts = [basics, system.strip(), gender_note(), "Available skill: Udyam registration." if skill else ""]
     return "\n\n".join(part for part in [*parts, skill.strip()] if part)
+
+
+def with_year(template: str) -> str:
+    """Fill the form year in at request time, so a server running past 31 March asks about the new year."""
+    year = form_year()
+    return template.replace("{PY}", year["py"]).replace("{PY_END}", year["end"])
 
 
 class Stalled(OpenAIError):
@@ -305,11 +319,16 @@ class Agent:
     async def turn(
         self, session: Session, send: Send, text: str, *,
         owner_text: bool = False, language_code: str = "", card_id: str | None = None,
-        voice: Voice | None = None, note: str = "",
+        voice: Voice | None = None, note: str = "", clarify_only: bool = False,
     ) -> tuple[str, str]:
         if owner_text:
             session.hear_owner(text, language_code)
         safe_text = session.mask_for_model(text) if self.client is not None else session.mask_vault(text)
+        if owner_text:  # Owner chat is checked for an Aadhaar, VID or PAN however written or spoken.
+            masked = mask_ids(safe_text)
+            if self.client is not None:
+                session.ids_hidden += masked.count(" HIDDEN – ") - safe_text.count(" HIDDEN – ")
+            safe_text = masked
         if owner_text:
             await send({"type": "transcript", "text": safe_text})
         if self.client is None:
@@ -343,6 +362,7 @@ class Agent:
         heard = safe_text if owner_text else ""
         return await self._run(
             session, send, safe_text, card_note, voice, heard=heard, answering_card=answering_card,
+            clarify_only=clarify_only,
         )
 
     def _request(self, inputs: list, config: LLMConfig | None = None) -> dict:
@@ -352,7 +372,7 @@ class Agent:
             reasoning={"effort": config.reasoning},
             include=["reasoning.encrypted_content"],
             store=False,
-            instructions=self.instructions,
+            instructions=with_year(self.instructions),
             input=inputs.copy(),
             tools=TOOLS,
             # Several calls in one round save model round trips; they still run one by one, in order.
@@ -490,7 +510,7 @@ class Agent:
 
     async def _run(
         self, session: Session, send: Send, safe_text: str, card_note: str, voice: Voice,
-        *, heard: str, answering_card: str | None = None,
+        *, heard: str, answering_card: str | None = None, clarify_only: bool = False,
     ) -> tuple[str, str]:
         reply = voice.reply()
 
@@ -506,7 +526,7 @@ class Agent:
 
         runner = ToolRunner(
             session, send_tool, defer_readback=True, heard=heard, answering_card=answering_card,
-            allow_portal=not session.demo, nic_search=self.nic_search,
+            allow_portal=not session.demo, nic_search=self.nic_search, clarify_only=clarify_only,
         )
 
         def current_state() -> str:

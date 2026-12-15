@@ -127,6 +127,15 @@ function isValidPan(raw) {
   return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(raw || "").replace(/\s+/g, "").toUpperCase());
 }
 
+// What a fictional PAN record's answer says on screen. No expected name or date is ever sent or shown.
+const PAN_RECORD_ERRORS = {
+  name_mismatch: "Name of PAN Holder does not match the PAN record. Please check the name on the PAN card.",
+  dob_mismatch: "DOB/DOI as per PAN does not match the PAN record. Please check the date on the PAN card.",
+  temporary: "The PAN service is temporarily unavailable. Please try again."
+};
+
+let panAttempts = {}; // Per PAN, so the fictional temporary failure happens once per page.
+
 function isValidDateDMY(raw) {
   const s = String(raw || "").trim();
   const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -173,10 +182,11 @@ function panValidationError() {
   return null;
 }
 
-async function validatePan(fromAction) {
+async function validatePan(fromAction, attempt) {
+  const answer = (reply) => post(attempt ? { ...reply, attempt } : reply);
   if (validatingPan) return;
   if (panVerified) {
-    if (fromAction) post({ type: "pan_validated", ok: true });
+    if (fromAction) answer({ type: "pan_validated", ok: true });
     return;
   }
   const err = $("pan-error");
@@ -185,7 +195,7 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = problem.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, code: problem.code });
+    answer({ type: "pan_validated", ok: false, code: problem.code });
     return;
   }
   err.hidden = true;
@@ -199,7 +209,18 @@ async function validatePan(fromAction) {
     err.hidden = false;
     err.textContent = recheck.ui;
     err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
-    post({ type: "pan_validated", ok: false, code: recheck.code });
+    answer({ type: "pan_validated", ok: false, code: recheck.code });
+    return;
+  }
+  const pan = panChars();
+  panAttempts[pan] = (panAttempts[pan] || 0) + 1;
+  const recordProblem = panRecordFailure(pan, $("f-pan_name").dataset.raw, $("f-pan_dob").dataset.raw,
+    panAttempts[pan]);
+  if (recordProblem) {
+    err.hidden = false;
+    err.textContent = PAN_RECORD_ERRORS[recordProblem];
+    err.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    answer({ type: "pan_validated", ok: false, code: recordProblem });
     return;
   }
   panVerified = true;
@@ -208,7 +229,7 @@ async function validatePan(fromAction) {
   lockPan(true);
   showStage(2);
   updateSubmit();
-  post({ type: "pan_validated", ok: true });
+  answer({ type: "pan_validated", ok: true });
   $("pan-ok").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
 }
 
@@ -400,7 +421,8 @@ function showCertificate() {
 
 function resetAll() {
   epoch++;
-  queue.length = 0;
+  showFormYear();  // A new conversation after midnight on 31 March shows the new year.
+  dropQueued();  // Queued fills are answered as not taken instead of vanishing unacknowledged.
   otpRound++;
   identityRevisions = {};
   challengeRevisions = {};
@@ -408,11 +430,14 @@ function resetAll() {
   finalReview = null;
   otpVerified = false;
   panVerified = false;
+  panAttempts = {};
   generating = false;
   validating = false;
   validatingPan = false;
   submitting = false;
   certIssued = false;
+  demoMobile = false;
+  Object.keys(contactShown).forEach(function (name) { delete contactShown[name]; });
   answerConfirm(false);
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
@@ -460,7 +485,9 @@ function bindManual(name) {
     if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
   });
   el.addEventListener("input", function () {
-    if (el.value === (el.dataset.raw || "")) return;
+    // Even replacing the Demo's placeholder with identical digits must recheck Submit.
+    if (name === "mobile" && demoMobile) demoMobile = false;
+    else if (el.value === (el.dataset.raw || "")) return;
     el.dataset.raw = el.value;
     setTick(name, false);
     syncDerived(name);
@@ -470,6 +497,7 @@ function bindManual(name) {
     const prevRaw = el.dataset.raw || "";
     const nextRaw = normalize(name);
     applyDisplay(name);
+    if (name === "mobile" || name === "email") revealContactError(name);
     if (nextRaw !== prevRaw) {
       syncDerived(name);
       updateSubmit();
@@ -533,7 +561,7 @@ function init() {
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "fill") {
-      enqueue(function () { return fillField(data.name, data.value, data.revision); });
+      enqueue(applyField, data);
       return;
     }
     if (data.type === "action" && data.action === "generate_otp") {
@@ -542,7 +570,8 @@ function init() {
       return;
     }
     if (data.type === "action" && data.action === "validate_pan") {
-      enqueue(function () { return validatePan(true); });
+      const attempt = typeof data.attempt === "string" ? data.attempt : undefined;
+      enqueue(function () { return validatePan(true, attempt); });
       return;
     }
     if (data.type === "action" && data.action === "add_plant") {
@@ -556,6 +585,11 @@ function init() {
     }
     if (data.type === "otp_resend" && window.parent !== window && event.source === window.parent) {
       enqueue(function () { return resendOtp(data.box); });
+      return;
+    }
+    if (data.type === "action" && data.action === "add_other_plant" && data.unit && typeof data.unit === "object") {
+      const unit = data.unit;
+      enqueue(function () { return addOtherPlant(unit); });
       return;
     }
     if (data.type === "reset") resetAll();

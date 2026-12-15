@@ -2,6 +2,7 @@
 barge-in, and what pauses the mic."""
 
 import asyncio
+import base64
 import json
 import logging
 from types import SimpleNamespace
@@ -118,6 +119,22 @@ class Voice(ScriptedSpeech):
         return f"mp3:{len(self.spoken)}".encode()
 
 
+class FlakyVoice(Voice):
+    """TTS that fails for the sentences carrying a marker (F013), optionally after a delay."""
+
+    def __init__(self, fail=(), delay=0.0):
+        super().__init__(delay=delay)
+        self.fail = tuple(fail)
+
+    async def tts(self, text, lang, codec="mp3"):
+        self.spoken.append((text, lang))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if any(marker in text for marker in self.fail):
+            raise ValueError("tts unavailable")
+        return f"mp3:{len(self.spoken)}".encode()
+
+
 def kinds(events):
     return [event["type"] for event in events]
 
@@ -152,6 +169,79 @@ def test_first_sentence_audio_goes_out_before_the_text_finishes(ws_client):
         socket.receive_json()
         order = kinds(send_turn(socket, "user_text", text="namaste ji"))
     assert order.index("audio_chunk") < order.index("assistant")
+
+
+THREE = "Namaste, welcome to Udyam Saathi today. Please tell me about your business and work. What is your full name please?"
+THREE_PARTS = [
+    "Namaste, welcome to Udyam Saathi today.",
+    "Please tell me about your business and work.",
+    "What is your full name please?",
+]
+
+
+def test_a_middle_sentence_tts_failure_falls_back_in_its_slot(ws_client, caplog):
+    speech = FlakyVoice(fail=("business and work",))
+    agent, _ = make_agent(say(THREE))
+    with caplog.at_level(logging.INFO), ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="namaste")
+    slots = [e for e in events if e["type"] in ("audio_chunk", "audio_fallback")]
+    assert [e["seq"] for e in slots] == [0, 1, 2]  # In order, with the failed slot still present.
+    chunks = [e for e in slots if e["type"] == "audio_chunk"]
+    fallbacks = [e for e in slots if e["type"] == "audio_fallback"]
+    assert [c["text"] for c in chunks] == [THREE_PARTS[0], THREE_PARTS[2]]
+    assert fallbacks == [
+        {"type": "audio_fallback", "id": chunks[0]["id"], "seq": 1, "text": THREE_PARTS[1], "lang": "en"},
+    ]
+    assert kinds(events).index("audio_chunk") < kinds(events).index("audio_fallback") \
+        < kinds(events).index("audio_end")
+    reply = next(e for e in events if e["type"] == "assistant")
+    assert reply["text"] == THREE and reply["audio"] == "stream"  # The bubble always carries the whole text.
+    assert [text for text, _ in speech.spoken] == THREE_PARTS  # Every sentence was attempted exactly once.
+    assert "business and work" not in caplog.text  # A failed sentence's words are never logged.
+
+
+def test_every_sentence_failing_sends_a_fallback_for_each(ws_client):
+    speech = FlakyVoice(fail=("Namaste", "business and work", "full name"))
+    agent, _ = make_agent(say(THREE))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(socket, "user_text", text="namaste")
+    assert "audio_chunk" not in kinds(events)
+    fallbacks = [e for e in events if e["type"] == "audio_fallback"]
+    assert [e["seq"] for e in fallbacks] == [0, 1, 2]
+    assert [e["text"] for e in fallbacks] == THREE_PARTS
+    assert next(e for e in events if e["type"] == "assistant")["text"] == THREE
+    assert "audio_end" in kinds(events)
+
+
+def test_a_cancelled_reply_sends_no_fallback_for_a_failed_sentence(ws_client):
+    speech = FlakyVoice(fail=("business and work",), delay=0.3)
+    agent, _ = make_agent(say(THREE))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "user_text", "text": "namaste"})
+        events = []
+        while (event := socket.receive_json())["type"] != "assistant":
+            events.append(event)
+        socket.send_json({"type": "interrupt"})
+        events.extend(send_turn_tail(socket))
+    assert "audio_end" in kinds(events)
+    assert "audio_chunk" not in kinds(events) and "audio_fallback" not in kinds(events)
+
+
+def test_a_failed_sentence_fallback_holds_no_secure_value(ws_client):
+    aadhaar = "234123412346"
+    reply = f"पहली बात यह है, सब ठीक है। आपका नंबर {aadhaar} है, यही नोट किया है। तीसरी बात, आगे बताइए।"
+    speech = FlakyVoice(fail=("HIDDEN",))
+    agent, _ = make_agent(say("ठीक है, आपका नंबर मिल गया है।"), say(reply))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "secure_value", kind="aadhaar", value=aadhaar)
+        events = send_turn(socket, "user_text", text="aage batao")
+    fallbacks = [e for e in events if e["type"] == "audio_fallback"]
+    assert len(fallbacks) == 1 and "HIDDEN" in fallbacks[0]["text"]
+    assert aadhaar not in json.dumps(events, ensure_ascii=False)
 
 
 def test_card_follows_the_final_text(ws_client):
@@ -314,6 +404,17 @@ class LiveSpeech(ScriptedSpeech):
 FRAME = "AAAA" * 100  # 300 bytes of silence-shaped PCM, base64
 
 
+def pcm(seconds, level=0):
+    """Base64 16 kHz mono PCM: silence, or a square wave at `level` (speech-loud at 3000)."""
+    samples = int(seconds * 16000)
+    one = int(level).to_bytes(2, "little", signed=True) + int(-level).to_bytes(2, "little", signed=True)
+    return base64.b64encode((one * (samples // 2 + 1))[: samples * 2]).decode()
+
+
+QUIET_HALF, LOUD_HALF, LOUD_TENTH = pcm(0.5), pcm(0.5, 3000), pcm(0.1, 3000)
+ONSET_FRAMES_CAP = 1000
+
+
 def until(socket, predicate):
     events = []
     while True:
@@ -419,6 +520,55 @@ def test_closing_the_secure_box_resumes_listening(ws_client):
     assert [event["event"] for event in speech.conns[0].sent] == ["audio_input", "end"]
 
 
+def test_double_12_in_a_pan_does_not_end_live_listening(ws_client):
+    speech = LiveSpeech({1: [partial("My PAN is ABCDP double 12 F.")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "double" not in shown["text"] and "12" not in shown["text"] and "HIDDEN" in shown["text"]
+    assert shown["text"].endswith(".")
+
+
+def test_a_pan_with_a_separator_in_the_digits_is_masked_in_live_partials(ws_client):
+    speech = LiveSpeech({1: [partial("PAN ABCDP 12 34 F.")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "ABCDP" not in shown["text"] and "12 34" not in shown["text"] and shown["text"].endswith(".")
+
+
+def test_a_split_pan_with_spaced_digits_is_masked_in_live_partials(ws_client):
+    speech = LiveSpeech({1: [partial("My PAN is ABCDP 1 2 3 4 F")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "ABCDP" not in shown["text"] and "1 2 3 4" not in shown["text"] and "HIDDEN" in shown["text"]
+
+
+def test_a_spelled_pan_is_masked_in_live_partials(ws_client):
+    speech = LiveSpeech({1: [partial("My PAN is A B C D P one two three four F")], 2: [final("")]})
+    with ws_client(make_agent(say("Box."))[0], speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        socket.receive_json()
+        socket.send_json({"type": "live_audio", "b64": FRAME})
+        shown = socket.receive_json()
+    assert shown["type"] == "live_partial"
+    assert "1234" not in shown["text"] and "one two" not in shown["text"] and "HIDDEN" in shown["text"]
+
+
 def test_a_secure_value_spoken_aloud_is_masked_in_partials(ws_client):
     speech = LiveSpeech({1: [partial("mera aadhaar 2341 2341 2346 hai")], 2: [final("")]})
     with ws_client(make_agent(say("Mil gaya."), say("ok"))[0], speech) as client, \
@@ -466,6 +616,69 @@ def test_a_dropped_sarvam_socket_turns_live_off_and_press_to_talk_still_works(ws
         events = send_turn(socket, "audio", b64="AAAA", mime="audio/webm")
     assert next(e for e in events if e["type"] == "transcript")["text"] == "haan sahi hai"
     assert "Haan" in next(e for e in events if e["type"] == "assistant")["text"]
+
+
+def test_live_listening_stops_when_the_turn_budget_runs_out(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, _ = make_agent(say("One."), say("Two."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": True}
+        socket.send_json({"type": "live_audio", "b64": FRAME})  # Within budget: forwarded as before.
+        send_turn(socket, "user_text", text="one")
+        stopped = send_turn(socket, "user_text", text="English please")  # Last turn must not restart STT.
+        assert stopped[0] == {"type": "live_state", "on": False, "reason": "limit"}
+        assert any(e["type"] == "assistant" for e in stopped)
+        for _ in range(3):
+            socket.send_json({"type": "live_audio", "b64": FRAME})  # Dropped, never charged per frame.
+        socket.send_json({"type": "live_start"})
+        refused = socket.receive_json()
+    assert refused == {"type": "live_state", "on": False, "reason": "limit"}
+    assert len(speech.conns) == 1 and speech.conns[0].closed
+    assert [e["event"] for e in speech.conns[0].sent] == ["audio_input", "end"]
+
+
+def test_reset_itself_counts_even_though_it_bypasses_the_queue(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, responses = make_agent(say("One."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="one")
+        socket.send_json({"type": "reset"})
+        assert socket.receive_json() == {"type": "reset_done"}
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        socket.send_json({"type": "user_text", "text": "probe", "id": "m3"})
+        refused = socket.receive_json()
+        assert refused["type"] == "error" and refused["id"] == "m3" and "limit" in refused["message"]
+    assert len(responses.calls) == 1 and not speech.conns
+
+
+def test_live_start_stays_off_once_the_budget_is_spent_even_across_reset(ws_client, monkeypatch):
+    monkeypatch.setenv("MAX_TURNS", "2")
+    speech = LiveSpeech({})
+    agent, _ = make_agent(say("One."), say("Two."))
+    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text="one")
+        send_turn(socket, "user_text", text="two")
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        socket.send_json({"type": "reset"})  # Clearing the conversation still works; the budget stays spent.
+        assert socket.receive_json() == {"type": "reset_done"}
+        socket.send_json({"type": "live_start"})
+        assert socket.receive_json() == {"type": "live_state", "on": False, "reason": "limit"}
+        for _ in range(2):
+            socket.send_json({"type": "live_audio", "b64": FRAME})
+        socket.send_json({"type": "live_stop"})  # The owner's own control still works (already off: no reply).
+        socket.send_json({"type": "user_text", "text": "probe", "id": "m9"})
+        assert socket.receive_json() == {
+            "type": "error", "message": "This conversation has reached its limit. Reload to start again.", "id": "m9",
+        }
+    assert speech.conns == []  # No realtime speech-to-text connection was ever opened.
 
 
 def test_hands_free_logs_hold_no_transcripts(ws_client, caplog):
@@ -558,49 +771,184 @@ def test_a_failed_stream_stops_its_audio_and_frees_the_reply(ws_client, monkeypa
     assert sessions[0].reply is None
 
 
-def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+def _hands_free_yes(ws_client, before, during, *, start_at, reply="बढ़िया।"):
+    """The owner says "Sunita Devi" and a card comes back. `before` frames are sent first (no card is on screen
+    yet), `during` frames after it appears, each as (b64, with_card). The provider reports the start with frame
+    `start_at` (counted over all frames) and the final "हाँ" with the one after, which must be sent too. Returns
+    the card id and events."""
     from tests.conftest import calls, function_call
 
-    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
+    speech = LiveSpeech({start_at: [speech_start(), partial("हाँ")], start_at + 1: [final("हाँ")]})
     agent, _ = make_agent(
         calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
         say("सही है?"),
         calls(function_call("confirm_fields", names=["name"])),
-        say("किस बारे में?"),
+        say(reply),
     )
     with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
         socket.send_json({"type": "live_start"})
         socket.receive_json()
-        socket.send_json({"type": "live_audio", "b64": FRAME})  # The owner starts talking: no card on screen.
+        for b64 in before:
+            socket.send_json({"type": "live_audio", "b64": b64})
         socket.send_json({"type": "user_text", "text": "Sunita Devi"})
         card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})  # Their "yes" ends after it appears.
+        for b64 in during:
+            socket.send_json({"type": "live_audio", "b64": b64, "card": card})
         events = until(socket, turn_done)
+    return card, events
+
+
+def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
+    card, events = _hands_free_yes(ws_client, [], [QUIET_HALF, QUIET_HALF, LOUD_HALF, LOUD_HALF], start_at=3)
+    assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
+
+
+def test_a_quick_hands_free_yes_reported_late_still_confirms_the_card(ws_client):
+    """Half a second after the card appears the owner says yes; the start is reported 1.5 s later. The yes began
+    after the card appeared, so it counts."""
+    during = [QUIET_HALF, LOUD_HALF, LOUD_HALF, LOUD_HALF, LOUD_HALF, QUIET_HALF]
+    card, events = _hands_free_yes(ws_client, [], during, start_at=5)
+    assert {"type": "readback_confirmed", "id": card} in events
+
+
+def test_a_hands_free_yes_begun_before_a_card_appeared_does_not_confirm_it(ws_client):
+    """The owner starts talking with no card on screen; the card appears mid-utterance, and the start is reported
+    only after 2.5 s of audio with the card. The yes began before the card, so it confirms nothing."""
+    before = [QUIET_HALF, QUIET_HALF, LOUD_HALF]
+    card, events = _hands_free_yes(ws_client, before, [LOUD_HALF] * 6, start_at=8, reply="किस बारे में?")
     assert "readback_confirmed" not in kinds(events)
     assert {"type": "readback_cancelled", "id": card} in events
 
 
-def test_a_hands_free_yes_confirms_the_card_that_was_showing(ws_client):
-    from tests.conftest import calls, function_call
+def test_a_later_sound_under_the_new_card_does_not_tie_an_earlier_yes_to_it(ws_client):
+    """The owner starts talking before the card appears; after it appears there is a pause and a separate sound
+    (a cough, say), and only then is the original start reported. Loudness can't tell which sound the yes was,
+    so it confirms nothing."""
+    before = [QUIET_HALF, QUIET_HALF, LOUD_HALF]
+    during = [LOUD_HALF, QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF, QUIET_HALF]
+    card, events = _hands_free_yes(ws_client, before, during, start_at=8, reply="किस बारे में?")
+    assert "readback_confirmed" not in kinds(events)
 
-    speech = LiveSpeech({1: [speech_start(), partial("हाँ")], 2: [final("हाँ")]})
-    agent, _ = make_agent(
-        calls(function_call("save_field", name="name", value="Sunita Devi"), function_call("read_back", names=["name"])),
-        say("सही है?"),
-        calls(function_call("confirm_fields", names=["name"])),
-        say("बढ़िया।"),
-    )
-    with ws_client(agent, speech) as client, client.websocket_connect("/ws") as socket:
-        socket.receive_json()
-        socket.send_json({"type": "live_start"})
-        socket.receive_json()
-        socket.send_json({"type": "user_text", "text": "Sunita Devi"})
-        card = next(e for e in until(socket, turn_done) if e["type"] == "readback")["id"]
-        for _ in range(2):
-            socket.send_json({"type": "live_audio", "b64": FRAME, "card": card})
-        events = until(socket, turn_done)
-    assert {"type": "readback_confirmed", "id": card} in events and "readback_cancelled" not in kinds(events)
+
+def test_a_hands_free_yes_with_no_quiet_before_it_does_not_confirm_the_card(ws_client):
+    """The mic heard speech (or noise) all along: the start can't be placed, so no card goes with it."""
+    card, events = _hands_free_yes(ws_client, [LOUD_HALF] * 2, [LOUD_HALF] * 4, start_at=5, reply="किस बारे में?")
+    assert "readback_confirmed" not in kinds(events)
+
+
+def test_the_start_is_found_in_the_audio_and_tied_to_the_card_showing_then():
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        listener.opened_lang = listener._recognition_lang()  # As start() leaves it.
+
+        async def frames(*items):  # Each case on fresh history.
+            listener.frames.clear()
+            for b64, card in items:
+                await listener.audio(b64, card)
+            return listener.start_card()
+
+        return [
+            await frames((QUIET_HALF, "c1"), (LOUD_HALF, "c1")),  # Quiet, then speech: c1 was showing.
+            await frames((QUIET_HALF, "c1"), (LOUD_HALF, "c1"), (pcm(0.2), "c1"), (LOUD_TENTH, "c1")),  # A pause.
+            await frames((QUIET_HALF, None), (pcm(0.2), "c2"), (LOUD_HALF, "c2")),  # c2 appeared 0.2 s before.
+            await frames((QUIET_HALF, "c3"), (LOUD_HALF, "c3"), (LOUD_HALF, "c4")),  # c4 came after the start.
+            await frames((QUIET_HALF, "c5"), (pcm(0.5, 100), "c5")),  # Too quiet to be speech: no start.
+            await frames((LOUD_HALF, "c6"), (LOUD_HALF, "c6")),  # No quiet gap in the recent audio.
+            # Two separate sounds, both under c7: either one was the start, and both answer c7.
+            await frames((QUIET_HALF, "c7"), (LOUD_TENTH, "c7"), (QUIET_HALF, "c7"), (LOUD_HALF, "c7")),
+            # Two separate sounds under different cards: which one the yes was can't be told.
+            await frames((QUIET_HALF, "c8"), (LOUD_TENTH, "c8"), (QUIET_HALF, "c9"), (LOUD_HALF, "c9")),
+        ]
+
+    assert asyncio.run(go()) == ["c1", "c1", None, "c3", None, None, "c7", None]
+
+
+def test_only_sounds_since_the_last_final_can_start_the_next_utterance():
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        listener.opened_lang = listener._recognition_lang()  # As start() leaves it.
+        # An earlier utterance, then a second of quiet (its end, by the VAD's own silence), then its final.
+        for b64, card in ((QUIET_HALF, None), (LOUD_HALF, None), (QUIET_HALF, "c1"), (QUIET_HALF, "c1")):
+            await listener.audio(b64, card)
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})
+        for b64 in (QUIET_HALF, LOUD_HALF):
+            await listener.audio(b64, "c1")
+        tied = listener.start_card()
+        for _ in range(2000):  # Frames too short to hold a sample are not kept; the history is capped anyway.
+            await listener.audio("AA==", "c1")
+        kept = len(listener.frames)
+        for _ in range(live.ONSET_FRAMES + 5):
+            await listener.audio(pcm(0.01), "c1")
+        return tied, kept, len(listener.frames)
+
+    assert asyncio.run(go()) == ("c1", 6, ONSET_FRAMES_CAP)
+
+
+def test_a_late_final_does_not_hide_the_start_of_the_next_utterance():
+    """The owner says "Sunita Devi", pauses, and starts a yes before any card; only then does the provider's final
+    for "Sunita Devi" arrive. The card appears, there is a pause and a separate sound, and the yes's start is
+    reported. The yes began before the card, so it is tied to no card."""
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        listener.opened_lang = listener._recognition_lang()  # As start() leaves it.
+        for b64 in (QUIET_HALF, LOUD_HALF, QUIET_HALF, QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, None)  # "Sunita Devi", 1.5 s of quiet, then the yes begins and ends.
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})  # Its late final.
+        for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
+        return listener.start_card()
+
+    assert asyncio.run(go()) is None
+
+
+@pytest.mark.parametrize("dropped", ["Sunita Devi", ""])
+def test_a_dropped_or_empty_final_does_not_hide_the_start_of_the_next_utterance(dropped):
+    """The final for "Sunita Devi" is used. The owner starts a yes before any card, and only then does a
+    duplicate "Sunita Devi" final (dropped) or an empty one arrive. The card appears and a separate sound follows
+    it. The yes began before the card, so it is tied to no card."""
+    from app import speech as live
+    from app.session import Session
+
+    async def go():
+        async def send(_event):
+            return None
+
+        listener = live.Listener(Session(), send, send, SimpleNamespace())
+        listener.conn = SimpleNamespace(send=lambda _event: asyncio.sleep(0))
+        listener.opened_lang = listener._recognition_lang()  # As start() leaves it.
+        for b64 in (QUIET_HALF, LOUD_HALF, QUIET_HALF, QUIET_HALF, QUIET_HALF):
+            await listener.audio(b64, None)  # "Sunita Devi", then 1.5 s of quiet.
+        await listener._event({"event": "transcript.final", "text": "Sunita Devi"})
+        for b64 in (LOUD_TENTH, QUIET_HALF, QUIET_HALF):
+            await listener.audio(b64, None)  # The yes begins and ends before any card; 1 s of quiet.
+        await listener._event({"event": "transcript.final", "text": dropped})  # Not used.
+        for b64 in (QUIET_HALF, QUIET_HALF, LOUD_TENTH, QUIET_HALF):
+            await listener.audio(b64, "c1")  # The card appears; a separate sound under it.
+        return listener.start_card()
+
+    assert asyncio.run(go()) is None
 
 
 def test_duplicate_live_final_is_dropped_but_same_yes_on_new_card_passes(ws_client):

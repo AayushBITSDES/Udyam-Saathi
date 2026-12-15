@@ -36,7 +36,10 @@ async def script_lines() -> list[tuple[str, str]]:
     async def collect(event: dict) -> None:
         if event.get("type") == "assistant":
             lines.append((event["text"], event["lang"]))
+        elif event.get("type") == "portal_fill":  # Stands in for the portal taking the value.
+            session.apply_fill_ack(event.get("fill"), True)
         elif event.get("action") == "validate_pan":  # Stands in for the portal approving it.
+            assert session.demo_ctl is not None  # run_demo installs it before the script starts.
             asyncio.get_running_loop().call_soon(session.demo_ctl.pan_result, True)
 
     async def instant(_seconds: float) -> None:
@@ -91,6 +94,9 @@ class DemoControl(ScriptSteps):
         self.pan_asked: int | None = None  # The PAN revision last sent for validation.
         self.pan_approved: int | None = None  # The PAN revision the portal last approved.
         self.pan_rejected = False
+        self.pan_failed: int | None = None  # The PAN revision the portal last rejected.
+        self.pan_failed_code: str | None = None  # Why it rejected it (name_mismatch, dob_mismatch, temporary).
+        self.pan_retried = False  # The script's one scripted recovery retry is used.
         self._pan_answer = asyncio.Event()
         self._otp_answer = asyncio.Event()
         self.scripted: dict[str, str] = {}  # Values the script itself saved (fictional), which it may confirm.
@@ -138,6 +144,8 @@ class DemoControl(ScriptSteps):
         self.pan_asked = None
         self.pan_approved = None
         self.pan_rejected = False
+        self.pan_failed = self.pan_failed_code = None
+        self.pan_retried = False
 
     def ack(self, line_id: object) -> None:
         if isinstance(line_id, str) and (event := self._acks.get(line_id)) is not None:
@@ -286,6 +294,7 @@ async def run_demo(
     session.otp_revisions.clear()
     session.otp_details.clear()
     session.otp_requested = session.otp_verified = session.otp_cleared = False
+    session.clear_pending_fills()
     session.retired.clear()
     session.readback_card = None
     session.last_sent = ""

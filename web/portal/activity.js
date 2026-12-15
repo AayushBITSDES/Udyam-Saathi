@@ -185,29 +185,32 @@ async function fillNic(value, token) {
   }).filter(Boolean);
   nicRows = nicRows.filter(function (r) { return r.src !== "fill"; });
   renderNicRows();
-  if (!entries.length) return;
+  if (!entries.length) return false;
   const loaded = Promise.race([loadLists(), pause(1500)]);
+  let added = true;  // Whether every activity went in: the acknowledgement reports it, never the codes.
   for (const m of entries) {
     await typeValue($("p-nic-search"), m[1], token);
     await loaded;
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     searchNic(m[1]);
     await pause(450);
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     closeNicResults();
     pickNic(m[1], m[2] || "");
     ["p-nic-2", "p-nic-4", "p-nic-5"].forEach(function (id) { flash($(id)); });
     await pause(500);
-    if (token !== epoch) return;
+    if (token !== epoch) return false;
     await pressButton($("btn-add-activity"));
     nicRows = nicRows.filter(function (r) { return r.code !== m[1]; });
-    addNicRow("fill");
+    const picked = $("p-nic-5").value === m[1];
+    added = addNicRow("fill") === true && picked && added;
     $("p-nic-search").value = "";
   }
   // The assistant's activities lead, so its main one stays first over any the owner added by hand.
   nicRows = nicRows.filter(function (r) { return r.src === "fill"; })
     .concat(nicRows.filter(function (r) { return r.src !== "fill"; }));
   renderNicRows();
+  return added;
 }
 
 function updateNicType() {
@@ -261,7 +264,8 @@ function bindNic() {
 }
 
 /* 15. Location of Plant(s)/Unit(s): Add Unit, Choose Unit Name, the address, Add Plant.
-   Nothing is copied silently: the add_plant action types the official address in on screen. */
+   Nothing is copied silently: add_plant types the official address in on screen, and add_other_plant the
+   separate plant address the owner confirmed in chat. */
 let plants = [];
 const PLANT_PARTS = ["flat", "premises", "village", "block", "road", "city", "pin"];
 const OFFICE_PARTS = {
@@ -349,12 +353,27 @@ function renderPlants() {
 }
 
 // The add_plant action: the business name becomes the unit and the official address is typed in.
-async function addPlantFromOffice() {
-  const token = epoch;
+function addPlantFromOffice() {
   const office = function (name) { return (fieldEl(name).dataset.raw || "").trim(); };
-  const unit = office("business_name");
-  if (!unit || !office("address_flat") || !office("pin") || !office("state") || !office("district")) return;
-  plants = plants.filter(function (p) { return p.src !== "office"; });
+  return typePlant("office", function (part) {
+    return office(part === "state" || part === "district" ? part : OFFICE_PARTS[part]);
+  });
+}
+
+// The add_other_plant action: the same, with the separate plant address (flat, village, ..., pin, state, district).
+function addOtherPlant(unit) {
+  return typePlant("other", function (part) {
+    return typeof unit[part] === "string" ? unit[part].trim() : "";
+  });
+}
+
+// Types one plant/unit in on screen and presses Add Plant. It replaces the one the assistant added before
+// (either address), never a unit the owner added by hand.
+async function typePlant(src, valueOf) {
+  const token = epoch;
+  const unit = (fieldEl("business_name").dataset.raw || "").trim();
+  if (!unit || !valueOf("flat") || !valueOf("pin") || !valueOf("state") || !valueOf("district")) return;
+  plants = plants.filter(function (p) { return p.src !== "office" && p.src !== "other"; });
   renderPlants();
   $("sec-plant").scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
   await pause(250);
@@ -368,18 +387,18 @@ async function addPlantFromOffice() {
   flash($("p-unit-select"));
   for (const part of PLANT_PARTS) {
     if (token !== epoch) return;
-    const value = office(OFFICE_PARTS[part]);
+    const value = valueOf(part);
     if (value) await typeValue($("p-plant-" + part), value, token);
   }
   if (token !== epoch) return;
-  chooseOption($("p-plant-state"), office("state"), false);
-  fillDistricts($("p-plant-district"), $("p-plant-state").value, office("district"));
+  chooseOption($("p-plant-state"), valueOf("state"), false);
+  fillDistricts($("p-plant-district"), $("p-plant-state").value, valueOf("district"));
   flash($("p-plant-state"));
   flash($("p-plant-district"));
   await pause(400);
   if (token !== epoch) return;
   await pressButton($("btn-add-plant"));
-  addPlant("office");
+  addPlant(src);
 }
 
 function resetPlants() {

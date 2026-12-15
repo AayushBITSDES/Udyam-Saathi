@@ -193,7 +193,7 @@
         bodySlot.appendChild(big);
         bodySlot.appendChild(q);
       } else {
-        const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", money: "secMoney" };
+        const SECTION_KEYS = { owner: "secOwner", business: "secBusiness", address: "secAddress", plant: "secPlant", money: "secMoney" };
         const sections = (Array.isArray(msg.sections) ? msg.sections : [])
           .map((key) => SECTION_KEYS[key] && U.i18n.t(SECTION_KEYS[key], cardLang)).filter(Boolean);
         if (sections.length) {

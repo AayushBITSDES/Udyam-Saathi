@@ -144,12 +144,20 @@
     onFrameLoad();
   }
 
-  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp", "other"];
+  // Only these codes reach the model; anything else from the form becomes "other" (never a raw error).
+  const PAN_CODES = ["missing_fields", "pan_format", "dob_format", "no_consent", "no_otp",
+                     "name_mismatch", "dob_mismatch", "temporary", "other"];
   // The certificate and next-steps cards show once per session, until the portal is reset.
   let certShown = false;
+  const officialShown = new Set();  // Udyam numbers from the official site already shown in the chat.
 
   function resetPortal() {
     certShown = false;
+    officialShown.clear();
+    if (state.portalMode === "browser") {
+      if (U.portalView) U.portalView.resetFrame();
+      return;
+    }
     postToPortal({ type: "reset" });
   }
 
@@ -167,7 +175,9 @@
     if (!data || typeof data !== "object") return;
     if (U.otpRetry) U.otpRetry.update(data);  // The note above the form: a refused code, or a new one sent.
 
-    if (data.type === "otp_sent") {
+    if (data.type === "fill_applied") {  // The portal finished one dispatched fill: settle that attempt only.
+      U.ws.sendFillAck({ type: "portal_fill_ack", fill: data.fill, name: data.name, ok: data.ok === true });
+    } else if (data.type === "otp_sent") {
       U.ws.send({ type: "portal_event", event: "otp_sent" });
       state.otpTicket = data.ticket;
       // Demo types the Aadhaar OTP itself; the final one is always the owner's.
@@ -182,7 +192,7 @@
       state.awaitingOtp = false;
       state.otpTicket = null;
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
+      U.ws.sendFormResult("otp", { type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "final_otp_cleared") {
       state.otpTicket = null;
       U.secure.closeOtpSheet("final");
@@ -191,7 +201,7 @@
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
+      U.ws.sendFormResult("otp", { type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
         switchTab("chat");
@@ -200,7 +210,14 @@
       const ok = data.ok === true;
       const msg = { type: "portal_event", event: "pan_validated", ok };
       if (!ok) msg.code = PAN_CODES.includes(data.code) ? data.code : "other";
-      U.ws.send(msg);
+      if (typeof data.attempt === "string") {
+        msg.attempt = data.attempt;
+        U.ws.sendFormResult("pan", msg);  // Sent again after a drop; the server settles each ask once.
+      } else {
+        U.ws.send(msg);  // The owner pressed Validate on the form: no ask to settle.
+      }
+    } else if (data.type === "form_issue") {
+      U.ws.send({ type: "portal_event", event: "form_issue", code: data.code });
     } else if (data.type === "dialog") {
       // The official site's own alert or "are you sure?": the owner answers it here, and only the owner.
       const text = typeof data.text === "string" ? data.text : "";
@@ -210,6 +227,13 @@
       U.ws.send({ type: "portal_input", kind: "dialog", ok });
     } else if (data.type === "submit_state") {  // Whether the practice form's Submit button is unlocked.
       if (U.review) U.review.portalState(data.ready === true);
+    } else if (data.type === "submitted" && data.official === true) {
+      // A number read off the official site, most likely this submission's but not provably: shown in the chat
+      // to check on the site's own receipt. Nothing is marked done, and the owner stays on the site.
+      if (typeof data.urn === "string" && !officialShown.has(data.urn)) {
+        officialShown.add(data.urn);
+        U.messages.showOfficialNumber(data.urn);
+      }
     } else if (data.type === "submitted") {
       U.secure.closeOtpSheet();
       if (U.review) U.review.close();
@@ -231,7 +255,9 @@
    owner types the OTPs and presses Submit themselves. A hidden text box brings up the phone keyboard.
    Frames arrive as binary messages (12-byte header: width, height, scroll y; then a JPEG). Each one is
    acked only after it is drawn, so the server never sends faster than this phone can show them, and
-   the view tells the server when the portal is out of sight so it stops sending altogether. */
+   the view tells the server when the portal is out of sight so it stops sending altogether.
+   The frames are only pixels: the image, region and typing box get translated names and instructions
+   that say a screen reader cannot read the form's fields or buttons from the picture (see SPEC). */
 (function () {
   "use strict";
 
@@ -240,12 +266,15 @@
   const el = U.el;
   const view = {
     on: false, w: 0, h: 0, box: null, img: null, keys: null, down: null, moved: 0, lastY: 0,
-    seen: false, reported: null, held: null, url: null
+    seen: false, reported: null, held: null, url: null, gen: 0, live: false, waiting: false
   };
   const HEADER = 12;
-  const KEYS = new Set(["Backspace", "Tab", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
+  // Tab stays local so keyboard users can leave the typing box; Shift+Tab goes back to the chat (below).
+  const KEYS = new Set(["Backspace", "Enter", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Delete"]);
 
   function send(msg) {
+    // Direct edits need not trigger a server-side field event.
+    if (["click", "key", "text"].includes(msg.kind)) U.reviewShots?.invalidate();
     U.ws.send(Object.assign({ type: "portal_input" }, msg));
   }
 
@@ -253,23 +282,44 @@
     view.box = document.createElement("div");
     view.box.className = "portal-view";
     view.box.tabIndex = 0;
-    view.box.setAttribute("role", "application");
+    // A group, not an application: pixels have no widget semantics to hand a screen reader.
+    view.box.setAttribute("role", "group");
+    view.box.dataset.i18nAria = "practicePortalAria"; // setTarget() clears this for the official host.
+    view.box.setAttribute("aria-label", U.tr("practicePortalAria"));
+    view.box.setAttribute("aria-describedby", "portal-view-instructions");
     view.img = document.createElement("img");
-    view.img.alt = "";
+    // Alt text names the picture honestly; it cannot describe the form's fields or buttons.
+    view.img.alt = U.tr("portalViewImageAlt");
+    view.img.dataset.i18nAlt = "portalViewImageAlt";
     view.img.draggable = false;
+    const help = document.createElement("p");
+    help.id = "portal-view-instructions";
+    help.className = "portal-view-help";
+    help.dataset.i18n = "portalViewInstructions";
+    help.textContent = U.tr("portalViewInstructions");
     view.keys = document.createElement("textarea");
     view.keys.className = "portal-keys";
-    view.keys.dataset.i18nAria = "portalKeysAria"; // applyLang re-labels it when the language changes.
+    view.keys.dataset.i18nAria = "portalKeysAria";
     view.keys.setAttribute("aria-label", U.tr("portalKeysAria"));
-    // Tab and Escape go to the form; Shift+Tab is the keyboard way back to the chat (and the mic).
-    view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");
-    view.keys.setAttribute("aria-description", "Shift+Tab returns to the chat.");
+    view.keys.setAttribute("aria-describedby", "portal-view-instructions");
+    view.keys.setAttribute("aria-keyshortcuts", "Shift+Tab");  // The keyboard way back to the chat (and the mic).
     view.keys.autocapitalize = "off";
     view.keys.spellcheck = false;
     view.box.appendChild(view.img);
+    view.box.appendChild(help);
     view.box.appendChild(view.keys);
     el.portalFrame.insertAdjacentElement("afterend", view.box);
+    view.box.addEventListener("keydown", scrollPicture);
     bind();
+  }
+
+  function scrollPicture(e) {
+    if (e.target !== view.box || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (!shown() || !view.img.naturalWidth || !view.img.complete) return;
+    const dy = { ArrowDown: 260, ArrowUp: -260, PageDown: view.h, PageUp: -view.h }[e.key];
+    if (!Number.isFinite(dy) || !dy) return;
+    e.preventDefault();
+    send({ kind: "scroll", x: Math.round(view.w / 2), y: Math.round(view.h / 2), dy });
   }
 
   // Where on the page (CSS pixels of the server's viewport) the owner touched.
@@ -281,6 +331,7 @@
 
   function bind() {
     view.img.addEventListener("pointerdown", (e) => {
+      if (!usable()) return;
       view.down = point(e);
       view.moved = 0;
       view.lastY = e.clientY;
@@ -302,12 +353,14 @@
       view.keys.focus({ preventScroll: true }); // Phone keyboard for whatever field was tapped.
     });
     view.img.addEventListener("wheel", (e) => {
+      if (!usable()) return;
       e.preventDefault();
       send(Object.assign({ kind: "scroll", dy: e.deltaY }, point(e)));
     }, { passive: false });
     view.keys.addEventListener("input", () => {
-      if (view.keys.value) send({ kind: "text", text: view.keys.value.replace(/\n/g, "") });
+      const text = view.keys.value.replace(/\n/g, "");
       view.keys.value = "";
+      if (text && usable()) send({ kind: "text", text });
     });
     view.keys.addEventListener("keydown", (e) => {
       if (e.key === "Tab" && e.shiftKey) {
@@ -319,7 +372,7 @@
         (typing ? el.textInput : el.btnMic).focus({ preventScroll: true });
         return;
       }
-      if (!KEYS.has(e.key)) return;
+      if (!KEYS.has(e.key) || !usable()) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });
     });
@@ -339,8 +392,63 @@
     return view.on && view.seen && !document.hidden;
   }
 
+  function usable() {
+    return shown() && view.live;
+  }
+
+  // Drop the picture and everything tied to it: the frame on screen, a held one, a tap in progress and
+  // typed text. Bumping the generation invalidates load callbacks and late reset acknowledgements.
+  function clearFrame() {
+    view.gen += 1;
+    view.waiting = false;
+    view.live = false;
+    view.held = null;
+    view.down = null;
+    view.moved = 0;
+    view.lastY = 0;
+    view.w = 0;
+    view.h = 0;
+    if (view.img) {
+      view.img.onload = view.img.onerror = null;
+      if (view.url) URL.revokeObjectURL(view.url);
+      view.img.removeAttribute("src");
+    }
+    view.url = null;
+    if (view.keys) {
+      view.keys.value = "";
+      if (document.activeElement === view.keys) view.keys.blur();
+    }
+  }
+
+  // The reset message goes out in the same click handler, after local cleanup. Send the view request
+  // after it; only the driver's reply for this reset can let the next picture through.
+  function resetFrame() {
+    clearFrame();
+    if (!view.on) return;
+    view.waiting = true;
+    const gen = view.gen;
+    queueMicrotask(() => {
+      if (view.waiting && gen === view.gen) send({ kind: "view", on: false, sync: gen });
+    });
+  }
+
+  function frameReady(sync) {
+    if (!view.waiting || sync !== view.gen) return;
+    view.waiting = false;
+    view.reported = false;
+    report(); // Request a fresh snapshot if the portal is visible.
+  }
+
+  // The page is gone (closed, socket dropped, reopening, off its origin): also stop accepting frames
+  // until the next portal_mode turns the view back on, so a late frame cannot resurrect the old form.
+  function closeFrame() {
+    clearFrame();
+    view.on = false;
+  }
+
   // Tell the server whether anyone is looking; a held frame is drawn the moment the portal shows.
   function report() {
+    if (view.waiting || !view.on) return;
     const on = shown();
     if (on !== view.reported) {
       view.reported = on;
@@ -398,28 +506,41 @@
     el.portalFrame.hidden = browser;
     if (external && state.activeTab === "portal") U.portal.switchTab("chat");
     if (external) startClock();
-    if (view.on) requestAnimationFrame(() => { resize(); report(); });
+    // Every portal_mode opens a page (or takes it away): the previous page's picture must not stand in
+    // for this one while its first frame is still coming.
+    clearFrame();
+    if (view.on) {
+      view.reported = null; // Ask again, so the server sends this page's first frame as a fresh snapshot.
+      const gen = view.gen;
+      requestAnimationFrame(() => { if (gen === view.gen) { resize(); report(); } });
+    }
   }
 
   function frame(buf) {
-    if (!view.on || !(buf instanceof ArrayBuffer) || buf.byteLength <= HEADER) return;
+    if (!view.on || view.waiting || !(buf instanceof ArrayBuffer) || buf.byteLength <= HEADER) return;
     if (shown()) draw(buf);
     else view.held = buf; // Not acked: the server sends nothing more until the portal is seen.
   }
 
   function draw(buf) {
     view.held = null;
+    const gen = view.gen;
     const head = new DataView(buf, 0, HEADER);
     view.w = head.getUint32(0) || view.w;
     view.h = head.getUint32(4) || view.h;
-    const old = view.url;
-    view.url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
-    view.img.onload = view.img.onerror = () => {
-      if (old) URL.revokeObjectURL(old);
+    if (view.url) URL.revokeObjectURL(view.url);
+    const url = URL.createObjectURL(new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" }));
+    view.url = url;
+    const settled = (loaded) => () => {
+      if (gen !== view.gen || view.url !== url) return; // Cleared or replaced while loading: stay silent.
+      view.live = loaded;
+      if (!loaded) view.down = null;
       send({ kind: "ack" });
     };
-    view.img.src = view.url;
+    view.img.onload = settled(true);
+    view.img.onerror = settled(false);
+    view.img.src = url;
   }
 
-  U.portalView = { setMode, frame, resize, isOn: () => view.on };
+  U.portalView = { setMode, frame, resize, resetFrame, frameReady, closeFrame, isOn: () => view.on };
 })();

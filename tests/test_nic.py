@@ -235,7 +235,7 @@ def test_nic_code_takes_up_to_three_activities_main_first():
             await runner.run("find_nic", {"query": code})
         title = nic_titles()["95120"]
         for value in ("95120 | 47414", f"95120 {title} | 47414 | 56210 Event catering"):
-            assert "confirmed and filled" in await runner.run("save_field", {"name": "nic_code", "value": value})
+            assert "confirmed and sent to the portal" in await runner.run("save_field", {"name": "nic_code", "value": value})
         # A secondary code not returned by find_nic is also refused.
         assert (await runner.run("save_field", {"name": "nic_code", "value": "95120 | 47110"})).startswith("refused:")
         for value in ("95120 | 47414 | 56210 | 47110", "95120 | 95120", "95120 | 01111", "95120 |", "95120, 47414"):

@@ -29,7 +29,7 @@ def test_browser_form_resets_only_for_an_accepted_demo(ws_client, monkeypatch, e
         assert socket.receive_json()['mode'] == 'browser'
         socket.send_json({'type': 'demo'})
         reply = socket.receive_json()
-    reset = {'type': 'portal_reset'}
+    reset = {'type': 'portal_reset', 'generation': 1}
     if enabled:
         assert reply == fill and driver.jobs[-2:] == [reset, fill]
     else:
@@ -69,7 +69,8 @@ def test_fresh_socket_after_demo_restores_keyless_mic(server):
             await page.evaluate("Udyam.ws.emit({type:'demo_state', state:'paused'})")
             resume = page.locator('#btn-demo-continue')
             assert await resume.is_visible()
-            await page.evaluate('window.previousSocket = Udyam.state.ws; previousSocket.close()')
+            # No resume token: the server starts a new conversation (a plain drop would resume this one).
+            await page.evaluate('Udyam.state.resumeToken = null; window.previousSocket = Udyam.state.ws; previousSocket.close()')
             await page.wait_for_function("Udyam.state.ws !== previousSocket && Udyam.state.portalTarget === 'practice'")
             assert await resume.is_hidden()
             assert not await page.evaluate('Udyam.state.demo')

@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from app import main
 from app.sarvam import _verhoeff, extract_fields
-from app.session import VAULT_KINDS
+from app.session import VAULT_KINDS, hidden
 from tests.conftest import (
     ScriptedSpeech,
     calls,
@@ -31,7 +31,7 @@ PHOTO = base64.b64encode(b"fake photo").decode()
 
 def test_typed_and_spoken_chat_reaches_model_unchanged(ws_client):
     chat = "Mera mobile 9876543210 hai, PIN 421301, started 15/03/2024."
-    spoken = "VID 2345-6789-0123-4508 and mobile 9876543210."
+    spoken = "Mobile plus nine one nine eight seven six five four three two one zero, IFSC SBIN0001234."
     agent, responses = make_agent(say("Got it."), say("सुना."))
     with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
         socket.receive_json()
@@ -40,6 +40,38 @@ def test_typed_and_spoken_chat_reaches_model_unchanged(ws_client):
     assert {"type": "transcript", "text": chat} in typed
     assert {"type": "transcript", "text": spoken} in audio
     assert [request["input"][-1]["content"] for request in responses.calls] == [chat, spoken]
+
+
+def test_a_split_or_spelled_pan_never_reaches_the_model_or_later_history(ws_client):
+    chat = "My PAN is ABCDP 1 2 3 4 F."
+    spoken = "My PAN is A B C D P one two three four F."
+    agent, responses = make_agent(say("Use the box."), say("Box."), say("Theek hai."))
+    with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        send_turn(socket, "user_text", text=chat)
+        send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm")
+        send_turn(socket, "user_text", text="ABCDP 1234 F is my PAN.")  # Label after the number, and history.
+    said = "\n".join(
+        item["content"] for request in responses.calls for item in request["input"] if item.get("role") == "user"
+    )
+    for secret in ("ABCDP", "1 2 3 4", "1234 F", "one two three four", "A B C D P"):
+        assert secret not in said, secret
+
+
+def test_ids_typed_or_spoken_in_chat_never_reach_the_model(ws_client):
+    chat = "Mera PAN abcdp1234f aur aadhaar 2345 6789 0124 hai."
+    spoken = "VID 2345-6789-0123-4508, aadhaar दो तीन चार पाँच छह सात आठ नौ शून्य एक दो चार."
+    agent, responses = make_agent(say("Got it."), say("सुना."))
+    with ws_client(agent, ScriptedSpeech(spoken)) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        typed = send_turn(socket, "user_text", text=chat)
+        audio = send_turn(socket, "audio", b64=base64.b64encode(b"voice").decode(), mime="audio/webm")
+    aadhaar, pan = hidden("aadhaar"), hidden("pan")
+    assert {"type": "transcript", "text": f"Mera PAN {pan} aur aadhaar {aadhaar} hai."} in typed
+    assert {"type": "transcript", "text": f"VID {aadhaar}, aadhaar {aadhaar}."} in audio
+    sent = json.dumps(responses.calls, ensure_ascii=False).lower()
+    for secret in ("abcdp1234f", "2345 6789 0124", "2345-6789-0123-4508", "दो तीन चार"):
+        assert secret not in sent, secret
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -267,6 +299,35 @@ def test_pan_validation_uses_fixed_messages(ws_client, code, expected):
         events = send_turn(socket, "portal_event", event="pan_validated", ok=False, code=code, reason="OTP 654321")
     assert responses.calls[0]["input"][-1]["content"] == f"[PAN validation failed on the portal: {expected}]"
     assert "654321" not in json.dumps([responses.calls, events])
+
+
+@pytest.mark.parametrize(("code", "expected"), [
+    ("name_mismatch", "The entered name does not match the PAN record."),
+    ("dob_mismatch", "The date of birth or incorporation date does not match the PAN card."),
+    ("temporary", "PAN validation could not be completed right now."),
+])
+def test_live_pan_reasons_are_fixed_and_raw_portal_errors_are_dropped(ws_client, code, expected):
+    raw = "OTP 654321 raw server error: bad input"
+    agent, responses = make_agent(say("Check the PAN card."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        events = send_turn(
+            socket, "portal_event", event="pan_validated", ok=False, code=code, reason=raw, detail=raw,
+        )
+    note = responses.calls[0]["input"][-1]["content"]
+    assert f"[PAN validation failed on the portal: {expected}]" in note
+    assert "654321" not in note and "bad input" not in note and "raw server error" not in note
+    assert "654321" not in json.dumps(events)
+
+
+def test_portal_forwards_only_allowlisted_pan_codes():
+    """The chat page maps any unrecognized form code to 'other', so no raw error reaches the model."""
+    portal = (WEB / "portal.js").read_text(encoding="utf-8")
+    start = portal.index("const PAN_CODES")
+    codes = portal[start:portal.index("];", start)]
+    for code in ("name_mismatch", "dob_mismatch", "temporary", "other"):
+        assert f'"{code}"' in codes
+    assert 'PAN_CODES.includes(data.code) ? data.code : "other"' in portal
 
 
 @pytest.mark.parametrize("restart", ["reset", "reconnect"])
