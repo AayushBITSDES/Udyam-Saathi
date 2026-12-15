@@ -343,19 +343,19 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             elif portal_event == "pan_validated":
                 text = pan_validated_note(message)
                 if session.official and not message["ok"]:
-                    # A site notice has no revision token: it cannot reject the current values. It does answer the
-                    # presses so far, so a later success is judged by the asks after it.
-                    session.pan_requests.clear()
+                    # A site notice has no revision token. It cannot reject the current values or settle a request.
                     text = f"[{ISSUES['pan_check']}]"
                     clarify_only = True
                 elif not session.validate_pan(message["ok"]):
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
                     if session.official:
                         # The site validates once per page and cannot say which details it checked.
+                        session.pan_site_passed = True
                         text = ("[The official site shows PAN validated, but PAN details were sent to the form after "
                                 "validation was asked for, so the app cannot tell which details it checked. Ask the "
                                 "owner to check that the PAN, name and date of birth on the site match what they "
-                                "confirmed. Do not say the current details are validated.]")
+                                "confirmed. Do not say the current details are validated. If the owner says they "
+                                "match, call portal_action validate_pan once to record that.]")
                         clarify_only = True
                 elif message["ok"]:
                     session.pan_validation_succeeded()

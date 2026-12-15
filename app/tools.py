@@ -546,6 +546,12 @@ class ToolRunner:
                     raise Refused(f"Confirm {name} before validating PAN.")
             self._refuse_unfilled(
                 ("organisation_type", "pan", "pan_name", "pan_dob"), "validating PAN")
+            if official and self.session.pan_site_passed and not self.session.pan_validated:
+                # The site already moved past PAN and will not validate again; the owner checked its details.
+                self.session.pan_validated = True
+                self.session.pan_requests.clear()
+                self.session.pan_validation_succeeded()
+                return "Recorded: the owner checked that the PAN details on the form match. Go on to the next step."
             revision = self.session.pan_revision()
             await self.send(event)
             if not self.session.demo:

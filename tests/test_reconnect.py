@@ -554,15 +554,18 @@ def test_an_otp_result_from_a_page_that_was_reopened_does_not_verify_the_new_one
     assert session.verify_otp(dict(session.otp_revisions))  # The new page's own result still counts.
 
 
-def test_an_official_result_echoed_before_the_form_is_acknowledged_again_waits_for_it(ws_client, monkeypatch):
-    """The page validated PAN while the phone was away. Back, the phone gets that result before the form's mode
-    and echoes it before acknowledging the form: it is settled once the form is acknowledged, not refused."""
+def test_an_official_result_the_page_shows_while_the_phone_is_away_is_settled_without_its_echo(ws_client, monkeypatch):
+    """The page validated PAN while the phone was away, and the phone's echo of that one-shot result never came.
+    The server settles it from the page itself; an echo that does come is not counted again."""
     from app.official_portal import OfficialDriver
 
+    drivers = []
+
     class ReadyDriver(OfficialDriver):
-        def __init__(self):
+        def __init__(self, send):
             self.page = SimpleNamespace(url="https://registration.example/fixture")
-            self.relayed = {"pan_validated"}
+            self.relayed, self.send = set(), send
+            drivers.append(self)
 
         async def start_screencast(self):
             pass
@@ -573,26 +576,32 @@ def test_an_official_result_echoed_before_the_form_is_acknowledged_again_waits_f
         async def close(self):
             pass
 
-    async def opened(*args):
-        return ReadyDriver()
+    async def opened(host, base, send, send_frame, kind=None):
+        return ReadyDriver(send)
 
     monkeypatch.setenv("PORTAL_MODE", "browser")
     monkeypatch.setenv("PORTAL_TARGET", "official")
     monkeypatch.setenv("PORTAL_OFFICIAL_URL", "https://registration.example/fixture")
     monkeypatch.setattr(main, "open_driver", opened)
-    agent, _ = make_agent(say("PAN is validated."))
+    agent, responses = make_agent(say("PAN is validated."), say("Again?"))
     ready = {"type": "portal_ready", "target": "official", "hostname": "registration.example"}
     with ws_client(agent) as client, client.websocket_connect("/ws") as first:
         hello = first.receive_json()
         assert first.receive_json()["hostname"] == "registration.example"
         first.send_json(ready)
+        first.send_json({"type": "nonsense"})  # Answered once the acknowledgement before it was handled.
+        assert first.receive_json()["message"] == "Unrecognized message type."
         first.close(1001)
-        with client.websocket_connect(back(hello, 2)) as second:
+        client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
+        with client.websocket_connect(back(hello, 3)) as second:
             assert second.receive_json()["resumed"] is True
-            assert second.receive_json()["type"] == "portal_mode"
-            second.send_json({"type": "portal_event", "event": "otp_verified", "revision": {}})  # Never shown.
-            second.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
+            missed = []
+            while (event := second.receive_json()).get("type") != "portal_mode":
+                missed.append(event)
             second.send_json(ready)
-            events = until_quiet(second)
-    assert not any(e["type"] == "error" for e in events)
-    assert any(e["type"] == "assistant" and "validated" in e["text"] for e in events)
+            second.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})  # A late echo.
+            second.send_json({"type": "nonsense"})
+            while (event := second.receive_json()).get("message") != "Unrecognized message type.":
+                missed.append(event)
+    assert any(e["type"] == "assistant" and "validated" in e["text"] for e in missed)
+    assert len(responses.calls) == 1  # The echo started no second turn.

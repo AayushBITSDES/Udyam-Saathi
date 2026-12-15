@@ -318,9 +318,17 @@ async def serve(socket: WebSocket):
     effective_target: str | None = None
     hostname: str | None = None
     reopen_wanted = False  # Reopen form was pressed and that reopen has not started yet.
-    # The official page's own results (relayed once), echoed by a phone that had not yet acknowledged the form
-    # again after a drop: they wait for that acknowledgement instead of being refused as locked.
+    # The official page's own results (each relayed once) are settled here as the driver reports them, never
+    # through the phone's echo, which a drop can lose. One that comes while the form is not acknowledged (after
+    # a drop, say) waits for that acknowledgement.
     held_results: list[dict] = []
+
+    def settle_result(message: dict) -> None:
+        if destination_ready:
+            with suppress(asyncio.QueueFull):
+                queue.put_nowait(message)
+                return
+        held_results.append(message)
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
@@ -348,6 +356,12 @@ async def serve(socket: WebSocket):
                 portal["pending"].append(event)
         if event["type"] == "portal_mode":
             portal["mode"] = event  # Sent again when the phone comes back, so it acknowledges the form again.
+        if event["type"] == "portal_relay" and isinstance(portal["driver"], OfficialDriver):
+            data = event.get("data") or {}
+            if data.get("type") == "otp_verified":
+                settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
+            elif data.get("type") == "pan_validated" and data.get("ok") is True:
+                settle_result({"type": "portal_event", "event": "pan_validated", "ok": True})
         await link.send(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
@@ -582,11 +596,7 @@ async def serve(socket: WebSocket):
                 continue
             if (event == "portal_event" and message.get("event") in ("otp_verified", "pan_validated")
                     and isinstance(portal["driver"], OfficialDriver)):
-                if message.get("event") not in portal["driver"].relayed:
-                    continue  # The page on screen now never showed that result: an old page's, or none.
-                if not destination_ready:
-                    held_results.append(message)
-                    continue
+                continue  # The phone's echo of a result the server already settled from the page itself.
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
