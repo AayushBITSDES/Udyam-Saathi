@@ -518,3 +518,23 @@ def test_back_while_a_reopen_waits_its_turn_the_phone_waits_for_the_new_form(ws_
     assert got[-1] == {"type": "thinking", "on": True}
     assert [e for e in after if e["type"] in ("portal_mode", "portal_closed")] == [mode]
     assert after[-1] == mode
+
+
+def test_an_otp_verification_sent_again_after_a_return_starts_no_second_turn():
+    """The phone sends its last OTP result again after a drop, in case it never arrived. One that did arrive is
+    already counted: nothing more happens."""
+    from app.session import Session
+    from app.turns import handle
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    session = Session()
+    session.store_vault("aadhaar", "234567890124")
+    session.otp_revisions = {"aadhaar": "r1"}
+    assert session.verify_otp({"aadhaar": "r1"})
+    asyncio.run(handle(session, send, Agent(None), None,
+                       {"type": "portal_event", "event": "otp_verified", "revision": {"aadhaar": "r1"}}))
+    assert session.otp_verified and sent == []

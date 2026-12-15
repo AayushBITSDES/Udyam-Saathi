@@ -239,6 +239,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
     if event == "portal_event":
         if message.get("event") == "otp_sent":
             return
+        if (message.get("event") == "otp_verified" and session.otp_verified
+                and session.matches_otp_revision(message.get("revision"))):
+            return  # Sent again by a phone back from a drop: already counted, so no second turn.
         if message.get("event") == "otp_cleared":  # The fill that caused it already told the model.
             if session.matches_otp_revision(message.get("revision")):
                 session.clear_otp()
@@ -345,6 +348,13 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                     clarify_only = True
                 elif not session.validate_pan(message["ok"]):
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
+                    if session.official:
+                        # The site validates once per page and cannot say which details it checked.
+                        text = ("[The official site shows PAN validated, but PAN details were sent to the form after "
+                                "validation was asked for, so the app cannot tell which details it checked. Ask the "
+                                "owner to check that the PAN, name and date of birth on the site match what they "
+                                "confirmed. Do not say the current details are validated.]")
+                        clarify_only = True
                 elif message["ok"]:
                     session.pan_validation_succeeded()
                 else:

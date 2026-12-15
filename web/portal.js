@@ -192,7 +192,7 @@
       state.awaitingOtp = false;
       state.otpTicket = null;
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_cleared", revision: data.revision });
+      U.ws.sendOtpResult({ type: "portal_event", event: "otp_cleared", revision: data.revision });
     } else if (data.type === "final_otp_cleared") {
       state.otpTicket = null;
       U.secure.closeOtpSheet("final");
@@ -201,7 +201,7 @@
       U.showToast(U.tr("otpUnplaced"), 6000);
     } else if (data.type === "otp_verified") {
       U.secure.closeOtpSheet();
-      U.ws.send({ type: "portal_event", event: "otp_verified", revision: data.revision });
+      U.ws.sendOtpResult({ type: "portal_event", event: "otp_verified", revision: data.revision });
       if (state.awaitingOtp) {
         state.awaitingOtp = false;
         switchTab("chat");

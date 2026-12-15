@@ -96,6 +96,29 @@ def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
     assert {e["type"] for e in sent} == {"thinking", "error"}  # No model turn.
 
 
+def test_an_official_pan_success_counts_only_for_the_details_validation_was_asked_for():
+    """The site validates once and does not say which details it checked: a success that comes after a PAN
+    correction was sent cannot mark the corrected details validated in the app."""
+    async def send(event):
+        pass
+
+    async def ask(session):
+        session.vault["pan"] = "ABCDE1234F"
+        for name in ("organisation_type", "pan_name", "pan_dob"):
+            session.facts[name] = Fact("x", "confirmed")
+        session.filled.update({"organisation_type", "pan", "pan_name", "pan_dob"})
+        await ToolRunner(session, send).portal_action("validate_pan")
+
+    late = Session(official=True)
+    asyncio.run(ask(late))
+    late.begin_fill("pan_name", "Sunita D")  # Changed and sent again before the site answered.
+    assert late.validate_pan(True) is False and not late.pan_validated
+
+    kept = Session(official=True)
+    asyncio.run(ask(kept))
+    assert kept.validate_pan(True) is True and kept.pan_validated
+
+
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
     session = Session(official=True, on_screen={"nic_code", "email"})
     state = session.turn_state()

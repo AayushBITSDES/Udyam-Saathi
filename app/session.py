@@ -608,8 +608,12 @@ class Session:
     def validate_pan(self, ok: bool) -> bool:
         # Answers arrive in order. A late success for old details cannot approve a correction.
         # The owner can also press Validate directly, without a pending tool request.
+        # A success nobody asked for counts for the current details only once every PAN fill sent has landed.
         current = self.pan_revision()
-        requested = self.pan_requests.popleft() if self.pan_requests else current
+        if self.pan_requests:
+            requested = self.pan_requests.popleft()
+        else:
+            requested = None if ok and any(self.awaiting_fill(name) for name in PAN_DETAILS) else current
         self.pan_validated = ok and requested == current
         if self.pan_validated:
             self.reverify_pan = False

@@ -548,7 +548,9 @@ class ToolRunner:
                 ("organisation_type", "pan", "pan_name", "pan_dob"), "validating PAN")
             revision = self.session.pan_revision()
             await self.send(event)
-            if not official and not self.session.demo:
+            if official:  # The site answers once, with no request of its own: only the latest ask counts.
+                self.session.pan_requests.clear()
+            if not self.session.demo:
                 self.session.pan_requests.append(revision)
             self.pan_validation_requested = True
             self.session.pan_retry_sent()

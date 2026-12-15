@@ -412,3 +412,40 @@ def test_a_fill_the_form_finishes_while_the_phone_is_away_is_answered_when_it_co
     acks, errors = asyncio.run(run())
     assert acks == [{"type": "portal_fill_ack", "fill": "away", "name": "business_name", "ok": True}]
     assert errors == []
+
+
+def test_an_otp_the_form_verifies_while_the_phone_is_away_still_counts_when_it_comes_back(server, monkeypatch):
+    """The owner sent the code, the socket dropped, and the form verified it. Its result (the identity revision,
+    never the code) reaches the server once the phone is back: the form will not ask for another OTP."""
+    import json
+
+    monkeypatch.setitem(main.app.state._state, "assistant", Agent(SimpleNamespace(responses=FakeResponses())))
+    pipes = []
+
+    async def route(ws):
+        pipes.append(Pipe(ws))
+
+    async def before(page):
+        await page.route_web_socket(re.compile(r"/ws(\?|$)"), route)
+
+    async def run():
+        async with phone(server, before=before) as page:
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
+            await pipes[0].drop_both_sides()
+            await page.wait_for_function("() => !window.Udyam.state.wsConnected")
+            form = next(f for f in page.frames if f.url.endswith("/portal/") or "/portal/" in f.url)
+            await form.evaluate("() => parent.postMessage({type: 'otp_verified', revision: {aadhaar: 'r1'}}, '*')")
+            await wait_live(page, pipes, 2)
+            for _ in range(100):
+                results = [json.loads(m) for m in pipes[1].up if isinstance(m, str) and "otp_verified" in m]
+                if results:
+                    break
+                await asyncio.sleep(0.05)
+            for p in pipes:
+                p.cut = True
+                await p.server.close()
+            return results, page.errors
+
+    results, errors = asyncio.run(run())
+    assert results == [{"type": "portal_event", "event": "otp_verified", "revision": {"aadhaar": "r1"}}]
+    assert errors == []

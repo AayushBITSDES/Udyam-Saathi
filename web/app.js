@@ -183,6 +183,10 @@
         // or lost on the dropped socket, still settles its field. The server ignores ids it already settled.
         if (resumed) fillAcks.forEach(wsSend);
         else fillAcks.length = 0;
+        // So does the practice form's last OTP result (its identity revision, never the code): a verification
+        // that finished while the phone was away would otherwise never count, and the form asks for no new OTP.
+        if (resumed && otpResult) wsSend(otpResult);
+        else if (!resumed) otpResult = null;
         // A new conversation starts in the picked language. A resumed one keeps the language the owner moved it
         // to by speaking (sending the pick again would undo that), unless they picked one while away.
         if (!resumed || state.langUnsent) {
@@ -259,6 +263,15 @@
     if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
   }
 
+  // The practice form's last OTP result. The official one is only ever settled on its own page. The form shown
+  // last is remembered here: the destination itself is cleared the moment the socket drops.
+  let otpResult = null;
+  let onPractice = false;
+  function sendOtpResult(payload) {
+    otpResult = onPractice ? payload : null;
+    if (state.wsJoined && state.ws && state.ws.readyState === WebSocket.OPEN) wsSend(payload);
+  }
+
   function wsSend(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
       U.showToast(U.tr("toastOffline"));
@@ -277,6 +290,7 @@
         // accepting it, so only its hello proves this session landed and the backoff can start over.
         state.reconnectAttempt = 0;
         setDestination(msg.config?.official ? null : "practice", msg.config?.official ? "connConnecting" : null);
+        onPractice = !msg.config?.official;
         if (msg.config?.portal === "iframe") U.portalView.setMode("iframe");
         // A new server session starts with nothing switched off; a resumed one keeps its switches.
         if (U.switches && msg.resumed !== true) U.switches.newSession();
@@ -489,6 +503,7 @@
         // acknowledge it again.
         const first = state.portalTarget === null;
         const target = msg.target === "official" ? "official" : "practice";
+        onPractice = target === "practice";
         U.review.portalAvailable(target, true);
         setDestination(target, target === "practice" ? "practicePortalAria" : null, msg.hostname);
         wsSend({ type: "portal_ready", target, hostname: msg.hostname });
@@ -556,6 +571,6 @@
     }
   }, 250);
 
-  U.ws = { connectWebSocket, send: wsSend, sendFillAck, emit: handleServerMessage, nextId, startDemo };
+  U.ws = { connectWebSocket, send: wsSend, sendFillAck, sendOtpResult, emit: handleServerMessage, nextId, startDemo };
   U.config = { fetchConfig, setLang };
 })();
