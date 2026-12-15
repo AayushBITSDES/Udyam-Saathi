@@ -266,10 +266,13 @@ def build_box(session: Session, name: str, prompt: str, options: list[str]) -> I
 def mobile_digits(value: str) -> str:
     """A mobile in the form's own shape, its 10 digits: "+91 98765 43210", "(+91) 98765-43210", "91 98765 43210"
     and "0 98765 43210" all give 9876543210, whether typed in the box or said in chat."""
-    digits = re.sub(r"[\s-]", "", MOBILE_PREFIX.sub("", value.strip(), count=1))
-    if not (MOBILE.fullmatch(digits) or digits == DEMO_MOBILE):
-        raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
-    return digits
+    raw = value.strip()
+    # A leading 91 is the country code only if a whole number follows: "91 0000 0000" is itself the number.
+    for candidate in (MOBILE_PREFIX.sub("", raw, count=1), raw):
+        digits = re.sub(r"[\s-]", "", candidate)
+        if MOBILE.fullmatch(digits) or digits == DEMO_MOBILE:
+            return digits
+    raise Refused("A mobile number has 10 digits and starts with 6, 7, 8 or 9.")
 
 
 def clean_value(box: InputBox, value: str) -> str:

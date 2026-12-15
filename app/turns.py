@@ -343,7 +343,9 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
             elif portal_event == "pan_validated":
                 text = pan_validated_note(message)
                 if session.official and not message["ok"]:
-                    # A site notice has no revision token. It cannot reject the current values or settle a request.
+                    # A site notice has no revision token: it cannot reject the current values. It does answer the
+                    # presses so far, so a later success is judged by the asks after it.
+                    session.pan_requests.clear()
                     text = f"[{ISSUES['pan_check']}]"
                     clarify_only = True
                 elif not session.validate_pan(message["ok"]):

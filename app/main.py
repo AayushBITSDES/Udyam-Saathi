@@ -318,6 +318,9 @@ async def serve(socket: WebSocket):
     effective_target: str | None = None
     hostname: str | None = None
     reopen_wanted = False  # Reopen form was pressed and that reopen has not started yet.
+    # The official page's own results (relayed once), echoed by a phone that had not yet acknowledged the form
+    # again after a drop: they wait for that acknowledgement instead of being refused as locked.
+    held_results: list[dict] = []
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
@@ -390,6 +393,7 @@ async def serve(socket: WebSocket):
             destination_ready = False
             effective_target = hostname = None
             started_session.clear_portal_approvals(reopened=True)
+            held_results.clear()  # They belong to the page going away.
             if (ctl := started_session.demo_ctl) is not None:
                 ctl.reset_portal_approvals()
         port = (socket.scope.get("server") or ("", 3000))[1]
@@ -479,6 +483,7 @@ async def serve(socket: WebSocket):
 
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
+        held_results.clear()
         if portal["pending"] is not None:
             portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
         if portal["driver"] is not None:
@@ -571,7 +576,17 @@ async def serve(socket: WebSocket):
                     destination_ready = True
                     if isinstance(portal["driver"], OfficialDriver):
                         portal["driver"].acknowledged = True
+                    while held_results:
+                        with suppress(asyncio.QueueFull):
+                            queue.put_nowait(held_results.pop(0))
                 continue
+            if (event == "portal_event" and message.get("event") in ("otp_verified", "pan_validated")
+                    and isinstance(portal["driver"], OfficialDriver)):
+                if message.get("event") not in portal["driver"].relayed:
+                    continue  # The page on screen now never showed that result: an old page's, or none.
+                if not destination_ready:
+                    held_results.append(message)
+                    continue
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue

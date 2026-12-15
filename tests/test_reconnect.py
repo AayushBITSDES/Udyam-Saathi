@@ -538,3 +538,61 @@ def test_an_otp_verification_sent_again_after_a_return_starts_no_second_turn():
     asyncio.run(handle(session, send, Agent(None), None,
                        {"type": "portal_event", "event": "otp_verified", "revision": {"aadhaar": "r1"}}))
     assert session.otp_verified and sent == []
+
+
+def test_an_otp_result_from_a_page_that_was_reopened_does_not_verify_the_new_one():
+    """The phone kept the old practice page's OTP result. After a reopen the new page is not verified, and the
+    old result, delivered late, matches nothing."""
+    from app.session import Session
+
+    session = Session()
+    session.store_vault("aadhaar", "234567890124")
+    old = dict(session.otp_revisions)
+    assert session.verify_otp(old)
+    session.clear_portal_approvals(reopened=True)
+    assert not session.verify_otp(old) and not session.otp_verified and session.reverify_otp
+    assert session.verify_otp(dict(session.otp_revisions))  # The new page's own result still counts.
+
+
+def test_an_official_result_echoed_before_the_form_is_acknowledged_again_waits_for_it(ws_client, monkeypatch):
+    """The page validated PAN while the phone was away. Back, the phone gets that result before the form's mode
+    and echoes it before acknowledging the form: it is settled once the form is acknowledged, not refused."""
+    from app.official_portal import OfficialDriver
+
+    class ReadyDriver(OfficialDriver):
+        def __init__(self):
+            self.page = SimpleNamespace(url="https://registration.example/fixture")
+            self.relayed = {"pan_validated"}
+
+        async def start_screencast(self):
+            pass
+
+        async def repaint(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def opened(*args):
+        return ReadyDriver()
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setenv("PORTAL_OFFICIAL_URL", "https://registration.example/fixture")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(say("PAN is validated."))
+    ready = {"type": "portal_ready", "target": "official", "hostname": "registration.example"}
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        assert first.receive_json()["hostname"] == "registration.example"
+        first.send_json(ready)
+        first.close(1001)
+        with client.websocket_connect(back(hello, 2)) as second:
+            assert second.receive_json()["resumed"] is True
+            assert second.receive_json()["type"] == "portal_mode"
+            second.send_json({"type": "portal_event", "event": "otp_verified", "revision": {}})  # Never shown.
+            second.send_json({"type": "portal_event", "event": "pan_validated", "ok": True})
+            second.send_json(ready)
+            events = until_quiet(second)
+    assert not any(e["type"] == "error" for e in events)
+    assert any(e["type"] == "assistant" and "validated" in e["text"] for e in events)

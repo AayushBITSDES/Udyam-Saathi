@@ -518,6 +518,7 @@
         break;
 
       case "portal_closed":
+        otpResult = null;  // It was that page's.
         if (U.reviewShots) U.reviewShots.invalidate();
         state.awaitingOtp = false;
         if (U.portalView) U.portalView.closeFrame();

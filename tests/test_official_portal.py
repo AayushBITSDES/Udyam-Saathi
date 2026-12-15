@@ -118,6 +118,15 @@ def test_an_official_pan_success_counts_only_for_the_details_validation_was_aske
     asyncio.run(ask(kept))
     assert kept.validate_pan(True) is True and kept.pan_validated
 
+    # Asked again after the correction: still unknown which press the one answer is for.
+    again = Session(official=True)
+    asyncio.run(ask(again))
+    again.facts["pan_name"] = Fact("Sunita D", "confirmed")
+    again.begin_fill("pan_name", "Sunita D")
+    again.apply_fill_ack(next(iter(again.pending_fills)), True)
+    asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
+    assert again.validate_pan(True) is False and not again.pan_validated
+
 
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():
     session = Session(official=True, on_screen={"nic_code", "email"})

@@ -610,7 +610,13 @@ class Session:
         # The owner can also press Validate directly, without a pending tool request.
         # A success nobody asked for counts for the current details only once every PAN fill sent has landed.
         current = self.pan_revision()
-        if self.pan_requests:
+        if self.official and self.pan_requests:
+            # The site answers once and does not say which press it answers: every ask since its last answer
+            # must be for the current details, or the success is ambiguous.
+            asked = set(self.pan_requests)
+            self.pan_requests.clear()
+            requested = current if asked == {current} else None
+        elif self.pan_requests:
             requested = self.pan_requests.popleft()
         else:
             requested = None if ok and any(self.awaiting_fill(name) for name in PAN_DETAILS) else current
@@ -681,9 +687,12 @@ class Session:
             self.pan_recovery["temporary_retried"] = True
 
     def clear_portal_approvals(self, *, reopened: bool = False) -> None:
-        """A closed or reopened portal page has no Aadhaar OTP verification, PAN approval or rejection."""
+        """A closed or reopened portal page has no Aadhaar OTP verification, PAN approval or rejection. The
+        identity revisions are renewed too: a result from the old page, delivered late, matches nothing now, and
+        the details sent to the new page carry the new ones."""
         if self.otp_verified or self.otp_requested:
             self.clear_otp()
+        self.otp_revisions = {name: secrets.token_hex(16) for name in self.otp_revisions}
         self.pan_sent.clear()
         self.pan_requests.clear()
         self.pan_validated = self.plant_requested = False
