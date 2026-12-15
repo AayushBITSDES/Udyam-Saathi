@@ -23,7 +23,7 @@ from .fields import (
     send_fill,
 )
 from .lookup import find_pin
-from .nic import SEPARATOR, NicError, Search, find_nic
+from .nic import SEPARATOR, Decide, NicError, Search, find_nic
 from .session import (
     LABELS,
     OTP_CLEARED_NOTE,
@@ -133,8 +133,9 @@ TOOLS = [
              "they actually do, keeping the specific product or trade and whether they make it, sell it or do it as a "
              "service: \"makes cricket bats\", \"sells vegetables from a handcart\", \"repairs mobile phones and "
              "sells phones\", never the owner's own sentence. It returns up to ten codes nearest in meaning first, "
-             "each with its official title and everyday names; pick the one that fits. If it returns divisions "
-             "instead, call again with a division's two digits for its classes, then a class's four digits for its "
+             "each with its official title and everyday names; pick the one that fits. It may also weigh them: "
+             "each match gets a fit, and decision is clear (save best) or close (ask one plain question first). "
+             "If it returns divisions instead, call again with a division's two digits for its classes, then a class's four digits for its "
              "codes. Divisions and classes are not codes.",
              query=STRING),
     function("classify", "Classify an enterprise. Use rupees for investment and turnover.",
@@ -157,10 +158,11 @@ class ToolRunner:
         self, session: Session, send: Send, *,
         defer_readback: bool = False, heard: str = "", answering_card: str | None = None,
         allow_portal: bool = True,
-        nic_search: Search | None = None,
+        nic_search: Search | None = None, nic_decide: Decide | None = None,
     ):
         self.session = session
         self.nic_search = nic_search
+        self.nic_decide = nic_decide
         self.send = send
         self.heard = BRACKETED_NOTE.sub(" ", heard)  # Only an owner message this turn can endorse a choice.
         self.defer_readback = defer_readback
@@ -193,8 +195,9 @@ class ToolRunner:
         model text) on this session, so save_field can accept them in this or a later turn."""
         if isinstance(query, str) and self.session.mask_vault(query) != query:
             raise NicError("Describe only the kind of work, in a few words, with no numbers or ID details.")
-        result = await find_nic(query, self.nic_search)
-        for item in json.loads(result):
+        result = await find_nic(query, self.nic_search, self.nic_decide)
+        found = json.loads(result)
+        for item in found["matches"] if isinstance(found, dict) else found:
             code = item.get("code", "")
             if len(code) == 5 and code.isdigit():
                 self.session.nic_suggested.add(code)
