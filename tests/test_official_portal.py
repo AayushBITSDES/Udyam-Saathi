@@ -99,10 +99,8 @@ def test_an_ambiguous_official_verification_asks_for_a_new_conversation():
 def test_an_official_pan_success_counts_only_for_the_details_validation_was_asked_for():
     """The site validates once and does not say which details it checked: a success that comes after a PAN
     correction was sent cannot mark the corrected details validated in the app."""
-    pressed = []
-
     async def send(event):
-        pressed.append(event)
+        pass
 
     async def ask(session):
         session.vault["pan"] = "ABCDE1234F"
@@ -129,11 +127,17 @@ def test_an_official_pan_success_counts_only_for_the_details_validation_was_aske
     asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
     assert again.validate_pan(True) is False and not again.pan_validated
 
-    # The site has moved past PAN and will not answer again: once the owner checks its details, asking records it.
-    again.pan_site_passed = True
-    sent_before = len(pressed)
-    result = asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
-    assert again.pan_validated and "Recorded" in result and len(pressed) == sent_before  # Nothing pressed.
+    # Nothing but a later success can record it: no tool call marks the corrected details validated.
+    asyncio.run(ToolRunner(again, send).portal_action("validate_pan"))
+    assert not again.pan_validated
+
+    # A reopened page that validated once is not asked to validate again, even when which details it checked
+    # is unknown.
+    reopened = Session(official=True)
+    asyncio.run(ask(reopened))
+    reopened.reverify_pan = True
+    reopened.begin_fill("pan_name", "Sunita D")
+    assert reopened.validate_pan(True) is False and not reopened.reverify_pan
 
 
 def test_the_model_hears_which_fields_the_owner_fills_on_screen():

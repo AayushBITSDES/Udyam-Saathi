@@ -605,3 +605,62 @@ def test_an_official_result_the_page_shows_while_the_phone_is_away_is_settled_wi
                 missed.append(event)
     assert any(e["type"] == "assistant" and "validated" in e["text"] for e in missed)
     assert len(responses.calls) == 1  # The echo started no second turn.
+
+
+def test_a_page_result_never_waits_for_room_in_the_turn_queue():
+    """Owner messages can fill the queue; a result read off the page is its only copy and still goes in."""
+    queue = main.TurnQueue(max_messages=1)
+    queue.put_nowait({"type": "user_text", "text": "one"})
+    with pytest.raises(asyncio.QueueFull):
+        queue.put_nowait({"type": "user_text", "text": "two"})
+    queue.put_trusted({"type": "portal_event", "event": "pan_validated", "ok": True})
+    assert queue.qsize() == 2 and queue.full()
+
+
+def test_a_result_from_the_page_a_reset_replaced_never_reaches_the_new_conversation(ws_client, monkeypatch):
+    """Reset keeps the official driver and queues its reset. A result it reads off the old page before that reset
+    runs belongs to the conversation that was reset away; one from the fresh page counts."""
+    from app.official_portal import OfficialDriver
+
+    drivers = []
+
+    class ReadyDriver(OfficialDriver):
+        def __init__(self, send):
+            self.page = SimpleNamespace(url="https://registration.example/fixture")
+            self.relayed, self.send, self.generation = set(), send, 0
+            drivers.append(self)
+
+        def enqueue(self, event):
+            pass  # Busy: the reset job has not run yet.
+
+        async def start_screencast(self):
+            pass
+
+        async def close(self):
+            pass
+
+    async def opened(host, base, send, send_frame, kind=None):
+        return ReadyDriver(send)
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setenv("PORTAL_TARGET", "official")
+    monkeypatch.setenv("PORTAL_OFFICIAL_URL", "https://registration.example/fixture")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, responses = make_agent(say("PAN is validated."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json()["type"] == "portal_mode"
+        socket.send_json({"type": "portal_ready", "target": "official", "hostname": "registration.example"})
+        socket.send_json({"type": "reset"})
+        while socket.receive_json()["type"] != "reset_done":
+            pass
+        client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
+        socket.send_json({"type": "nonsense"})
+        while socket.receive_json().get("message") != "Unrecognized message type.":
+            pass
+        assert len(responses.calls) == 0  # The old page's result started nothing.
+        drivers[0].relayed.clear()
+        drivers[0].generation = 1  # The reset ran: the fresh page's own result.
+        client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
+        events = until_quiet(socket)
+    assert any(e["type"] == "assistant" for e in events) and len(responses.calls) == 1

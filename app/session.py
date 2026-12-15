@@ -408,9 +408,6 @@ class Session:
     pan_sent: dict[str, str] = field(default_factory=dict, repr=False)
     pan_requests: deque[int] = field(default_factory=deque)
     pan_validated: bool = False
-    # The official site moved past PAN on a success the app could not tie to the current details: it validates
-    # once per page, so the owner's own check of the site is what records it.
-    pan_site_passed: bool = False
     plant_requested: bool = False
     # Set after reopening the portal on a fresh page until OTP and PAN validation run again.
     reverify_otp: bool = False
@@ -619,6 +616,8 @@ class Session:
             asked = set(self.pan_requests)
             self.pan_requests.clear()
             requested = current if asked == {current} else None
+            if ok:
+                self.reverify_pan = False  # This page did validate, once; it will not be asked to again.
         elif self.pan_requests:
             requested = self.pan_requests.popleft()
         else:
@@ -698,7 +697,7 @@ class Session:
         self.otp_revisions = {name: secrets.token_hex(16) for name in self.otp_revisions}
         self.pan_sent.clear()
         self.pan_requests.clear()
-        self.pan_validated = self.plant_requested = self.pan_site_passed = False
+        self.pan_validated = self.plant_requested = False
         self.pan_recovery = {}
         if reopened:
             self.reverify_otp = True

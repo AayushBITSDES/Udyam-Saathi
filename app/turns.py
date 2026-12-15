@@ -350,12 +350,10 @@ async def handle(session: Session, send: Send, agent: Agent, sarvam: SarvamClien
                     text = "[PAN details changed since validation was requested. Validate the current details again.]"
                     if session.official:
                         # The site validates once per page and cannot say which details it checked.
-                        session.pan_site_passed = True
-                        text = ("[The official site shows PAN validated, but PAN details were sent to the form after "
-                                "validation was asked for, so the app cannot tell which details it checked. Ask the "
-                                "owner to check that the PAN, name and date of birth on the site match what they "
-                                "confirmed. Do not say the current details are validated. If the owner says they "
-                                "match, call portal_action validate_pan once to record that.]")
+                        text = ("[The official site shows PAN validated and has moved past PAN, but PAN details were "
+                                "sent to the form after validation was asked for, so the app cannot tell which "
+                                "details it checked. Ask the owner to check that the PAN, name and date of birth on "
+                                "the site match what they confirmed. Do not say the current details are validated.]")
                         clarify_only = True
                 elif message["ok"]:
                     session.pan_validation_succeeded()

@@ -349,6 +349,7 @@ class OfficialDriver(PortalDriver):
         self.seen_numbers: set[str] = set()  # Udyam numbers any page showed that were not this submission's.
         self.step = 1
         self.relayed: set[str] = set()
+        self.generation = 0  # Bumped by each reset: the server takes results only from the page it expects.
         self.job_stop: asyncio.Event | None = None
         self.job_on_skip = None
         self.held: dict[str, dict] = {}  # A held field's portal_fill job, its identity revision included.
@@ -584,6 +585,7 @@ class OfficialDriver(PortalDriver):
             self.seen_numbers.clear()
             self.applied_revisions.clear()
             self.relayed.clear()
+            self.generation += 1
             self.last_issue = None
             await self.page.goto(self.url, wait_until="load")
 
@@ -793,7 +795,7 @@ class OfficialDriver(PortalDriver):
     async def once(self, key: str, data: dict) -> None:
         if key not in self.relayed:
             self.relayed.add(key)
-            await self.send({"type": "portal_relay", "data": data})
+            await self.send({"type": "portal_relay", "data": data, "page": (self, getattr(self, "generation", 0))})
 
     def side_tasks(self) -> tuple[asyncio.Task, ...]:
         return self.watcher, self.typist

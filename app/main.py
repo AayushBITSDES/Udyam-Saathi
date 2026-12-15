@@ -165,6 +165,14 @@ class TurnQueue(asyncio.Queue):
         super().put_nowait(message)
         self.media_bytes += cost
 
+    def put_trusted(self, message: dict) -> None:
+        """A result the server read off its own page: the only copy, so never refused for want of room."""
+        maxsize, self._maxsize = self._maxsize, 0
+        try:
+            super().put_nowait(message)
+        finally:
+            self._maxsize = maxsize
+
     def get_nowait(self) -> dict:
         # asyncio.Queue.get() also uses get_nowait once an item is available.
         message = super().get_nowait()
@@ -312,7 +320,8 @@ async def serve(socket: WebSocket):
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
     # PORTAL_MODE=browser: fills and actions also go to this session's server-side portal page.
-    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None, "closed": False}
+    # "page": the official page generation results must come from (the driver bumps its own on each reset).
+    portal: dict = {"driver": None, "pending": [] if portal_mode() == "browser" else None, "closed": False, "page": 0}
 
     destination_ready = not official_configured()
     effective_target: str | None = None
@@ -325,15 +334,15 @@ async def serve(socket: WebSocket):
 
     def settle_result(message: dict) -> None:
         if destination_ready:
-            with suppress(asyncio.QueueFull):
-                queue.put_nowait(message)
-                return
-        held_results.append(message)
+            queue.put_trusted(message)
+        else:
+            held_results.append(message)
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
 
     async def send(event: dict) -> None:
+        page = event.pop("page", None)  # Which page a result came from: for the server only.
         if event["type"] == "error":
             session.note_sent("error")
         if event["type"] == "portal_action" and event.get("action") == "review_form":
@@ -356,7 +365,10 @@ async def serve(socket: WebSocket):
                 portal["pending"].append(event)
         if event["type"] == "portal_mode":
             portal["mode"] = event  # Sent again when the phone comes back, so it acknowledges the form again.
-        if event["type"] == "portal_relay" and isinstance(portal["driver"], OfficialDriver):
+        # Only from the page on screen now: a result read off a page a Reset or reopen has since replaced (the
+        # driver may still be finishing it) never reaches the new conversation.
+        if event["type"] == "portal_relay" and page is not None and page[0] is portal["driver"] \
+                and page[1] >= portal["page"]:
             data = event.get("data") or {}
             if data.get("type") == "otp_verified":
                 settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
@@ -422,6 +434,7 @@ async def serve(socket: WebSocket):
         pending, portal["pending"] = portal["pending"] or [], None
         if driver is not None:
             portal["driver"] = driver
+            portal["page"] = getattr(driver, "generation", 0)
             driver.fill_done = fill_acked
             driver.on_unexpected_close = portal_closed
             if isinstance(driver, OfficialDriver):
@@ -498,6 +511,8 @@ async def serve(socket: WebSocket):
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
         held_results.clear()
+        if portal["driver"] is not None:
+            portal["page"] += 1  # The driver's reset job moves it to the next page.
         if portal["pending"] is not None:
             portal["pending"].clear()  # Still opening: those fills belong to the conversation just left.
         if portal["driver"] is not None:
@@ -591,8 +606,7 @@ async def serve(socket: WebSocket):
                     if isinstance(portal["driver"], OfficialDriver):
                         portal["driver"].acknowledged = True
                     while held_results:
-                        with suppress(asyncio.QueueFull):
-                            queue.put_nowait(held_results.pop(0))
+                        queue.put_trusted(held_results.pop(0))
                 continue
             if (event == "portal_event" and message.get("event") in ("otp_verified", "pan_validated")
                     and isinstance(portal["driver"], OfficialDriver)):
