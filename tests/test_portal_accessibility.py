@@ -54,7 +54,7 @@ def test_screencast_names_focus_and_keyboard_navigation(server):
               new Uint8Array(frame, 12).set(new Uint8Array(bytes));
               window.Udyam.portalView.frame(frame);
             }""")
-            await page.wait_for_function("window.sent.some(m => m.kind === 'ack')")
+            await page.wait_for_function("() => window.sent.some(m => m.kind === 'ack')")
             for key in ('ArrowDown', 'PageDown', 'ArrowUp', 'PageUp', 'Enter', 'Tab'):
                 await page.keyboard.press(key)
             assert await keys.evaluate('el => el === document.activeElement')

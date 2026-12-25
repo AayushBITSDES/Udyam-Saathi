@@ -186,6 +186,7 @@ Each conversation lives in the memory of one server process and nothing is writt
 - **Hosting.** Require HTTPS/WSS. Pass `Sec-WebSocket-Protocol` through your proxy without logging it: it carries the code as a base64url token, not encryption. The app warns at startup if provider keys are set without `ACCESS_CODE`. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per conversation, across reconnects) cap use. `RESUME_SECONDS` (default 120) is how long a conversation waits for its phone after a dropped connection. Add a per-visitor rate limit at your proxy.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
+- **Headers.** Every answer carries a content policy (own scripts only, plus Google Fonts), `nosniff`, no referrer, and microphone and camera for this app alone (`app/headers.py`). Other sites cannot put the app in a frame unless you list them in `EMBED_ORIGINS`. Over HTTPS it also sends HSTS, so pass `X-Forwarded-Proto`. A script or font from a new host needs adding to the policy. `/docs` and `/openapi.json` are off.
 - **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page.
 - **Health check.** `GET /api/config` returns 200 without calling a model.
 
@@ -214,6 +215,21 @@ A reference setup for a pilot:
 4. A Cloudflare Tunnel to `localhost:3000` for HTTPS, so the instance has no inbound ports; admin access through SSM Session Manager.
 5. To update, `git pull`, reinstall the requirements and `sudo systemctl restart udyam-saathi` at a quiet hour; sessions in progress end when the process restarts.
 
+## Put it in another site
+
+1. On the Udyam Saathi server, list the site: `EMBED_ORIGINS=https://app.example.com` (comma separated for more than one).
+2. On that site's page, add:
+
+   ```html
+   <script src="https://your-saathi-host/embed.js"></script>
+   <div id="saathi" style="height: 720px"></div>
+   <script>UdyamSaathi.mount("#saathi");</script>
+   ```
+
+`mount` returns `{ frame, unmount }`. Both sites need HTTPS for the microphone. If the site sends a content policy, allow your Udyam Saathi host in `script-src` and `frame-src`, and do not block the microphone in its `Permissions-Policy`.
+
+The widget runs on your server's address, not the site's. The browser keeps the two apart, so the site's scripts cannot read ID numbers or press Submit. Copying the app's files into the site would lose that. Only list sites you trust: a site that shows the widget can still draw over it.
+
 ## Using this code in your product
 
 Udyam is one form. The same pieces suit any guided form where a first-time user needs help and their IDs must stay private: KYC, loan applications, scheme enrolment, insurance claims.
@@ -233,7 +249,7 @@ To adapt it to another form:
 2. Replace `app/skills/udyam.md` with your domain knowledge and adjust `app/prompts/system.md`.
 3. List the IDs that must never reach the model in `VAULT_KINDS` and `LABELS` in `app/session.py`.
 4. Replace `web/portal/` with your form (inputs use the ID `f-<field>`), or change the URL and selectors in `app/browser_portal.py` to drive your own page.
-5. Embed the app in a WebView or iframe, or build your own front end on the WebSocket protocol in `SPEC.md`.
+5. Embed the app in a WebView or with the widget above, or build your own front end on the WebSocket protocol in `SPEC.md`.
 
 ## Development
 

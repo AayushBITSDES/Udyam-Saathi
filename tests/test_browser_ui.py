@@ -147,7 +147,7 @@ def test_iframe_otp_sheets_keep_both_codes_off_the_wire_and_only_the_owner_submi
             assert not await form.evaluate("otpVerified")
             await page.fill("#secure-input", "482913")
             await page.click("#btn-secure-submit")
-            await form.wait_for_function("otpVerified")
+            await form.wait_for_function("() => otpVerified")
             assert await page.is_hidden("#secure-sheet")
             assert await form.input_value("#otp") == ""
 
@@ -186,7 +186,7 @@ def test_iframe_otp_sheets_keep_both_codes_off_the_wire_and_only_the_owner_submi
             assert not await form.evaluate("submitting || certIssued")
             await page.fill("#secure-input", "907153")
             await page.press("#secure-input", "Enter")
-            await form.wait_for_function("certIssued")
+            await form.wait_for_function("() => certIssued")
             assert "NEW ENTERPRISE" in await form.locator("#certificate").inner_text()
             assert await form.input_value("#final-otp") == ""
             assert await page.is_hidden("#secure-sheet")
@@ -461,11 +461,11 @@ def test_private_entry_discards_media_capture(server, permission_pending):
             await page.evaluate("Udyam.state.config.sarvam = true; Udyam.recorder.toggleMic()")
             if not permission_pending:
                 await page.evaluate("window.__grant()")
-                await page.wait_for_function("Udyam.state.recording")
+                await page.wait_for_function("() => Udyam.state.recording")
             await page.evaluate("Udyam.secure.openSecureSheet('aadhaar', '')")
             if permission_pending:
                 await page.evaluate("window.__grant()")
-            await page.wait_for_function("window.__track.readyState === 'ended'")
+            await page.wait_for_function("() => window.__track.readyState === 'ended'")
             assert not await page.evaluate("Udyam.state.recording")
             assert "audio" not in sent_types(page)
 

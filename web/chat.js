@@ -160,12 +160,15 @@
       listenEl.className = "listen-live";
       listenEl.id = "listen-live";
       const bars = Array.from({ length: 34 }, (_, i) => {
-        const op = (0.35 + (0.65 * i) / 34).toFixed(2);
-        return `<i style="height:6px;opacity:${op}"></i>`;
-      }).join("");
+        const bar = document.createElement("i");
+        bar.style.height = "6px";  // Set from script: the page's policy blocks style attributes in markup.
+        bar.style.opacity = (0.35 + (0.65 * i) / 34).toFixed(2);
+        return bar;
+      });
       listenEl.innerHTML = `<span class="who"></span>` +
-        `<div class="meter" aria-hidden="true">${bars}</div><p class="listen-caption"></p>`;
-      meterBars = Array.from(listenEl.querySelectorAll(".meter i"));
+        `<div class="meter" aria-hidden="true"></div><p class="listen-caption"></p>`;
+      listenEl.querySelector(".meter").append(...bars);
+      meterBars = bars;
     }
     listenEl.querySelector(".who").textContent = tr("youLabel");
     listenEl.querySelector(".listen-caption").textContent = tr("listeningLabel");

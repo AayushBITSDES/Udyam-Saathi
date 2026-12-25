@@ -19,6 +19,7 @@ from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, p
 from .fields import cancel_card, confirmed_values, document_note, send_fill
 from .link import LINKS, Link, Resumed
 from .lookup import portal_data, prewarm_pin_book
+from .headers import SecurityHeaders
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
 from .session import AadhaarLocked, Send, Session
@@ -106,7 +107,9 @@ async def lifespan(app: FastAPI):
         uvicorn_log.removeFilter(is_server_event)
 
 
-app = FastAPI(lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: they describe the server to anyone who asks.
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SecurityHeaders, web=WEB)
 
 
 def limit(name: str, default: int) -> int:
