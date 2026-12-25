@@ -133,6 +133,30 @@ def access_ok(code: object) -> bool:
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
 
 
+def _netloc(host: str) -> str:
+    """A host as a browser writes it in Origin: lower case, without the default ports."""
+    return host.strip().lower().removesuffix(":443").removesuffix(":80")
+
+
+def origin_ok(socket: WebSocket) -> bool:
+    """Only this app's own pages, and any in ALLOWED_ORIGINS, may open the socket.
+
+    A browser lets any website open a WebSocket to any server, but always says which site asked and gives that
+    site no way to change it, or the host headers it is compared with. A client that is not a browser sends no
+    Origin and could send any; ACCESS_CODE is what stops those.
+    """
+    origin = socket.headers.get("origin")
+    if origin is None:
+        return True
+    origin = origin.strip().lower().rstrip("/")
+    if origin in {o.strip().lower().rstrip("/") for o in env("ALLOWED_ORIGINS").split(",") if o.strip()}:
+        return True
+    scheme, _, asked_from = origin.partition("://")
+    # A proxy may put its own name in Host and the public one in X-Forwarded-Host.
+    hosts = [socket.headers.get("host", ""), socket.headers.get("x-forwarded-host", "").split(",")[0]]
+    return scheme in ("http", "https") and bool(asked_from) and _netloc(asked_from) in map(_netloc, hosts)
+
+
 QUEUE_MAX_MESSAGES = 8
 # Per socket, in decoded bytes. Fits two 1.4 MB photos from the browser, not eight.
 QUEUE_MAX_MEDIA_BYTES = 4 * 1024 * 1024
@@ -300,6 +324,10 @@ def resume_token(socket: WebSocket) -> str:
 
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
+    if not origin_ok(socket):
+        LOG.warning("origin_refused: another site tried to open /ws. If it is yours, add it to ALLOWED_ORIGINS")
+        await socket.close(code=4403)  # Before accept, so the handshake itself fails with 403.
+        return
     allowed, subprotocol = socket_access(socket)
     await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
