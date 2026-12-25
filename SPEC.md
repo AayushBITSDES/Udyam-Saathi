@@ -111,7 +111,8 @@ PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtur
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
 ALLOWED_ORIGINS=       # other sites whose pages may open /ws, comma separated (https://app.example.com); the app's own pages always may
 ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., sent as a WebSocket subprotocol; legacy /?code= still works, see below); a wrong code gets an error and close 4401
-MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one gets an error and close 4429
+MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one takes the place of the one waiting longest, or, if none is waiting, gets an error and close 4429
+MAX_CONNECTIONS_PER_CLIENT=20  # the same for one public address (one /64 for IPv6); private and local addresses are not counted, as they are usually a proxy
 MAX_TURNS=300          # queued turns plus Resets per conversation, across reconnects (not portal_reopen); at the cap, live listening stops and further turns get an error. Reset can still clear the form but never restores the budget.
 RESUME_SECONDS=120     # how long a conversation waits for its phone after a dropped connection; 0 ends it at once
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)

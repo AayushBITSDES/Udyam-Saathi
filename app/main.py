@@ -2,8 +2,10 @@
 
 import asyncio
 import base64
+import ipaddress
 import logging
 import secrets
+from collections import Counter
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,7 +19,7 @@ from openai import AsyncOpenAI, OpenAIError
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
-from .link import LINKS, Link, Resumed
+from .link import LINKS, Link, Resumed, give_up_oldest
 from .lookup import portal_data, prewarm_pin_book
 from .headers import SecurityHeaders
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
@@ -296,6 +298,32 @@ async def run_messages(
                 await demo_task
 
 
+CLIENTS: Counter = Counter()  # Conversations now held per client address (client_key).
+
+
+def client_key(socket: WebSocket) -> str | None:
+    """Who is connecting, to limit how many conversations one of them holds. None when the network cannot tell: a
+    private or local address is a proxy that did not say (or a machine at home), and counting everyone behind it as
+    one would lock them all out."""
+    try:
+        address = ipaddress.ip_address(socket.client.host if socket.client else "")
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is None:  # One IPv6 customer holds a whole /64.
+            return str(ipaddress.ip_network((address, 64), strict=False)) if address.is_global else None
+        address = address.ipv4_mapped
+    return str(address) if address.is_global else None
+
+
+def make_room(state, client: str | None) -> bool:
+    """Whether a new conversation may start. A full server, or a client at its own limit, first gives up the one
+    whose phone has been gone longest."""
+    if client is not None and CLIENTS[client] >= limit("MAX_CONNECTIONS_PER_CLIENT", 20):
+        return give_up_oldest(client)
+    return state.connections < limit("MAX_CONNECTIONS", 50) or give_up_oldest()
+
+
 def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
     """Only negotiate the public protocol. The credential is an offer, never echoed or logged.
 
@@ -343,18 +371,25 @@ async def ws(socket: WebSocket):
         fresh = socket.query_params.get("fresh") == "1"
         if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
             return
-    if state.connections >= limit("MAX_CONNECTIONS", 50):
+    client = client_key(socket)
+    if not make_room(state, client):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
         await socket.close(code=4429)
         return
     state.connections += 1
+    if client is not None:
+        CLIENTS[client] += 1
     try:
-        await serve(socket)
+        await serve(socket, client)
     finally:
         state.connections -= 1
+        if client is not None:
+            CLIENTS[client] -= 1
+            if not CLIENTS[client]:
+                del CLIENTS[client]
 
 
-async def serve(socket: WebSocket):
+async def serve(socket: WebSocket, client: str | None = None):
     photos = socket.app.state.sarvam is not None
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
@@ -379,6 +414,7 @@ async def serve(socket: WebSocket):
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
+    link.client = client
 
     async def send(event: dict) -> None:
         page = event.pop("page", None)  # Which page a result came from: for the server only.

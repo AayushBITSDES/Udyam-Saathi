@@ -56,6 +56,9 @@ class Link:
         self.dropped_at: float | None = None  # When the server stopped writing to the phone's socket.
         self.stalled = asyncio.Event()  # Set then, to wake a handler waiting on that socket.
         self.closed = False
+        self.waiting = False  # The phone is gone and may still come back.
+        self.given_up = asyncio.Event()  # Set when its place goes to someone who is here.
+        self.client: str | None = None  # Whose conversation it is, as far as the network tells (main.client_key).
         if self.token:
             LINKS[self.token] = self
 
@@ -178,9 +181,8 @@ class Link:
                 left = deadline - asyncio.get_running_loop().time()
                 if left <= 0:
                     return False
-                try:
-                    offer = await asyncio.wait_for(self.offers.get(), left)
-                except TimeoutError:
+                offer = await self._next_offer(left)
+                if offer is None:
                     return False
             outcome = await self._take(offer)
             if outcome is TAKEN:
@@ -188,6 +190,20 @@ class Link:
             if outcome is ENDED:
                 return False
         return False
+
+    async def _next_offer(self, left: float):
+        """A phone coming back within `left` seconds, or None: too late, or its place was given up."""
+        if self.given_up.is_set():
+            return None
+        offer, given_up = asyncio.ensure_future(self.offers.get()), asyncio.ensure_future(self.given_up.wait())
+        self.waiting = True
+        try:
+            await asyncio.wait({offer, given_up}, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            return offer.result() if offer.done() else None
+        finally:
+            self.waiting = False
+            offer.cancel()
+            given_up.cancel()
 
     async def offer(self, socket: WebSocket, seen: int | None) -> bool:
         """From the new socket's handler. False: start a new conversation on it. True: it was used, and is done.
@@ -275,6 +291,17 @@ class Link:
                 answer.set_result(False)
         self._let_go(None)
         self.forget()
+
+
+def give_up_oldest(client: str | None = None) -> bool:
+    """The server is full: end the conversation whose phone has been gone longest (only this client's, if given), so
+    someone who is here gets its place. False when every conversation has its phone."""
+    waiting = [link for link in LINKS.values() if link.waiting and not link.given_up.is_set()
+               and (client is None or link.client == client)]
+    if not waiting:
+        return False
+    min(waiting, key=lambda link: link.dropped_at or 0).given_up.set()
+    return True
 
 
 async def _close(socket: WebSocket) -> None:
