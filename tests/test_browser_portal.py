@@ -4,6 +4,7 @@ test_browser_portal_chromium.py."""
 
 import asyncio
 import base64
+from types import SimpleNamespace
 
 import pytest
 
@@ -456,6 +457,48 @@ def test_a_failed_launch_is_retried_only_after_the_cooldown_and_cleans_up():
 
     host, browser = run(go())
     assert host.handles[1].stops == 1 and browser.closes == 1
+
+
+class SandboxChromium:
+    """A Chromium whose sandbox works, or not, as the host allows."""
+
+    def __init__(self, allows):
+        self.allows, self.tried = allows, []
+
+    async def launch(self, *, chromium_sandbox, **_kwargs):
+        self.tried.append(chromium_sandbox)
+        if chromium_sandbox and not self.allows:
+            raise RuntimeError("Chromium sandboxing failed!")
+        return FakeBrowserHandle()
+
+
+@pytest.mark.parametrize("setting, allows, tried, opens", [
+    ("", True, [True], True),
+    ("", False, [True, False], True),  # A host with no sandbox still gets the form, and a warning in the log.
+    ("1", True, [True], True),
+    ("1", False, [True], False),  # Required: the session uses the iframe instead.
+    ("0", True, [False], True),
+])
+def test_chromium_runs_in_its_sandbox_where_the_host_allows_it(monkeypatch, caplog, setting, allows, tried, opens):
+    playwright = pytest.importorskip("playwright.async_api")
+    monkeypatch.setenv("PORTAL_SANDBOX", setting)
+    chromium = SandboxChromium(allows)
+
+    async def start():
+        handle = FakePlaywrightHandle()
+        handle.chromium = chromium
+        return handle
+
+    monkeypatch.setattr(playwright, "async_playwright", lambda: SimpleNamespace(start=start))
+
+    async def go():
+        host = BrowserHost()
+        browser = await host.get()
+        await host.close()
+        return browser
+
+    assert (run(go()) is not None) is opens and chromium.tried == tried
+    assert ("browser_sandbox_off" in caplog.text) is (opens and tried[-1] is False)
 
 
 def test_a_disconnected_browser_is_replaced_without_waiting_for_the_cooldown():

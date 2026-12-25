@@ -114,6 +114,12 @@ def portal_window() -> bool:
     return portal_mode() == "browser" and os.getenv("PORTAL_WINDOW", "").strip() == "1"
 
 
+def sandbox_choices() -> tuple[bool, ...]:
+    """PORTAL_SANDBOX: 1 runs Chromium in its sandbox or not at all, 0 runs it without. Unset tries the sandbox
+    first and goes without where the host does not allow one (as root, or in many containers)."""
+    return {"1": (True,), "0": (False,)}.get(os.getenv("PORTAL_SANDBOX", "").strip(), (True, False))
+
+
 def _typed_matches(name: str, value: str, raw: str) -> bool:
     """The raw value the page kept (after its blur normalizes masked and money boxes) is the value typed,
     the way that box keeps it. Only the page's own copy is compared; nothing about it leaves the driver."""
@@ -168,11 +174,21 @@ class BrowserHost:
         path = os.getenv("PORTAL_CHROMIUM", "").strip() or None
         proxy = os.getenv("PORTAL_PROXY", "").strip()  # Only where the server reaches the web via one.
         window = portal_window()
-        return await self.playwright.chromium.launch(
-            executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
-            args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []),
-            ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
-        )
+        choices = sandbox_choices()
+        for sandbox in choices:
+            try:
+                browser = await self.playwright.chromium.launch(
+                    executable_path=path, headless=not window, proxy={"server": proxy} if proxy else None,
+                    args=list(LAUNCH_ARGS) + (list(WINDOW_ARGS) if window else []), chromium_sandbox=sandbox,
+                    ignore_default_args=["--enable-automation"] if window else None,  # No "controlled by" bar.
+                )
+            except Exception:
+                if sandbox == choices[-1]:
+                    raise
+                continue  # Usually a host that allows no sandbox. Anything else fails again below, and is raised.
+            if not sandbox:
+                LOG.warning("browser_sandbox_off: Chromium runs without its sandbox (see PORTAL_SANDBOX in README.md)")
+            return browser
 
     async def get(self):
         async with self.lock:

@@ -145,6 +145,14 @@ By default the practice portal runs in an iframe on the phone. With `PORTAL_MODE
 PORTAL_MODE=browser .venv/bin/uvicorn app.main:app --port 3000
 ```
 
+**Sandbox.** Chromium runs in its own sandbox, so a page that breaks out of the browser's web engine is still kept away from the server's files and keys. Some hosts do not allow it, and Chromium then starts without it and the server logs `browser_sandbox_off`. To fix that:
+
+- Run the server as a normal user, not root.
+- On Ubuntu 23.10 or later, give that Chromium an AppArmor profile with the `userns` permission ([Chromium's guide](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)).
+- In Docker, use Playwright's [seccomp profile](https://playwright.dev/python/docs/docker) and a non-root user.
+
+Then set `PORTAL_SANDBOX=1`, so Chromium never runs without it. Do this before you use the official site.
+
 It is built to be light on a phone connection:
 
 - Frames are binary JPEGs (quality 45) behind a 12-byte header, not base64 JSON.
