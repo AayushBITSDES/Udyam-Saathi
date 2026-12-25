@@ -90,7 +90,7 @@ class Pipe:
 FORM_VALUE = """(name) => {
   const doc = document.getElementById('portal-frame').contentDocument;
   const el = doc && doc.getElementById('f-' + name);
-  return el ? (el.dataset.raw || el.value || '') : null;
+  return el ? el.value : null;
 }"""
 
 

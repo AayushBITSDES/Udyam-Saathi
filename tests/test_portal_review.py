@@ -261,13 +261,13 @@ def test_review_on_the_real_practice_page_masks_and_restores(live_server, monkey
             try:
                 await driver.page.fill("#f-aadhaar", SECRETS["#f-aadhaar"])
                 await driver.page.fill("#f-name", "Sunita Devi")
-                # The page displays Aadhaar masked once blurred (raw kept in dataset.raw): the
+                # The page displays Aadhaar masked once blurred (raw kept by the form's script): the
                 # review must restore exactly that display, and must not touch the raw value.
                 before_display = await driver.page.input_value("#f-aadhaar")
-                before_raw = await driver.page.evaluate("() => document.querySelector('#f-aadhaar').dataset.raw")
+                before_raw = await driver.page.evaluate("() => kept(document.querySelector('#f-aadhaar'))")
                 await driver.action("review_form", demo=False)
                 restored = await driver.page.input_value("#f-aadhaar")
-                raw_after = await driver.page.evaluate("() => document.querySelector('#f-aadhaar').dataset.raw")
+                raw_after = await driver.page.evaluate("() => kept(document.querySelector('#f-aadhaar'))")
             finally:
                 await driver.close()
                 await browser.close()

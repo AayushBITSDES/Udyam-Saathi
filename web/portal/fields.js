@@ -1,6 +1,17 @@
 /* Practice portal: field behaviour, derived fields, fill messages from the app, and the final confirm dialog. */
 "use strict";
 
+/* What each box holds, unmasked. It stays in this closure, never in the page itself, where a browser
+   extension, a session recorder or another script on this site could read an ID number. These, and the
+   functions that return such values, are consts: unlike a function declaration, a const is not on window. */
+const { keep, kept } = (function () {
+  const values = new Map();
+  return {
+    keep: function (el, value) { values.set(el.id, value == null ? "" : String(value)); },
+    kept: function (el, untouched) { return values.has(el.id) ? values.get(el.id) : untouched || ""; }
+  };
+})();
+
 function populateStateSelect(sel) {
   if (!sel) return;
   STATES.forEach(function (row) {
@@ -106,10 +117,10 @@ function setRadio(name, value) {
   return picked;
 }
 
-function normalize(name) {
+const normalize = function (name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
-  let raw = el.dataset.raw != null ? el.dataset.raw : el.value;
+  let raw = kept(el, el.value);
   if (name === "mobile") raw = mobileDigits(raw);
   else if (name === "email") raw = raw.trim();
   else if (kind === "aadhaar") raw = String(raw).replace(/\D/g, "");
@@ -120,14 +131,14 @@ function normalize(name) {
     raw = n == null ? "" : String(n);
   } else if (kind === "upper") raw = String(raw).replace(/\s/g, "").toUpperCase();
   else raw = raw == null ? "" : String(raw);
-  el.dataset.raw = raw;
+  keep(el, raw);
   return raw;
-}
+};
 
 function applyDisplay(name) {
   const el = fieldEl(name);
   const kind = FIELD[name].kind;
-  const raw = el.dataset.raw || "";
+  const raw = kept(el);
   if (kind === "radio") { setRadio(name, raw); return; }
   if (kind === "select" || kind === "nic") return;
   if (!raw) { el.value = ""; return; }
@@ -143,16 +154,16 @@ function maskedKind(kind) {
   return kind === "aadhaar" || kind === "pan" || kind === "bank" || kind === "money";
 }
 
-function aadhaarDigits() {
-  return ($("f-aadhaar").dataset.raw || "").replace(/\D/g, "");
-}
+const aadhaarDigits = function () {
+  return kept($("f-aadhaar")).replace(/\D/g, "");
+};
 
-function panChars() {
-  return ($("f-pan").dataset.raw || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
+const panChars = function () {
+  return kept($("f-pan")).replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+};
 
 function isFilled(name) {
-  return (fieldEl(name).dataset.raw || "").trim() !== "";
+  return kept(fieldEl(name)).trim() !== "";
 }
 
 function fieldLabel(name) {
@@ -179,7 +190,7 @@ function mobileDigits(value) {
 
 function contactError(name) {
   if (name !== "mobile" && name !== "email") return "";
-  const value = (fieldEl(name).dataset.raw || "").trim();
+  const value = kept(fieldEl(name)).trim();
   if (!value) return "";
   if (name === "mobile") {
     const digits = mobileDigits(value);
@@ -304,9 +315,9 @@ function clearOtp() {
 }
 
 function netAmounts() {
-  const invA = parseAmount($("f-investment").dataset.raw || "");
+  const invA = parseAmount(kept($("f-investment")));
   const invB = parseAmount($("p-inv-exclusion").value) || 0;
-  const turnA = parseAmount($("f-turnover").dataset.raw || "");
+  const turnA = parseAmount(kept($("f-turnover")));
   const turnB = parseAmount($("p-export-turnover").value) || 0;
   return {
     investment: invA == null ? null : Math.max(0, invA - invB),
@@ -326,11 +337,11 @@ function updateEnterprise() {
 }
 
 function updateNameAsPan() {
-  $("p-name-as-pan").value = ($("f-pan_name").dataset.raw || "").trim();
+  $("p-name-as-pan").value = kept($("f-pan_name")).trim();
 }
 
 function parseCount(id) {
-  const raw = ($(id).dataset.raw || "").trim();
+  const raw = kept($(id)).trim();
   if (raw === "") return null;
   const n = parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
@@ -493,7 +504,7 @@ async function fillField(data) {
   if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(FIELD, name)) return;
   const spec = FIELD[name];
   const el = fieldEl(name);
-  const prevRaw = el.dataset.raw || "";
+  const prevRaw = kept(el);
   const row = $("row-" + name) || el;
   const visible = onScreen(row);
   if (visible) row.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
@@ -503,30 +514,30 @@ async function fillField(data) {
   const text = String(value).trim();
   let taken = false;
   if (spec.kind === "select") {
-    el.dataset.raw = chooseOption(el, text, name === "district");
-    taken = (el.dataset.raw || "") !== "" &&
-      (el.dataset.raw || "").trim().toLowerCase() === text.trim().toLowerCase();
+    keep(el, chooseOption(el, text, name === "district"));
+    taken = kept(el) !== "" &&
+      kept(el).trim().toLowerCase() === text.trim().toLowerCase();
   } else if (spec.kind === "radio") {
-    el.dataset.raw = setRadio(name, text);
-    taken = (el.dataset.raw || "").trim().toLowerCase() === text.trim().toLowerCase() && text !== "";
+    keep(el, setRadio(name, text));
+    taken = kept(el).trim().toLowerCase() === text.trim().toLowerCase() && text !== "";
   } else if (spec.kind === "nic") {
     taken = (await fillNic(text, token)) === true;
-    el.dataset.raw = taken ? text : (el.dataset.raw || "");
+    keep(el, taken ? text : kept(el));
   } else {
     const typed = spec.kind === "money"
       ? (parseAmount(text) == null ? "" : String(parseAmount(text)))
       : text;
     await typeValue(el, typed, token);
     if (token !== epoch) return;
-    el.dataset.raw = typed;
+    keep(el, typed);
     normalize(name);
     applyDisplay(name);
-    taken = (el.dataset.raw || "") === wantedRaw(name, text) && (el.dataset.raw || "") !== "";
+    taken = kept(el) === wantedRaw(name, text) && kept(el) !== "";
   }
   if (token !== epoch) return;
-  const landed = el.dataset.raw;
+  const landed = kept(el);
   if (spec.kind !== "nic") flash(spec.kind === "radio" ? row : el);
-  if ((el.dataset.raw || "") !== prevRaw || (revision && revision !== identityRevisions[name])) {
+  if (kept(el) !== prevRaw || (revision && revision !== identityRevisions[name])) {
     syncDerived(name, revision);
   }
   // The Demo's placeholder number passes only when the Demo itself filled it (demo:true on the fill);
@@ -539,7 +550,7 @@ async function fillField(data) {
   await pause(visible ? 320 : 0);
   if (token !== epoch) return;
   setTick(name, isFilled(name));
-  return taken && fieldEl(name) === el && el.dataset.raw === landed;
+  return taken && fieldEl(name) === el && kept(el) === landed;
 }
 
 /* The two confirms the real site shows after "Submit & Get Final OTP". Only the owner's own clicks
@@ -552,7 +563,7 @@ let confirmAnswer = null;
 let finalReview = null;
 
 // Read the submitted data, not transient controls such as the OTP, search box, or draft plant.
-function submissionState() {
+const submissionState = function () {
   return JSON.stringify([
     Object.keys(FIELD).map(raw), plants, nicRows,
     $("p-dic").value, parseAmount($("p-inv-exclusion").value) || 0, parseAmount($("p-export-turnover").value) || 0,
@@ -561,7 +572,7 @@ function submissionState() {
       .filter(function (radio) { return radio.name !== "p_nic_activity"; })
       .map(function (radio) { return [radio.name, radio.value]; })
   ]);
-}
+};
 
 function checkFinalReview(review) {
   if (!review || review !== finalReview) return false;
