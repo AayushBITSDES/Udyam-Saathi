@@ -59,6 +59,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   base.js          feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
   cards.js         progress, read-back card, AI panel   ai-stats.js  the AI panel's lines: who answered, how fast
+  embed.js         the widget loader another site's page uses; not loaded by the app itself
   portal.js        portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   otp-retry.js  wrong, expired, resent OTP notes
   recorder.js      press-to-talk
@@ -100,6 +101,7 @@ OPENAI_PARALLEL_TOOLS=1  # 0 makes the model call one tool per round
 DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings only, never content)
 LIVE_MODE=1            # 0 turns off hands-free mode
 LIVE_SILENCE_MS=1200   # silence that ends a hands-free turn (Sarvam VAD silence_duration_ms)
+EMBED_ORIGINS=         # other sites that may show the app in a frame, comma separated (https://app.example.com); unset: none
 PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (needs requirements-browser.txt)
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
@@ -202,7 +204,9 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 ## HTTP headers
 
-`app/headers.py` adds these to every HTTP answer: a `Content-Security-Policy` (scripts from the app only, its inline ones by hash; styles from the app and Google Fonts; no inline `style` attributes; frames of and by the app only), `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that keeps the microphone and camera to the app, and `Strict-Transport-Security` over HTTPS. The FastAPI docs pages are off.
+`app/headers.py` adds these to every HTTP answer: a `Content-Security-Policy` (scripts from the app only, its inline ones by hash; styles from the app and Google Fonts; no inline `style` attributes; frames of the app only, and by the app and the sites in `EMBED_ORIGINS`), `X-Frame-Options: SAMEORIGIN` (left out while `EMBED_ORIGINS` names a site, as it cannot), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that keeps the microphone and camera to the app, and `Strict-Transport-Security` over HTTPS. The FastAPI docs pages are off.
+
+**The widget** (`web/embed.js`). Another site loads this script and calls `UdyamSaathi.mount(target)`, which opens the app in an iframe on the app's own origin with microphone, camera and autoplay allowed. The host page and the widget share nothing: its scripts cannot reach the conversation, the ID numbers or the form's buttons. In browser mode the phone forwards only trusted taps and keys (`event.isTrusted`) to the form.
 
 ## WebSocket `/ws` (JSON messages)
 
