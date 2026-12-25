@@ -152,7 +152,8 @@ def test_reopen_refills_confirmed_values_only_and_clears_otp_and_pan(ws_client, 
 
     assert reopen_events[0] == {"type": "portal_mode", "mode": "browser"}
     refilled = {(e["name"], e["value"]) for e in reopen_events if e["type"] == "portal_fill"}
-    assert refilled == {("name", "Sunita Devi"), ("gender", "Female"), ("aadhaar", "234567890124")}
+    assert refilled == {("name", "Sunita Devi"), ("gender", "Female"), ("aadhaar", "XXXX XXXX 0124")}
+    assert any("234567890124" in str(entry) for entry in drivers[1].page.log)  # The form got the number itself.
     assert any("gender" in str(entry) and "Female" in str(entry) for entry in drivers[1].page.log)
     assert not any("business_name" in str(entry) or "ABCDE1234F" in str(entry) for entry in drivers[1].page.log)
     ai_view = next(e["text"] for e in turn_events if e["type"] == "ai_view")

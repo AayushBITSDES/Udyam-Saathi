@@ -133,13 +133,11 @@ def test_closed_or_reopened_form_never_shows_its_previous_frame(server):
 
             # Reopened but no fresh frame yet: a tap on the blank view sends nothing.
             await page.evaluate(emit, {"type": "portal_mode", "mode": "browser", "target": "practice"})
-            await page.evaluate("""() => {
-              const img = document.querySelector('.portal-view img');
-              const rect = img.getBoundingClientRect();
-              const at = {bubbles: true, clientX: rect.left + 5, clientY: rect.top + 5, pointerId: 9};
-              img.dispatchEvent(new PointerEvent('pointerdown', at));
-              img.dispatchEvent(new PointerEvent('pointerup', at));
+            blank = await page.evaluate("""() => {
+              const rect = document.querySelector('.portal-view img').getBoundingClientRect();
+              return [rect.left + 5, rect.top + 5];
             }""")
+            await page.mouse.click(*blank)
             await asyncio.sleep(0.2)
             clicks = await _count(page, "click")
 
@@ -171,6 +169,35 @@ def test_closed_or_reopened_form_never_shows_its_previous_frame(server):
     assert loading_closed == (None, acks)
     assert clicks_after == 2
     assert errors == []
+
+
+def test_only_the_owners_own_taps_and_keys_reach_the_form(server):
+    """A tap or key made by a script never goes to the server, where it could press Submit."""
+    async def run():
+        async with phone(server) as page:
+            await _browser_page(page)
+            await _frame(page, "red")
+            await _drawn(page)
+            await page.evaluate("""() => {
+              const img = document.querySelector('.portal-view img');
+              const keys = document.querySelector('.portal-keys');
+              const rect = img.getBoundingClientRect();
+              const at = {bubbles: true, clientX: rect.left + 5, clientY: rect.top + 5, pointerId: 9};
+              img.dispatchEvent(new PointerEvent('pointerdown', at));
+              img.dispatchEvent(new PointerEvent('pointerup', at));
+              keys.value = '123456';
+              keys.dispatchEvent(new InputEvent('input'));
+              keys.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));
+            }""")
+            scripted = [await _count(page, kind) for kind in ("click", "text", "key")]
+            box = await page.locator(".portal-view img").bounding_box()
+            await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            await page.keyboard.type("7")
+            await page.keyboard.press("Enter")
+            await page.wait_for_function("() => window.__sent.some((m) => m.kind === 'key')")
+            return scripted, [await _count(page, kind) for kind in ("click", "text", "key")]
+
+    assert asyncio.run(run()) == ([0, 0, 0], [1, 1, 1])
 
 
 def test_reset_and_destination_change_clear_the_frame_and_a_held_one(server):

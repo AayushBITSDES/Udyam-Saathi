@@ -2,26 +2,30 @@
 
 import asyncio
 import base64
+import ipaddress
 import logging
 import secrets
+from collections import Counter
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
+from . import partners
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
-from .link import LINKS, Link, Resumed
+from .link import LINKS, Link, Resumed, give_up_oldest
 from .lookup import portal_data, prewarm_pin_book
+from .headers import SecurityHeaders
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
-from .session import AadhaarLocked, Send, Session
+from .session import VAULT_KINDS, AadhaarLocked, Send, Session, masked
 from .duplex import duplex_enabled
 from .speech import Listener, live_enabled
 from .demo import prewarm, run_demo
@@ -99,14 +103,18 @@ async def lifespan(app: FastAPI):
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
             await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
-            if (llm or speech) and not env("ACCESS_CODE"):
+            if partners.enabled() and partners.book() is None:
+                raise RuntimeError("PARTNERS_FILE cannot be used. Fix it, or unset it to run without partners.")
+            if (llm or speech) and not env("ACCESS_CODE") and not partners.enabled():
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
     finally:
         uvicorn_log.removeFilter(is_server_event)
 
 
-app = FastAPI(lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: they describe the server to anyone who asks.
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SecurityHeaders, web=WEB)
 
 
 def limit(name: str, default: int) -> int:
@@ -119,6 +127,11 @@ def limit(name: str, default: int) -> int:
 LIMIT_MESSAGE = "This conversation has reached its limit. Reload to start again."
 
 
+def listening_over(usage: dict) -> bool:
+    """Hands-free sends speech to Sarvam for as long as it is on, silence included, so it has a budget too."""
+    return turns_exhausted(usage) or usage["voice_s"] >= usage["voice_limit"]
+
+
 def turns_exhausted(usage: dict) -> bool:
     """Queued turns and immediate Resets share one budget. Live audio frames are not turns."""
     return usage["turns"] >= usage["limit"]
@@ -128,6 +141,30 @@ def access_ok(code: object) -> bool:
     """Legacy query-code gate. Unset ACCESS_CODE means open local use."""
     expected = env("ACCESS_CODE")
     return not expected or (isinstance(code, str) and secrets.compare_digest(code.encode(), expected.encode()))
+
+
+def _netloc(host: str) -> str:
+    """A host as a browser writes it in Origin: lower case, without the default ports."""
+    return host.strip().lower().removesuffix(":443").removesuffix(":80")
+
+
+def origin_ok(socket: WebSocket) -> bool:
+    """Only this app's own pages, and any in ALLOWED_ORIGINS, may open the socket.
+
+    A browser lets any website open a WebSocket to any server, but always says which site asked and gives that
+    site no way to change it, or the host headers it is compared with. A client that is not a browser sends no
+    Origin and could send any; ACCESS_CODE is what stops those.
+    """
+    origin = socket.headers.get("origin")
+    if origin is None:
+        return True
+    origin = origin.strip().lower().rstrip("/")
+    if origin in {o.strip().lower().rstrip("/") for o in env("ALLOWED_ORIGINS").split(",") if o.strip()}:
+        return True
+    scheme, _, asked_from = origin.partition("://")
+    # A proxy may put its own name in Host and the public one in X-Forwarded-Host.
+    hosts = [socket.headers.get("host", ""), socket.headers.get("x-forwarded-host", "").split(",")[0]]
+    return scheme in ("http", "https") and bool(asked_from) and _netloc(asked_from) in map(_netloc, hosts)
 
 
 QUEUE_MAX_MESSAGES = 8
@@ -197,6 +234,16 @@ def config() -> dict:
 def portal_lists() -> JSONResponse:
     """Districts per state and NIC titles for the practice portal's dropdowns (public reference data)."""
     return JSONResponse(portal_data(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.post("/api/partner/token")
+def partner_token(request: Request) -> JSONResponse:
+    """For a partner's server, never its page: its secret for a token that opens one conversation."""
+    partner = partners.check_secret(request.headers.get("authorization"))
+    token = partners.make_token(partner) if partner else None
+    if token is None:
+        return JSONResponse({"error": "Send a valid partner secret as a bearer token."}, status_code=401)
+    return JSONResponse({"token": token, "expires_in": partners.TOKEN_SECONDS}, headers={"Cache-Control": "no-store"})
 
 
 async def run_messages(
@@ -269,6 +316,38 @@ async def run_messages(
                 await demo_task
 
 
+CLIENTS: Counter = Counter()  # Conversations now held per client address (client_key).
+
+
+def client_key(socket: WebSocket) -> str | None:
+    """Who is connecting, to limit how many conversations one of them holds. None when the network cannot tell: a
+    private or local address is a proxy that did not say (or a machine at home), and counting everyone behind it as
+    one would lock them all out."""
+    try:
+        address = ipaddress.ip_address(socket.client.host if socket.client else "")
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is None:  # One IPv6 customer holds a whole /64.
+            return str(ipaddress.ip_network((address, 64), strict=False)) if address.is_global else None
+        address = address.ipv4_mapped
+    return str(address) if address.is_global else None
+
+
+def make_room(state, client: str | None, partner: partners.Partner | None = None) -> bool:
+    """Whether a new conversation may start. A full server, or a client or partner at its own limit, first gives up
+    the one whose phone has been gone longest."""
+    if partner is not None:
+        if partners.spent_today(partner):
+            LOG.warning("partner_day_limit %s", partner.name)
+            return False
+        if not partners.has_room(partner):
+            return give_up_oldest(partner=partner.name)
+    if client is not None and CLIENTS[client] >= limit("MAX_CONNECTIONS_PER_CLIENT", 20):
+        return give_up_oldest(client)
+    return state.connections < limit("MAX_CONNECTIONS", 50) or give_up_oldest()
+
+
 def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
     """Only negotiate the public protocol. The credential is an offer, never echoed or logged.
 
@@ -287,16 +366,39 @@ def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
     return len(tokens) == 1 and secrets.compare_digest(tokens[0].encode(), token), selected
 
 
+def offered_token(socket: WebSocket, prefix: str) -> str:
+    """A token the phone offers as a subprotocol, like the access code. In the URL it would sit in proxy logs."""
+    offered = socket.scope.get("subprotocols") or []
+    tokens = [p.removeprefix(prefix) for p in offered if p.startswith(prefix)]
+    return tokens[0] if len(tokens) == 1 else ""
+
+
+def resume_token(socket: WebSocket) -> str:
+    """The conversation a phone asks to come back to. Whoever has this can take the conversation over."""
+    return offered_token(socket, "udyam-resume.")
+
+
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
+    if not origin_ok(socket):
+        LOG.warning("origin_refused: another site tried to open /ws. If it is yours, add it to ALLOWED_ORIGINS")
+        await socket.close(code=4403)  # Before accept, so the handshake itself fails with 403.
+        return
     allowed, subprotocol = socket_access(socket)
     await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
+    link, partner = LINKS.get(resume_token(socket)), None
+    if link is not None and link.partner is not None:
+        allowed = True  # A partner's token let this conversation in. It opens once, so it is not asked for again.
+    elif partner_offer := offered_token(socket, "udyam-partner."):
+        partner = partners.redeem(partner_offer)
+        allowed = partner is not None
+    elif partners.enabled() and not env("ACCESS_CODE"):
+        allowed = False  # With partners, nobody else gets in unless there is a code to give them.
     if not allowed:
-        await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
-        await socket.close(code=4401)
+        await turn_away(socket)
         return
-    if (link := LINKS.get(socket.query_params.get("resume") or "")) is not None:
+    if link is not None:
         # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
         # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
         # conversation and starts a new one. Otherwise seen is how many messages it got.
@@ -304,18 +406,39 @@ async def ws(socket: WebSocket):
         fresh = socket.query_params.get("fresh") == "1"
         if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
             return
-    if state.connections >= limit("MAX_CONNECTIONS", 50):
+        if link.left:  # Its new conversation takes the place of that one, for the same partner, once.
+            partner, link.partner = link.partner, None
+        elif link.partner is not None:  # Not this phone's conversation to come back to, so not its partner either.
+            await turn_away(socket)
+            return
+    client = client_key(socket)
+    if not make_room(state, client, partner):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
         await socket.close(code=4429)
         return
     state.connections += 1
+    if partner is not None:
+        partners.started(partner)
+    if client is not None:
+        CLIENTS[client] += 1
     try:
-        await serve(socket)
+        await serve(socket, client, partner)
     finally:
+        if partner is not None:
+            partners.ended(partner)
         state.connections -= 1
+        if client is not None:
+            CLIENTS[client] -= 1
+            if not CLIENTS[client]:
+                del CLIENTS[client]
 
 
-async def serve(socket: WebSocket):
+async def turn_away(socket: WebSocket) -> None:
+    await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
+    await socket.close(code=4401)
+
+
+async def serve(socket: WebSocket, client: str | None = None, partner: partners.Partner | None = None):
     photos = socket.app.state.sarvam is not None
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
@@ -340,6 +463,7 @@ async def serve(socket: WebSocket):
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
+    link.client, link.partner = client, partner
 
     async def send(event: dict) -> None:
         page = event.pop("page", None)  # Which page a result came from: for the server only.
@@ -375,6 +499,9 @@ async def serve(socket: WebSocket):
                 settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
             elif data.get("type") == "pan_validated" and data.get("ok") is True:
                 settle_result({"type": "portal_event", "event": "pan_validated", "ok": True})
+        if (event["type"] == "portal_fill" and event.get("name") in VAULT_KINDS and portal["driver"] is not None):
+            # The server types this one itself. The phone only notes that it happened, so it never gets the number.
+            event = {**event, "value": masked(str(event.get("value") or ""))}
         await link.send(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
@@ -507,7 +634,9 @@ async def serve(socket: WebSocket):
         portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
         await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
-    usage = {"turns": 0, "limit": limit("MAX_TURNS", 300)}  # Per socket, shared across Reset workers.
+    # Per conversation, shared across Reset workers.
+    usage = {"turns": 0, "limit": limit("MAX_TURNS", 300),
+             "voice_s": 0.0, "voice_limit": limit("MAX_LIVE_MINUTES", 60) * 60}
 
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
@@ -617,6 +746,7 @@ async def serve(socket: WebSocket):
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
             if event == "portal_fill_ack":
+                link.acknowledge(message.get("fill"))
                 # The iframe portal answered one fill attempt. Handled as it arrives, never queued behind a
                 # turn: it only settles that attempt in the session (stale ids are ignored there).
                 if destination_ready and portal["driver"] is None and portal["pending"] is None:
@@ -668,14 +798,16 @@ async def serve(socket: WebSocket):
                         await portal["driver"].owner_input(message)
                 continue
             if event in LIVE_EVENTS:
-                if event in ("live_start", "live_audio") and turns_exhausted(usage):
+                if event in ("live_start", "live_audio") and listening_over(usage):
                     # Paid listening is over for this connection (a Reset does not restore it); the owner's
                     # own controls below (live_stop, secure box) still work. Frames are dropped, never charged.
                     if event == "live_start":
                         await send({"type": "live_state", "on": False, "reason": "limit"})
                     continue
                 if event == "live_audio":
-                    await listener.audio(message.get("b64"), message.get("card"))
+                    usage["voice_s"] += await listener.audio(message.get("b64"), message.get("card"))
+                    if listening_over(usage):
+                        await listener.stop(reason="limit")
                 elif event == "live_start":
                     await listener.start()
                     if turns_exhausted(usage):  # The budget ran out while connecting: close what just opened.

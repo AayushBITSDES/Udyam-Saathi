@@ -81,22 +81,30 @@
 
   // index.html stripped the link before loading resources. Keep the handshake offer in memory for
   // reconnects. Only the public protocol can be selected; base64url is encoding, not encryption.
-  const wsProtocols = (() => {
+  const authProtocols = (() => {
     const code = window.UdyamAccessCode;
     delete window.UdyamAccessCode;
     if (!code) return [];
     let bytes = "";
     for (const byte of new TextEncoder().encode(code)) bytes += String.fromCharCode(byte);
     const token = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    return ["udyam1", `udyam-auth.${token}`];
+    return [`udyam-auth.${token}`];
   })();
+
+  // The resume token opens this conversation, private numbers included, so it is offered here like the access
+  // code and never put in the URL, which proxies log.
+  function wsProtocols(partnerToken) {
+    const offers = [...authProtocols];
+    if (partnerToken) offers.push(`udyam-partner.${partnerToken}`);
+    if (state.resumeToken) offers.push(`udyam-resume.${state.resumeToken}`);
+    return offers.length ? ["udyam1", ...offers] : [];
+  }
 
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const params = new URLSearchParams();
     if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
     if (state.resumeToken) {
-      params.set("resume", state.resumeToken);
       params.set("seen", String(state.seen));
       if (state.resetPending) params.set("fresh", "1"); // The old conversation ends; the screen already has.
     }
@@ -121,16 +129,42 @@
     }
   }
 
+  // In a partner's widget each new conversation needs a token from the page around it. Coming back to one after a
+  // drop does not: the resume token is enough.
+  let connectNumber = 0;
+  let turnedAway = 0; // Times in a row that no token came, or the server refused the one that did.
+
   function connectWebSocket() {
     if (state.reconnectTimer) {
       clearTimeout(state.reconnectTimer);
       state.reconnectTimer = null;
     }
-
     setConnStatus("connecting");
+    connectNumber += 1;
+    if (!U.host.partner || state.resumeToken) {
+      openSocket("");
+      return;
+    }
+    const number = connectNumber;
+    U.host.token().then((token) => {
+      if (number !== connectNumber) return; // Another connection was started meanwhile.
+      if (token) openSocket(token);
+      else retryWithNewToken();
+    });
+  }
+
+  function retryWithNewToken() {
+    setConnStatus("closed");
+    state.resumeToken = null; // That conversation is over, or the server would have taken the phone back.
+    turnedAway += 1;
+    if (turnedAway < 3) scheduleReconnect();
+    else U.messages.appendSystemNote(U.tr("errGeneric"));
+  }
+
+  function openSocket(partnerToken) {
     let ws;
     try {
-      ws = new WebSocket(getWsUrl(), wsProtocols);
+      ws = new WebSocket(getWsUrl(), wsProtocols(partnerToken));
       ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();
@@ -160,6 +194,8 @@
       } catch (_) {
         return; // Ignore malformed server payload
       }
+      // In a widget there is no code for the owner to fix: the close that follows asks for a new token.
+      if (U.host.partner && msg && msg.type === "error" && msg.message === U.strings.en.errAccess) return;
       const resumed = Boolean(msg && msg.type === "hello" && msg.resumed === true);
       if (resumed && state.resetPending) {
         // The owner pressed Reset before this socket's hello came (or before it had connected), so the server
@@ -170,6 +206,7 @@
       }
       if (msg && msg.type === "hello") {
         joined = state.wsJoined = true;
+        turnedAway = 0;
         if (!resumed) {
           // A new conversation: after a drop the old one was gone, so drop what the browser kept from it (unless
           // a Reset already did).
@@ -210,7 +247,10 @@
       setDestination(null, "connReconnecting");
       U.messages.setThinking(false);
       setConnStatus("closed");
-      if (event.code === 4401) return; // Wrong or missing access code: retrying won't help.
+      if (event.code === 4401) { // Wrong or missing access code: retrying won't help. A partner can send a new token.
+        if (U.host.partner) retryWithNewToken();
+        return;
+      }
       scheduleReconnect();
     });
 

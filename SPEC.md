@@ -45,6 +45,7 @@ app/
   sarvam.py      SarvamClient: stt, tts, ocr; Sarvam model + speaker per language, voice gender
   lookup.py      states, find_pin over data/pincodes.json.gz, the portal's lookup data
   nic.py         NIC-2008 codes, Udyam exclusions, check_nic, find_nic (embedding search over the whole list)
+  partners.py    partners: secrets, single-use tokens, sites and limits
   browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
   official_portal.py PORTAL_TARGET=official: the same page on the real Udyam form; the owner presses every button (the OTP sheet's Send presses Validate)
   prompts/system.md
@@ -59,6 +60,8 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   base.js          feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
   cards.js         progress, read-back card, AI panel   ai-stats.js  the AI panel's lines: who answered, how fast
+  host.js          asks the page around a partner's widget for a token
+  embed.js         the widget loader another site's page uses; not loaded by the app itself
   portal.js        portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   otp-retry.js  wrong, expired, resent OTP notes
   recorder.js      press-to-talk
@@ -100,6 +103,8 @@ OPENAI_PARALLEL_TOOLS=1  # 0 makes the model call one tool per round
 DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings only, never content)
 LIVE_MODE=1            # 0 turns off hands-free mode
 LIVE_SILENCE_MS=1200   # silence that ends a hands-free turn (Sarvam VAD silence_duration_ms)
+EMBED_ORIGINS=         # other sites that may show the app in a frame, comma separated (https://app.example.com); unset: none
+PARTNERS_FILE=         # partners' secrets (hashed), sites and limits, written by scripts/partner.py; see "Partners" below
 PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (needs requirements-browser.txt)
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
@@ -107,9 +112,12 @@ PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past
 PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "Official site" below)
 PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
+ALLOWED_ORIGINS=       # other sites whose pages may open /ws, comma separated (https://app.example.com); the app's own pages always may
 ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., sent as a WebSocket subprotocol; legacy /?code= still works, see below); a wrong code gets an error and close 4401
-MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one gets an error and close 4429
+MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one takes the place of the one waiting longest, or, if none is waiting, gets an error and close 4429
+MAX_CONNECTIONS_PER_CLIENT=20  # the same for one public address (one /64 for IPv6); private and local addresses are not counted, as they are usually a proxy
 MAX_TURNS=300          # queued turns plus Resets per conversation, across reconnects (not portal_reopen); at the cap, live listening stops and further turns get an error. Reset can still clear the form but never restores the budget.
+MAX_LIVE_MINUTES=60    # hands-free audio sent to speech-to-text per conversation, across Resets and reconnects; then listening stops and the rest carries on
 RESUME_SECONDS=120     # how long a conversation waits for its phone after a dropped connection; 0 ends it at once
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 TEST_SWITCHES=         # 1 shows two menu switches that simulate the AI model or Sarvam voice going down (see below)
@@ -200,13 +208,30 @@ OTP is not a field. When the practice form requests a code, the owner types it (
 
 Tool errors come back as text (`"refused: ..."`) so the model can recover. The turn loop runs until the model answers with text (a safety cap of 12 tool rounds).
 
+## HTTP headers
+
+`app/headers.py` adds these to every HTTP answer: a `Content-Security-Policy` (scripts from the app only, its inline ones by hash; styles from the app and Google Fonts; no inline `style` attributes; frames of the app only, and by the app and the sites in `EMBED_ORIGINS`), `X-Frame-Options: SAMEORIGIN` (left out while `EMBED_ORIGINS` names a site, as it cannot), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that keeps the microphone and camera to the app, and `Strict-Transport-Security` over HTTPS. The FastAPI docs pages are off.
+
+**The widget** (`web/embed.js`). Another site loads this script and calls `UdyamSaathi.mount(target)`, which opens the app in an iframe on the app's own origin with microphone, camera and autoplay allowed. The host page and the widget share nothing: its scripts cannot reach the conversation, the ID numbers or the form's buttons. In browser mode the phone forwards only trusted taps and keys (`event.isTrusted`) to the form.
+
+**Partners** (`app/partners.py`, on with `PARTNERS_FILE`). Each partner has a secret (kept as a SHA-256 hash), its sites, and limits on conversations open at once and started per UTC day. The server reads the file again when it changes. If the file is broken, the server does not start; if it breaks later, no partner gets in.
+
+- `POST /api/partner/token` with `Authorization: Bearer <secret>` → `{"token":str,"expires_in":120}`, or 401. For the partner's server only.
+- The widget's page is `/?partner=<name>`, and only that partner's sites may frame it and the form inside it.
+- The widget asks the page around it with `{"type":"udyam:token_request","id":int}`; `embed.js` answers `{"type":"udyam:token","id":int,"token":str}` from the page's `getToken`. The token goes to `/ws` as the subprotocol `udyam-partner.<token>`, with `udyam1`.
+- A token is signed, lasts 120 seconds and opens one conversation. A forged, late or used one is refused with 4401, even beside a right `ACCESS_CODE`. Which tokens were used, and the counts, live in each process's memory.
+- The phone comes back after a drop with its resume token alone. When that conversation is over, the widget asks for a new token. After three refusals in a row it stops and says so.
+- A partner at its limit gets the busy error and close 4429. First it gives up its own conversation whose phone has been gone longest.
+- With partners and no `ACCESS_CODE`, `/ws` refuses anyone without a token.
+
 ## WebSocket `/ws` (JSON messages)
 
 - **Access.** With `ACCESS_CODE` set, a missing or incorrect code gets an error and close 4401 before the session starts. Unset means open local mode. Share `/#code=...` with a URL-encoded code. `web/index.html` removes it from the current history entry before loading the app. The page keeps the credential only in memory for reconnects; a full reload requires the original link.
+- **Origin.** A browser's handshake must come from the app's own pages (its `Origin` host equals `Host` or `X-Forwarded-Host`) or from a site in `ALLOWED_ORIGINS`. Any other is refused with HTTP 403 before the socket opens, `null` included. A client that sends no `Origin` is not a browser; only `ACCESS_CODE` stops those.
 - **Handshake.** With a code, the browser offers `udyam1` and `udyam-auth.<base64url>` (UTF-8 without padding). The server selects only `udyam1`, never the credential. Require HTTPS/WSS and forward `Sec-WebSocket-Protocol` without logging it: encoding is reversible. The app still accepts deprecated `/?code=...` and `/ws?code=...` links, which expose the code in the initial request URL. A credential offer takes precedence; malformed or duplicate credential offers cannot fall back to a query code.
 - **Audio.** The browser sends `audio=opus` in the socket query when it can decode an Ogg Opus clip. Otherwise replies use MP3.
 
-**Coming back after a drop** (`app/link.py`). The first `hello` carries `resume`, a random token (absent when `RESUME_SECONDS=0`). The server numbers every JSON message after that `hello` and keeps the recent ones (up to 4 MB of text; audio frames are not kept). A connection that ends without close code 1000 leaves the conversation waiting for `RESUME_SECONDS`: turns already under way finish and their messages are kept. The browser reconnects with `resume=<token>&seen=<JSON messages received since the hello>` (plus `code`). If the token names a waiting or still-open conversation and `seen` is one it can answer, the new socket takes it over (an old socket the server still holds is closed), gets `{"type":"hello","config":{...},"resume":<token>,"resumed":true}` (not counted), then every kept message numbered above `seen`, once and in order. The browser then keeps its chat, cards, portal and language. A token with a count it cannot answer (beyond what was sent, or older than what is kept), or with `fresh=1`, ends that conversation at once (its old socket is closed) and starts a new one, as only that phone holds the token. Any other socket starts a new conversation as usual (a `hello` without `resumed`), and the browser clears its screen. After a Reset the browser sends `fresh=1` until the server's `reset_done` arrives, so a Reset that never reached the server does not resume the conversation it cleared. On return the server sends what may have been lost with the old socket: the current `portal_mode` (a resumed `hello` leaves the official setup with no destination; the phone acknowledges it again), then `portal_closed` if the form had closed, and in browser mode a fresh picture of the page. Close code 1000 ends the conversation at once; the page sends it when it is closed or reloaded (not when the back button keeps it). A resumed conversation keeps the language the owner moved it to by speaking: the browser sends its pick (`set_lang`) on a new conversation, and on a resumed one only if the owner picked a language while away. A Reset pressed before a new socket's `hello` arrives closes that socket with 1000 and comes back to a new conversation. A send that stalls (`SEND_SECONDS`) closes the socket, and the conversation still ends `RESUME_SECONDS` after the stall if the phone does not come back. Messages the phone sent into a dead socket are lost.
+**Coming back after a drop** (`app/link.py`). The first `hello` carries `resume`, a random token (absent when `RESUME_SECONDS=0`). The server numbers every JSON message after that `hello` and keeps the recent ones (up to 4 MB of text; audio frames are not kept). A connection that ends without close code 1000 leaves the conversation waiting for `RESUME_SECONDS`: turns already under way finish and their messages are kept. The browser reconnects with `seen=<JSON messages received since the hello>` in the URL and the token as the subprotocol `udyam-resume.<token>` beside `udyam1` (and the access code, if set). The token never goes in the URL, which proxies log. When the phone acknowledges a fill (`portal_fill_ack`) the server drops that message and every earlier one, so an ID number is not kept for replay once it has landed; a `seen` below that point cannot be this phone, so it gets a new conversation and the old one carries on. In browser mode the server types the ID numbers itself, and the phone's copy of those fills carries only the last 4 characters. If the token names a waiting or still-open conversation and `seen` is one it can answer, the new socket takes it over (an old socket the server still holds is closed), gets `{"type":"hello","config":{...},"resume":<token>,"resumed":true}` (not counted), then every kept message numbered above `seen`, once and in order. The browser then keeps its chat, cards, portal and language. A token with a count it cannot answer (beyond what was sent, or older than what is kept), or with `fresh=1`, ends that conversation at once (its old socket is closed) and starts a new one, as only that phone holds the token. Any other socket starts a new conversation as usual (a `hello` without `resumed`), and the browser clears its screen. After a Reset the browser sends `fresh=1` until the server's `reset_done` arrives, so a Reset that never reached the server does not resume the conversation it cleared. On return the server sends what may have been lost with the old socket: the current `portal_mode` (a resumed `hello` leaves the official setup with no destination; the phone acknowledges it again), then `portal_closed` if the form had closed, and in browser mode a fresh picture of the page. Close code 1000 ends the conversation at once; the page sends it when it is closed or reloaded (not when the back button keeps it). A resumed conversation keeps the language the owner moved it to by speaking: the browser sends its pick (`set_lang`) on a new conversation, and on a resumed one only if the owner picked a language while away. A Reset pressed before a new socket's `hello` arrives closes that socket with 1000 and comes back to a new conversation. A send that stalls (`SEND_SECONDS`) closes the socket, and the conversation still ends `RESUME_SECONDS` after the stall if the phone does not come back. Messages the phone sent into a dead socket are lost.
 
 **Client → server**
 - `{"type":"user_text","text":str,"id"?:str,"card"?:str|null}` (optional `id` echoed on `transcript` / `error`)
