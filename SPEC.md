@@ -107,6 +107,7 @@ PORTAL_MAX_SESSIONS=4  # browser-mode pages per server (under 100 MB each); past
 PORTAL_TARGET=practice # official: browser mode opens the real Udyam form (see "Official site" below)
 PORTAL_OFFICIAL_URL=   # the official form's URL; tests point it at tests/fixtures/official.html
 PORTAL_PROXY=          # a proxy for Chromium, where the server reaches the web through one
+ALLOWED_ORIGINS=       # other sites whose pages may open /ws, comma separated (https://app.example.com); the app's own pages always may
 ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., sent as a WebSocket subprotocol; legacy /?code= still works, see below); a wrong code gets an error and close 4401
 MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one gets an error and close 4429
 MAX_TURNS=300          # queued turns plus Resets per conversation, across reconnects (not portal_reopen); at the cap, live listening stops and further turns get an error. Reset can still clear the form but never restores the budget.
@@ -203,6 +204,7 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 ## WebSocket `/ws` (JSON messages)
 
 - **Access.** With `ACCESS_CODE` set, a missing or incorrect code gets an error and close 4401 before the session starts. Unset means open local mode. Share `/#code=...` with a URL-encoded code. `web/index.html` removes it from the current history entry before loading the app. The page keeps the credential only in memory for reconnects; a full reload requires the original link.
+- **Origin.** A browser's handshake must come from the app's own pages (its `Origin` host equals `Host` or `X-Forwarded-Host`) or from a site in `ALLOWED_ORIGINS`. Any other is refused with HTTP 403 before the socket opens, `null` included. A client that sends no `Origin` is not a browser; only `ACCESS_CODE` stops those.
 - **Handshake.** With a code, the browser offers `udyam1` and `udyam-auth.<base64url>` (UTF-8 without padding). The server selects only `udyam1`, never the credential. Require HTTPS/WSS and forward `Sec-WebSocket-Protocol` without logging it: encoding is reversible. The app still accepts deprecated `/?code=...` and `/ws?code=...` links, which expose the code in the initial request URL. A credential offer takes precedence; malformed or duplicate credential offers cannot fall back to a query code.
 - **Audio.** The browser sends `audio=opus` in the socket query when it can decode an Ogg Opus clip. Otherwise replies use MP3.
 
