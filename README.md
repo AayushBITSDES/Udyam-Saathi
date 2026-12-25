@@ -255,6 +255,28 @@ A reference setup for a pilot:
    </script>
    ```
 
+**To hear when a user submits,** add `--result-url https://api.acme.example/saathi` in step 1. It also prints a signing secret. Send a reference with the token request, such as your own user ID, but nothing private:
+
+```bash
+curl -X POST https://your-saathi-host/api/partner/token -H "Authorization: Bearer $SAATHI_SECRET" -d '{"reference": "user-77"}'
+```
+
+Your server then gets a message like this one, signed so that a browser cannot fake it:
+
+```json
+{"id": "res_...", "event": "submitted", "partner": "acme", "reference": "user-77", "form": "practice", "verified": true, "at": 1790000000}
+```
+
+Check it before you use it, and ignore an `id` you have seen:
+
+```python
+at, signed = (part.split("=")[1] for part in request.headers["Udyam-Signature"].split(","))
+expected = hmac.new(SIGNING_SECRET.encode(), f"{at}.".encode() + raw_body, hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(signed, expected) and abs(time.time() - int(at)) < 300
+```
+
+**Only trust `verified: true`.** It means this server saw the form accept the submission, which takes `PORTAL_MODE=browser`. With the form in an iframe, the user's own browser reports it, so it says `false`. `form: "practice"` is the practice form, not a real registration.
+
 The secret must never be in a page or an app. By default a partner can have 20 conversations open and start 1,000 a day; `--conversations` and `--per-day` change that. Run the script again to replace a secret, or with `--remove` to end the account. The counts are per server process and start again when it restarts.
 
 The widget runs on your server's address, not the site's. The browser keeps the two apart, so the site's scripts cannot read ID numbers or press Submit. Copying the app's files into the site would lose that. Only list sites you trust: a site that shows the widget can still draw over it.
@@ -270,6 +292,7 @@ Udyam is one form. The same pieces suit any guided form where a first-time user 
 | Provider-neutral turn loop | `app/agent.py` | Responses API with tools and streaming, on OpenAI or Sarvam Token Factory |
 | Voice in 10 languages | `app/speech.py`, `app/sarvam.py`, `web/speech.js`, `web/live.js` | Streamed TTS, hands-free STT with barge-in, Hinglish detection |
 | Widget and partner keys | `web/embed.js`, `web/host.js`, `app/partners.py` | Show it on another site, with a key, sites and limits for each company |
+| Signed results | `app/results.py` | Tell a company's server that its user submitted, in a way a browser cannot fake |
 | Checked inputs | `app/fields.py`, `app/lookup.py` | +91 mobile, PIN to district, IFSC to bank, tap options |
 | Browser portal driver | `app/browser_portal.py`, `web/portal.js` | Fill a web form in a server Chromium, stream paced frames, user-only Submit |
 

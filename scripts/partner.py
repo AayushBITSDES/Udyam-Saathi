@@ -2,9 +2,11 @@
 
     python scripts/partner.py partners.json acme https://app.acme.example
     python scripts/partner.py partners.json acme https://app.acme.example --conversations 50 --per-day 5000
+    python scripts/partner.py partners.json acme https://app.acme.example --result-url https://api.acme.example/saathi
     python scripts/partner.py partners.json acme --remove
 
-Adding prints the partner's secret once; the file keeps only its hash. Running it again for the same partner makes a
+Adding prints the partner's secret once; the file keeps only its hash. With --result-url it also prints the secret that
+results are signed with, which the file has to keep. Running it again for the same partner makes a
 new secret and ends the old one. A running server picks the change up by itself.
 """
 
@@ -50,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("origins", nargs="*", help="sites that show the widget, like https://app.example.com")
     parser.add_argument("--conversations", type=int, default=CONVERSATIONS, help="open at once")
     parser.add_argument("--per-day", type=int, default=PER_DAY, help="started in one UTC day")
+    parser.add_argument("--result-url", default="", help="where the partner's server hears that a form was submitted")
     parser.add_argument("--remove", action="store_true")
     args = parser.parse_args(argv)
     data = {"token_key": secrets.token_urlsafe(32), "partners": {}}
@@ -69,11 +72,17 @@ def main(argv: list[str] | None = None) -> int:
         "secret_sha256": hashlib.sha256(secret.encode()).hexdigest(), "origins": args.origins,
         "conversations": args.conversations, "per_day": args.per_day,
     }
+    if args.result_url:
+        signing = f"sign_{secrets.token_urlsafe(32)}"
+        data["partners"][args.name] |= {"result_url": args.result_url, "signing_secret": signing}
     try:
         save(args.file, data)
     except ValueError as exc:
-        print(f"Not saved: {exc}. A site is written like https://app.example.com, with no path.")
+        print(f"Not saved: {exc}. A site is written like https://app.example.com, with no path, and a result address "
+              "like https://api.example.com/saathi.")
         return 1
+    if args.result_url:
+        print(f"Results are signed with this, for the partner's server to check them:\n{signing}")
     print(f"Saved {args.name}. Its secret, shown only now, belongs on the partner's server:\n{secret}")
     return 0
 

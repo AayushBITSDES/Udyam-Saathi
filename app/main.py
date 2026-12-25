@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import ipaddress
+import json
 import logging
 import secrets
 from collections import Counter
@@ -16,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
-from . import partners
+from . import partners, results
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
@@ -102,6 +103,7 @@ async def lifespan(app: FastAPI):
             app.state.browser = BrowserHost()
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
+            stack.push_async_callback(results.stop)
             await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
             if partners.enabled() and partners.book() is None:
                 raise RuntimeError("PARTNERS_FILE cannot be used. Fix it, or unset it to run without partners.")
@@ -236,11 +238,30 @@ def portal_lists() -> JSONResponse:
     return JSONResponse(portal_data(), headers={"Cache-Control": "public, max-age=3600"})
 
 
+async def small_body(request: Request, most: int = 2000) -> bytes:
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > most:
+            raise ValueError("too long")
+    return body
+
+
 @app.post("/api/partner/token")
-def partner_token(request: Request) -> JSONResponse:
-    """For a partner's server, never its page: its secret for a token that opens one conversation."""
+async def partner_token(request: Request) -> JSONResponse:
+    """For a partner's server, never its page: its secret for a token that opens one conversation. A `reference` in
+    the JSON body, the partner's own name for the conversation, comes back with its result."""
     partner = partners.check_secret(request.headers.get("authorization"))
-    token = partners.make_token(partner) if partner else None
+    reference = ""
+    if partner is not None:  # Nothing is read from anyone else.
+        try:
+            body = await small_body(request)
+            reference = json.loads(body).get("reference", "") if body else ""
+        except (ValueError, AttributeError):
+            reference = None
+        if not isinstance(reference, str) or not partners.REFERENCE.fullmatch(reference):
+            return JSONResponse({"error": "reference takes up to 100 letters, digits and . : _ -"}, status_code=422)
+    token = partners.make_token(partner, reference) if partner else None
     if token is None:
         return JSONResponse({"error": "Send a valid partner secret as a bearer token."}, status_code=401)
     return JSONResponse({"token": token, "expires_in": partners.TOKEN_SECONDS}, headers={"Cache-Control": "no-store"})
@@ -465,6 +486,15 @@ async def serve(socket: WebSocket, client: str | None = None, partner: partners.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
     link.client, link.partner = client, partner
 
+    told: bool | None = None  # Whether the partner has heard of this submission, and as verified or not.
+
+    def tell_partner(*, form: str, verified: bool) -> None:
+        nonlocal told
+        if partner is None or session.demo or (told is not None and told >= verified):
+            return  # Once each, unless the server now saw for itself what the phone had only said.
+        told = verified
+        results.submitted(partner, form=form, verified=verified)
+
     async def send(event: dict) -> None:
         page = event.pop("page", None)  # Which page a result came from: for the server only.
         if event["type"] == "error":
@@ -499,6 +529,9 @@ async def serve(socket: WebSocket, client: str | None = None, partner: partners.
                 settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
             elif data.get("type") == "pan_validated" and data.get("ok") is True:
                 settle_result({"type": "portal_event", "event": "pan_validated", "ok": True})
+        if event["type"] == "portal_relay" and (event.get("data") or {}).get("type") == "submitted":
+            official = event["data"].get("official") is True
+            tell_partner(form="official" if official else "practice", verified=not official)
         if (event["type"] == "portal_fill" and event.get("name") in VAULT_KINDS and portal["driver"] is not None):
             # The server types this one itself. The phone only notes that it happened, so it never gets the number.
             event = {**event, "value": masked(str(event.get("value") or ""))}
@@ -742,6 +775,9 @@ async def serve(socket: WebSocket, client: str | None = None, partner: partners.
             if (event == "portal_event" and message.get("event") in ("otp_verified", "pan_validated")
                     and isinstance(portal["driver"], OfficialDriver)):
                 continue  # The phone's echo of a result the server already settled from the page itself.
+            if (event == "portal_event" and message.get("event") == "submitted" and destination_ready
+                    and portal["driver"] is None):  # The form is in the phone's iframe: only its word for it.
+                tell_partner(form="practice", verified=False)
             if event == "portal_reopen":
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
@@ -831,7 +867,7 @@ async def serve(socket: WebSocket, client: str | None = None, partner: partners.
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-                picked = session.selected_lang
+                picked, told = session.selected_lang, None
                 link.forget()  # Nothing from before the Reset is sent again.
                 session = Session(photos=photos, audio=audio, official=session.official, faults=session.faults,
                                   browser_review=session.browser_review)

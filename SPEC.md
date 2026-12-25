@@ -46,6 +46,7 @@ app/
   lookup.py      states, find_pin over data/pincodes.json.gz, the portal's lookup data
   nic.py         NIC-2008 codes, Udyam exclusions, check_nic, find_nic (embedding search over the whole list)
   partners.py    partners: secrets, single-use tokens, sites and limits
+  results.py     tells a partner's server, in a signed message, that a form was submitted
   browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
   official_portal.py PORTAL_TARGET=official: the same page on the real Udyam form; the owner presses every button (the OTP sheet's Send presses Validate)
   prompts/system.md
@@ -216,13 +217,20 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 
 **Partners** (`app/partners.py`, on with `PARTNERS_FILE`). Each partner has a secret (kept as a SHA-256 hash), its sites, and limits on conversations open at once and started per UTC day. The server reads the file again when it changes. If the file is broken, the server does not start; if it breaks later, no partner gets in.
 
-- `POST /api/partner/token` with `Authorization: Bearer <secret>` → `{"token":str,"expires_in":120}`, or 401. For the partner's server only.
+- `POST /api/partner/token` with `Authorization: Bearer <secret>` → `{"token":str,"expires_in":120}`, or 401. For the partner's server only. An optional JSON body `{"reference":str}` (up to 100 letters, digits and `. : _ -`, else 422) is the partner's own name for the conversation. The token carries it unencrypted.
 - The widget's page is `/?partner=<name>`, and only that partner's sites may frame it and the form inside it.
 - The widget asks the page around it with `{"type":"udyam:token_request","id":int}`; `embed.js` answers `{"type":"udyam:token","id":int,"token":str}` from the page's `getToken`. The token goes to `/ws` as the subprotocol `udyam-partner.<token>`, with `udyam1`.
 - A token is signed, lasts 120 seconds and opens one conversation. A forged, late or used one is refused with 4401, even beside a right `ACCESS_CODE`. Which tokens were used, and the counts, live in each process's memory.
 - The phone comes back after a drop with its resume token alone. When that conversation is over, the widget asks for a new token. After three refusals in a row it stops and says so.
 - A partner at its limit gets the busy error and close 4429. First it gives up its own conversation whose phone has been gone longest.
 - With partners and no `ACCESS_CODE`, `/ws` refuses anyone without a token.
+
+**Results** (`app/results.py`, for a partner with a `result_url`). When the form is submitted, the server POSTs `{"id":str,"event":"submitted","partner":str,"reference":str,"form":"practice"|"official","verified":bool,"at":int}`: never a value from the form.
+
+- `verified` is true only when the practice form in the server's own Chromium reported it. From the iframe it is the phone's word, and on the official site the server cannot tell whose number it read, so both say false. In browser mode the phone's `portal_event` `submitted` is not passed on.
+- `Udyam-Signature: t=<unix time>,v1=<hex>` is HMAC-SHA256 over `<t>.<body>` with the partner's signing secret.
+- Anything but a 2xx is tried again after 2, 15, 60 and 300 seconds, with the same `id`, and then given up (`result_undelivered` in the log). Redirects are not followed. Waiting results are lost when the server stops.
+- One per form: a Reset starts another. A false one can be followed by a true one. The Demo sends none.
 
 ## WebSocket `/ws` (JSON messages)
 

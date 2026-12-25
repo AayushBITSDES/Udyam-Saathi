@@ -15,13 +15,16 @@ import re
 import secrets
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
 TOKEN_SECONDS = 120
 CONVERSATIONS, PER_DAY = 20, 1000  # A partner's limits, unless its entry says otherwise.
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+REFERENCE = re.compile(r"[\w.:-]{0,100}", re.ASCII)
+# Where results go: HTTPS, or plain HTTP to this same machine while building.
+RESULT_URL = re.compile(r"(?:https://[a-z0-9.-]+|http://(?:localhost|127\.0\.0\.1))(?::\d{1,5})?/[^\s#@]*", re.I)
 ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?")
 
 
@@ -32,6 +35,9 @@ class Partner:
     origins: tuple[str, ...]
     conversations: int = CONVERSATIONS  # Open at once.
     per_day: int = PER_DAY  # Started in one UTC day.
+    result_url: str = ""  # Where its server hears of a submission (results.py), if it wants to.
+    signing_secret: str = ""  # What those messages are signed with.
+    reference: str = ""  # The partner's own name for this conversation, from its token.
 
 
 @dataclass(frozen=True)
@@ -61,7 +67,10 @@ def _parse(text: str) -> Book:
         if (not NAME.fullmatch(name) or not re.fullmatch(r"[0-9a-f]{64}", entry["secret_sha256"])
                 or not all(map(ORIGIN.fullmatch, origins)) or not all(type(n) is int and n > 0 for n in limits)):
             raise ValueError(f"partner {name!r} is not valid")
-        partners[name] = Partner(name, entry["secret_sha256"], origins, *limits)
+        result_url, signing_secret = entry.get("result_url", ""), entry.get("signing_secret", "")
+        if result_url and (not RESULT_URL.fullmatch(result_url) or len(signing_secret) < 32):
+            raise ValueError(f"partner {name!r} has a result address or signing secret that is not valid")
+        partners[name] = Partner(name, entry["secret_sha256"], origins, *limits, result_url, signing_secret)
     return Book(data["token_key"].encode(), partners)
 
 
@@ -111,11 +120,12 @@ def _text(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def make_token(partner: Partner) -> str | None:
+def make_token(partner: Partner, reference: str = "") -> str | None:
     known = book()
     if known is None:  # The file broke since the secret was checked.
         return None
-    claims = {"partner": partner.name, "expires": int(time.time()) + TOKEN_SECONDS, "id": secrets.token_urlsafe(12)}
+    claims = {"partner": partner.name, "expires": int(time.time()) + TOKEN_SECONDS, "id": secrets.token_urlsafe(12),
+              "reference": reference}
     body = _text(json.dumps(claims, separators=(",", ":")).encode())
     return f"{body}.{_sign(known.token_key, body)}"
 
@@ -133,7 +143,8 @@ def redeem(token: str) -> Partner | None:
     if claims["expires"] <= now or claims["id"] in USED:
         return None
     USED[claims["id"]] = claims["expires"]
-    return known.partners.get(claims["partner"])
+    partner = known.partners.get(claims["partner"])
+    return replace(partner, reference=claims["reference"]) if partner else None
 
 
 def _today() -> int:
