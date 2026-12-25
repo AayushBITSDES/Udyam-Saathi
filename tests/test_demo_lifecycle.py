@@ -49,7 +49,7 @@ def test_only_first_demo_state_clears_the_previous_chat_and_iframe(server):
             assert 'Old question' in await chat.text_content()
             assert await page.evaluate(f'{name}.value') == 'Previous owner'
             await page.evaluate(emit, {'type': 'demo_state', 'state': 'running'})
-            await page.wait_for_function(f"{name}.value === ''", timeout=5000)
+            await page.wait_for_function(f"() => {name}.value === ''", timeout=5000)
             assert 'Old question' not in await chat.text_content()
             await page.evaluate(f"{name}.value = 'Demo owner'")
             await page.evaluate(emit, {'type': 'transcript', 'text': 'Demo question'})
@@ -65,13 +65,13 @@ def test_only_first_demo_state_clears_the_previous_chat_and_iframe(server):
 def test_fresh_socket_after_demo_restores_keyless_mic(server):
     async def run():
         async with phone(server) as page:
-            await page.wait_for_function("Udyam.state.portalTarget === 'practice'")
+            await page.wait_for_function("() => Udyam.state.portalTarget === 'practice'")
             await page.evaluate("Udyam.ws.emit({type:'demo_state', state:'paused'})")
             resume = page.locator('#btn-demo-continue')
             assert await resume.is_visible()
             # No resume token: the server starts a new conversation (a plain drop would resume this one).
             await page.evaluate('Udyam.state.resumeToken = null; window.previousSocket = Udyam.state.ws; previousSocket.close()')
-            await page.wait_for_function("Udyam.state.ws !== previousSocket && Udyam.state.portalTarget === 'practice'")
+            await page.wait_for_function("() => Udyam.state.ws !== previousSocket && Udyam.state.portalTarget === 'practice'")
             assert await resume.is_hidden()
             assert not await page.evaluate('Udyam.state.demo')
             # A stale Demo flag makes a keyless mic pause the old script instead of starting recognition.

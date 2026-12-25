@@ -136,6 +136,8 @@
     if (frameBound) return;
     frameBound = true;
     el.portalFrame.addEventListener("load", onFrameLoad);
+    // The form is a frame inside this page, so a partner's site must be allowed to show it as well.
+    el.portalFrame.src = "/portal/" + (U.host.partner ? "?partner=" + encodeURIComponent(U.host.partner) : "");
     el.panePortal.addEventListener("focusin", cancelPortalRecording);
     el.panePortal.addEventListener("pointerdown", cancelPortalRecording, true);
     window.addEventListener("blur", () => {
@@ -330,8 +332,9 @@
   }
 
   function bind() {
+    // Only the owner's own touch and typing go to the form: an event made by a script has isTrusted false.
     view.img.addEventListener("pointerdown", (e) => {
-      if (!usable()) return;
+      if (!e.isTrusted || !usable()) return;
       view.down = point(e);
       view.moved = 0;
       view.lastY = e.clientY;
@@ -347,7 +350,7 @@
     view.img.addEventListener("pointerup", (e) => {
       const start = view.down;
       view.down = null;
-      if (!start || view.moved > 8) return;
+      if (!e.isTrusted || !start || view.moved > 8) return;
       send(Object.assign({ kind: "click" }, point(e)));
       view.keys.value = "";
       view.keys.focus({ preventScroll: true }); // Phone keyboard for whatever field was tapped.
@@ -357,10 +360,10 @@
       e.preventDefault();
       send(Object.assign({ kind: "scroll", dy: e.deltaY }, point(e)));
     }, { passive: false });
-    view.keys.addEventListener("input", () => {
+    view.keys.addEventListener("input", (e) => {
       const text = view.keys.value.replace(/\n/g, "");
       view.keys.value = "";
-      if (text && usable()) send({ kind: "text", text });
+      if (e.isTrusted && text && usable()) send({ kind: "text", text });
     });
     view.keys.addEventListener("keydown", (e) => {
       if (e.key === "Tab" && e.shiftKey) {
@@ -372,7 +375,7 @@
         (typing ? el.textInput : el.btnMic).focus({ preventScroll: true });
         return;
       }
-      if (!KEYS.has(e.key) || !usable()) return;
+      if (!e.isTrusted || !KEYS.has(e.key) || !usable()) return;
       e.preventDefault();
       send({ kind: "key", key: e.key });
     });

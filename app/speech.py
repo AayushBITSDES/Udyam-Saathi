@@ -587,37 +587,41 @@ class Listener:
         self.reader = asyncio.create_task(self._read(self.conn))
         await self.send({"type": "live_state", "on": True})
 
-    async def audio(self, b64, card=None) -> None:
+    async def audio(self, b64, card=None) -> float:
+        """One frame of the owner's microphone. Returns the seconds of speech-to-text it used."""
         if not self.on:
-            return
+            return 0.0
         if self.opened_lang != self._recognition_lang():
             self.language_changed()  # Never forward speech to a connection in the old language.
-            return
+            return 0.0
         self.frame_card = card if isinstance(card, str) and card else None
-        self._note(b64)
+        seconds = self._note(b64)
         now = time.monotonic()
         if self.session.secure_open:  # Never send speech to STT while a secure number is being typed.
             if now - self.last_sent > PING_EVERY:
                 await self._forward({"event": "ping"})
                 self.last_sent = now
-            return
+            return 0.0
         if not isinstance(b64, str) or not b64 or len(b64) > MAX_FRAME_B64:
-            return
+            return 0.0
+        if not seconds:
+            return 0.0  # Not audio this server can read, so not audio it can count either.
         await self._forward({"event": "audio_input", "audio": b64})
         self.last_sent = now
+        return seconds
 
-    def _note(self, b64) -> None:
+    def _note(self, b64) -> float:
         """Keep this frame's place on the audio clock, its card and its loudness; drop the frames too old to
-        matter. Decoded only to measure it."""
+        matter. Decoded only to measure it. Returns its length in seconds."""
         if not isinstance(b64, str) or not b64 or len(b64) > MAX_FRAME_B64:
-            return
+            return 0.0
         try:
             pcm = base64.b64decode(b64, validate=True)
         except ValueError:
-            return
+            return 0.0
         samples = array("h", pcm[: len(pcm) // 2 * 2])
         if not samples:
-            return  # Not even one sample: no audio to place.
+            return 0.0  # Not even one sample: no audio to place.
         if sys.byteorder == "big":
             samples.byteswap()  # The browser sends little-endian PCM.
         seconds = len(samples) / SAMPLE_RATE
@@ -626,6 +630,7 @@ class Listener:
         self.heard += seconds
         while self.frames and self.frames[0][0] < self.heard - ONSET_HISTORY:
             self.frames.popleft()
+        return seconds
 
     def start_card(self) -> str | None:
         """The card this utterance answers: the one every possible start since the last final began under, if

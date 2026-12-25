@@ -33,8 +33,9 @@ def scripted():
     )
 
 
-def back(hello, seen):
-    return f"/ws?resume={hello['resume']}&seen={seen}"
+def back(hello, seen, extra=""):
+    """The phone's reconnect: its count in the URL, its token only in the handshake."""
+    return {"url": f"/ws?seen={seen}{extra}", "subprotocols": ["udyam1", f"udyam-resume.{hello['resume']}"]}
 
 
 def until_quiet(socket):
@@ -57,7 +58,7 @@ def test_the_phone_comes_back_to_the_same_conversation_and_its_card_still_confir
         card = next(e for e in turn if e["type"] == "readback")
         assert ("organisation_type", "Proprietary") in fills(turn)
         first.close(1001)  # The network goes; the phone had everything so far.
-        with client.websocket_connect(back(hello, 1 + len(turn))) as second:
+        with client.websocket_connect(**back(hello, 1 + len(turn))) as second:
             again = second.receive_json()
             assert again == {**hello, "resumed": True}
             tapped = send_turn(second, "readback_yes", card=card["id"])
@@ -73,13 +74,13 @@ def test_what_the_phone_missed_comes_again_once_and_in_order(ws_client):
         turn = send_turn(first, "user_text", text="proprietary, Sunita Catering")
         card = next(e for e in turn if e["type"] == "readback")
         first.close(1001)
-        with client.websocket_connect(back(hello, 3)) as second:  # It got the hello and two events only.
+        with client.websocket_connect(**back(hello, 3)) as second:  # It got the hello and two events only.
             assert second.receive_json()["resumed"] is True
             assert [second.receive_json() for _ in turn[2:]] == turn[2:]
             tapped = send_turn(second, "readback_yes", card=card["id"])
             seen = 1 + len(turn) + len(tapped)
             second.close(1001)
-            with client.websocket_connect(back(hello, seen)) as third:  # It had everything: nothing comes again.
+            with client.websocket_connect(**back(hello, seen)) as third:  # It had everything: nothing comes again.
                 assert third.receive_json()["resumed"] is True
                 last = send_turn(third, "user_text", text="aage")
     assert tapped[0]["type"] != "readback" and ("business_name", "Sunita Catering") in fills(tapped)
@@ -94,7 +95,7 @@ def test_a_reply_that_lands_while_the_phone_is_away_is_sent_when_it_comes_back(w
         first.send_json({"type": "user_text", "text": "proprietary, Sunita Catering", "id": "m1"})
         first.close(1001)  # Gone before any of the answer arrived.
         time.sleep(0.3)
-        with client.websocket_connect(back(hello, 1)) as second:
+        with client.websocket_connect(**back(hello, 1)) as second:
             assert second.receive_json()["resumed"] is True
             missed = until_quiet(second)
             card = next(e for e in missed if e["type"] == "readback")
@@ -111,7 +112,7 @@ def test_a_phone_whose_old_socket_still_looks_open_takes_over_from_it(ws_client)
         hello = first.receive_json()
         turn = send_turn(first, "user_text", text="proprietary, Sunita Catering")
         card = next(e for e in turn if e["type"] == "readback")
-        with client.websocket_connect(back(hello, 1 + len(turn))) as second:
+        with client.websocket_connect(**back(hello, 1 + len(turn))) as second:
             assert second.receive_json()["resumed"] is True
             with pytest.raises(WebSocketDisconnect):
                 first.receive_json()  # The server let the old socket go.
@@ -128,15 +129,14 @@ def test_too_late_a_goodbye_or_a_count_never_sent_starts_a_new_conversation(ws_c
             first.close(1001)
             time.sleep(0.8)  # Longer than RESUME_SECONDS: the conversation has ended.
             assert late["resume"] not in LINKS
-            with client.websocket_connect(back(late, 1)) as second:
+            with client.websocket_connect(**back(late, 1)) as second:
                 fresh = second.receive_json()
         assert "resumed" not in fresh and fresh["resume"] != late["resume"]
 
         with client.websocket_connect("/ws") as first:
             hello = first.receive_json()
-            for path in (back(hello, -1), f"/ws?resume={hello['resume']}&seen=x", f"/ws?resume={hello['resume']}&seen=²",
-                         back({"resume": "nope"}, 1)):  # Not a count, or not a conversation: never offered.
-                with client.websocket_connect(path) as other:
+            for path in (back(hello, -1), back(hello, "x"), back(hello, "²"), back({"resume": "nope"}, 1)):  # Not a count, or not a conversation: never offered.
+                with client.websocket_connect(**path) as other:
                     assert "resumed" not in other.receive_json()
             turn = send_turn(first, "user_text", text="proprietary, Sunita Catering")  # The first one carries on.
             assert any(e["type"] == "readback" for e in turn)
@@ -157,10 +157,10 @@ def test_a_count_the_server_cannot_answer_ends_that_conversation_and_starts_a_ne
     a Reset): it starts a new conversation, so the old one ends now instead of holding a place for two minutes."""
     agent, _ = scripted()
     with ws_client(agent) as client:
-        for path in (lambda hello: back(hello, 99), lambda hello: back(hello, 0) + "&fresh=1"):
+        for path in (lambda hello: back(hello, 99), lambda hello: back(hello, 0, "&fresh=1")):
             with client.websocket_connect("/ws") as first:
                 hello = first.receive_json()
-                with client.websocket_connect(path(hello)) as second:
+                with client.websocket_connect(**path(hello)) as second:
                     fresh = second.receive_json()
                     assert "resumed" not in fresh and fresh["resume"] != hello["resume"]
                     gone(hello)
@@ -180,12 +180,12 @@ def test_resume_can_be_turned_off_and_still_needs_the_access_code(ws_client, mon
         monkeypatch.setenv("ACCESS_CODE", "tiffin-42")
         with client.websocket_connect("/ws?code=tiffin-42") as first:
             hello = first.receive_json()
-            with client.websocket_connect(back(hello, 1)) as stranger:  # The token alone is not enough.
+            with client.websocket_connect(**back(hello, 1)) as stranger:  # The token alone is not enough.
                 assert stranger.receive_json()["message"] == "This link needs a valid access code."
                 with pytest.raises(WebSocketDisconnect):
                     stranger.receive_json()
             first.close(1001)
-            with client.websocket_connect(back(hello, 1) + "&code=tiffin-42") as second:
+            with client.websocket_connect(**back(hello, 1, "&code=tiffin-42")) as second:
                 assert second.receive_json()["resumed"] is True
 
 
@@ -221,7 +221,7 @@ def test_a_send_that_stalls_closes_the_socket_so_the_phone_comes_back_for_it(ws_
                 got.append(first.receive_json())
         assert not [e for e in got if e["type"] == "readback"]
         first.close(1000)  # A browser answers the server's close with the same code: still not a goodbye.
-        with client.websocket_connect(back(hello, 1 + len(got))) as second:
+        with client.websocket_connect(**back(hello, 1 + len(got))) as second:
             assert second.receive_json()["resumed"] is True
             missed = until_quiet(second)
             card = next(e for e in missed if e["type"] == "readback")
@@ -242,12 +242,68 @@ def test_after_a_reset_nothing_from_before_it_comes_again(ws_client):
         assert first.receive_json()["message"] == "Unrecognized message type."
         fresh = send_turn(first, "user_text", text="namaste")
         first.close(1001)
-        with client.websocket_connect(back(hello, 1 + len(turn) + 2 + len(fresh))) as second:
+        with client.websocket_connect(**back(hello, 1 + len(turn) + 2 + len(fresh))) as second:
             assert second.receive_json()["resumed"] is True
             second.close(1001)
-        with client.websocket_connect(back(hello, 1)) as stale:  # It missed the Reset: no old fill comes back.
+        with client.websocket_connect(**back(hello, 1)) as stale:  # It missed the Reset: no old fill comes back.
             assert "resumed" not in stale.receive_json()
     assert ("organisation_type", "Proprietary") in fills(turn)
+
+
+BANK = "50100234567891"
+
+
+def bank_fill(client_socket):
+    """The bank account typed in the secure box, on its way to the form."""
+    turn = send_turn(client_socket, "secure_value", kind="bank_account", value=BANK)
+    return turn, next(e for e in turn if e["type"] == "portal_fill" and e["name"] == "bank_account")
+
+
+def test_the_token_in_the_url_brings_nothing_back(ws_client):
+    """URLs end up in proxy logs, so a token read there must open nothing."""
+    agent, _ = make_agent(say("Thanks."), say("Next."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        bank_fill(first)
+        with client.websocket_connect(f"/ws?resume={hello['resume']}&seen=1") as other:
+            assert "resumed" not in other.receive_json()
+        assert send_turn(first, "user_text", text="next")  # The phone never noticed.
+
+
+def test_a_number_the_form_has_is_never_sent_again(ws_client):
+    agent, _ = make_agent(say("Thanks."), say("Next."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        turn, fill = bank_fill(first)
+        assert fill["value"] == BANK
+        link = LINKS[hello["resume"]]
+        assert any(BANK in text for _, text, _ in link.kept)
+        first.send_json({"type": "portal_fill_ack", "fill": fill["fill"], "name": "bank_account", "ok": True})
+        first.send_json({"type": "nonsense"})
+        assert first.receive_json()["message"] == "Unrecognized message type."
+        assert not any(BANK in text for _, text, _ in link.kept) and not link.fills
+
+        # Someone else with the token cannot know the count: too low, and the phone's conversation is left alone.
+        with client.websocket_connect(**back(hello, 1)) as thief:
+            fresh = thief.receive_json()
+            assert "resumed" not in fresh and fresh["resume"] != hello["resume"]
+        later = send_turn(first, "user_text", text="next")
+        assert any(e["type"] == "assistant" and e["text"] == "Next." for e in later)
+
+        first.close(1001)  # The phone itself still comes back as before.
+        with client.websocket_connect(**back(hello, 1 + len(turn) + 1 + len(later))) as second:
+            assert second.receive_json()["resumed"] is True
+
+
+def test_a_number_the_phone_missed_still_reaches_the_form(ws_client):
+    agent, _ = make_agent(say("Thanks."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as first:
+        hello = first.receive_json()
+        turn, _ = bank_fill(first)
+        first.close(1001)
+        with client.websocket_connect(**back(hello, 1)) as second:
+            assert second.receive_json()["resumed"] is True
+            assert [second.receive_json() for _ in turn] == turn
 
 
 class GoneSocket:
@@ -348,7 +404,7 @@ def test_back_in_browser_mode_the_phone_gets_a_fresh_picture_of_the_portal(ws_cl
         assert first.receive_bytes().endswith(b"form")  # The first picture; the phone drops before drawing it.
         first.send_json({"type": "portal_ready", "target": "practice", "hostname": None})
         first.close(1001)
-        with client.websocket_connect(back(hello, 2)) as second:
+        with client.websocket_connect(**back(hello, 2)) as second:
             assert second.receive_json()["resumed"] is True
             time.sleep(0.3)  # Frames are paced; the turn below only marks a point after which none is due.
             second.send_json({"type": "user_text", "text": "namaste"})
@@ -384,7 +440,7 @@ def test_back_in_browser_mode_the_phone_is_shown_its_ready_form_again_before_its
         first.send_json({"type": "portal_ready", "target": "practice", "hostname": None})
         send_turn(first, "user_text", text="namaste")  # The acknowledgement is in: the form is ready.
         first.close(1001)
-        with client.websocket_connect(back(hello, 2)) as second:
+        with client.websocket_connect(**back(hello, 2)) as second:
             assert second.receive_json()["resumed"] is True
             missed = second.receive_json()
             while missed["type"] != "thinking" or missed["on"] is not False:
@@ -408,7 +464,7 @@ def test_back_on_the_official_setup_without_its_form_the_phone_is_shown_the_prac
         mode = first.receive_json()
         assert mode == {"type": "portal_mode", "mode": "iframe"}
         first.close(1001)  # Its acknowledgement never arrived.
-        with client.websocket_connect(back(hello, 2)) as second:
+        with client.websocket_connect(**back(hello, 2)) as second:
             assert second.receive_json()["resumed"] is True
             second.send_json({"type": "nonsense"})  # Answered at once, after anything phone_back sends.
             assert second.receive_json() == mode
@@ -437,7 +493,7 @@ def test_back_after_the_form_closed_the_phone_still_shows_it_closed(ws_client, m
         turn = send_turn(first, "user_text", text="namaste")
         assert {"type": "portal_closed"} in turn
         first.close(1001)
-        with client.websocket_connect(back(hello, 2 + len(turn))) as second:
+        with client.websocket_connect(**back(hello, 2 + len(turn))) as second:
             assert second.receive_json()["resumed"] is True
             second.send_json({"type": "nonsense"})
             again = []
@@ -509,7 +565,7 @@ def test_back_while_a_reopen_waits_its_turn_the_phone_waits_for_the_new_form(ws_
         first.send_json({"type": "portal_reopen"})  # Waits behind it.
         time.sleep(0.2)
         first.close(1001)
-        with client.websocket_connect(back(hello, 2 + len(got))) as second:
+        with client.websocket_connect(**back(hello, 2 + len(got))) as second:
             assert second.receive_json()["resumed"] is True
             after = []
             while (event := second.receive_json()) != {"type": "thinking", "on": False}:
@@ -593,7 +649,7 @@ def test_an_official_result_the_page_shows_while_the_phone_is_away_is_settled_wi
         assert first.receive_json()["message"] == "Unrecognized message type."
         first.close(1001)
         client.portal.call(drivers[0].once, "pan_validated", {"type": "pan_validated", "ok": True})
-        with client.websocket_connect(back(hello, 3)) as second:
+        with client.websocket_connect(**back(hello, 3)) as second:
             assert second.receive_json()["resumed"] is True
             missed = []
             while (event := second.receive_json()).get("type") != "portal_mode":

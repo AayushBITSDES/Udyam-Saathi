@@ -373,6 +373,24 @@ def test_browser_mode_routes_fills_input_and_reset_to_the_driver(ws_client, monk
     assert {"type": "portal_reset", "generation": 1} in fake.jobs and fake.closed and fake.jobs[0] == "screencast"
 
 
+def test_browser_mode_keeps_id_numbers_on_the_server(ws_client, monkeypatch):
+    """The server types them into its own page, so the phone's copy of the fill shows only the last 4."""
+    fake = FakeDriver()
+
+    async def opened(host, base, send, send_bytes, kind=None):
+        return fake
+
+    monkeypatch.setenv("PORTAL_MODE", "browser")
+    monkeypatch.setattr(main, "open_driver", opened)
+    agent, _ = make_agent(say("Thanks."))
+    with ws_client(agent) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        assert socket.receive_json() == {"type": "portal_mode", "mode": "browser"}
+        events = send_turn(socket, "secure_value", kind="bank_account", value="50100234567891")
+    assert has_fill(fake.jobs, "bank_account", "50100234567891")
+    assert has_fill(events, "bank_account", "XXXX XXXX 7891") and "50100234567891" not in str(events)
+
+
 def test_a_reset_before_chromium_is_ready_keeps_the_new_conversations_fills(ws_client, monkeypatch):
     fake, launching, ready = FakeDriver(), asyncio.Event(), asyncio.Event()
 

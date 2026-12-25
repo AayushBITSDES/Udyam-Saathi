@@ -128,7 +128,7 @@ def test_browser_mode_otp_rejects_stale_and_missing_tickets_on_both_challenges(s
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-            await page.wait_for_function("document.getElementById('confirm-text').textContent.includes('final OTP')")
+            await page.wait_for_function("() => document.getElementById('confirm-text').textContent.includes('final OTP')")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
             await until(lambda: len(sent_codes(sent)) == 3)
