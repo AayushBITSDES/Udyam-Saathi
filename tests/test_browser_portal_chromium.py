@@ -110,7 +110,7 @@ def test_real_chromium_fills_by_keystroke_and_only_the_owner_submits(live_server
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-            await page.wait_for_function("document.getElementById('confirm-text').textContent.includes('get the final OTP?')")
+            await page.wait_for_function("() => document.getElementById('confirm-text').textContent.includes('get the final OTP?')")
             assert await page.is_hidden("#final-otp-box")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
@@ -182,11 +182,11 @@ def test_real_chromium_applies_a_pan_correction_before_validating_again(live_ser
             await page.wait_for_selector("#sec-rest:not([hidden])", timeout=10000)
             assert await page.is_disabled("#f-pan_dob")  # Locked once validated.
             await driver.fill("pan_dob", "13/08/1986")  # The correction.
-            await page.wait_for_function("document.getElementById('f-pan_dob').value === '13/08/1986'")
+            await page.wait_for_function("() => document.getElementById('f-pan_dob').value === '13/08/1986'")
             await page.wait_for_selector("#pan-ok", state="hidden")  # The old approval is gone.
             assert not await page.is_disabled("#f-pan_dob")
             await driver.action("validate_pan", demo=False)
-            await page.wait_for_function("!document.getElementById('pan-ok').hidden", timeout=10000)
+            await page.wait_for_function("() => !document.getElementById('pan-ok').hidden", timeout=10000)
             for _ in range(50):
                 if len(answers()) == 2:
                     break
