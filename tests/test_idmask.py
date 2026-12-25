@@ -420,7 +420,7 @@ def test_mask_ids_hides_ids_typed_or_spoken_in_any_language():
     "text",
     [
         "Mera mobile 9876543210 hai, PIN 421301, started 15/03/2024.",
-        "+91 98765 43210", f"GSTIN {GSTIN}", "IFSC SBIN0001234", "OTP 482193", "a/c 123456789012345",
+        "+91 98765 43210", f"GSTIN {GSTIN}", "IFSC SBIN0001234", "code 482193", "123456789012345",
         "मेरा मोबाइल ९८७६५४३२१० है", "I do sell food, ek do teen", "  spaced\n\ttext  ", "",
     ],
 )
@@ -477,14 +477,14 @@ def test_one_checksum_decides_a_labeled_aadhaar_and_a_spoken_mobile():
 def test_masking_one_id_leaves_the_rest_of_the_message_unchanged():
     names = "zero one two three four five six seven eight nine".split()
     words = " ".join(names[int(d)] for d in A)
-    pin = "४२१३०१"
+    pin, otp = "४२१३०१", hidden("otp")
     text = (
         f"aadhaar {words}. mobile nine eight seven six five four three two one zero, "
         f"otp four eight two one nine three, ek do teen, pin {pin}"
     )
     assert mask_ids(text) == (
         f"aadhaar {hidden('aadhaar')}. mobile nine eight seven six five four three two one zero, "
-        f"otp four eight two one nine three, ek do teen, pin {pin}"
+        f"otp {otp}, ek do teen, pin {pin}"
     )
     assert mask_ids(f"aadhaar {A} pin {pin}") == f"aadhaar {hidden('aadhaar')} pin {pin}"
     code = "four eight two one nine three"
