@@ -184,7 +184,7 @@ Each conversation lives in the memory of one server process and nothing is writt
 - **Region.** Host in India (for example AWS `ap-south-1`) to keep speech round trips to Sarvam short.
 - **Origins.** Only the app's own pages can open `/ws` from a browser. To let another site or a WebView app connect, list its origin in `ALLOWED_ORIGINS` (comma separated, for example `https://app.example.com`). Your proxy must pass the public host name in `Host` or `X-Forwarded-Host`; if neither matches, the page stays on "Reconnecting" and the server logs `origin_refused`. This stops other websites, not scripts, so still set `ACCESS_CODE`.
 - **Access.** Anyone who can open `/ws` can spend your provider credit. Set `ACCESS_CODE` and share `https://your-host/#code=...` privately. URL-encode the code (for example, `+` becomes `%2B`). The fragment stays out of HTTP requests. The page removes it from the address bar and keeps it in memory for reconnects. **After a full reload, reopen the original link.** Old `?code=` links still work but expose the code in the first request URL and potentially in logs and referrers.
-- **Hosting.** Require HTTPS/WSS. Pass `Sec-WebSocket-Protocol` through your proxy without logging it: it carries the code as a base64url token, not encryption. The app warns at startup if provider keys are set without `ACCESS_CODE`. `MAX_CONNECTIONS` (default 50), `MAX_CONNECTIONS_PER_CLIENT` (default 20 from one public address) and `MAX_TURNS` (300 messages per conversation, across reconnects) cap use. `RESUME_SECONDS` (default 120) is how long a conversation waits for its phone after a dropped connection. On a full server, a new visitor takes the place of the conversation whose phone has been gone longest. The per-address limit needs the visitor's real address: uvicorn takes it from `X-Forwarded-For` when the proxy is on the same machine (as in the setup below); for a proxy elsewhere, set `FORWARDED_ALLOW_IPS` to its address, never to `*`. Many phones on one venue's wifi share one address, so raise the limit for an event. Add a per-visitor rate limit at your proxy.
+- **Hosting.** Require HTTPS/WSS. Pass `Sec-WebSocket-Protocol` through your proxy without logging it: it carries the code as a base64url token, not encryption. The app warns at startup if provider keys are set without `ACCESS_CODE`. `MAX_CONNECTIONS` (default 50), `MAX_CONNECTIONS_PER_CLIENT` (default 20 from one public address) and `MAX_TURNS` (300 messages per conversation, across reconnects) cap use. `MAX_LIVE_MINUTES` (default 60) caps hands-free listening in one conversation. `RESUME_SECONDS` (default 120) is how long a conversation waits for its phone after a dropped connection. On a full server, a new visitor takes the place of the conversation whose phone has been gone longest. The per-address limit needs the visitor's real address: uvicorn takes it from `X-Forwarded-For` when the proxy is on the same machine (as in the setup below); for a proxy elsewhere, set `FORWARDED_ALLOW_IPS` to its address, never to `*`. Many phones on one venue's wifi share one address, so raise the limit for an event. Add a per-visitor rate limit at your proxy.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
 - **Headers.** Every answer carries a content policy (own scripts only, plus Google Fonts), `nosniff`, no referrer, and microphone and camera for this app alone (`app/headers.py`). Other sites cannot put the app in a frame unless you list them in `EMBED_ORIGINS`. Over HTTPS it also sends HSTS, so pass `X-Forwarded-Proto`. A script or font from a new host needs adding to the policy. `/docs` and `/openapi.json` are off.
@@ -229,6 +229,34 @@ A reference setup for a pilot:
 
 `mount` returns `{ frame, unmount }`. Both sites need HTTPS for the microphone. If the site sends a content policy, allow your Udyam Saathi host in `script-src` and `frame-src`, and do not block the microphone in its `Permissions-Policy`.
 
+**For another company,** give it its own key instead of using `EMBED_ORIGINS`:
+
+1. On your server, add it. This prints its secret once and keeps only a hash:
+
+   ```bash
+   .venv/bin/python scripts/partner.py /opt/udyam-saathi/partners.json acme https://app.acme.example
+   ```
+
+2. Set `PARTNERS_FILE=/opt/udyam-saathi/partners.json` and restart. The server's user must be able to read the file. Later changes need no restart.
+3. The company's server swaps the secret for a token, one per conversation, after checking who its user is:
+
+   ```bash
+   curl -X POST https://your-saathi-host/api/partner/token -H "Authorization: Bearer $SAATHI_SECRET"
+   ```
+
+4. Its page gets the token from its own server:
+
+   ```html
+   <script>
+     UdyamSaathi.mount("#saathi", {
+       partner: "acme",
+       getToken: () => fetch("/my-server/saathi-token").then((r) => r.json()).then((r) => r.token),
+     });
+   </script>
+   ```
+
+The secret must never be in a page or an app. By default a partner can have 20 conversations open and start 1,000 a day; `--conversations` and `--per-day` change that. Run the script again to replace a secret, or with `--remove` to end the account. The counts are per server process and start again when it restarts.
+
 The widget runs on your server's address, not the site's. The browser keeps the two apart, so the site's scripts cannot read ID numbers or press Submit. Copying the app's files into the site would lose that. Only list sites you trust: a site that shows the widget can still draw over it.
 
 ## Using this code in your product
@@ -241,6 +269,7 @@ Udyam is one form. The same pieces suit any guided form where a first-time user 
 | Pending, then confirmed | `app/fields.py`, `app/tools.py` | Nothing is written until the user confirms a read-back card |
 | Provider-neutral turn loop | `app/agent.py` | Responses API with tools and streaming, on OpenAI or Sarvam Token Factory |
 | Voice in 10 languages | `app/speech.py`, `app/sarvam.py`, `web/speech.js`, `web/live.js` | Streamed TTS, hands-free STT with barge-in, Hinglish detection |
+| Widget and partner keys | `web/embed.js`, `web/host.js`, `app/partners.py` | Show it on another site, with a key, sites and limits for each company |
 | Checked inputs | `app/fields.py`, `app/lookup.py` | +91 mobile, PIN to district, IFSC to bank, tap options |
 | Browser portal driver | `app/browser_portal.py`, `web/portal.js` | Fill a web form in a server Chromium, stream paced frames, user-only Submit |
 

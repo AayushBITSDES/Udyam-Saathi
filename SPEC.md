@@ -45,6 +45,7 @@ app/
   sarvam.py      SarvamClient: stt, tts, ocr; Sarvam model + speaker per language, voice gender
   lookup.py      states, find_pin over data/pincodes.json.gz, the portal's lookup data
   nic.py         NIC-2008 codes, Udyam exclusions, check_nic, find_nic (embedding search over the whole list)
+  partners.py    partners: secrets, single-use tokens, sites and limits
   browser_portal.py  PORTAL_MODE=browser: one server-side Chromium, a page per session, paced frames + owner input
   official_portal.py PORTAL_TARGET=official: the same page on the real Udyam form; the owner presses every button (the OTP sheet's Send presses Validate)
   prompts/system.md
@@ -59,6 +60,7 @@ web/             chat UI (single page, no build step), scripts loaded in this or
   base.js          feature strings, t(), shared state
   speech.js        reply audio playback           chat.js     owner and assistant bubbles, text box
   cards.js         progress, read-back card, AI panel   ai-stats.js  the AI panel's lines: who answered, how fast
+  host.js          asks the page around a partner's widget for a token
   embed.js         the widget loader another site's page uses; not loaded by the app itself
   portal.js        portal tab: iframe bridge or browser-mode frames
   sheets.js        secure sheet, input boxes, tap answers   otp-retry.js  wrong, expired, resent OTP notes
@@ -102,6 +104,7 @@ DEBUG_TIMING=          # 1 logs first-text / first-audio milliseconds (timings o
 LIVE_MODE=1            # 0 turns off hands-free mode
 LIVE_SILENCE_MS=1200   # silence that ends a hands-free turn (Sarvam VAD silence_duration_ms)
 EMBED_ORIGINS=         # other sites that may show the app in a frame, comma separated (https://app.example.com); unset: none
+PARTNERS_FILE=         # partners' secrets (hashed), sites and limits, written by scripts/partner.py; see "Partners" below
 PORTAL_MODE=iframe     # browser: run the portal in a server-side Chromium (needs requirements-browser.txt)
 PORTAL_CHROMIUM=       # path to a Chromium binary, if Playwright's own is not installed
 PORTAL_BASE_URL=       # where that Chromium loads /portal/ from; default http://127.0.0.1:<server port>
@@ -114,6 +117,7 @@ ACCESS_CODE=           # when set, /ws needs the code (shared link /#code=..., s
 MAX_CONNECTIONS=50     # conversations per server, counting ones waiting for a dropped phone; past it a new one takes the place of the one waiting longest, or, if none is waiting, gets an error and close 4429
 MAX_CONNECTIONS_PER_CLIENT=20  # the same for one public address (one /64 for IPv6); private and local addresses are not counted, as they are usually a proxy
 MAX_TURNS=300          # queued turns plus Resets per conversation, across reconnects (not portal_reopen); at the cap, live listening stops and further turns get an error. Reset can still clear the form but never restores the budget.
+MAX_LIVE_MINUTES=60    # hands-free audio sent to speech-to-text per conversation, across Resets and reconnects; then listening stops and the rest carries on
 RESUME_SECONDS=120     # how long a conversation waits for its phone after a dropped connection; 0 ends it at once
 DEMO=1                 # 0 turns the scripted Demo off (no button, no script audio made at startup)
 TEST_SWITCHES=         # 1 shows two menu switches that simulate the AI model or Sarvam voice going down (see below)
@@ -209,6 +213,16 @@ Tool errors come back as text (`"refused: ..."`) so the model can recover. The t
 `app/headers.py` adds these to every HTTP answer: a `Content-Security-Policy` (scripts from the app only, its inline ones by hash; styles from the app and Google Fonts; no inline `style` attributes; frames of the app only, and by the app and the sites in `EMBED_ORIGINS`), `X-Frame-Options: SAMEORIGIN` (left out while `EMBED_ORIGINS` names a site, as it cannot), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that keeps the microphone and camera to the app, and `Strict-Transport-Security` over HTTPS. The FastAPI docs pages are off.
 
 **The widget** (`web/embed.js`). Another site loads this script and calls `UdyamSaathi.mount(target)`, which opens the app in an iframe on the app's own origin with microphone, camera and autoplay allowed. The host page and the widget share nothing: its scripts cannot reach the conversation, the ID numbers or the form's buttons. In browser mode the phone forwards only trusted taps and keys (`event.isTrusted`) to the form.
+
+**Partners** (`app/partners.py`, on with `PARTNERS_FILE`). Each partner has a secret (kept as a SHA-256 hash), its sites, and limits on conversations open at once and started per UTC day. The server reads the file again when it changes. If the file is broken, the server does not start; if it breaks later, no partner gets in.
+
+- `POST /api/partner/token` with `Authorization: Bearer <secret>` → `{"token":str,"expires_in":120}`, or 401. For the partner's server only.
+- The widget's page is `/?partner=<name>`, and only that partner's sites may frame it and the form inside it.
+- The widget asks the page around it with `{"type":"udyam:token_request","id":int}`; `embed.js` answers `{"type":"udyam:token","id":int,"token":str}` from the page's `getToken`. The token goes to `/ws` as the subprotocol `udyam-partner.<token>`, with `udyam1`.
+- A token is signed, lasts 120 seconds and opens one conversation. A forged, late or used one is refused with 4401, even beside a right `ACCESS_CODE`. Which tokens were used, and the counts, live in each process's memory.
+- The phone comes back after a drop with its resume token alone. When that conversation is over, the widget asks for a new token. After three refusals in a row it stops and says so.
+- A partner at its limit gets the busy error and close 4429. First it gives up its own conversation whose phone has been gone longest.
+- With partners and no `ACCESS_CODE`, `/ws` refuses anyone without a token.
 
 ## WebSocket `/ws` (JSON messages)
 

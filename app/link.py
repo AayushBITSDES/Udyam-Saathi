@@ -59,6 +59,8 @@ class Link:
         self.waiting = False  # The phone is gone and may still come back.
         self.given_up = asyncio.Event()  # Set when its place goes to someone who is here.
         self.client: str | None = None  # Whose conversation it is, as far as the network tells (main.client_key).
+        self.partner = None  # The partner whose token opened it (partners.Partner), if one did.
+        self.left = False  # The phone came back only to start afresh.
         if self.token:
             LINKS[self.token] = self
 
@@ -235,6 +237,7 @@ class Link:
             # socket, if it still looks open, is closed: the phone has left it.
             old, self.socket = self.socket, None
             self._let_go(old)
+            self.left = True
             answer.set_result(False)
             return ENDED
         old, self.socket = self.socket, None  # Messages sent from here on are kept, and go out below.
@@ -293,11 +296,12 @@ class Link:
         self.forget()
 
 
-def give_up_oldest(client: str | None = None) -> bool:
-    """The server is full: end the conversation whose phone has been gone longest (only this client's, if given), so
-    someone who is here gets its place. False when every conversation has its phone."""
+def give_up_oldest(client: str | None = None, partner: str | None = None) -> bool:
+    """The server is full: end the conversation whose phone has been gone longest (only this client's or
+    partner's, if given), so someone who is here gets its place. False when every conversation has its phone."""
     waiting = [link for link in LINKS.values() if link.waiting and not link.given_up.is_set()
-               and (client is None or link.client == client)]
+               and (client is None or link.client == client)
+               and (partner is None or (link.partner is not None and link.partner.name == partner))]
     if not waiting:
         return False
     min(waiting, key=lambda link: link.dropped_at or 0).given_up.set()

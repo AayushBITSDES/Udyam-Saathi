@@ -136,6 +136,8 @@
     if (frameBound) return;
     frameBound = true;
     el.portalFrame.addEventListener("load", onFrameLoad);
+    // The form is a frame inside this page, so a partner's site must be allowed to show it as well.
+    el.portalFrame.src = "/portal/" + (U.host.partner ? "?partner=" + encodeURIComponent(U.host.partner) : "");
     el.panePortal.addEventListener("focusin", cancelPortalRecording);
     el.panePortal.addEventListener("pointerdown", cancelPortalRecording, true);
     window.addEventListener("blur", () => {

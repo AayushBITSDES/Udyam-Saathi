@@ -5,20 +5,22 @@ import hashlib
 import os
 import re
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from starlette.datastructures import MutableHeaders
+
+from .partners import ORIGIN, frame_origins
 
 _INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
 _HOST = re.compile(r"[A-Za-z0-9.-]+(?::\d{1,5})?|\[[0-9A-Fa-f:]+\](?::\d{1,5})?")
 
-_ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?")
 
 
 def embed_origins() -> list[str]:
     """EMBED_ORIGINS: the other sites that may show the app in a frame, each as scheme and host. Anything else in
     the setting is left out, so a slip in it never opens the app to more sites."""
     sites = [site.strip().lower().rstrip("/") for site in os.getenv("EMBED_ORIGINS", "").split(",")]
-    return [site for site in sites if _ORIGIN.fullmatch(site)]
+    return [site for site in sites if ORIGIN.fullmatch(site)]
 
 
 def inline_script_hashes(web: Path) -> list[str]:
@@ -62,10 +64,13 @@ class SecurityHeaders:
             return
         host = next((value.decode("latin-1") for name, value in scope["headers"] if name == b"host"), "")
 
+        # A partner's widget asks for /?partner=its-name. Only that partner's own sites are named in the answer.
+        partner = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("partner", [])[:1]
+
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                framed_by = embed_origins()
+                framed_by = embed_origins() + [site for name in partner for site in frame_origins(name)]
                 headers["Content-Security-Policy"] = content_policy(self.script_hashes, host, framed_by)
                 if not framed_by:  # It has no way to name other sites. Where the two disagree, some browsers obey it.
                     headers["X-Frame-Options"] = "SAMEORIGIN"

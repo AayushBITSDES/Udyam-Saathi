@@ -11,11 +11,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAIError
 
+from . import partners
 from .agent import Agent, env, fallback_config, llm_config, switches_enabled
 from .browser_portal import BrowserHost, PortalDriver, PortalJob, open_driver, portal_mode, portal_window
 from .fields import cancel_card, confirmed_values, document_note, send_fill
@@ -102,7 +103,9 @@ async def lifespan(app: FastAPI):
             app.state.connections = 0
             stack.push_async_callback(app.state.browser.close)
             await prewarm_pin_book()  # Build the local index off-loop before the first owner lookup.
-            if (llm or speech) and not env("ACCESS_CODE"):
+            if partners.enabled() and partners.book() is None:
+                raise RuntimeError("PARTNERS_FILE cannot be used. Fix it, or unset it to run without partners.")
+            if (llm or speech) and not env("ACCESS_CODE") and not partners.enabled():
                 LOG.warning("access_code_unset: anyone who can reach /ws can use the configured keys")
             yield
     finally:
@@ -122,6 +125,11 @@ def limit(name: str, default: int) -> int:
 
 
 LIMIT_MESSAGE = "This conversation has reached its limit. Reload to start again."
+
+
+def listening_over(usage: dict) -> bool:
+    """Hands-free sends speech to Sarvam for as long as it is on, silence included, so it has a budget too."""
+    return turns_exhausted(usage) or usage["voice_s"] >= usage["voice_limit"]
 
 
 def turns_exhausted(usage: dict) -> bool:
@@ -228,6 +236,16 @@ def portal_lists() -> JSONResponse:
     return JSONResponse(portal_data(), headers={"Cache-Control": "public, max-age=3600"})
 
 
+@app.post("/api/partner/token")
+def partner_token(request: Request) -> JSONResponse:
+    """For a partner's server, never its page: its secret for a token that opens one conversation."""
+    partner = partners.check_secret(request.headers.get("authorization"))
+    token = partners.make_token(partner) if partner else None
+    if token is None:
+        return JSONResponse({"error": "Send a valid partner secret as a bearer token."}, status_code=401)
+    return JSONResponse({"token": token, "expires_in": partners.TOKEN_SECONDS}, headers={"Cache-Control": "no-store"})
+
+
 async def run_messages(
     queue: asyncio.Queue, session: Session, send: Send, agent: Agent, sarvam: SarvamClient | None, usage: dict,
     reopen_portal, reset_portal,
@@ -316,9 +334,15 @@ def client_key(socket: WebSocket) -> str | None:
     return str(address) if address.is_global else None
 
 
-def make_room(state, client: str | None) -> bool:
-    """Whether a new conversation may start. A full server, or a client at its own limit, first gives up the one
-    whose phone has been gone longest."""
+def make_room(state, client: str | None, partner: partners.Partner | None = None) -> bool:
+    """Whether a new conversation may start. A full server, or a client or partner at its own limit, first gives up
+    the one whose phone has been gone longest."""
+    if partner is not None:
+        if partners.spent_today(partner):
+            LOG.warning("partner_day_limit %s", partner.name)
+            return False
+        if not partners.has_room(partner):
+            return give_up_oldest(partner=partner.name)
     if client is not None and CLIENTS[client] >= limit("MAX_CONNECTIONS_PER_CLIENT", 20):
         return give_up_oldest(client)
     return state.connections < limit("MAX_CONNECTIONS", 50) or give_up_oldest()
@@ -342,12 +366,16 @@ def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
     return len(tokens) == 1 and secrets.compare_digest(tokens[0].encode(), token), selected
 
 
-def resume_token(socket: WebSocket) -> str:
-    """The conversation a phone asks to come back to. Offered like the access code, as a subprotocol: a token in
-    the URL would sit in proxy logs, and whoever reads it there could take the conversation over."""
+def offered_token(socket: WebSocket, prefix: str) -> str:
+    """A token the phone offers as a subprotocol, like the access code. In the URL it would sit in proxy logs."""
     offered = socket.scope.get("subprotocols") or []
-    tokens = [p.removeprefix("udyam-resume.") for p in offered if p.startswith("udyam-resume.")]
+    tokens = [p.removeprefix(prefix) for p in offered if p.startswith(prefix)]
     return tokens[0] if len(tokens) == 1 else ""
+
+
+def resume_token(socket: WebSocket) -> str:
+    """The conversation a phone asks to come back to. Whoever has this can take the conversation over."""
+    return offered_token(socket, "udyam-resume.")
 
 
 @app.websocket("/ws")
@@ -359,11 +387,18 @@ async def ws(socket: WebSocket):
     allowed, subprotocol = socket_access(socket)
     await socket.accept(subprotocol=subprotocol)
     state = socket.app.state
+    link, partner = LINKS.get(resume_token(socket)), None
+    if link is not None and link.partner is not None:
+        allowed = True  # A partner's token let this conversation in. It opens once, so it is not asked for again.
+    elif partner_offer := offered_token(socket, "udyam-partner."):
+        partner = partners.redeem(partner_offer)
+        allowed = partner is not None
+    elif partners.enabled() and not env("ACCESS_CODE"):
+        allowed = False  # With partners, nobody else gets in unless there is a code to give them.
     if not allowed:
-        await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
-        await socket.close(code=4401)
+        await turn_away(socket)
         return
-    if (link := LINKS.get(resume_token(socket))) is not None:
+    if link is not None:
         # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
         # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
         # conversation and starts a new one. Otherwise seen is how many messages it got.
@@ -371,17 +406,26 @@ async def ws(socket: WebSocket):
         fresh = socket.query_params.get("fresh") == "1"
         if (fresh or (seen.isascii() and seen.isdigit())) and await link.offer(socket, None if fresh else int(seen)):
             return
+        if link.left:  # Its new conversation takes the place of that one, for the same partner, once.
+            partner, link.partner = link.partner, None
+        elif link.partner is not None:  # Not this phone's conversation to come back to, so not its partner either.
+            await turn_away(socket)
+            return
     client = client_key(socket)
-    if not make_room(state, client):
+    if not make_room(state, client, partner):
         await socket.send_json({"type": "error", "message": "Too many people are using this right now. Try again soon."})
         await socket.close(code=4429)
         return
     state.connections += 1
+    if partner is not None:
+        partners.started(partner)
     if client is not None:
         CLIENTS[client] += 1
     try:
-        await serve(socket, client)
+        await serve(socket, client, partner)
     finally:
+        if partner is not None:
+            partners.ended(partner)
         state.connections -= 1
         if client is not None:
             CLIENTS[client] -= 1
@@ -389,7 +433,12 @@ async def ws(socket: WebSocket):
                 del CLIENTS[client]
 
 
-async def serve(socket: WebSocket, client: str | None = None):
+async def turn_away(socket: WebSocket) -> None:
+    await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
+    await socket.close(code=4401)
+
+
+async def serve(socket: WebSocket, client: str | None = None, partner: partners.Partner | None = None):
     photos = socket.app.state.sarvam is not None
     audio = "opus" if socket.query_params.get("audio") == "opus" else "mp3"
     session = Session(photos=photos, audio=audio)
@@ -414,7 +463,7 @@ async def serve(socket: WebSocket, client: str | None = None):
 
     # The socket can drop and the phone come back on another: the conversation talks through its link.
     link = Link(socket, lambda: {"type": "hello", "config": config()})
-    link.client = client
+    link.client, link.partner = client, partner
 
     async def send(event: dict) -> None:
         page = event.pop("page", None)  # Which page a result came from: for the server only.
@@ -585,7 +634,9 @@ async def serve(socket: WebSocket, client: str | None = None):
         portal_task = reopen_task = asyncio.create_task(start_portal(reopen=True))
         await asyncio.shield(reopen_task)  # A Reset cancels the worker, never a half-opened form.
 
-    usage = {"turns": 0, "limit": limit("MAX_TURNS", 300)}  # Per socket, shared across Reset workers.
+    # Per conversation, shared across Reset workers.
+    usage = {"turns": 0, "limit": limit("MAX_TURNS", 300),
+             "voice_s": 0.0, "voice_limit": limit("MAX_LIVE_MINUTES", 60) * 60}
 
     def reset_portal() -> None:
         """Both Demo and New conversation start with a fresh browser form."""
@@ -747,14 +798,16 @@ async def serve(socket: WebSocket, client: str | None = None):
                         await portal["driver"].owner_input(message)
                 continue
             if event in LIVE_EVENTS:
-                if event in ("live_start", "live_audio") and turns_exhausted(usage):
+                if event in ("live_start", "live_audio") and listening_over(usage):
                     # Paid listening is over for this connection (a Reset does not restore it); the owner's
                     # own controls below (live_stop, secure box) still work. Frames are dropped, never charged.
                     if event == "live_start":
                         await send({"type": "live_state", "on": False, "reason": "limit"})
                     continue
                 if event == "live_audio":
-                    await listener.audio(message.get("b64"), message.get("card"))
+                    usage["voice_s"] += await listener.audio(message.get("b64"), message.get("card"))
+                    if listening_over(usage):
+                        await listener.stop(reason="limit")
                 elif event == "live_start":
                     await listener.start()
                     if turns_exhausted(usage):  # The budget ran out while connecting: close what just opened.
