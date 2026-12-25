@@ -1,6 +1,8 @@
 """The socket a conversation talks through. Hall wifi drops: the phone comes back on a new socket with the token
 from its hello and the count of messages it got, and the same conversation carries on. Messages the phone missed
-are sent again; nothing is written anywhere, and a conversation nobody comes back to ends after RESUME_SECONDS."""
+are sent again; nothing is written anywhere, and a conversation nobody comes back to ends after RESUME_SECONDS.
+Once the form acknowledges a fill, that message and every one before it are dropped, so an ID number is not kept
+here after it has landed."""
 
 import asyncio
 import json
@@ -46,6 +48,8 @@ class Link:
         self.count = 0  # Messages sent so far; the phone counts the same ones it gets.
         self.kept: deque[tuple[int, str, int]] = deque()  # Number, text, size in bytes.
         self.kept_bytes = 0
+        self.fills: dict[str, int] = {}  # Fill id to message number, until the phone acknowledges it.
+        self.delivered = 0  # The phone has every message up to this number: it answered that one.
         self.offers: asyncio.Queue = asyncio.Queue()
         self.lent: asyncio.Event | None = None  # Set to give a socket back to the handler that accepted it.
         self.held = None  # A phone that came back while a message from the old socket was being handled.
@@ -64,9 +68,27 @@ class Link:
             text = json.dumps(event, separators=(",", ":"), ensure_ascii=False)
             self.kept.append((self.count, text, len(text.encode())))
             self.kept_bytes += self.kept[-1][2]
+            if event.get("type") == "portal_fill" and isinstance(fill := event.get("fill"), str):
+                self.fills[fill] = self.count
             while self.kept_bytes > KEEP_BYTES and len(self.kept) > 1:
-                self.kept_bytes -= self.kept.popleft()[2]
+                self._drop_oldest()
         await self._put(event)
+
+    def acknowledge(self, fill: object) -> None:
+        """The phone answered this fill, so it has that message and, as a socket keeps order, every earlier one.
+        None of them is ever sent again."""
+        number = self.fills.get(fill) if isinstance(fill, str) else None
+        if number is None:
+            return
+        self.delivered = max(self.delivered, number)
+        while self.kept and self.kept[0][0] <= self.delivered:
+            self._drop_oldest()
+
+    def _drop_oldest(self) -> None:
+        number, _, size = self.kept.popleft()
+        self.kept_bytes -= size
+        for fill in [fill for fill, at in self.fills.items() if at <= number]:
+            del self.fills[fill]
 
     async def send_bytes(self, data: bytes) -> None:
         """Portal frames: never kept, as the next frame replaces this one."""
@@ -186,6 +208,11 @@ class Link:
         if self.closed:
             answer.set_result(False)
             return REFUSED
+        if seen is not None and seen < self.delivered:
+            # The phone answered a later message than this, so whoever holds the token is not that phone. It gets a
+            # new conversation, and this one carries on untouched.
+            answer.set_result(False)
+            return REFUSED
         if seen is None or not first - 1 <= seen <= self.count:
             # Missed more than was kept (or a count that never was): the phone starts afresh, and nobody can
             # come back to this one, so it ends now rather than holding its place for RESUME_SECONDS. Its old
@@ -222,6 +249,7 @@ class Link:
         """A Reset: what was sent before it is never sent again (a phone that missed the Reset starts afresh)."""
         self.kept.clear()
         self.kept_bytes = 0
+        self.fills.clear()
 
     def _let_go(self, socket: WebSocket | None) -> None:
         """Stops using a socket: closes it if it may still be open, and frees the handler that lent it."""
