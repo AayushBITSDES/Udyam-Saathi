@@ -81,22 +81,29 @@
 
   // index.html stripped the link before loading resources. Keep the handshake offer in memory for
   // reconnects. Only the public protocol can be selected; base64url is encoding, not encryption.
-  const wsProtocols = (() => {
+  const authProtocols = (() => {
     const code = window.UdyamAccessCode;
     delete window.UdyamAccessCode;
     if (!code) return [];
     let bytes = "";
     for (const byte of new TextEncoder().encode(code)) bytes += String.fromCharCode(byte);
     const token = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    return ["udyam1", `udyam-auth.${token}`];
+    return [`udyam-auth.${token}`];
   })();
+
+  // The resume token opens this conversation, private numbers included, so it is offered here like the access
+  // code and never put in the URL, which proxies log.
+  function wsProtocols() {
+    const offers = [...authProtocols];
+    if (state.resumeToken) offers.push(`udyam-resume.${state.resumeToken}`);
+    return offers.length ? ["udyam1", ...offers] : [];
+  }
 
   function getWsUrl() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const params = new URLSearchParams();
     if (U.audioQueue.opus) params.set("audio", "opus"); // Smaller replies when this browser decodes Opus.
     if (state.resumeToken) {
-      params.set("resume", state.resumeToken);
       params.set("seen", String(state.seen));
       if (state.resetPending) params.set("fresh", "1"); // The old conversation ends; the screen already has.
     }
@@ -130,7 +137,7 @@
     setConnStatus("connecting");
     let ws;
     try {
-      ws = new WebSocket(getWsUrl(), wsProtocols);
+      ws = new WebSocket(getWsUrl(), wsProtocols());
       ws.binaryType = "arraybuffer"; // Browser-portal frames; everything else is JSON text.
     } catch (_) {
       scheduleReconnect();
