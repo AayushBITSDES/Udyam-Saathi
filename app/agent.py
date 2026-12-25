@@ -16,6 +16,7 @@ from .browser_portal import PortalJob
 from .fields import Refused, cancel_card, readiness_note
 from .nic import NicSearch
 from .idmask import mask_ids
+from .labelled import AADHAAR_WORDS
 from .sarvam import gender_note
 from .session import Send, Session, form_year
 from .speech import Reply, Voice, timing_on
@@ -324,8 +325,10 @@ class Agent:
         if owner_text:
             session.hear_owner(text, language_code)
         safe_text = session.mask_for_model(text) if self.client is not None else session.mask_vault(text)
-        if owner_text:  # Owner chat is checked for an Aadhaar, VID or PAN however written or spoken.
-            masked = mask_ids(safe_text)
+        if owner_text:  # Owner chat is checked for private numbers however written or spoken.
+            said = session.history[-1].get("content") if session.history else None
+            asked = isinstance(said, str) and AADHAAR_WORDS.search(said) is not None
+            masked = mask_ids(safe_text, session.split_number, asked)
             if self.client is not None:
                 session.ids_hidden += masked.count(" HIDDEN – ") - safe_text.count(" HIDDEN – ")
             safe_text = masked

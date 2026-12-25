@@ -17,6 +17,8 @@ if TYPE_CHECKING:  # fields, speech and demo all import this module: type-only r
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from .labelled import SplitNumber
+
 # ------------------------------------------------------------------------------------------------------------
 # Exact-value masking of secrets stored in the session vault.
 
@@ -46,6 +48,8 @@ def masked(value: str) -> str:
 
 
 def hidden(kind: str) -> str:
+    if kind == "otp":
+        return "[OTP HIDDEN – ask the owner to type it in the OTP box]"
     return f"[{LABELS[kind]} HIDDEN – ask the owner to type it in the secure box]"
 
 
@@ -433,6 +437,8 @@ class Session:
     demo_ctl: "DemoControl | None" = field(default=None, repr=False)
     # TEST_SWITCHES: parts this conversation simulates as down ("model", "voice"). Kept across New conversation.
     faults: set[str] = field(default_factory=set)
+    # The end of the last message, if it may be the first half of an Aadhaar number (app/labelled.py).
+    split_number: SplitNumber = field(default_factory=SplitNumber, repr=False)
     # The privacy receipt: counts only, never content. AI turns started, ID values hidden from the model
     # (vault values masked in text bound for it, IDs taken out of photo text), and document photos read.
     model_messages: int = 0

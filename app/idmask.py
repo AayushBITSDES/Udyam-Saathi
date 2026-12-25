@@ -3,10 +3,11 @@
 Ported from the bizki-app scrub and numwords modules. Threat model: an owner shares their own ID by
 habit, in any common form: odd separators, small digit groups, a line break, hidden characters,
 digits from any script, OCR-style O/I/l for 0/1, or digit words ("two three four ..." in English,
-Hinglish, Hindi, Marathi, Gujarati or Punjabi). A 12-digit run is an Aadhaar only when its Verhoeff
+Hinglish or any of the app's Indian languages, and English pairs like "twenty three"). A 12-digit run is an Aadhaar only when its Verhoeff
 check digit holds, and a 16-digit run is a VID the same way, so ordinary numbers (mobile, PIN, dates,
-amounts) stay as written. A GSTIN is public and stays. OTPs and bank account numbers are not
-recognised here: the prompt sends those to their own boxes. No logging, no I/O.
+amounts) stay as written. A GSTIN is public and stays. OTPs, bank account numbers and a mistyped or
+half Aadhaar number have no pattern of their own: app/labelled.py finds those by the words beside them.
+No logging, no I/O.
 """
 
 import re
@@ -14,6 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 from itertools import pairwise
 
+from app.labelled import SplitNumber, labelled_spans
 from app.sarvam import _verhoeff
 from app.session import hidden
 
@@ -42,7 +44,9 @@ _PAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{5}[0-9]{4}[A-Za-z](?![A-Za-z0-9])")
 # Near the word PAN, separators may sit anywhere between the five letters, four digits and last
 # letter ("ABCDP1234 F", "ABCDP 1234F", "ABCDP 12 34 F", "A B C D P 1 2 3 4 F"). The pieces are
 # then checked as one compact PAN. An unlabeled group and a GSTIN stay.
-_PAN_LABEL = re.compile(r"(?<![A-Za-z])pan(?![A-Za-z])|पैन", re.IGNORECASE)
+_PAN_LABEL = re.compile(
+    r"(?<![A-Za-z])(?:pan|permanent account (?:number|no))(?![A-Za-z])|पैन|பான்|పాన్|ಪ್ಯಾನ್|প্যান|പാൻ|പാന്‍|પાન|ਪੈਨ", re.IGNORECASE
+)
 _PAN_CANDIDATE = re.compile(
     r"(?<![A-Za-z0-9])[A-Za-z](?:[\s./-]*[A-Za-z]){4}[\s./-]*"
     r"[0-9](?:[\s./-]*[0-9]){3}[\s./-]*[A-Za-z](?![A-Za-z0-9])"
@@ -284,8 +288,40 @@ _ONES = {
         # Punjabi
         "ਸਿਫਰ": "0", "ਇੱਕ": "1", "ਦੋ": "2", "ਤਿੰਨ": "3", "ਚਾਰ": "4", "ਪੰਜ": "5", "ਛੇ": "6",
         "ਸੱਤ": "7", "ਅੱਠ": "8", "ਨੌਂ": "9",
+        # Bengali
+        "শূন্য": "0", "জিরো": "0", "এক": "1", "দুই": "2", "তিন": "3", "চার": "4", "পাঁচ": "5", "ছয়": "6",
+        "সাত": "7", "আট": "8", "নয়": "9",
+        # Tamil
+        "பூஜ்யம்": "0", "பூஜ்ஜியம்": "0", "சுழியம்": "0", "ஜீரோ": "0", "ஒன்று": "1", "ஒண்ணு": "1", "இரண்டு": "2",
+        "ரெண்டு": "2", "மூன்று": "3", "மூணு": "3", "நான்கு": "4", "நாலு": "4", "ஐந்து": "5", "அஞ்சு": "5",
+        "ஆறு": "6", "ஏழு": "7", "எட்டு": "8", "ஒன்பது": "9", "ஒம்பது": "9",
+        # Telugu
+        "సున్నా": "0", "సున్న": "0", "జీరో": "0", "ఒకటి": "1", "రెండు": "2", "మూడు": "3", "నాలుగు": "4",
+        "ఐదు": "5", "అయిదు": "5", "ఆరు": "6", "ఏడు": "7", "ఎనిమిది": "8", "తొమ్మిది": "9",
+        # Kannada
+        "ಸೊನ್ನೆ": "0", "ಶೂನ್ಯ": "0", "ಜೀರೋ": "0", "ಒಂದು": "1", "ಎರಡು": "2", "ಮೂರು": "3", "ನಾಲ್ಕು": "4",
+        "ಐದು": "5", "ಆರು": "6", "ಏಳು": "7", "ಎಂಟು": "8", "ಒಂಬತ್ತು": "9", "ಒಂಭತ್ತು": "9",
+        # Malayalam
+        "പൂജ്യം": "0", "സീറോ": "0", "ഒന്ന്": "1", "രണ്ട്": "2", "മൂന്ന്": "3", "നാല്": "4", "അഞ്ച്": "5",
+        "ആറ്": "6", "ഏഴ്": "7", "എട്ട്": "8", "ഒമ്പത്": "9", "ഒൻപത്": "9",
+        # English digits as speech-to-text writes them in Hindi
+        "जीरो": "0", "ज़ीरो": "0", "वन": "1", "टू": "2", "थ्री": "3", "फोर": "4", "फाइव": "5", "सिक्स": "6",
+        "सेवन": "7", "एट": "8", "नाइन": "9",
     }.items()
 }
+# "twenty three forty five" is how many people read out a long number.
+_TENS = {"twenty": "2", "thirty": "3", "forty": "4", "fourty": "4", "fifty": "5", "sixty": "6", "seventy": "7",
+         "eighty": "8", "ninety": "9"}
+_TEENS = {"ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14", "fifteen": "15",
+          "sixteen": "16", "seventeen": "17", "eighteen": "18", "nineteen": "19"}
+# Letter names as Hindi speech-to-text writes a spelled-out PAN. Read as letters only to look for a PAN.
+_LETTERS = {
+    "ए": "A", "बी": "B", "सी": "C", "डी": "D", "ई": "E", "एफ": "F", "एफ़": "F", "जी": "G", "एच": "H", "आई": "I",
+    "जे": "J", "के": "K", "एल": "L", "एम": "M", "एन": "N", "ओ": "O", "पी": "P", "क्यू": "Q", "आर": "R", "एस": "S",
+    "टी": "T", "यू": "U", "वी": "V", "डब्ल्यू": "W", "डब्लू": "W", "एक्स": "X", "वाई": "Y", "वाय": "Y", "जेड": "Z",
+    "ज़ेड": "Z",
+}
+_ONES, _LETTERS = ({unicodedata.normalize("NFC", k): v for k, v in words.items()} for words in (_ONES, _LETTERS))
 _MULTI = {k.casefold(): n for k, n in {"double": 2, "triple": 3, "डबल": 2, "ट्रिपल": 3}.items()}
 MIN_DIGITS = 4  # shorter runs are ordinary speech ("do one thing", "ek do teen")
 _PUNCT = ".,;:!?।॥\"'()[]{}/-"
@@ -293,7 +329,7 @@ _PAUSE = ",.;/-।"  # on a number word ("six, one sec") a pause, like a "-" tok
 
 
 def _bare(tok: str) -> str:
-    return tok.strip(_PUNCT).casefold()
+    return unicodedata.normalize("NFC", tok.strip(_PUNCT).casefold())
 
 
 def _as_digit(word: str) -> str | None:
@@ -328,6 +364,14 @@ def _run(tokens: list[str], i: int) -> tuple[str, int, bool, list[int]]:
         elif word in _ONES:
             digits += _ONES[word]
             origins.append(j)
+            n, words, j = n + 1, True, j + 1
+        elif word in _TENS and _ONES.get(nxt, "0") != "0" and nxt.isascii():
+            digits += _TENS[word] + _ONES[nxt]
+            origins.extend([j, j + 1])
+            n, words, j = n + 2, True, j + 2
+        elif word in _TENS or word in _TEENS:
+            digits += _TEENS.get(word) or _TENS[word] + "0"
+            origins.extend([j, j])
             n, words, j = n + 1, True, j + 1
         elif word.isdigit():
             digits += word
@@ -392,6 +436,9 @@ def _numeral_pieces(text: str) -> list[tuple[str, list[tuple[int, int]]]]:
         if words and n and sum(c.isdigit() for c in digits) >= MIN_DIGITS:
             pieces.append((digits, _char_spans(located, digits, indexes)))
             i += n
+        elif (letter := _LETTERS.get(_bare(tokens[i]))) is not None:
+            pieces.append((letter, [_core_span(located[i][0], tokens[i])]))
+            i += 1
         else:
             start, end, token = located[i]
             pieces.append((token, [(start + offset, start + offset + 1) for offset in range(len(token))]))
@@ -438,9 +485,11 @@ def _cover(span: tuple[int, int], origins: list[tuple[int, int]]) -> tuple[int, 
     return min(item[0] for item in covered), max(item[1] for item in covered)
 
 
-def mask_ids(text: str) -> str:
-    """Owner chat with any Aadhaar, VID or PAN, in digits or in words, replaced by a placeholder that
-    sends the model to the secure box. Only the matched text changes; everything else stays as given."""
+def mask_ids(text: str, split: SplitNumber | None = None, asked: bool = False) -> str:
+    """Owner chat with any Aadhaar, VID or PAN, or a number the owner calls an OTP or bank account, in digits
+    or in words, replaced by a placeholder that sends the model to the right box. Only the matched text
+    changes; everything else stays as given. `split` remembers a number sent in pieces from one message to
+    the next, and `asked` says the app was just talking of Aadhaar."""
     if not text:
         return text
     norm, norm_at = _normalize_mapped(text)
@@ -450,6 +499,10 @@ def mask_ids(text: str) -> str:
         found.append((*_cover((start, end), norm_at), kind))
     for start, end, kind in _hits(spoken):
         found.append((*_cover(_cover((start, end), spoken_at), norm_at), kind))
+    for start, end, kind in labelled_spans(spoken):
+        found.append((*_cover(_cover((start, end), spoken_at), norm_at), kind))
+    if split is not None and (rest := split.continues(spoken, asked)) is not None:
+        found.append((*_cover(_cover(rest, spoken_at), norm_at), "aadhaar"))
     if not found:
         return text
     kept: list[tuple[int, int, str]] = []
