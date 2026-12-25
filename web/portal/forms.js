@@ -366,7 +366,7 @@ function fillDistricts(sel, state, keep) {
 
 function updateDistricts() {
   const el = $("f-district");
-  fillDistricts(el, $("f-state").value, el.dataset.raw || "");
+  fillDistricts(el, $("f-state").value, kept(el));
 }
 
 function dicName(district) {
@@ -374,7 +374,7 @@ function dicName(district) {
 }
 
 function updateDic() {
-  const district = ($("f-district").dataset.raw || "").trim();
+  const district = kept($("f-district")).trim();
   const name = dicName(district);
   setOptions($("p-dic"), "Choose DIC", name ? [name] : [], name);
   updateSubmit();

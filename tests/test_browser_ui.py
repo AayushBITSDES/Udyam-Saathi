@@ -674,10 +674,10 @@ def test_portal_adds_every_activity_in_a_nic_fill_main_first_ahead_of_owner_rows
             await page.evaluate(post, "95120 | 47414")
             await page.wait_for_function(f"() => ({rows})() === 3", timeout=15000)
             both = await page.eval_on_selector_all("#nic-list tr", "rows => rows.map(r => r.textContent)")
-            main = await page.get_attribute("#f-nic_code", "data-raw")
+            main = await page.evaluate("kept(document.querySelector('#f-nic_code'))")
             await page.evaluate(post, "56210")  # A new fill replaces the activities filled before.
             await page.wait_for_function(
-                f"() => ({rows})() === 2 && document.querySelector('#f-nic_code').dataset.raw.startsWith('56210')",
+                f"() => ({rows})() === 2 && kept(document.querySelector('#f-nic_code')).startsWith('56210')",
                 timeout=15000)
             await browser.close()
             return both, main, errors

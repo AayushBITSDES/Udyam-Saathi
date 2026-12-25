@@ -382,7 +382,7 @@ def test_real_chromium_acknowledges_each_fill_only_when_the_page_takes_it(live_s
             await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890124",
                                 "revision": "rev-1", "fill": "posted-1"})
             assert await until_ack("posted-1") is True
-            assert await page.evaluate("document.getElementById('f-aadhaar').dataset.raw") == "234567890124"
+            assert await page.evaluate("kept(document.getElementById('f-aadhaar'))") == "234567890124"
             await driver.apply({"type": "portal_fill", "name": "nope", "value": "x", "fill": "bad-1"})
             assert await until_ack("bad-1") is False
             driver.enqueue({"type": "portal_fill", "name": "business_name", "value": "Sunita Catering",

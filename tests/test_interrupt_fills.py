@@ -261,7 +261,7 @@ def test_skipped_queued_pan_fill_keeps_confirmation_allows_retry_and_stale_skip_
         async def evaluate(self, script, arg=None):
             if isinstance(arg, dict) and arg.get("type") == "fill":
                 self.posts.append(arg)
-            if "dataset.raw" in script:  # The driver reads back what the box kept before acknowledging.
+            if "kept(el, el.value)" in script:  # The driver reads back what the box kept before acknowledging.
                 return self.typed.get(arg)
             return await super().evaluate(script, arg)
 

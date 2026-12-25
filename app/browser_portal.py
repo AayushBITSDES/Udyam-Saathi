@@ -40,7 +40,7 @@ PAGE_FILLED = frozenset({"nic_code"})
 # already holds a value: a correction. Keystrokes would not replace a masked value (its focus handler puts the
 # raw number back while the box is cleared), so the page sets it with its own fill.
 LOCKED = "sel => { const el = document.querySelector(sel); return !!el && (el.matches(':disabled') || " \
-    "!!el.querySelector(':disabled') || !!el.dataset.raw); }"
+    "!!el.querySelector(':disabled') || (typeof kept === 'function' && !!kept(el))); }"
 # The page's queue of fills and actions is empty, so every value sent so far is on the form.
 IDLE = "() => !running && queue.length === 0"
 # postMessage delivers on a later task. Resolve once this message has reached the page: its own listener was
@@ -646,7 +646,7 @@ class PortalDriver:
         await self.page.type(selector, value, delay=TYPE_DELAY_MS)
         await self.page.press(selector, "Tab")
         raw = await self.page.evaluate(
-            "sel => { const el = document.querySelector(sel); return el ? (el.dataset.raw ?? el.value) : null; }",
+            "sel => { const el = document.querySelector(sel); return el ? (typeof kept === 'function' ? kept(el, el.value) : el.value) : null; }",
             selector)
         await self.page.evaluate("n => { if (typeof setTick === 'function') setTick(n, isFilled(n)); }", name)
         return isinstance(raw, str) and bool(raw.strip()) and _typed_matches(name, value, raw)

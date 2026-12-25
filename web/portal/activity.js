@@ -138,7 +138,7 @@ function renderNicRows() {
   $("nic-table").hidden = nicRows.length === 0;
   const first = nicRows[0];
   const el = $("f-nic_code");
-  el.dataset.raw = first ? first.code + " " + first.title : "";
+  keep(el, first ? first.code + " " + first.title : "");
   setTick("nic_code", Boolean(first));
   updateSubmit();
 }
@@ -215,7 +215,7 @@ async function fillNic(value, token) {
 
 function updateNicType() {
   if (nicChosenType()) return;
-  const act = fieldEl("activity").dataset.raw || "";
+  const act = kept(fieldEl("activity"));
   if (act) {
     checkRadio("p_nic_activity", act);
     renderDivisions("");
@@ -354,7 +354,7 @@ function renderPlants() {
 
 // The add_plant action: the business name becomes the unit and the official address is typed in.
 function addPlantFromOffice() {
-  const office = function (name) { return (fieldEl(name).dataset.raw || "").trim(); };
+  const office = function (name) { return kept(fieldEl(name)).trim(); };
   return typePlant("office", function (part) {
     return office(part === "state" || part === "district" ? part : OFFICE_PARTS[part]);
   });
@@ -371,7 +371,7 @@ function addOtherPlant(unit) {
 // (either address), never a unit the owner added by hand.
 async function typePlant(src, valueOf) {
   const token = epoch;
-  const unit = (fieldEl("business_name").dataset.raw || "").trim();
+  const unit = kept(fieldEl("business_name")).trim();
   if (!unit || !valueOf("flat") || !valueOf("pin") || !valueOf("state") || !valueOf("district")) return;
   plants = plants.filter(function (p) { return p.src !== "office" && p.src !== "other"; });
   renderPlants();

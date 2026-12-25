@@ -196,7 +196,7 @@ def test_real_chromium_wants_a_new_otp_after_an_aadhaar_correction(live_server, 
             assert await page.is_disabled("#f-aadhaar")  # Locked once verified.
             await driver.apply({"type": "portal_fill", "name": "aadhaar", "value": "234567890125", "revision": "next"})
             await page.wait_for_selector("#aadhaar-ok", state="hidden")  # The old verification is gone.
-            raw = await page.evaluate("document.getElementById('f-aadhaar').dataset.raw")
+            raw = await page.evaluate("kept(document.getElementById('f-aadhaar'))")
             assert raw == "234567890125"
             assert not await page.is_disabled("#btn-generate-otp")
             pan = await page.evaluate("panValidationError().code")
@@ -242,7 +242,7 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
             page.set_default_timeout(5000)
             await driver.fill("aadhaar", "234567890126")
             await driver.fill("aadhaar", "234567890124")  # A correction replaces the masked number, never appends.
-            await page.wait_for_function("document.getElementById('f-aadhaar').dataset.raw === '234567890124'")
+            await page.wait_for_function("() => document.getElementById('f-aadhaar').value === 'XXXX XXXX 0124'")
             await driver.fill("name", "Sunita Devi")
             # 1. The OTP is in the box when the name changes.
             await driver.action("generate_otp", demo=False)
@@ -320,7 +320,7 @@ def test_real_chromium_presses_generate_otp_only_after_a_queued_correction(live_
             await page.wait_for_selector("#otp-box:not([hidden])")
             await asyncio.sleep(1.0)  # Long enough for a late correction to have cancelled it.
             still_open = await page.is_visible("#otp-box")
-            raw = await page.evaluate("document.getElementById('f-aadhaar').dataset.raw")
+            raw = await page.evaluate("kept(document.getElementById('f-aadhaar'))")
             ticket = await page.evaluate("otpChallenge && otpChallenge.ticket")
             await driver.owner_input({"kind": "otp", "box": "aadhaar", "ticket": ticket, "value": "482913"})
             await page.wait_for_selector("#aadhaar-ok:not([hidden])")

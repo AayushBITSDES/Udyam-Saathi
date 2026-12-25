@@ -161,13 +161,13 @@ function panValidationError() {
       code: "missing_fields"
     };
   }
-  if (!isValidPan($("f-pan").dataset.raw || "")) {
+  if (!isValidPan(kept($("f-pan")))) {
     return {
       ui: "Please enter a valid PAN Number.",
       code: "pan_format"
     };
   }
-  if (!isValidDateDMY($("f-pan_dob").dataset.raw || "")) {
+  if (!isValidDateDMY(kept($("f-pan_dob")))) {
     return {
       ui: "Please enter DOB/DOI as per PAN in DD/MM/YYYY format.",
       code: "dob_format"
@@ -214,7 +214,7 @@ async function validatePan(fromAction, attempt) {
   }
   const pan = panChars();
   panAttempts[pan] = (panAttempts[pan] || 0) + 1;
-  const recordProblem = panRecordFailure(pan, $("f-pan_name").dataset.raw, $("f-pan_dob").dataset.raw,
+  const recordProblem = panRecordFailure(pan, kept($("f-pan_name")), kept($("f-pan_dob")),
     panAttempts[pan]);
   if (recordProblem) {
     err.hidden = false;
@@ -361,9 +361,9 @@ const DFO = {
   "Telangana": "HYDERABAD", "Uttar Pradesh": "KANPUR", "West Bengal": "KOLKATA"
 };
 
-function raw(name) {
-  return (fieldEl(name).dataset.raw || "").trim();
-}
+const raw = function (name) {
+  return kept(fieldEl(name)).trim();
+};
 
 function officeAddress() {
   const parts = ["address_flat", "address_premises", "address_village", "address_block", "address_road", "address_city"]
@@ -441,7 +441,7 @@ function resetAll() {
   answerConfirm(false);
   Object.keys(FIELD).forEach(function (name) {
     const el = fieldEl(name);
-    el.dataset.raw = "";
+    keep(el, "");
     if (FIELD[name].kind === "radio") setRadio(name, "");
     else if (el.tagName === "SELECT") el.selectedIndex = 0;
     else el.value = "";
@@ -473,8 +473,8 @@ function bindManual(name) {
   if (kind === "select" || kind === "radio") {
     el.addEventListener("change", function () {
       const value = kind === "radio" ? (el.querySelector("input:checked") || {}).value || "" : el.value;
-      if (value === (el.dataset.raw || "")) return;
-      el.dataset.raw = value;
+      if (value === kept(el)) return;
+      keep(el, value);
       setTick(name, false);
       syncDerived(name);
       updateSubmit();
@@ -482,19 +482,19 @@ function bindManual(name) {
     return;
   }
   el.addEventListener("focus", function () {
-    if (maskedKind(kind) && el.dataset.raw) el.value = el.dataset.raw;
+    if (maskedKind(kind) && kept(el)) el.value = kept(el);
   });
   el.addEventListener("input", function () {
     // Even replacing the Demo's placeholder with identical digits must recheck Submit.
     if (name === "mobile" && demoMobile) demoMobile = false;
-    else if (el.value === (el.dataset.raw || "")) return;
-    el.dataset.raw = el.value;
+    else if (el.value === kept(el)) return;
+    keep(el, el.value);
     setTick(name, false);
     syncDerived(name);
     updateSubmit();
   });
   el.addEventListener("blur", function () {
-    const prevRaw = el.dataset.raw || "";
+    const prevRaw = kept(el);
     const nextRaw = normalize(name);
     applyDisplay(name);
     if (name === "mobile" || name === "email") revealContactError(name);
@@ -517,7 +517,7 @@ function showSubmit() {
 function init() {
   initStates();
   Object.keys(FIELD).forEach(function (name) {
-    fieldEl(name).dataset.raw = "";
+    keep(fieldEl(name), "");
     bindManual(name);
   });
   bindPortalOnly();
