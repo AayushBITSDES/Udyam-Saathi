@@ -371,7 +371,7 @@ def test_sheets_are_modal_and_return_focus(server):
 def test_otp_sheet_copy_paste_in_indian_digits_and_next_label(server):
     async def run():
         async with phone(server) as page:
-            await page.wait_for_function("window.Udyam.state.portalTarget === 'practice'")
+            await page.wait_for_function("() => window.Udyam.state.portalTarget === 'practice'")
             await page.evaluate("window.Udyam.secure.openSecureSheet('otp', '')")
             sub = await page.locator("#secure-subtitle").inner_text()
             await page.evaluate("""() => {

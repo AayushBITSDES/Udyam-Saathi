@@ -200,6 +200,10 @@ OTP is not a field. When the practice form requests a code, the owner types it (
 
 Tool errors come back as text (`"refused: ..."`) so the model can recover. The turn loop runs until the model answers with text (a safety cap of 12 tool rounds).
 
+## HTTP headers
+
+`app/headers.py` adds these to every HTTP answer: a `Content-Security-Policy` (scripts from the app only, its inline ones by hash; styles from the app and Google Fonts; no inline `style` attributes; frames of and by the app only), `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that keeps the microphone and camera to the app, and `Strict-Transport-Security` over HTTPS. The FastAPI docs pages are off.
+
 ## WebSocket `/ws` (JSON messages)
 
 - **Access.** With `ACCESS_CODE` set, a missing or incorrect code gets an error and close 4401 before the session starts. Unset means open local mode. Share `/#code=...` with a URL-encoded code. `web/index.html` removes it from the current history entry before loading the app. The page keeps the credential only in memory for reconnects; a full reload requires the original link.

@@ -242,7 +242,7 @@ def test_real_chromium_drops_a_pending_otp_when_the_aadhaar_details_change(live_
             page.set_default_timeout(5000)
             await driver.fill("aadhaar", "234567890126")
             await driver.fill("aadhaar", "234567890124")  # A correction replaces the masked number, never appends.
-            await page.wait_for_function("document.getElementById('f-aadhaar').dataset.raw === '234567890124'")
+            await page.wait_for_function("() => document.getElementById('f-aadhaar').value === 'XXXX XXXX 0124'")
             await driver.fill("name", "Sunita Devi")
             # 1. The OTP is in the box when the name changes.
             await driver.action("generate_otp", demo=False)

@@ -177,7 +177,7 @@ def test_the_final_otp_box_refuses_a_wrong_or_expired_code_and_a_resent_one_subm
             await tap(driver, page, "#btn-submit")
             await page.wait_for_selector("#confirm:not([hidden])")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
-            await page.wait_for_function("document.getElementById('confirm-text').textContent.includes('final OTP')")
+            await page.wait_for_function("() => document.getElementById('confirm-text').textContent.includes('final OTP')")
             await driver.owner_input({"kind": "click", **await centre(page, "#confirm-ok")})
             await page.wait_for_selector("#final-otp-box:not([hidden])")
             note = await page.inner_text("#final-otp-box .note")

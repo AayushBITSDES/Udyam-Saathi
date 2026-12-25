@@ -186,6 +186,7 @@ Each conversation lives in the memory of one server process and nothing is writt
 - **Hosting.** Require HTTPS/WSS. Pass `Sec-WebSocket-Protocol` through your proxy without logging it: it carries the code as a base64url token, not encryption. The app warns at startup if provider keys are set without `ACCESS_CODE`. `MAX_CONNECTIONS` (default 50) and `MAX_TURNS` (300 messages per conversation, across reconnects) cap use. `RESUME_SECONDS` (default 120) is how long a conversation waits for its phone after a dropped connection. Add a per-visitor rate limit at your proxy.
 - **Secrets.** Pass keys as environment variables from a secret store. Without keys the app still starts in Demo mode.
 - **No Demo.** Set `DEMO=0` in a product built on this code: no Demo button, no script audio made at startup.
+- **Headers.** Every answer carries a content policy (own scripts only, plus Google Fonts), `nosniff`, no referrer, and microphone and camera for this app alone (`app/headers.py`). Other sites cannot put the app in a frame. Over HTTPS it also sends HSTS, so pass `X-Forwarded-Proto`. A script or font from a new host needs adding to the policy. `/docs` and `/openapi.json` are off.
 - **Sizing.** The server process uses about 130 MB; most work happens in the model and Sarvam calls. Browser mode adds about 110 MB for Chromium and under 100 MB per open portal page.
 - **Health check.** `GET /api/config` returns 200 without calling a model.
 
