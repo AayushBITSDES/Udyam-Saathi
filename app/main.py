@@ -21,7 +21,7 @@ from .link import LINKS, Link, Resumed
 from .lookup import portal_data, prewarm_pin_book
 from .official_portal import OfficialDriver, official_configured, official_url, portal_target
 from .sarvam import SarvamClient, SarvamError
-from .session import AadhaarLocked, Send, Session
+from .session import VAULT_KINDS, AadhaarLocked, Send, Session, masked
 from .duplex import duplex_enabled
 from .speech import Listener, live_enabled
 from .demo import prewarm, run_demo
@@ -287,6 +287,14 @@ def socket_access(socket: WebSocket) -> tuple[bool, str | None]:
     return len(tokens) == 1 and secrets.compare_digest(tokens[0].encode(), token), selected
 
 
+def resume_token(socket: WebSocket) -> str:
+    """The conversation a phone asks to come back to. Offered like the access code, as a subprotocol: a token in
+    the URL would sit in proxy logs, and whoever reads it there could take the conversation over."""
+    offered = socket.scope.get("subprotocols") or []
+    tokens = [p.removeprefix("udyam-resume.") for p in offered if p.startswith("udyam-resume.")]
+    return tokens[0] if len(tokens) == 1 else ""
+
+
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
     allowed, subprotocol = socket_access(socket)
@@ -296,7 +304,7 @@ async def ws(socket: WebSocket):
         await socket.send_json({"type": "error", "message": "This link needs a valid access code."})
         await socket.close(code=4401)
         return
-    if (link := LINKS.get(socket.query_params.get("resume") or "")) is not None:
+    if (link := LINKS.get(resume_token(socket))) is not None:
         # The phone is back after a drop: the conversation it had carries on here (counted once, where it began).
         # fresh=1: the phone cleared its screen for a Reset the server may never have had, so it ends that
         # conversation and starts a new one. Otherwise seen is how many messages it got.
@@ -375,6 +383,9 @@ async def serve(socket: WebSocket):
                 settle_result({"type": "portal_event", "event": "otp_verified", "revision": data.get("revision")})
             elif data.get("type") == "pan_validated" and data.get("ok") is True:
                 settle_result({"type": "portal_event", "event": "pan_validated", "ok": True})
+        if (event["type"] == "portal_fill" and event.get("name") in VAULT_KINDS and portal["driver"] is not None):
+            # The server types this one itself. The phone only notes that it happened, so it never gets the number.
+            event = {**event, "value": masked(str(event.get("value") or ""))}
         await link.send(event)
 
     async def send_frame(frame: bytes) -> None:  # Browser portal screencast: binary, see browser_portal.
@@ -617,6 +628,7 @@ async def serve(socket: WebSocket):
                 if portal_mode() != "browser":  # Only the browser portal closes and reopens.
                     continue
             if event == "portal_fill_ack":
+                link.acknowledge(message.get("fill"))
                 # The iframe portal answered one fill attempt. Handled as it arrives, never queued behind a
                 # turn: it only settles that attempt in the session (stale ids are ignored there).
                 if destination_ready and portal["driver"] is None and portal["pending"] is None:
