@@ -11,7 +11,9 @@ recognised here: the prompt sends those to their own boxes. No logging, no I/O.
 
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import pairwise
 
 from app.sarvam import _verhoeff
@@ -129,13 +131,17 @@ def _is_id(t: str, groups: list[re.Match], digits: str) -> bool:
     return digits[0] in "23456789" and _verhoeff(digits)
 
 
+@lru_cache(maxsize=4)
+def _breaks(t: str) -> tuple[int, ...]:
+    """Where each break in t ends. Found once per text, not once per number in it."""
+    return tuple(match.end() for match in _BREAK.finditer(t))
+
+
 def _intro_before(t: str, start: int) -> str:
     """Words before the number, back to the previous number or a real sentence break."""
-    prefix = t[:start]
-    cut = 0
-    for match in _BREAK.finditer(prefix):
-        cut = match.end()
-    return prefix[cut:]
+    breaks = _breaks(t)
+    before = bisect_right(breaks, start)
+    return t[breaks[before - 1] if before else 0:start]
 
 
 def _intro_after(t: str, end: int) -> str:
@@ -287,6 +293,7 @@ _ONES = {
     }.items()
 }
 _MULTI = {k.casefold(): n for k, n in {"double": 2, "triple": 3, "डबल": 2, "ट्रिपल": 3}.items()}
+NEARBY = 24  # words each side of a spoken run that are read with it; an ID has at most 16 digits
 MIN_DIGITS = 4  # shorter runs are ordinary speech ("do one thing", "ek do teen")
 _PUNCT = ".,;:!?।॥\"'()[]{}/-"
 _PAUSE = ",.;/-।"  # on a number word ("six, one sec") a pause, like a "-" token between words
@@ -303,6 +310,8 @@ def _as_digit(word: str) -> str | None:
 
 
 def _trim_space(digits: str, origins: list[int]) -> tuple[str, list[int]]:
+    if not digits.endswith(" "):  # Nothing to copy: a long run of pauses stays linear.
+        return digits, origins
     trimmed = digits.rstrip()
     return trimmed, origins[:len(trimmed)]
 
@@ -393,16 +402,20 @@ def _numeral_pieces(text: str) -> list[tuple[str, list[tuple[int, int]]]]:
             pieces.append((digits, _char_spans(located, digits, indexes)))
             i += n
         else:
-            start, end, token = located[i]
-            pieces.append((token, [(start + offset, start + offset + 1) for offset in range(len(token))]))
-            i += 1
+            # A run with no digit word has none further in either, so it is not read again from each token.
+            for start, _, token in located[i:i + (n if n and not words else 1)]:
+                pieces.append((token, [(start + offset, start + offset + 1) for offset in range(len(token))]))
+                i += 1
     chosen = [[part, spans] for part, spans in pieces]
     for k, part in enumerate(chosen):
         if " " not in part[0]:
             continue
-        spaced = " ".join(item[0] for item in chosen)  # a run with pauses: keep the form scrub catches more of
+        # A run with pauses: keep the form scrub catches more of. Only the words near it can change that, and
+        # reading the whole message again for each run would let one long message hold up the server.
+        near = chosen[max(0, k - NEARBY):k + NEARBY + 1]
+        spaced = " ".join(item[0] for item in near)
         part[0], part[1] = _drop_spaces(part[0], part[1])
-        if _left(" ".join(item[0] for item in chosen)) >= _left(spaced):
+        if _left(" ".join(item[0] for item in near)) >= _left(spaced):
             part[0], part[1] = pieces[k]
     return [(item[0], item[1]) for item in chosen]
 

@@ -18,6 +18,7 @@ from starlette.testclient import WebSocketTestSession
 os.environ["PIN_API"] = "0"  # PIN lookups stay on the bundled list; tests that need the online one set it.
 
 from app.agent import Agent
+from app.link import LINKS
 from app.main import app
 
 _call_seq = count()
@@ -125,6 +126,7 @@ def ws_client(monkeypatch):
 
     @contextmanager
     def connect(agent=None, speech=None):
+        LINKS.clear()  # Phones a browser test left waiting on its own server do not count on this one.
         with TestClient(app) as client:
             if agent is not None:
                 app.state.assistant = agent
